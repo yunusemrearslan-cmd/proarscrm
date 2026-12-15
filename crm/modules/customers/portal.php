@@ -1,0 +1,214 @@
+<?php
+/**
+ * Proars CRM - Müşteri portal hesabı yönetimi
+ *
+ * Her müşteri için en fazla bir portal hesabı: e-posta + parola ile giriş,
+ * yalnızca kendi teklif/sipariş/sözleşmelerini görür.
+ */
+$pageTitle = 'Portal Erişimi';
+require_once __DIR__ . '/../../config/app.php';
+startSecureSession();
+require_once INCLUDES_PATH . 'auth_check.php';
+requireModuleAccess('crm.customers', 'manage');
+
+$pdo = getDBConnection();
+$customerId = intval($_GET['customer_id'] ?? $_POST['customer_id'] ?? 0);
+
+$stmt = $pdo->prepare('SELECT * FROM customers WHERE id = ?');
+$stmt->execute([$customerId]);
+$customer = $stmt->fetch();
+
+if (!$customer) {
+    setFlashMessage('Müşteri bulunamadı.', 'danger');
+    redirect(BASE_URL . 'modules/customers/index.php');
+}
+
+$backUrl = BASE_URL . 'modules/customers/portal.php?customer_id=' . $customerId;
+
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    if (!validateCSRFToken()) {
+        setFlashMessage('Güvenlik doğrulaması başarısız.', 'danger');
+        redirect($backUrl);
+    }
+
+    $action = $_POST['action'] ?? 'save';
+
+    if ($action === 'delete') {
+        $pdo->prepare('DELETE FROM portal_users WHERE customer_id = ?')->execute([$customerId]);
+        setFlashMessage('Portal hesabı silindi.', 'success');
+        redirect($backUrl);
+    }
+
+    if ($action === 'toggle') {
+        $pdo->prepare('UPDATE portal_users SET is_active = 1 - is_active, updated_at = NOW() WHERE customer_id = ?')
+            ->execute([$customerId]);
+        setFlashMessage('Portal hesabı durumu değiştirildi.', 'success');
+        redirect($backUrl);
+    }
+
+    // Kaydet / güncelle
+    $email = mb_strtolower(trim((string)($_POST['email'] ?? '')));
+    $fullName = trim((string)($_POST['full_name'] ?? ''));
+    $password = (string)($_POST['password'] ?? '');
+
+    if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
+        setFlashMessage('Geçerli bir e-posta adresi girin.', 'danger');
+        redirect($backUrl);
+    }
+
+    $stmt = $pdo->prepare('SELECT id FROM portal_users WHERE email = ? AND customer_id <> ?');
+    $stmt->execute([$email, $customerId]);
+    if ($stmt->fetchColumn()) {
+        setFlashMessage('Bu e-posta başka bir portal hesabında kullanılıyor.', 'danger');
+        redirect($backUrl);
+    }
+
+    $stmt = $pdo->prepare('SELECT id FROM portal_users WHERE customer_id = ?');
+    $stmt->execute([$customerId]);
+    $existingId = (int)$stmt->fetchColumn();
+
+    if ($existingId > 0) {
+        if ($password !== '') {
+            if (mb_strlen($password) < 8) {
+                setFlashMessage('Parola en az 8 karakter olmalıdır.', 'danger');
+                redirect($backUrl);
+            }
+            $pdo->prepare('UPDATE portal_users SET email = ?, full_name = ?, password_hash = ?, updated_at = NOW() WHERE id = ?')
+                ->execute([$email, $fullName, password_hash($password, PASSWORD_DEFAULT), $existingId]);
+            setFlashMessage('Portal hesabı güncellendi ve parola yenilendi.', 'success');
+        } else {
+            $pdo->prepare('UPDATE portal_users SET email = ?, full_name = ?, updated_at = NOW() WHERE id = ?')
+                ->execute([$email, $fullName, $existingId]);
+            setFlashMessage('Portal hesabı güncellendi.', 'success');
+        }
+    } else {
+        if (mb_strlen($password) < 8) {
+            setFlashMessage('Yeni hesap için en az 8 karakterli bir parola girin.', 'danger');
+            redirect($backUrl);
+        }
+        $pdo->prepare('INSERT INTO portal_users (customer_id, email, password_hash, full_name, is_active, created_at)
+                       VALUES (?, ?, ?, ?, 1, NOW())')
+            ->execute([$customerId, $email, password_hash($password, PASSWORD_DEFAULT), $fullName]);
+        setFlashMessage('Portal hesabı oluşturuldu. Giriş bilgilerini müşteriye iletebilirsiniz.', 'success');
+    }
+
+    redirect($backUrl);
+}
+
+$stmt = $pdo->prepare('SELECT * FROM portal_users WHERE customer_id = ? LIMIT 1');
+$stmt->execute([$customerId]);
+$portalUser = $stmt->fetch(PDO::FETCH_ASSOC);
+
+$portalUrl = str_replace('/crm/', '/portal/', BASE_URL);
+$customerName = getCustomerDisplayName($customer);
+$suggestedEmail = mb_strtolower((string)($customer['email'] ?? ''));
+
+require_once INCLUDES_PATH . 'header.php';
+?>
+
+<div class="page-header">
+    <div>
+        <h1><i class="bi bi-person-badge me-2"></i>Portal Erişimi</h1>
+        <div class="page-subtitle"><?= e($customerName) ?></div>
+    </div>
+    <div class="d-flex gap-2">
+        <a href="<?= e($portalUrl) ?>" class="btn btn-outline-secondary" target="_blank" rel="noopener">
+            <i class="bi bi-box-arrow-up-right me-1"></i>Portalı aç
+        </a>
+        <a href="view.php?id=<?= $customerId ?>" class="btn btn-outline-secondary"><i class="bi bi-arrow-left me-1"></i>Müşteri</a>
+    </div>
+</div>
+
+<div class="row g-4">
+    <div class="col-lg-7">
+        <div class="card">
+            <div class="card-header"><i class="bi bi-key me-2"></i><?= $portalUser ? 'Hesabı güncelle' : 'Yeni portal hesabı' ?></div>
+            <div class="card-body">
+                <form method="POST" action="portal.php?customer_id=<?= $customerId ?>" autocomplete="off">
+                    <?= csrfField() ?>
+                    <input type="hidden" name="customer_id" value="<?= $customerId ?>">
+                    <input type="hidden" name="action" value="save">
+
+                    <div class="mb-3">
+                        <label class="form-label">Giriş e-postası <span class="text-danger">*</span></label>
+                        <input type="email" class="form-control" name="email" required
+                               value="<?= e($portalUser['email'] ?? $suggestedEmail) ?>">
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label">Ad Soyad (portalda görünen)</label>
+                        <input type="text" class="form-control" name="full_name"
+                               value="<?= e($portalUser['full_name'] ?? $customer['contact_person'] ?? '') ?>">
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label">Parola <?= $portalUser ? '' : '<span class="text-danger">*</span>' ?></label>
+                        <input type="password" class="form-control" name="password" <?= $portalUser ? '' : 'required' ?> minlength="8">
+                        <div class="form-text">
+                            <?= $portalUser ? 'Boş bırakırsanız mevcut parola korunur.' : 'En az 8 karakter.' ?>
+                            Parolayı müşteriye güvenli bir kanaldan iletin.
+                        </div>
+                    </div>
+
+                    <button type="submit" class="btn btn-app">
+                        <i class="bi bi-check-lg me-1"></i><?= $portalUser ? 'Güncelle' : 'Hesap oluştur' ?>
+                    </button>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <div class="col-lg-5">
+        <div class="card mb-4">
+            <div class="card-header"><i class="bi bi-info-circle me-2"></i>Hesap durumu</div>
+            <div class="card-body">
+                <?php if ($portalUser): ?>
+                    <div class="d-flex justify-content-between mb-2">
+                        <span class="text-muted">Durum</span>
+                        <span class="badge bg-<?= (int)$portalUser['is_active'] === 1 ? 'success' : 'secondary' ?>">
+                            <?= (int)$portalUser['is_active'] === 1 ? 'Aktif' : 'Devre dışı' ?>
+                        </span>
+                    </div>
+                    <div class="d-flex justify-content-between mb-2">
+                        <span class="text-muted">E-posta</span>
+                        <span><?= e($portalUser['email']) ?></span>
+                    </div>
+                    <div class="d-flex justify-content-between mb-3">
+                        <span class="text-muted">Son giriş</span>
+                        <span><?= $portalUser['last_login_at'] ? date('d.m.Y H:i', strtotime($portalUser['last_login_at'])) : 'Hiç giriş yapmadı' ?></span>
+                    </div>
+                    <div class="d-flex gap-2">
+                        <form method="POST" action="portal.php?customer_id=<?= $customerId ?>" class="d-inline">
+                            <?= csrfField() ?>
+                            <input type="hidden" name="customer_id" value="<?= $customerId ?>">
+                            <input type="hidden" name="action" value="toggle">
+                            <button type="submit" class="btn btn-sm btn-outline-secondary">
+                                <?= (int)$portalUser['is_active'] === 1 ? 'Devre dışı bırak' : 'Yeniden etkinleştir' ?>
+                            </button>
+                        </form>
+                        <form method="POST" action="portal.php?customer_id=<?= $customerId ?>" class="d-inline"
+                              onsubmit="return confirm('Portal hesabı silinsin mi? Müşteri artık giriş yapamaz.')">
+                            <?= csrfField() ?>
+                            <input type="hidden" name="customer_id" value="<?= $customerId ?>">
+                            <input type="hidden" name="action" value="delete">
+                            <button type="submit" class="btn btn-sm btn-outline-danger">Hesabı sil</button>
+                        </form>
+                    </div>
+                <?php else: ?>
+                    <p class="text-muted mb-0">
+                        Bu müşteri için henüz portal hesabı yok. Soldaki formla oluşturduğunuzda müşteri
+                        <code><?= e($portalUrl) ?></code> adresinden giriş yapabilir.
+                    </p>
+                <?php endif; ?>
+            </div>
+        </div>
+
+        <div class="card">
+            <div class="card-header"><i class="bi bi-shield-check me-2"></i>Erişim kapsamı</div>
+            <div class="card-body small text-muted">
+                Portal hesabı yalnızca bu müşterinin kendi tekliflerini, siparişlerini ve sözleşmelerini görüntüler;
+                başka müşteri kaydına erişemez ve hiçbir kaydı değiştiremez.
+            </div>
+        </div>
+    </div>
+</div>
+
+<?php require_once INCLUDES_PATH . 'footer.php'; ?>

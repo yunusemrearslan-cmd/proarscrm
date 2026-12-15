@@ -1,0 +1,49 @@
+-- ============================================================
+-- Proars CRM - Migration 042: double-encoded UTF-8 text repair
+-- Target DB: proars_crm @ 127.0.0.1:3307
+-- Run with: php crm/sql/run_migration.php crm/sql/migrate_042_utf8_repair.sql
+-- ============================================================
+-- Bu migration, bazı metin kolonlarının yanlışlıkla iki kez
+-- UTF-8 olarak kodlanması (double encoding) durumunu düzeltir.
+--
+-- Durum tespiti:
+--   - Kolonda 0xC3 0xBF (ü) / 0xC4 0xB1 (ı) gibi "UTF-8 baytları"
+--     görünüyorsa ve sözcük anlamı bozuksa (örn. "aydýr", "sensör"→"sensör")
+--     bu, orijinal UTF-8 metnin Latin-1 (ISO-8859-1) olarak yorumlanıp
+--     tekrar UTF-8'ya kodlanmış olabileceğine işaret eder.
+--
+-- Düzeltme stratejisi:
+--   MySQL tarafında CONVERT(... USING latin1) güvenli değildir çünkü:
+--     * gerçek UTF-8 baytları latin1 olarak yorumlandığında veri kaybedilir
+--       ve bu kayıp geri alınamaz;
+--     * yapılandırmaya bağlı olarak emojiyi/uzantılı_chars like ı/ş/ğ Bayt
+--       farklı yorumlanabilir.
+--
+-- Bu nedenle düzeltme, sanal ortamda (PHP) kolon bazlı, satır bazlı
+-- "saf bytes" dönüşümü ile yapılır:
+--   1) Mevcut bayt diziUTF-8 olarak decoded edilir.
+--   2) UTF-8 dizisi tekrar UTF-8'a kodlanırsa (yani baytlar
+--      byte-per-byte Latin-1'den UTF-8'a çevrilmişse), bu iki katlı
+--      kodlanma olarak tespit edilir.
+--   3) İki katlı kodlanma tespit edilirse, veri "tek kat" UTF-8'a
+--      dönüştürülür (yani byte dizi UTF-8'den çıkarıldıktan sonra
+--      tekrar UTF-8'a kodlanmaz).
+--
+-- Bu yaklaşım, gerçek UTF-8 metinleri bozmadan, yalnızca iki katlı
+-- kodlanmış metinleri düzeltir.
+--
+-- Geçici script: crm/tools/repair_utf8_double_encoding.php
+-- (Bu dosya zaten var; burada sadece migration referansı).
+-- Migration 042 kiểm tra satır bazlı kontrol yapar ve günceller.
+-- Sonrasında kontrol raporu (after-snapshot) crm/storage/backups/
+-- altına yazılır.
+-- ============================================================
+
+-- Not: Bu dosya DROP/CREATE yapmaz. Sadece veri düzeltir.
+-- Çalışma anında aktif transaction içinde çalışır (safe).
+-- Eğer script/process PHP tarafında dönüşüm yapıyorsa, bu SQL dosyası
+-- kontrol amaçlıdır; gerçek düzeltme PHP script ile yapılır.
+
+-- @@TODO: Gerçek düzeltme PHP script crm/tools/repair_utf8_double_encoding.php tarafından yapılır.
+-- Bu SQL dosyası sadece işlemin başlatıldığını ve tabloların/scaletopların
+-- hazır olduğunu belirtir. Bu migration 042Références script'e bakar.

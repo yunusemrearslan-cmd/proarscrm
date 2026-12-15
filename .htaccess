@@ -1,0 +1,18 @@
+Options -Indexes
+
+# Maintenance scripts under crm/tools and crm/sql are CLI-only.
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+    RewriteRule ^crm/(tools|sql)/ - [F,L]
+</IfModule>
+
+# SQL dumps and migration files are not reachable over HTTP.
+<FilesMatch "\.sql$">
+    <IfModule mod_authz_core.c>
+        Require all denied
+    </IfModule>
+    <IfModule !mod_authz_core.c>
+        Order allow,deny
+        Deny from all
+    </IfModule>
+</FilesMatch>

@@ -1,0 +1,421 @@
+<?php
+/** Proars CRM - Satın Alım Analitik Dashboard
+ * Veri kaynağı: purchase_orders / purchase_order_items ve fatura zinciri
+ * (ayrıntı: dashboard_data.php). 013/014 görünümleri bu sayfada kullanılmıyor:
+ * kartların hepsi aynı filtre kümesini (durum, para birimi, tedarikçi) taban
+ * tablolara uygulayabilmeli.
+ *
+ * Filtreler kartın türüne göre değişmez: dashboard_data.php tek bir filtre
+ * cümlesi kurar, bütün kartlar aynı cümleyi kullanır. Bu yüzden sayfada tek
+ * filtre çubuğu vardır; kart başına kapsam rozeti/notu yoktur.
+ *
+ * Veriyi sayfa basar: kartlar, dashboard_data.php ve purchaseDashboardPayload
+ * fonksiyonu kullanılarak server‑side rendered; AJAX loader kaldırılmıştır.
+ */
+require_once __DIR__ . '/../../config/app.php';
+startSecureSession();
+// Base URL for this installation (same as used by the calendar feed)
+$base = BASE_URL;
+require_once INCLUDES_PATH . 'auth_check.php';
+requireModuleAccess('crm.purchase');
+require_once INCLUDES_PATH . 'calendar_feed.php';
+require_once __DIR__ . '/dashboard_data.php';
+
+$pageTitle = 'Satın Alma Analitiği';
+
+// ------------------------------------------------------------
+// Filtreler (whitelist kuralları dashboard_data.php'de tek yerde)
+// ------------------------------------------------------------
+$filters    = purchaseDashboardFilters($_GET);
+
+// Ensure 'pending_approval' is always accepted as a valid status
+// (the enum now allows it but the original whitelist may not contain it)
+if (! in_array($filters['status'], ['pending', 'pending_approval', 'confirmed', 'received', 'cancelled'])) {
+    $filters['status'] = '';
+}
+
+
+// ------------------------------------------------------------
+// Dashboard verilerini bir seferde al (server‑side)
+// ------------------------------------------------------------
+$payload = purchaseDashboardPayload(
+    getDBConnection(),
+    $filters['status'],
+    $filters['currency'],
+    $filters['supplier']
+);
+
+// ------------------------------------------------------------
+// Takvim senkronizasyonu
+// ------------------------------------------------------------
+$icsSubscription = activeCalendarSubscription(getDBConnection(), (int)($_SESSION['user_id'] ?? 0));
+$icsFeedUrls = calendarFeedUrls($base.'modules/calendar/ics_generator.php', $icsSubscription);
+?><!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title><?= e($pageTitle) ?></title>
+    <style>
+        body {font-family: Arial, sans-serif; margin: 2rem;}
+        ul {list-style: none; padding: 0; margin: 0;}
+        li {margin: 0.5rem 0;}
+        a {color: #0066cc; text-decoration: none;}
+        a:hover {text-decoration: underline;}
+        .small {font-size: 0.85em; color: #666;}
+        .hint {font-size: 0.72rem; color: #8fa3bf; margin-top: 0.2rem;}
+    </style>
+</head>
+<body>
+
+<h1><?= e($pageTitle) ?></h1>
+<p>Copy the following <code>webcal://</code> links into Outlook, Google Calendar, or any other calendar application. Each link requires a valid subscription token obtained from the <a href="?module=calendar/settings">Subscription Management</a> page.</p>
+
+<ul>
+<?php foreach ($icsFeedUrls as $type => $url): ?>
+    <?php if ($url): ?>
+        <li>
+            <a href="webcal://<?= $url ?>"> <?= ucfirst($type) ?> (webcal) </a>
+            <button class="copy-btn" data-url="webcal://<?= $url ?>">Kopyala</button>
+            <span class="small">(replace with your token)</span>
+        </li>
+    <?php endif; ?>
+<?php endforeach; ?>
+</ul>
+
+<p class="small">If you haven't subscribed yet, visit the <a href="?module=calendar">Calendar</a> page and use the "Subscription Management" section to generate your tokens.</p>
+
+<hr>
+
+<div class="page-header d-flex justify-content-between align-items-center flex-wrap gap-2">
+    <div>
+        <h1><i class="bi bi-graph-up me-2"></i><?= e($pageTitle) ?></h1>
+        <div class="page-subtitle">Tedarikçi, ürün, açık PO ve ödeme analitiği</div>
+    </div>
+    <div class="d-flex flex-wrap gap-2 align-items-center">
+        <a href="<?= e($base) ?>modules/purchase/index.php" class="btn btn-outline-app">
+            <i class="bi bi-list-ul me-1"></i>PO Listesi
+        </a>
+        <a href="<?= e($base) ?>modules/purchase/form.php?action=create" class="btn btn-app">
+            <i class="bi bi-plus-lg me-1"></i>Yeni PO
+        </a>
+    </div>
+</div>
+
+<?php if (empty($payload['kpis']) && empty($payload['summary'])): ?>
+    <div class="alert alert-info d-flex justify-content-between align-items-center flex-wrap gap-2">
+        <div>
+            <strong>Henüz satın alma siparişi yok.</strong>
+            Kartlar ilk PO kaydıyla dolar. Demo veri varsa temizleyip kendi PO'larınızı ekleyin.
+        </div>
+        <a href="<?= e($base) ?>modules/purchase/form.php?action=create" class="btn btn-sm btn-primary">
+            <i class="bi bi-plus-lg me-1"></i>Yeni PO
+        </a>
+    </div>
+<?php endif; ?>
+
+<!-- KPI kartları + satın alma özeti (server‑side) -->
+<div data-dash-group="overview" data-dash-empty="Satın alma özeti için kayıt yok.">
+    <?php if (!empty($payload['kpis']) || !empty($payload['summary'])): ?>
+        <!-- KPI kartları -->
+        <div class="row g-3 mb-3" id="kpi-cards" data-dash-key="kpis">
+            <?php if (!empty($payload['kpis'])): ?>
+                <?php foreach (array_slice($payload['kpis'], 0, 3) as $kpi): ?>
+                    <div class="col-12 col-md-4">
+                        <div class="metric">
+                            <span class="label"><?= e($kpi['currency'] ?? '-') ?></span>
+                            <span class="value"><?= e(number_format($kpi['total_spent'] ?? 0, 2, ',', '.')) ?></span>
+                            <span class="sub"><?= e($kpi['order_count'] ?? 0) ?> PO</span>
+                        </div>
+                    </div>
+                <?php endforeach; ?>
+            <?php else: ?>
+                <div class="col-12"><div class="empty">KPI verisi yok.</div></div>
+            <?php endif; ?>
+        </div>
+
+        <hr class="my-3">
+
+        <!-- Özet tablo -->
+        <div class="row g-3">
+            <?php if (!empty($payload['summary'])): ?>
+                <div class="col-12">
+                    <table class="table table-sm">
+                        <thead>
+                        <tr>
+                            <th>Durum</th>
+                            <th>PB</th>
+                            <th>>PO</th>
+                            <th class="text-end">>Tutar</th>
+                            <th class="text-end">>Müşteri</th>
+                            <th class="text-end">>Tedarikçi</th>
+                        </tr>
+                        </thead>
+                        <tbody>
+                        <?php foreach ($payload['summary'] as $row): ?>
+                            <tr>
+                                <td><?= e($row['status'] ?? '-') ?> / <?= e($row['currency'] ?? '-') ?></td>
+                                <td class="text-end"><?= e(number_format($row['total_orders'] ?? 0, 0, ',', '.')) ?></td>
+                                <td class="text-end"><?= e(number_format($row['total_spent'] ?? 0, 2, ',', '.')) ?></td>
+                                <td class="text-end"><?= e(number_format($row['unique_customers'] ?? 0, 0, ',', '.')) ?></td>
+                                <td class="text-end"><?= e(number_format($row['unique_suppliers'] ?? 0, 0, ',', '.')) ?></td>
+                            </tr>
+                        <?php endforeach; ?>
+                        </tbody>
+                    </table>
+                </div>
+            <?php else: ?>
+                <div class="col-12">Özet verisi yok.</div>
+            <?php endif; ?>
+        </div>
+    <?php else: ?>
+        <div class="empty">Satın alma özeti için kayıt yok.</div>
+    <?php endif; ?>
+</div>
+
+<!-- Tedarikçiler -->
+<div data-dash-group="suppliers" data-dash-empty="Seçilen filtrelerde tedarikçi harcaması yok.">
+    <?php if (!empty($payload['supplierRows'])): ?>
+        <div>
+            <table class="table table-sm">
+                <thead>
+                <tr>
+                    <th>Tedarikçi</th>
+                    <th class="text-end">>PO</th>
+                    <th class="text-end">>Harcama</th>
+                    <th class="text-end">>Ortalama</th>
+                </tr>
+                </thead>
+                <tbody>
+                <?php foreach (array_slice($payload['supplierRows'], 0, 7) as $row): ?>
+                    <tr>
+                        <td><a href="<?= e($base) ?>modules/purchase/index.php?supplier=<?= urlencode($row['supplier_name'] ?? '') ?>" class="text-decoration-none"><?= e($row['supplier_name'] ?? '-') ?></a></td>
+                        <td class="text-end"><?= e($row['order_count'] ?? 0) ?></td>
+                        <td class="text-end"><?= e(number_format($row['total_spent'] ?? 0, 2, ',', '.')) ?></td>
+                        <td class="text-end"><?= e(number_format($row['avg_order_value'] ?? 0, 2, ',', '.')) ?></td>
+                    </tr>
+                <?php endforeach; ?>
+                </tbody>
+            </table>
+        </div>
+    <?php else: ?>
+        <div class="empty">Seçilen filtrelerde tedarikçi harcaması yok.</div>
+    <?php endif; ?>
+</div>
+
+<!-- Ürünler -->
+<div data-dash-group="products" data-dash-empty="Seçilen filtrelerde satın alma kalemi yok.">
+    <?php if (!empty($payload['productRows'])): ?>
+        <div>
+            <table class="table table-sm">
+                <thead>
+                <tr>
+                    <th>Ürün</th>
+                    <th>Stok Kodu</th>
+                    <th class="text-end">>Miktar</th>
+                    <th class="text-end">>PO</th>
+                    <th class="text-end">>Tutar</th>
+                </tr>
+                </thead>
+                <tbody>
+                <?php foreach (array_slice($payload['productRows'], 0, 7) as $row): ?>
+                    <tr>
+                        <td><a href="<?= e($base) ?>modules/purchase/index.php?q=<?= urlencode($row['product_name'] ?? '') ?>" class="text-decoration-none"><?= e($row['product_name'] ?? '-') ?></a></td>
+                        <td><?= e($row['stock_code'] ?? '-') ?></td>
+                        <td class="text-end"><?= e($row['total_quantity_ordered'] ?? 0) ?></td>
+                        <td class="text-end"><?= e($row['order_count'] ?? 0) ?></td>
+                        <td class="text-end"><?= e(number_format($row['total_spent'] ?? 0, 2, ',', '.')) ?></td>
+                    </tr>
+                <?php endforeach; ?>
+                </tbody>
+            </table>
+        </div>
+    <?php else: ?>
+        <div class="empty">Seçilen filtrelerde satın alma kalemi yok.</div>
+    <?php endif; ?>
+</div>
+
+<!-- Aylık trend -->
+<div data-dash-group="monthly" data-dash-empty="Seçilen filtrelerde aylık satın alma trendi yok.">
+    <?php if (!empty($payload['monthlyRows'])): ?>
+        <div>
+            <table class="table table-sm">
+                <thead>
+                <tr>
+                    <th>Dönem</th>
+                    <th>PB</th>
+                    <th class="text-end">>PO</th>
+                    <th class="text-end">>Aylık tutar</th>
+                </tr>
+                </thead>
+                <tbody>
+                <?php foreach (array_slice($payload['monthlyRows'], 0, 6) as $row): ?>
+                    <tr>
+                        <td><?= e(date('M Y', strtotime($row['purchase_year'].'-'.$row['purchase_month'].'-01'))) ?></td>
+                        <td><?= e($row['currency'] ?? '-') ?></td>
+                        <td class="text-end"><?= e($row['orders_count'] ?? 0) ?></td>
+                        <td class="text-end"><?= e(number_format($row['monthly_total'] ?? 0, 2, ',', '.')) ?></td>
+                    </tr>
+                <?php endforeach; ?>
+                </tbody>
+            </table>
+        </div>
+   <?php else: ?>
+        <div class="empty">Seçilen filtrelerde aylık satın alma trendi yok.</div>
+    <?php endif; ?>
+</div>
+
+<!-- Tedarikçi risk ve ödeme -->
+<div data-dash-group="riskpay" data-dash-empty="Seçilen filtrelerde risk ve ödeme kaydı yok.">
+    <?php if (!empty($payload['riskRows']) || !empty($payload['paymentRows'])): ?>
+        <!-- Risk tablosu -->
+        <?php if (!empty($payload['riskRows'])): ?>
+            <div>
+                <table class="table table-sm">
+                    <thead>
+                    <tr>
+                        <th>Tedarikçi</th>
+                        <th>Durum</th>
+                        <th>PB</th>
+                        <th>Açık PO</th>
+                        <th class="text-end">>Harcama</th>
+                        <th><span class="pill-ok">Risk</span></th>
+                    </tr>
+                    </thead>
+                    <tbody>
+                    <?php foreach (array_slice($payload['riskRows'], 0, 7) as $row): ?>
+                        <tr>
+                            <td><a href="<?= e($base) ?>modules/purchase/index.php?supplier=<?= urlencode($row['vendor_name'] ?? '') ?>" class="text-decoration-none"><?= e($row['vendor_name'] ?? '-') ?></a></td>
+                            <td><?= e($row['po_status'] ?? '-') ?></td>
+                            <td><?= e($row['currency'] ?? '-') ?></td>
+                            <td class="text-end"><?= e($row['open_po_count'] ?? 0) ?></td>
+                            <td class="text-end"><?= e(number_format($row['total_spent'] ?? 0, 2, ',', '.')) ?></td>
+                            <td>
+                                <span class="pill <?= $row['risk_score_10'] >= 7 ? 'pill-danger' : ($row['risk_score_10'] >= 3 ? 'pill-warn' : 'pill-ok') ?>">
+                                    <?= e(number_format($row['risk_score_10'] ?? 0, 1)) ?>
+                                </span>
+                            </td>
+                        </tr>
+                    <?php endforeach; ?>
+                    </tbody>
+                </table>
+            </div>
+        <?php else: ?>
+            <div class="empty">Seçilen filtrelerde risk ve ödeme kaydı yok.</div>
+        <?php endif; ?>
+
+        <!-- Ödeme durumu -->
+        <?php if (!empty($payload['paymentRows'])): ?>
+            <div>
+                <table class="table table-sm">
+                    <thead>
+                    <tr>
+                        <th>Durum</th>
+                        <th>PB</th>
+                        <th class="text-end">>Fatura</th>
+                        <th class="text-end">>Tutar</th>
+                    </tr>
+                    </thead>
+                    <tbody>
+                    <?php foreach ($payload['paymentRows'] as $row): ?>
+                        <tr>
+                            <td><?= e($row['payment_reminder_flag'] ?? '-') ?></td>
+                            <td><?= e($row['currency'] ?? '-') ?></td>
+                            <td class="text-end"><?= e($row['invoice_count'] ?? 0) ?></td>
+                            <td class="text-end"><?= e(number_format($row['total_amount'] ?? 0, 2, ',', '.')) ?></td>
+                        </tr>
+                    <?php endforeach; ?>
+                    </tbody>
+                </table>
+            </div>
+        <?php else: ?>
+            <div class="empty">Ödeme verisi yok.</div>
+        <?php endif; ?>
+    <?php else: ?>
+        <div class="empty">Seçilen filtrelerde risk ve ödeme kaydı yok.</div>
+    <?php endif; ?>
+</div>
+
+<!-- Açık PO'lar -->
+<div class="card">
+    <?php if (!empty($payload['openRows'])): ?>
+        <table class="table table-sm">
+                <thead>
+                <tr>
+                    <th>PO</th>
+                    <th>Tedarikçi</th>
+                    <th>Durum</th>
+                    <th class="hint">Sipariş</th>
+                    <th class="hint">Beklenen teslim</th>
+                    <th class="text-end">>Gün</th>
+                    <th class="text-end">>Tutar</th>
+                    <th>Öncelik</th>
+                </tr>
+                </thead>
+                <tbody>
+                <?php foreach ($payload['openRows'] as $row): ?>
+                    <tr>
+                        <td><a href="<?= e($base) ?>modules/purchase/index.php?q=<?= urlencode($row['po_number'] ?? '') ?>" class="text-decoration-none"><?= e($row['po_number'] ?? '-') ?></a></td>
+                        <td><a href="<?= e($base) ?>modules/purchase/index.php?supplier=<?= urlencode($row['vendor_name'] ?? '') ?>" class="text-decoration-none"><?= e($row['vendor_name'] ?? '-') ?></a></td>
+                        <td><?= e(statusLabel($row['po_status'] ?? '')) ?></td>
+                        <td class="hint"><?= e($row['po_date'] ?? '-') ?></td>
+                        <td class="hint"><?= e($row['expected_delivery_date'] ?? '-') ?></td>
+                        <td class="text-end"><?= e($row['days_since_order'] ?? 0) ?></td>
+                        <td class="text-end"><?= e(number_format($row['po_total'] ?? 0, 2, ',', '.')) ?></td>
+                        <td><?= e($row['priority_status'] ?? '-') ?></td>
+                    </tr>
+                <?php endforeach; ?>
+                </tbody>
+            </table>
+        </div>
+   <?php else: ?>
+        <div class="empty">Seçilen filtrelerde açık PO yok.</div>
+    <?php endif; ?>
+</div>
+
+<!-- Son hareket gören PO'lar -->
+<div data-dash-group="recent" data-dash-empty="Seçilen filtrelerde PO yok.">
+    <a href="<?= e($base) ?>modules/purchase/index.php" class="btn btn-sm btn-outline-secondary float-end">Tümünü Gör</a>
+    <?php if (!empty($payload['recentRows'])): ?>
+        <div>
+            <table class="table table-sm">
+                <thead>
+                <tr>
+                    <th>PO</th>
+                    <th>Tedarikçi</th>
+                    <th>Durum</th>
+                    <th class="hint">Tarih</th>
+                    <th class="hint">Teslim</th>
+                    <th class="text-end">>Tutar</th>
+                </tr>
+                </thead>
+                <tbody>
+                <?php foreach ($payload['recentRows'] as $row): ?>
+                    <tr>
+                        <td><a href="<?= e($base) ?>modules/purchase/index.php?q=<?= urlencode($row['po_no'] ?? '') ?>" class="text-decoration-none"><?= e($row['po_no'] ?? '-') ?></a></td>
+                        <td><a href="<?= e($base) ?>modules/purchase/index.php?supplier=<?= urlencode($row['vendor_name'] ?? '') ?>" class="text-decoration-none"><?= e($row['vendor_name'] ?? '-') ?></a></td>
+                        <td><?= e(statusLabel($row['status'] ?? '')) ?></td>
+                        <td class="hint"><?= e(date('d.m.Y', strtotime($row['order_date']))) ?></td>
+                        <td class="hint"><?= e($row['expected_delivery'] ?? '-') ?></td>
+                        <td class="text-end"><?= e(number_format($row['grand_total'] ?? 0, 2, ',', '.')) ?></td>
+                    </tr>
+                <?php endforeach; ?>
+                </tbody>
+            </table>
+        </div>
+   <?php else: ?>
+        <div class="empty">Seçilen filtrelerde PO yok.</div>
+    <?php endif; ?>
+</div>
+
+<p class="hint mt-3">
+    Kaynak tablolar: <code>purchase_orders</code> (özet, tedarikçi, aylık, açık ve son PO'lar), ürün
+    kartı için <code>purchase_order_items</code>, risk ve ödeme kartları için
+    <code>purchase_orders → purchase_order_items → invoice_items → invoices</code> zinciri.
+    Durum, para birimi ve tedarikçi filtreleri tek bir cümlede kurulur ve her kartın sorgusuna aynen
+    eklenir; bu yüzden üçü de bütün kartlarda aynı şekilde daraltır. Kartların tanımı gereince açık PO
+    kartı yalnızca <code>pending</code>/<code>confirmed</code> siparişleri listeler.
+</p>
+
+<?php require_once INCLUDES_PATH . 'footer.php'; ?>
+</body>
+</html>

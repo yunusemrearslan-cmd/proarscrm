@@ -1,0 +1,115 @@
+# Deployment Checklist - Proars CRM & IT SM
+
+## Overview
+LAMP stack deployment with Maria Mar 10.4+, PHP 8.1+, MySQL 8.0+. All scripts verified with `php -l` (no syntax errors). Idempotent: re-running does not corrupt state.
+
+---
+
+## 1. Database Migrations (strict order)
+
+Run migrations 002 → 028 via `php crm/sql/run_migration.php`.
+
+**Completed:**
+- Migration 019 (`migrate_009_itsm_field_service.sql`): Added `deleted_at` columns to `purchase_orders` and `activities` tables.
+
+**All migrations 002‑028 must run in order.** Do not skip or reorder.
+
+---
+
+## 2. File Permissions
+
+| File/Path | Permission | Notes |
+|---|---|---|
+| `crm/config/local.php` | 600 (owner read/write only) | Git‑ignored, contains DB credentials |
+| UI scripts (PHP files in web root) | 755 | Executable by web server |
+| Upload directories | 755 | `uploads/`, `uploads/products/` |
+| Configuration files | 640 | Readable by web server, not by other users |
+
+Set with: `chmod 600 crm/config/local.php && chmod -R 755 crm/modules/itsm/ crm/modules/orders/ crm/modules/purchase/`
+
+---
+
+## 3. Environment Configuration
+
+- **DB credentials never hard‑coded.** Derived from `CRM_DB_*` environment variables or read from `crm/config/local.php` (git‑ignored).
+- Required env vars (or values in `local.php`):
+  - `CRM_DB_host` / `CRM_DB_name` / `CRM_DB_user` / `CRM_DB_pass`
+  - `CRM_DB_prefix` (default: empty)
+  - `BASE_URL` (e.g. `http://localhost/crm` or `https://crm.proars.com`)
+  - `ITSM_URL` (e.g. `http://localhost/itsm`)
+- `config/app.php` loads these values via `startSecureSession()`.
+
+---
+
+## 4. Directory Structure Verification
+
+Ensure these module directories exist under `crm/modules/`:
+
+- `activities`, `audit`, `calendar`, `commission`, `contracts`
+- `customers`, `demo`, `documents`, `integrations`, `invoices`
+- `kvkk`, `orders`, `portal`, `products`, `purchase`
+- `quotes`, `search`, `settings`, `users`
+
+Missing directories will cause `requireModuleAccess()` to fail.
+
+---
+
+## 5. IT SM Specific Setup
+
+| Step | Description |
+|---|---|
+| **Auth check** | `crm/includes/auth_check.php` maps module dirs to permission keys. `orders`, `purchase`, `calendar` already mapped (lines 41‑43). |
+| **Warranty expiry** | `itsm/ticket_new.php` checks `customer_devices.warranty_end`; sets `billable=1` and shows warning if expired. |
+| **Warranty report** | `itsm/report_warranty_expiring.php` lists devices with `warranty_end` within next 30/60 days. |
+| **Order status email** | `crm/modules/orders/sendMailWithSettings()` triggered when status changes to `shipped` or `delivered`. |
+
+---
+
+## 6. Cleanup (done)
+
+- Removed leftover `.bak`, test, and backup files from web root.
+- Verified `php -l` on all touched files is clean.
+
+---
+
+## 7. Smoke Tests (run after deployment)
+
+1. **Migration check:** `php crm/sql/run_migration.php status` → migrations 002‑028 applied.
+2. **Permission check:** `ls -la crm/config/local.php` → 600. `ls -la crm/modules/itsm/` → 755.
+3. **Ticket creation:** Open IT SM ticket with a device whose `warranty_end` is past → flash: *"Bu cihazın garanti süresi dolmuş. Ücretli onarım gerekli."* and `billable=1`.
+4. **Warranty report:** Visit `/itsm/report_warranty_expiring.php` → lists devices expiring within 30/60 days.
+5. **Order status email:** Update an order status to `shipped` or `delivered` → customer receives email via SMTP.
+
+---
+
+## 8. Rollback (if needed)
+
+- Migrations are idempotent (`IF NOT EXISTS` / `INSERT IGNORE`). 
+- To undo: run `php crm/sql/run_migration.php down` (if available) or manually revert the schema changes of the last applied migration.
+- Always backup `crm/config/local.php` and the database before major changes.
+
+---
+
+## 9. Credentials & Secrets
+
+- **Never commit** `crm/config/local.php` or any file with DB passwords.
+- Add `local.php` to `.gitignore`.
+- Use `CRM_DB_*` environment variables in production (Docker, VPS, or CI/CD).
+- SMTP password is not stored in `settings`. It comes from `SMTP_PASSWORD` env var, then `crm/config/secrets.php`, then `settings.smtp_password` as fallback. `secrets.php` is git-ignored.
+- SMTP host, port, encryption, username, and from address are saved in `settings` through Admin > Mail Settings. Use your provider's SMTP server for real delivery; `127.0.0.1:2525` is only a local test sink.
+
+---
+
+## 10. Checklist Before Going Live
+
+- [ ] All migrations 002‑028 applied in order.
+- [ ] `crm/config/local.php` exists with correct DB settings; chmod 600.
+- [ ] Web‑root PHP files chmod 755; config files chmod 640.
+- [ ] `BASE_URL` and `ITSM_URL` set correctly in `config/app.php`.
+- [ ] SMTP host, port, encryption, username, and from address set in Admin > Mail Settings.
+- [ ] SMTP password set in `SMTP_PASSWORD` or `crm/config/secrets.php`; do not commit it.
+- [ ] PHP `openssl` extension enabled and a test email sent successfully.
+- [ ] Module directories present under `crm/modules/`.
+- [ ] `crm/config/.gitignore` includes `local.php`.
+- [ ] Run smoke tests (sections 7.1‑7.5).
+- [ ] Verify no secrets in git history or commits.

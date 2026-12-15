@@ -1,0 +1,6 @@
+Options -Indexes
+DirectoryIndex index.php
+
+RewriteEngine On
+RewriteCond %{REQUEST_FILENAME} !-d
+RewriteRule ^ics_generator\.php$ ics_generator.php [L,QSA]

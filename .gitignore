@@ -1,0 +1,43 @@
+# Proars CRM - Git ignore
+# -----------------------------------------
+
+# Dependency manager
+vendor/
+
+# Storage and runtime
+storage/
+logs/
+
+# Local configuration - contains database credentials
+config/local.php
+.env
+
+# Temporary test files
+tmp/
+
+# IDE and editor files
+.idea/
+.vscode/
+
+# Windows DLL files and PHP executables
+*.localphp/php82/*.dll
+*.localphp/php82/php.exe
+
+# Generated dashboards and outputs
+*.localphp/out/
+
+# Mail output files
+*.localphp/mail-out/
+
+# OS generated files
+.DS_Store
+Thumbs.dbbackup/
+
+# Uploads directory - 34 MB of product images, contracts, signatures
+uploads/
+
+# Explicit runtime and backup folders
+crm/tmp/
+crm/storage/backups/
+crm/uploads/
+crm/vendor/

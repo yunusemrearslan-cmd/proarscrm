@@ -1,0 +1,75 @@
+CREATE TABLE `invoices` (
+CREATE TABLE `invoices` (
+  `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
+  `invoice_no` varchar(20) NOT NULL,
+  `order_id` int(10) unsigned NOT NULL,
+  `po_id` int(10) unsigned DEFAULT NULL,
+  `customer_id` int(10) unsigned NOT NULL,
+  `status` enum('draft','sent','paid','partial','overdue','cancelled') DEFAULT 'draft',
+  `match_status` varchar(32) DEFAULT NULL,
+  `payment_status` varchar(16) NOT NULL DEFAULT 'pending',
+  `total_amount` decimal(14,2) NOT NULL DEFAULT 0.00,
+  `total_vat` decimal(14,2) NOT NULL DEFAULT 0.00,
+  `total_amount_second` decimal(14,2) NOT NULL DEFAULT 0.00,
+  `grand_total` decimal(14,2) NOT NULL DEFAULT 0.00,
+  `total_currency` varchar(5) NOT NULL DEFAULT 'TRY',
+  `second_currency` varchar(5) DEFAULT NULL,
+  `currency_doc` varchar(5) NOT NULL DEFAULT 'TRY',
+  `second_currency_doc` varchar(5) DEFAULT NULL,
+  `exchange_rate_doc` decimal(18,6) NOT NULL DEFAULT 1.000000,
+  `exchange_rate` decimal(18,6) NOT NULL DEFAULT 1.000000,
+  `issue_date` date NOT NULL,
+  `invoice_date` date NOT NULL,
+  `due_date` date DEFAULT NULL,
+  `paid_at` date DEFAULT NULL,
+  `notes` text DEFAULT NULL,
+  `pdf_path` varchar(255) DEFAULT NULL,
+  `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
+  `updated_at` timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `invoice_no` (`invoice_no`),
+  KEY `customer_id` (`customer_id`),
+  KEY `idx_payment_history` (`order_id`,`status`,`issue_date`),
+  KEY `idx_po_id` (`po_id`),
+  KEY `idx_invoice_date` (`invoice_date`),
+  KEY `idx_grand_total` (`grand_total`),
+  CONSTRAINT `invoices_ibfk_1` FOREIGN KEY (`order_id`) REFERENCES `orders` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `invoices_ibfk_2` FOREIGN KEY (`customer_id`) REFERENCES `customers` (`id`)
+) ENGINE=InnoDB AUTO_INCREMENT=9207 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_turkish_ci
+
+=== invoices columns (information_schema) ===
+Column                      Type         Nullable   Default
+---------------------------------------------------------------------------
+id                            int           NOT NULL  NULL
+invoice_no                    varchar       NOT NULL  NULL
+order_id                      int           NOT NULL  NULL
+po_id                         int           NULL  NULL
+customer_id                   int           NOT NULL  NULL
+status                        enum          NULL  'draft'
+match_status                  varchar       NULL  NULL
+payment_status                varchar       NOT NULL  'pending'
+total_amount                  decimal       NOT NULL  0.00
+total_vat                     decimal       NOT NULL  0.00
+total_amount_second           decimal       NOT NULL  0.00
+grand_total                   decimal       NOT NULL  0.00
+total_currency                varchar       NOT NULL  'TRY'
+second_currency               varchar       NULL  NULL
+currency_doc                  varchar       NOT NULL  'TRY'
+second_currency_doc           varchar       NULL  NULL
+exchange_rate_doc             decimal       NOT NULL  1.000000
+exchange_rate                 decimal       NOT NULL  1.000000
+issue_date                    date          NOT NULL  NULL
+invoice_date                  date          NOT NULL  NULL
+due_date                      date          NULL  NULL
+paid_at                       date          NULL  NULL
+notes                         text          NULL  NULL
+pdf_path                      varchar       NULL  NULL
+created_at                    timestamp     NOT NULL  current_timestamp()
+updated_at                    timestamp     NOT NULL  current_timestamp()
+
+=== Required columns check ===
+Missing: none
+Extra:   id, invoice_no, order_id, customer_id, status, total_amount, total_vat, total_amount_second, total_currency, second_currency, exchange_rate, issue_date, due_date, paid_at, notes, pdf_path, created_at, updated_at
+
+=== Live test (LIMIT 1) ===
+invoices table is empty (new columns populated with defaults, LIMIT 1 returned no rows).

@@ -1,0 +1,243 @@
+<?php
+/** -----------------------------------------------------------
+ * Proars CRM - Teklif formu (çok para birimi UI)
+ * ----------------------------------------------------------- */
+require_once __DIR__ . '/../../config/app.php';
+startSecureSession();
+require_once INCLUDES_PATH . 'auth_check.php';
+?>
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<title>Yeni Teklif</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/cssbootstrap.min.css">
+</head>
+<body>
+<?php include INCLUDES_PATH . 'header.php'; ?>
+
+<div class="page-header">
+    <div>
+        <h1><i class="bi bi-file-text me-2"></i>Yeni Teklif</h1>
+        <div class="page-subtitle">Yeni teklif oluştur (çok para birimi)</div>
+    </div>
+</div>
+
+<form method="POST" action="<?= BASE_URL ?>modules/quotes/save.php" class="card shadow-sm">
+    <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($_SESSION['csrf_token']) ?>">
+
+    <div class="card-body">
+        <div class="row g-3">
+
+            <!-- ------------------- Quote no ------------------- -->
+            <div class="col-md-4">
+                <label class="form-label">Teklif No</label>
+                <input type="text" name="quote_no" class="form-control" required>
+            </div>
+
+            <!-- ------------------- Customer ------------------- -->
+            <div class="col-md-4">
+                <label class="form-label">Müşteri</label>
+                <select name="customer_id" class="form-select" required>
+                    <option value="">Müşteri seçin...</option>
+                    <?php
+                    $custs = $pdo->query("SELECT id, company_name, first_name, last_name FROM customers ORDER BY company_name, first_name")->fetchAll();
+                    foreach ($custs as $c) {
+                        $n = $c['company_name'] ?? ($c['first_name'].' '.$c['last_name'] ?? '');
+                        echo '<option value="'.$c['id'].'">'.e($n).'</option>';
+                    }
+                    ?>
+                </select>
+            </div>
+
+            <!-- ------------------- Dates ------------------- -->
+            <div class="col-md-4">
+                <label class="form-label">Tarih</label>
+                <input type="date" name="quote_date" class="form-control" required>
+            </div>
+            <div class="col-md-4">
+                <label class="form-label">Geçerlilik Tarihi</label>
+                <input type="date" name="validity_date" class="form-control">
+            </div>
+
+            <!-- ------------------- Status ------------------- ?>
+            <div class="col-md-4">
+                <label class="form-label">Durum</label>
+                <select name="status" class="form-select">
+                    <option value="draft">Taslak</option>
+                    <option value="pending">Bekliyor</option>
+                    <option value="approved">Onaylandı</option>
+                    <option value="rejected">Reddedildi</option>
+                </select>
+            </div>
+
+            <!-- ------------------- Base currency ------------------- ?>
+            <div class="col-md-4">
+                <label class="form-label">Ana Para Birimi</label>
+                <select name="currency" class="form-select" id="currencySelect" onchange="syncRateUi(); onRateChangeOrFocus()">
+                    <option value="TRY">TRY</option>
+                    <option value="USD">USD</option>
+                    <option value="EUR">EUR</option>
+                </select>
+            </div>
+
+            <!-- ------------------- Second currency ------------------- ?>
+            <div class="col-md-4">
+                <label class="form-label">İkinci Para Birimi</label>
+                <select name="second_currency" class="form-select" id="secondCurrencySelect" onchange="onRateChangeOrFocus()">
+                    <option value="">Seçiniz</option>
+                    <option value="USD">USD</option>
+                    <option value="EUR">EUR</option>
+                </select>
+            </div>
+
+            <!-- ------------------- Exchange rate (filled by JS) ------------------- ?>
+            <div class="col-md-4">
+                <label class="form-label">Dönüş Kuru</label>
+                <input type="number" name="exchange_rate" class="form-control" step="any" readonly id="exchangeRateInput" value="1" onfocus="onRateChangeOrFocus()">
+            </div>
+
+            <!-- ------------------- Rate source / date ------------------- ?>
+            <div class="col-md-6">
+                <label class="form-label">Kur Kaynağı</label>
+                <input type="text" name="rate_source" class="form-control" id="rateSourceInput" placeholder="TCMB" onfocus="onRateChangeOrFocus()">
+            </div>
+            <div class="col-md-6">
+                <label class="form-label">Kur Tarihi</label>
+                <input type="date" name="rate_date" class="form-control" id="rateDateInput" onfocus="onRateChangeOrFocus()">
+            </div>
+
+            <!-- ------------------- show_dual toggle ------------------- ?>
+            <div class="col-md-6">
+                <label class="form-check">
+                    <input type="checkbox" name="show_dual" class="form-check-input" id="showDualCheckbox" onchange="syncRateUi(); onRateChangeOrFocus()">
+                    <span class="form-check-label">Çift para birimi göster</span>
+                </label>
+            </div>
+
+            <!-- ------------------- Notes ------------------- ?>
+            <div class="col-12">
+                <label class="form-label">Notlar</label>
+                <textarea name="notes" class="form-control" rows="3"></textarea>
+            </div>
+
+            <!-- ------------------- Submit ------------------- ?>
+            <div class="col-12">
+                <button type="submit" class="btn btn-app w-100"><i class="bi bi-check-lg me-1"></i> Kaydet</button>
+            </div>
+        </div>
+    </div>
+</form>
+
+<script>
+/**
+ * Global tracking: has user interacted with rate/currency fields?
+ */
+var rateTouched = false;
+
+/**
+ * onRateChangeOrFocus() – called when currency, second‑currency, or rate fields change/receive focus.
+ * Marks that the user has touched the rate configuration.
+ */
+function onRateChangeOrFocus() {
+    rateTouched = true;
+}
+
+/**
+ * syncRateUi() – called whenever the rate or the "show_dual" checkbox changes.
+ * Enables/disables the second‑currency UI fields and shows the rate source/date.
+ * Also clears stale rate status and rate date when second currency is same-as-base or cleared.
+ * This function is the single source of truth for the dual-currency UI state.
+ */
+function syncRateUi() {
+    var show = document.getElementById('showDualCheckbox').checked;
+    var secondCurrency = document.getElementById('secondCurrencySelect').value;
+    var baseCurrency = document.getElementById('currencySelect').value;
+    var rateInput = document.getElementById('exchangeRateInput');
+    var rateSourceInput = document.getElementById('rateSourceInput');
+    var rateDateInput = document.getElementById('rateDateInput');
+    var rateStatus = document.getElementById('rateStatus');
+
+    // Determine if the current currency pair is invalid (same-as-base or second cleared while dual shown)
+    var isInvalidPair = (secondCurrency && secondCurrency === baseCurrency) || (!secondCurrency && show);
+
+    // Clear stale rate status and rate date when pair is invalid
+    if (isInvalidPair) {
+        // Clear the rate field
+        rateInput.value = '1';
+
+        // Clear stale status message text and reset classes
+        if (rateStatus) {
+            rateStatus.textContent = '';
+            rateStatus.className = '';
+        }
+
+        // Clear rate source and date fields when pair is invalid
+        rateSourceInput.value = '';
+        rateDateInput.value = '';
+
+        // Disable rate source/date when pair is invalid
+        rateSourceInput.disabled = true;
+        rateDateInput.disabled = true;
+    } else {
+        // Enable rate source/date when pair is valid (user can still edit if needed)
+        rateSourceInput.disabled = false;
+        rateDateInput.disabled = false;
+    }
+
+    // UI controls
+    document.getElementById('secondCurrencySelect').disabled = !show;
+    document.getElementById('exchangeRateInput').disabled = !show;
+    document.getElementById('secondCurrencySelect').parentElement.style.display = show ? 'block' : 'none';
+}
+</script>
+// ----------initialise on page load ----------
+window.onload = function() {
+    syncRateUi();
+}
+
+/* ── Warning: "Geçerli bir kur girin" ──────────────────────────────────────
+ * Show only after the user has touched a rate/currency field.
+ * The server‑side save.php still validates; this just delays the UI notice.
+ * --------------------------------------------------------------------------- */
+document.addEventListener('DOMContentLoaded', function() {
+    var rateInput   = document.getElementById('exchangeRateInput');
+    var currencySel = document.getElementById('currencySelect');
+    var secondSel   = document.getElementById('secondCurrencySelect');
+
+    function updateRateNotice() {
+        // Only show warning if user has interacted
+        if (!rateTouched) return;
+
+        // Check: second currency selected but rate is 0 or empty
+        var secondSelVal = secondSel.value;
+        var rateVal = parseFloat(rateInput.value) || 0;
+        var hasSecond   = secondSelVal && secondSelVal !== '';
+
+        if (hasSecond && rateVal <= 0) {
+            // Insert notice below the rate input (existing UI pattern)
+            if (!document.getElementById('rateNotice')) {
+                var notice = document.createElement('div');
+                notice.id = 'rateNotice';
+                notice.className = 'text-muted small';
+                notice.innerHTML = 'Lütfen geçerli bir kur girin';
+                rateInput.parentElement.insertBefore(notice, rateInput.nextSibling);
+            }
+        } else if (document.getElementById('rateNotice')) {
+            // Clear notice if conditions no longer apply
+            document.getElementById('rateNotice').remove();
+        }
+    }
+
+    // Run on initial load (but suppressed because rateTouched === false)
+    updateRateNotice();
+
+    // Re‑run whenever the user interacts
+    rateInput.addEventListener('change', updateRateNotice);
+    rateInput.addEventListener('keyup', updateRateNotice);
+    currencySel.addEventListener('change', updateRateNotice);
+    secondSel.addEventListener('change', updateRateNotice);
+});
+</script>
+
+<?php include INCLUDES_PATH . 'footer.php'; ?></body></html>

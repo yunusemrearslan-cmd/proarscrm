@@ -1,0 +1,33 @@
+<?php
+/**
+ * Proars CRM - Müşteri Silme
+ */
+require_once __DIR__ . '/../../config/app.php';
+startSecureSession();
+require_once INCLUDES_PATH . 'auth_check.php';
+
+if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+    redirect(BASE_URL . 'modules/customers/index.php');
+}
+
+if (!validateCSRFToken()) {
+    setFlashMessage('Güvenlik doğrulaması başarısız.', 'danger');
+    redirect(BASE_URL . 'modules/customers/index.php');
+}
+
+$id = intval($_POST['id'] ?? 0);
+if ($id <= 0) redirect(BASE_URL . 'modules/customers/index.php');
+
+$pdo = getDBConnection();
+
+$stmt = $pdo->prepare("SELECT COUNT(*) as cnt FROM quotes WHERE customer_id = ?");
+$stmt->execute([$id]);
+if ($stmt->fetch()['cnt'] > 0) {
+    setFlashMessage('Bu müşterinin teklifleri var, silinemez.', 'danger');
+} else {
+    $stmt = $pdo->prepare("DELETE FROM customers WHERE id = ?");
+    $stmt->execute([$id]);
+    setFlashMessage('Müşteri silindi.', 'success');
+}
+
+redirect(BASE_URL . 'modules/customers/index.php');

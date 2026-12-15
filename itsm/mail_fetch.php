@@ -1,0 +1,144 @@
+<?php
+/** -----------------------------------------------------------
+ * Proars IT SM - E-posta çekimi
+ *
+ * CLI (cron): php mail_fetch.php [--limit=25] [--account=ID]
+ * HTTP: yalnızca POST + CSRF ve itsm.tickets/manage yetkisi ile.
+ *
+ * Güncellemeler:
+ * - Her account için last_status ve last_checked_at kaydedilir (mailFetchAccount tarafından).
+ * - Başarısız account'lar için uyarı gösterilir; admin e-postası gönderilir.
+ * - 'mail_fetch_failure_threshold' ayarı ile 'kaç gün içinde başarısız olursa uyarı' belirlenir.
+ * ----------------------------------------------------------- */
+if (PHP_SAPI === 'cli') {
+    require_once __DIR__ . '/config/bootstrap.php';
+} else {
+    require_once __DIR__ . '/includes/auth.php';
+    requireModuleAccess('itsm.tickets', 'manage');
+
+    if ($_SERVER['REQUEST_METHOD'] !== 'POST' || !validateCSRFToken()) {
+        http_response_code(405);
+        header('Content-Type: text/plain; charset=utf-8');
+        echo 'Yalnızca POST istekleri kabul edilir.';
+        exit;
+    }
+}
+
+require_once __DIR__ . '/includes/mail_to_ticket.php';
+
+$pdo = getDBConnection();
+$isCli = PHP_SAPI === 'cli';
+
+$options = [];
+if ($isCli) {
+    $options = getopt('', ['limit::', 'account::']);
+} else {
+    $options = ['limit' => $_POST['limit'] ?? 25, 'account' => $_POST['account_id'] ?? 0];
+}
+
+$limit = max(1, min(200, (int)($options['limit'] ?? 25)));
+$accountId = (int)($options['account'] ?? 0);
+
+$sql = 'SELECT * FROM mail_accounts WHERE is_active = 1';
+$params = [];
+if ($accountId > 0) {
+    $sql .= ' AND id = ?';
+    $params[] = $accountId;
+}
+$sql .= ' ORDER BY id';
+
+$stmt = $pdo->prepare($sql);
+$stmt->execute($params);
+$accounts = $stmt->fetchAll(PDO::FETCH_ASSOC);
+
+if (!$accounts) {
+    $message = 'Aktif e-posta hesabı yok.';
+    if ($isCli) {
+        echo $message . "\n";
+        exit(0);
+    }
+    setFlashMessage($message, 'warning');
+    redirect(ITSM_URL . 'mail_accounts.php');
+}
+
+$total = ['created' => 0, 'replied' => 0, 'duplicate' => 0, 'skipped' => 0, 'errors' => []];
+$failures = 0;
+$warnedAccounts = [];
+
+foreach ($accounts as $account) {
+    try {
+        $stats = mailFetchAccount($pdo, $account, $limit);
+        foreach (['created', 'replied', 'duplicate', 'skipped'] as $key) {
+            $total[$key] += $stats[$key];
+        }
+        $total['errors'] = array_merge($total['errors'], $stats['errors']);
+        $line = sprintf('[%s] %s — %s', $account['name'], $account['username'], mailStatsText($stats));
+    } catch (Throwable $e) {
+        $failures++;
+        $total['errors'][] = $account['name'] . ': ' . $e->getMessage();
+        $line = sprintf('[%s] HATA: %s', $account['name'], $e->getMessage());
+    }
+
+    if ($isCli) {
+        echo $line . "\n";
+    }
+
+    // Uyarı: account son başarısız fetch'ten bu kadar gün olduysa
+    $daysSince = 0;
+    if (isset($account['last_checked_at']) && $account['last_checked_at'] !== null) {
+        $checked = strtotime($account['last_checked_at']);
+        $now = time();
+        $daysSince = (int)round(($now - $checked) / 86400);
+    }
+    // E-posta fetch uyarı eşik değeri (gün); ayarlar tablosundan veya varsayılan 7 gün)
+    $failureThreshold = '7';
+    try {
+        $stmt = $pdo->prepare('SELECT setting_value FROM settings WHERE setting_key = ? LIMIT 1');
+        $stmt->execute(['mail_fetch_failure_threshold']);
+        $row = $stmt->fetch();
+        if ($row !== false && $row['setting_value'] !== '') {
+            $failureThreshold = (int)$row['setting_value'];
+        }
+    } catch (Throwable $e) {
+        error_log('[mail_fetch] failure threshold okunamadı: ' . $e->getMessage());
+    }
+    $isCritical = ($account['last_status'] !== '' && str_contains($account['last_status'], 'Hata'))
+        && $daysSince >= $failureThreshold;
+    if ($isCritical && !in_array($account['id'], $warnedAccounts)) {
+        $warnedAccounts[] = $account['id'];
+        // Admin e-postası gönder - settings table'ından mail_admin_email oku
+        $adminEmail = '';
+        try {
+            $stmt = $pdo->prepare('SELECT setting_value FROM settings WHERE setting_key = ? LIMIT 1');
+            $stmt->execute(['mail_admin_email']);
+            $row = $stmt->fetch();
+            $adminEmail = $row !== false ? ($row['setting_value'] ?? '') : '';
+        } catch (Throwable $e) {
+            error_log('[mail_fetch] admin email okunamadı: ' . $e->getMessage());
+        }
+        if ($adminEmail !== '') {
+            $subject = 'IT SM: E-posta fetch uyarı - ' . $account['name'];
+            $message = '<p>E-posta hesabı <strong>' . $account['name'] . '</strong> (' . $account['username'] . ')</p>'
+                . '<p>Son fetch başarısız: <strong>' . $account['last_status'] . '</strong></p>'
+                . '<p>Başarısız olma süresi: <strong>' . $daysSince . ' gün</strong> (threshold: ' . $failureThreshold . ' gün)</p>'
+                . '<p>Lütfen account ayarlarını kontrol edin veya hatayı düzeltin.</p>';
+            // Basit mail gönderimi (mailer.php'den)
+            if (is_file(__DIR__ . '/../includes/mailer.php')) {
+                require_once __DIR__ . '/../includes/mailer.php';
+                sendMail($adminEmail, $adminEmail, $subject, $message);
+            }
+        }
+    }
+}
+
+if ($isCli) {
+    echo mailStatsText($total) . "\n";
+    exit($failures > 0 ? 1 : 0);
+}
+
+setFlashMessage(
+    'E-postalar işlendi — ' . mailStatsText($total)
+    . ($total['errors'] ? ' (' . implode('; ', array_slice($total['errors'], 0, 3)) . ')' : ''),
+    ($failures > 0 || $total['errors']) ? 'warning' : 'success'
+);
+redirect(ITSM_URL . 'mail_accounts.php');
