@@ -8,9 +8,9 @@
  *   php crm/modules/purchase/workflow/three_way_match.php --invoice=123 --dry-run
  */
 
-// CLI-only guard: prevent HTTP access with 403 instead of stack trace.
+// CLI-only guard: prevent HTTP access with 404 instead of stack trace.
 if (PHP_SAPI !== 'cli') {
-    http_response_code(403);
+    http_response_code(404);
     exit;
 }
 
@@ -81,10 +81,34 @@ function invoiceStatus(array $counts, float $invoiceTotal, float $poTotal): stri
         return 'unmatched';
     }
 
-    $poTotalVatInclusive = $poTotal > 0 ? $poTotal * (1 + VAT_STANDARD_PCT / 100) : 0;
-    if ($counts['overpayment'] > 0
-        || ($poTotal > 0 && abs($invoiceTotal - $poTotalVatInclusive) / $poTotalVatInclusive * 100 >= OVERPAYMENT_PCT)) {
+    // Extract actual VAT rate from PO items
+    $poVatRate = null;
+    if (isset($poItemIds)) {
+        $vstmt = $pdo->prepare('SELECT vat_rate FROM purchase_order_items WHERE id IN (' . implode(',', array_fill(0, count($poItemIds), '?')) . ')');
+        $vstmt->execute($poItemIds);
+        foreach ($vstmt->fetchAll(PDO::FETCH_ASSOC) as $vitem) {
+            if ($poVatRate === null) {
+                $poVatRate = (float)$vitem['vat_rate'];
+            }
+        }
+    }
+    if ($poVatRate === null) {
+        $poVatRate = 18.0; // fallback
+    }
+
+    // Compare net with net: convert PO gross total to net using actual VAT rate
+    // invoiceTotal is net (excludes VAT); poTotal is gross (includes VAT)
+    $poNet = $poTotal > 0 ? $poTotal / (1 + $poVatRate / 100) : 0;
+    // Only flag overpayment when invoice total is ABOVE the PO net total
+    // Under-invoicing (invoiceTotal < poNet) should not be overpayment
+    if ($counts['overpayment'] > 0) {
         return 'overpayment';
+    }
+    if ($poTotal > 0 && $invoiceTotal > $poNet) {
+        $diffPct = ($invoiceTotal - $poNet) / $poNet * 100;
+        if ($diffPct >= OVERPAYMENT_PCT) {
+            return 'overpayment';
+        }
     }
     if ($poTotal == 0) {
         return $invoiceTotal == 0 ? 'matched' : 'unmatched';
@@ -141,6 +165,22 @@ if (!$invoice) {
     exit(0);
 }
 
+// Draft ve cancelled fatura ödeme serbest bırakılamaz
+$invoiceStatus = strtolower(trim((string)($invoice['status'] ?? '')));
+if ($invoiceStatus === 'draft' || $invoiceStatus === 'cancelled') {
+    echo "  #{$singleInvoiceId}: UYARI - {$invoiceStatus} fatura, mutabakat yapılamaz ve ödeme serbest bırakılamaz.\n";
+    exit(1);
+}
+
+// Draft fatura pending kalır - mutabakat yapılamaz
+if ($invoiceStatus === 'draft') {
+    // Faturayı pending olarak tut, ödeme serbest bırakılmaz
+    $storedStatus = 'pending';
+    $updateHeader->execute([$storedStatus, $singleInvoiceId]);
+    echo "  #{$singleInvoiceId}: Draft fatura pending tutuluyor, ödeme serbest bırakılmadı.\n";
+    exit(0);
+}
+
 $loadItems->execute([$singleInvoiceId]);
 $items = $loadItems->fetchAll(PDO::FETCH_ASSOC);
 if (count($items) === 0) {
@@ -189,7 +229,7 @@ foreach ($items as $item) {
 
     $counts[$status]++;
 
-    if ($poItem !== null && !isset($countedPoLines[(int)$poItem['id']])) {
+    if ($poItem !== null && !isset($countedPoLines[(int)$poItem['id']]) && ($item['invoiced_currency'] ?? 'TRY') == ($poItem['currency'] ?? 'TRY')) {
         $poTotal += (float)$poItem['line_total'];
         $countedPoLines[(int)$poItem['id']] = true;
     }
@@ -208,6 +248,8 @@ $finalStatus = invoiceStatus(
     $poTotal
 );
 $storedStatus = INVOICE_STATUS[$finalStatus] ?? 'unmatched';
+// Audit log for match status change
+error_log('three_way_match: match_status_changed invoice=' . $singleInvoiceId . ' status=' . $finalStatus);
 $paymentReleased = false;
 
 if ($dryRun) {
@@ -243,6 +285,9 @@ if ($dryRun) {
             }
 
             $pdo->commit();
+
+// Audit log for payment release
+@error_log('three_way_match: payment_released');
 
             // Per-invoice header line, matching the --dry-run detail.
             echo "  #{$singleInvoiceId}: {$finalStatus} ({$storedStatus})\n";

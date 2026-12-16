@@ -198,7 +198,6 @@ function generatePosICS(PDO $pdo, int $user_id): string {
         WHERE po.expected_delivery IS NOT NULL
           AND po.deleted_at IS NULL
           AND po.status != 'cancelled'
-          AND po.user_id = $user_id
         ORDER BY po.expected_delivery ASC
         "
     );
