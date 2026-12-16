@@ -74,7 +74,7 @@ if ($dateTo) {
 }
 $whereClause = $where ? ' WHERE ' . implode(' AND ', $where) : '';
 
-$stmt = $pdo->prepare("SELECT id, created_at, status, to_emails, subject, error_message, context FROM mail_outbox $whereClause ORDER BY created_at DESC");
+$stmt = $pdo->prepare("SELECT id, created_at, status, to_emails, subject, error_message, context, resent_at FROM mail_outbox $whereClause ORDER BY created_at DESC");
 $stmt->execute($params);
 $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
@@ -93,6 +93,8 @@ require_once INCLUDES_PATH . 'header.php';
         <h1><i class="bi bi-envelope-paper me-2"></i>Mail Log</h1>
         <div class="page-subtitle">Gönderim denemeleri ve yeniden gönderme</div>
     </div>
+    <div class="d-flex gap-2 flex-wrap align-items-center">
+        <a href="<?= BASE_URL ?>modules/settings/mail_health.php" class="btn btn-outline-secondary">Mail Sağlığı</a>
     <?php if ($pendingCount > 0): ?>
     <form method="POST" onsubmit="return confirm('Başarısız ve atlanmış tüm e-postalar yeniden gönderilsin mi?');">
         <?= csrfField() ?>
@@ -102,6 +104,7 @@ require_once INCLUDES_PATH . 'header.php';
         </button>
     </form>
     <?php endif; ?>
+    </div>
 </div>
 
 <form method="GET" class="mb-3">
@@ -131,6 +134,7 @@ require_once INCLUDES_PATH . 'header.php';
         <tr>
             <th>#</th>
             <th>Tarih</th>
+            <th>Yeniden Gönderildi</th>
             <th>Status</th>
             <th>Alıcı</th>
             <th>Konu</th>
@@ -144,6 +148,7 @@ require_once INCLUDES_PATH . 'header.php';
         <tr>
             <td><?= $i + 1 ?></td>
             <td><?= e($r['created_at'] ?? '') ?></td>
+            <td><?= e($r['resent_at'] ?? '—') ?></td>
             <td><span class="badge bg-<?= $r['status'] === 'sent' ? 'success' : ($r['status'] === 'failed' ? 'danger' : 'warning') ?>"><?= e($r['status'] ?? '') ?></span></td>
             <td><?= e($r['to_emails'] ?? '-') ?></td>
             <td title="<?= e($r['subject'] ?? '') ?>"><?= e(mb_substr((string)($r['subject'] ?? ''), 0, 40)) ?></td>

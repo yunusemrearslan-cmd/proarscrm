@@ -73,9 +73,16 @@ function mailOutboxLog(PDO $db, array $record): void
     )));
 
     $toList = $addressList($record['to'] ?? []);
-    $status = in_array($record['status'] ?? '', ['sent', 'failed', 'skipped'], true)
-        ? $record['status']
-        : 'failed';
+    // Şema yalnızca sent/failed/skipped kabul eder; bilinmeyen değer failed olur.
+    $rawStatus = (string)($record['status'] ?? '');
+    $status = in_array($rawStatus, ['sent', 'failed', 'skipped'], true) ? $rawStatus : 'failed';
+
+    // Parola sıfırlama e-postalarının gövdesi (token içerir) veritabanına
+    // yazılmaz; audit alanları (alıcı, konu, durum, zaman) korunur.
+    $bodyToLog = isset($record['body']) ? (string)$record['body'] : null;
+    if (($record['context'] ?? '') === 'password_reset') {
+        $bodyToLog = '[REDACTED - password reset token]';
+    }
 
     try {
         $stmt = $db->prepare("INSERT INTO mail_outbox
@@ -87,7 +94,7 @@ function mailOutboxLog(PDO $db, array $record): void
             mb_substr($toList, 0, 1000),
             mb_substr($addressList($record['cc'] ?? []), 0, 1000) ?: null,
             mb_substr((string)($record['subject'] ?? ''), 0, 255),
-            isset($record['body']) ? (string)$record['body'] : null,
+            $bodyToLog,
             $status,
             ($record['error'] ?? '') !== '' ? (string)$record['error'] : null,
             ($record['context'] ?? '') !== '' ? mb_substr((string)$record['context'], 0, 50) : null,
@@ -98,6 +105,7 @@ function mailOutboxLog(PDO $db, array $record): void
     } catch (Throwable $e) {
         error_log('[mailer] mail_outbox kaydi yazilamadi: ' . $e->getMessage());
     }
+
 }
 
 /**
@@ -111,7 +119,7 @@ function mailOutboxUpdateResult(PDO $db, int $outboxId, array $record): void
         : 'failed';
 
     try {
-        $stmt = $db->prepare('UPDATE mail_outbox SET status = ?, error_message = ? WHERE id = ?');
+        $stmt = $db->prepare('UPDATE mail_outbox SET status = ?, error_message = ?, resent_at = NOW() WHERE id = ?');
         $stmt->execute([
             $status,
             ($record['error'] ?? '') !== '' ? (string)$record['error'] : null,
@@ -152,35 +160,24 @@ function mailSkip(PDO $db, array $logBase, string $message, int $resendOutboxId 
  */
 function mailSmtpPassword(string $dbValue = ''): string
 {
-    $value = '';
-    if (function_exists('appSecret')) {
-        $value = (string)appSecret('smtp_password');
-    }
+    $source = function_exists('appSecretSource') ? appSecretSource('smtp_password') : 'settings';
 
-    if ($value === '') {
+    if ($source === 'environment') {
         $env = getenv('SMTP_PASSWORD');
-        if (is_string($env)) {
-            $value = trim($env);
-        }
+        return is_string($env) ? trim($env) : '';
     }
 
-    if ($value === '') {
-        $secretsPath = (defined('CONFIG_PATH') ? CONFIG_PATH : dirname(__DIR__) . DIRECTORY_SEPARATOR . 'config' . DIRECTORY_SEPARATOR) . 'secrets.php';
-        if (is_file($secretsPath)) {
-            $secrets = require $secretsPath;
-            if (is_array($secrets) && !empty($secrets['smtp_password'])) {
-                $value = (string)$secrets['smtp_password'];
-            }
-        }
+    if ($source === 'secrets' && function_exists('appSecret')) {
+        return trim((string)appSecret('smtp_password'));
     }
 
-    if ($value === '' && $dbValue !== '') {
-        $value = function_exists('secretDecrypt')
+    if ($dbValue !== '') {
+        return function_exists('secretDecrypt')
             ? (string)secretDecrypt($dbValue)
             : $dbValue;
     }
 
-    return $value;
+    return '';
 }
 
 /**
@@ -202,15 +199,6 @@ function mailSmtpEncryption(string $raw, int $port): string
     return '';
 }
 
-if (!function_exists('appSecretSource')) {
-    function appSecretSource(string $key): string
-    {
-        if ($key === 'smtp_password' && mailSmtpPassword() !== '') {
-            return 'external';
-        }
-        return 'settings';
-    }
-}
 
 function getSmtpSettings(PDO $db): array
 {
@@ -385,6 +373,57 @@ function sendMailWithSettings(PDO $db, array $opts): bool
         }
 
         return false;
+    }
+}
+
+/**
+ * Eski sendMail() çağrıları için uyumluluk sarmalayıcısı.
+ * Eski imza: sendMail($to, $from, $subject, $body, $attachments = [])
+ * Gönderim yine sendMailWithSettings() üzerinden yapılır.
+ */
+if (!function_exists('sendMail')) {
+    function sendMail($to, $from, $subject, $body, $attachments = [], $cc = [], $bcc = []): bool
+    {
+        if (!function_exists('getDBConnection')) {
+            error_log('[mailer] sendMail: getDBConnection bulunamadi.');
+            return false;
+        }
+
+        $options = [
+            'to'       => $to,
+            'subject'  => (string)$subject,
+            'body'     => (string)$body,
+            'alt_body' => trim(strip_tags((string)$body)),
+            'context'  => 'legacy',
+        ];
+
+        if (is_array($from) && !empty($from['name'])) {
+            $options['from_name'] = (string)$from['name'];
+        }
+        if ($cc) {
+            $options['cc'] = $cc;
+        }
+        if ($bcc) {
+            $options['bcc'] = $bcc;
+        }
+
+        if (is_array($attachments) && (isset($attachments['data']) || isset($attachments['path']))) {
+            $attachments = [$attachments];
+        }
+        foreach ((array)$attachments as $attachment) {
+            if (is_string($attachment) && $attachment !== '') {
+                $options['attachments'][] = ['path' => $attachment, 'name' => basename($attachment)];
+            } elseif (is_array($attachment)) {
+                $options['attachments'][] = $attachment;
+            }
+        }
+
+        try {
+            return sendMailWithSettings(getDBConnection(), $options);
+        } catch (Throwable $e) {
+            error_log('[mailer] sendMail hatasi: ' . $e->getMessage());
+            return false;
+        }
     }
 }
 
@@ -608,12 +647,33 @@ function mailOutboxAttachments(PDO $db, array $row): array
     $relatedType = (string)($row['related_type'] ?? '');
     $relatedId = (int)($row['related_id'] ?? 0);
 
-    if ($relatedId <= 0 || ($relatedType !== 'quote' && !in_array($context, ['quote', 'quote_reminder'], true))) {
+    $isInvoiceMail = ($relatedType === 'invoice' || $context === 'invoice');
+    if ($relatedId <= 0 || ((!( $relatedType === 'quote' || in_array($context, ['quote', 'quote_reminder'], true))) && !$isInvoiceMail)) {
         return [];
     }
 
     if (!class_exists('Dompdf\\Dompdf')) {
         error_log('[mailer] Teklif eki yeniden olusturulamadi: Dompdf yok.');
+        return [];
+    }
+
+    if ($isInvoiceMail) {
+        require_once __DIR__ . '/invoice_pdf.php';
+        try {
+            $invoiceData = getInvoicePdfData($db, $relatedId);
+            if ($invoiceData) {
+                $invoicePdf = buildInvoicePdf($invoiceData);
+                if (is_string($invoicePdf) && $invoicePdf !== '') {
+                    $invoiceNo = (string)($invoiceData['invoice']['invoice_no'] ?? $relatedId);
+                    return [[
+                        'data' => $invoicePdf,
+                        'name' => 'Fatura_' . preg_replace('/[^A-Za-z0-9._-]+/u', '_', $invoiceNo) . '.pdf',
+                    ]];
+                }
+            }
+        } catch (Throwable $e) {
+            error_log('[mailer] Fatura PDF eki olusturulamadi: ' . $e->getMessage());
+        }
         return [];
     }
 
@@ -687,6 +747,13 @@ function resendMailOutboxEntry(PDO $db, int $outboxId): bool
         return false;
     }
 
+    // Parola sıfırlama e-postaları token içerir ve gövde redakte edilmiştir;
+    // yeniden gönderim anlamsızdır çünkü token süresi dolmuştur.
+    if (($row['context'] ?? '') === 'password_reset') {
+        $GLOBALS['__mailer_last_error'] = 'Parola sıfırlama e-postası yeniden gönderilemez (token süresi dolmuş).';
+        return false;
+    }
+
     if (($row['status'] ?? '') === 'sent') {
         $GLOBALS['__mailer_last_error'] = 'Bu e-posta zaten gönderildi.';
         return false;
@@ -707,6 +774,18 @@ function resendMailOutboxEntry(PDO $db, int $outboxId): bool
         $attachments = mailOutboxAttachments($db, $row);
     } catch (Throwable $e) {
         error_log('[mailer] Ek yeniden olusturulamadi (outbox #' . $outboxId . '): ' . $e->getMessage());
+    }
+
+    // Quote resends require the PDF attachment. If it could not be rebuilt,
+    // mark the resend as failed instead of sending without it.
+    $isQuoteContext = in_array((string)($row['context'] ?? ''), ['quote', 'quote_reminder'], true)
+        || (string)($row['related_type'] ?? '') === 'quote';
+
+    if ($isQuoteContext && empty($attachments)) {
+        $error = 'Teklif PDF yeniden olusturulamadi; e-posta gonderilmedi.';
+        $GLOBALS['__mailer_last_error'] = $error;
+        mailOutboxUpdateResult($db, $outboxId, ['status' => 'failed', 'error' => $error]);
+        return false;
     }
 
     $options = [
