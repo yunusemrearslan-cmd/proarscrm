@@ -27,6 +27,20 @@ function secret_qa_check(string $name, bool $condition, string $detail = ''): vo
     }
 }
 
+function secret_qa_decrypt_map(PDO $pdo): array
+{
+    $map = [];
+    $stmt = $pdo->query('SELECT id, password, smtp_password FROM mail_accounts ORDER BY id');
+    while ($row = $stmt->fetch(PDO::FETCH_ASSOC)) {
+        $id = (int)$row['id'];
+        foreach (['password', 'smtp_password'] as $col) {
+            $value = (string)($row[$col] ?? '');
+            $map[$id][$col] = $value === '' ? '' : secretDecryptStrict($value);
+        }
+    }
+    return $map;
+}
+
 $pdo = getDBConnection();
 $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
 $tempTableCreated = false;
@@ -70,11 +84,31 @@ try {
     $newCipher = secretEncrypt('yeni-parola');
     secret_qa_check('Yeni şifreleme etkin sürümü kullanır', str_starts_with($newCipher, 'enc:v2:k-new:') && secretDecrypt($newCipher) === 'yeni-parola');
 
-    $reLegacy = secretReencrypt($legacy);
-    $reOld = secretReencrypt($vOld);
-    secret_qa_check('secretReencrypt eski kayıtları etkin sürüme çevirir ve içeriği korur',
-        secretCipherVersion($reLegacy) === 'k-new' && secretDecryptStrict($reLegacy) === 'eski-gizli-parola'
-        && secretCipherVersion($reOld) === 'k-new' && secretDecryptStrict($reOld) === 'eski-surum-parola');
+    $prefixedPlain = 'enc:v1:kullanici-parolasi-123';
+    $prefixedCipher = secretEncrypt($prefixedPlain);
+    secret_qa_check('enc: önekli düz parola da şifrelenir ve aynen çözülür',
+        $prefixedCipher !== $prefixedPlain && secretCipherVersion($prefixedCipher) === 'k-new'
+        && secretDecryptStrict($prefixedCipher) === $prefixedPlain);
+
+    $reservedVersions = ['v1', 'plain', 'invalid'];
+    $reservedAllRejected = true;
+    foreach ($reservedVersions as $reserved) {
+        if (secretVersionIsValid($reserved)) {
+            $reservedAllRejected = false;
+        }
+    }
+    secret_qa_check('Ayrılmış sürüm adları (v1, plain, invalid) reddedilir', $reservedAllRejected);
+    putenv('ENCRYPTION_KEYS=' . json_encode(['plain' => $keyOld]));
+    putenv('ENCRYPTION_ACTIVE_VERSION=plain');
+    $reservedKeyFailed = false;
+    try {
+        secretActiveKeyVersion();
+    } catch (Throwable $e) {
+        $reservedKeyFailed = true;
+    }
+    secret_qa_check('plain sürüm adı yapılandırmada etkin sürüm olamaz', $reservedKeyFailed);
+    putenv('ENCRYPTION_KEYS=' . json_encode(['k-old' => $keyOld, 'k-mid' => $keyMid, 'k-new' => $keyNew]));
+    putenv('ENCRYPTION_ACTIVE_VERSION=k-new');
 
     // Bozuk/eksik anahtar davranışı
     $tampered = $legacy;
@@ -120,7 +154,7 @@ try {
         $expected[(int)$pdo->lastInsertId()] = ['password' => $plainPass, 'smtp_password' => $plainSmtp];
     }
 
-    $before = mailSecretDecryptMap($pdo);
+    $before = secret_qa_decrypt_map($pdo);
     $firstId = array_key_first($expected);
     $lastId = array_key_last($expected);
     secret_qa_check('Rotasyon öncesi tüm değerler çözülebilir', count($before) === 4 && $before[$firstId]['password'] === 'eski-gizli-parola' && $before[$lastId]['smtp_password'] === 'orta-surum-parola');
@@ -155,7 +189,7 @@ try {
     }
     secret_qa_check('Rotasyon sonrası tüm dolu değerler etkin sürümde', $allCurrent);
 
-    $afterMap = mailSecretDecryptMap($pdo);
+    $afterMap = secret_qa_decrypt_map($pdo);
     $samePlain = true;
     foreach ($afterMap as $id => $vals) {
         if ($vals['password'] !== $expected[$id]['password'] || $vals['smtp_password'] !== $expected[$id]['smtp_password']) {

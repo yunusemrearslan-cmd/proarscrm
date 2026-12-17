@@ -83,7 +83,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $eventsJson = json_encode($form['events'], JSON_UNESCAPED_UNICODE);
 
         if ($integration) {
-            $secret = $form['secret'] !== '' ? $form['secret'] : $integration['secret'];
+            $secret = $form['secret'] !== '' ? secretEncrypt($form['secret']) : $integration['secret'];
             if (isset($_POST['secret_clear'])) {
                 $secret = null;
             }
@@ -98,9 +98,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             ]);
             setFlashMessage('Entegrasyon güncellendi.', 'success');
         } else {
+            $secret = $form['secret'] !== '' ? secretEncrypt($form['secret']) : null;
             $pdo->prepare('INSERT INTO integrations (name, type, endpoint_url, secret, events, is_active, created_at)
                            VALUES (?, ?, ?, ?, ?, ?, NOW())')
-                ->execute([$form['name'], $form['type'], $form['endpoint_url'], $form['secret'] !== '' ? $form['secret'] : null, $eventsJson, $form['is_active']]);
+                ->execute([$form['name'], $form['type'], $form['endpoint_url'], $secret, $eventsJson, $form['is_active']]);
             $newId = (int)$pdo->lastInsertId();
             auditLog('crm.integrations', 'integrations', $newId, 'create', [
                 'name' => $form['name'], 'type' => $form['type'], 'endpoint_url' => $form['endpoint_url'],

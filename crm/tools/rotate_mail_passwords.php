@@ -26,11 +26,8 @@ $args = array_slice($argv, 1);
 $command = 'status';
 $flags = [];
 foreach ($args as $arg) {
-    if (str_starts_with($arg, '--')) {
+    if (str_starts_with($arg, '-')) {
         $flags[$arg] = true;
-    } elseif ($command === 'status' && !isset($flags['__command_set'])) {
-        $command = $arg;
-        $flags['__command_set'] = true;
     } else {
         $command = $arg;
     }

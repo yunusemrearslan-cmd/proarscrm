@@ -23,7 +23,6 @@ function mailSecretColumns(): array
 function mailSecretRotationStatus(PDO $pdo): array
 {
     $active = secretActiveKeyVersion();
-    $configured = secretConfiguredKeyVersions();
     $columns = [];
     foreach (mailSecretColumns() as $col) {
         $stats = [
@@ -56,35 +55,7 @@ function mailSecretRotationStatus(PDO $pdo): array
         ksort($stats['versions']);
         $columns[$col] = $stats;
     }
-    return ['active' => $active, 'configured' => $configured, 'columns' => $columns];
-}
-
-/**
- * Tüm şifreli değerleri çözer; hata varsa hiçbir değeri döndürmez.
- * @return array<int,array{password:string,smtp_password:string}>
- */
-function mailSecretDecryptMap(PDO $pdo): array
-{
-    $map = [];
-    $stmt = $pdo->query('SELECT id, password, smtp_password FROM mail_accounts ORDER BY id');
-    $failures = [];
-    while ($row = $stmt->fetch(PDO::FETCH_ASSOC)) {
-        $id = (int)$row['id'];
-        $entry = [];
-        foreach (mailSecretColumns() as $col) {
-            try {
-                $entry[$col] = secretDecryptStrict((string)($row[$col] ?? ''));
-            } catch (Throwable $e) {
-                $failures[] = "id={$id} {$col}: " . $e->getMessage();
-                $entry[$col] = '';
-            }
-        }
-        $map[$id] = $entry;
-    }
-    if ($failures) {
-        throw new RuntimeException("Bazı kayıtlar çözülemedi, işlem yapılmadı:\n - " . implode("\n - ", $failures));
-    }
-    return $map;
+    return ['active' => $active, 'configured' => secretConfiguredKeyVersions(), 'columns' => $columns];
 }
 
 /**
@@ -157,11 +128,10 @@ function mailSecretRotate(PDO $pdo, bool $dryRun = false): array
                     $newValues[$col] = $old;
                     continue;
                 }
-                $new = secretEncrypt($plain, $active);
-                if (secretDecryptStrict($new) !== $plain) {
+                $newValues[$col] = secretEncrypt($plain, $active);
+                if (secretDecryptStrict($newValues[$col]) !== $plain) {
                     throw new RuntimeException("id={$id} {$col}: yeniden şifreleme doğrulanamadı.");
                 }
-                $newValues[$col] = $new;
                 $summary['values_updated']++;
                 $summary['from_versions'][$sourceVersion] = ($summary['from_versions'][$sourceVersion] ?? 0) + 1;
                 $changed = true;
@@ -183,18 +153,25 @@ function mailSecretRotate(PDO $pdo, bool $dryRun = false): array
             $upd->execute([$values['password'], $values['smtp_password'], $id]);
         }
 
-        $check = mailSecretDecryptMap($pdo);
+        $storedRows = $pdo->query('SELECT id, password, smtp_password FROM mail_accounts ORDER BY id')->fetchAll(PDO::FETCH_ASSOC);
+        $storedById = [];
+        foreach ($storedRows as $row) {
+            $storedById[(int)$row['id']] = $row;
+        }
         foreach ($rows as $row) {
             $id = (int)$row['id'];
+            if (!isset($storedById[$id])) {
+                throw new RuntimeException("id={$id}: doğrulama için kayıt bulunamadı.");
+            }
             foreach (mailSecretColumns() as $col) {
-                $stored = (string)($pdo->query("SELECT `{$col}` FROM mail_accounts WHERE id = {$id}")->fetchColumn() ?? '');
+                $stored = (string)($storedById[$id][$col] ?? '');
                 if ($stored === '') {
                     if ($decrypted[$id][$col] !== '') {
                         throw new RuntimeException("id={$id} {$col}: doğrulama başarısız.");
                     }
                     continue;
                 }
-                if (secretCipherVersion($stored) !== $active || $check[$id][$col] !== $decrypted[$id][$col]) {
+                if (secretCipherVersion($stored) !== $active || secretDecryptStrict($stored) !== $decrypted[$id][$col]) {
                     throw new RuntimeException("id={$id} {$col}: doğrulama başarısız.");
                 }
             }
@@ -220,13 +197,9 @@ function mailSecretRotate(PDO $pdo, bool $dryRun = false): array
 function mailSecretVerify(PDO $pdo): array
 {
     $active = secretActiveKeyVersion();
-    $status = mailSecretRotationStatus($pdo);
-    $outdated = 0;
-    foreach ($status['columns'] as $stats) {
-        $outdated += (int)$stats['needs_rotation'];
-    }
-    $failures = [];
     $total = 0;
+    $outdated = 0;
+    $failures = [];
     $stmt = $pdo->query('SELECT id, password, smtp_password FROM mail_accounts ORDER BY id');
     while ($row = $stmt->fetch(PDO::FETCH_ASSOC)) {
         foreach (mailSecretColumns() as $col) {
@@ -235,6 +208,9 @@ function mailSecretVerify(PDO $pdo): array
                 continue;
             }
             $total++;
+            if (secretCipherVersion($value) !== $active) {
+                $outdated++;
+            }
             try {
                 secretDecryptStrict($value);
             } catch (Throwable $e) {

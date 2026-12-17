@@ -88,6 +88,10 @@ if (!function_exists('integrationEvents')) {
         $headers = ['Content-Type: application/json; charset=utf-8', 'User-Agent: ProarsCRM-Integrations/1.0'];
         $secret = (string)($integration['secret'] ?? '');
         if ($secret !== '') {
+            $secret = function_exists('secretDecrypt') ? (string)secretDecrypt($secret) : '';
+            if ($secret === '') {
+                throw new RuntimeException('Entegrasyon imza anahtarı çözülemedi.');
+            }
             $headers[] = 'X-Proars-Signature: sha256=' . hash_hmac('sha256', $body, $secret);
         }
 

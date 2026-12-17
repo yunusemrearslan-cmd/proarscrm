@@ -326,6 +326,9 @@ function secretIsEncrypted(string $value): bool
 
 function secretVersionIsValid(string $version): bool
 {
+    if (in_array($version, ['v1', 'plain', 'invalid'], true)) {
+        return false;
+    }
     return (bool)preg_match('/^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$/', $version);
 }
 
@@ -356,7 +359,7 @@ function secretKeyringRaw(): array
         }
     }
     foreach (array_keys($keys) as $version) {
-        if (!secretVersionIsValid((string)$version) || (string)$version === 'v1') {
+        if (!secretVersionIsValid((string)$version)) {
             throw new RuntimeException('Anahtarlıkta geçersiz sürüm adı: ' . $version);
         }
     }
@@ -403,7 +406,7 @@ function secretActiveKeyVersion(): string
         }
         return 'v1';
     }
-    if (!secretVersionIsValid($active) || $active === 'v1') {
+    if (!secretVersionIsValid($active)) {
         throw new RuntimeException('Etkin şifreleme anahtarı sürümü geçersiz: ' . $active);
     }
     if (!isset($keys[$active])) {
@@ -428,13 +431,11 @@ function secretEncryptionKey(?string $version = null): string
     return secretDecodeEncryptionKey($keys[$version], $version);
 }
 
+/** Düz değeri her zaman şifreler; mevcut şifreli değeri korumak çağıranın işidir. */
 function secretEncrypt(string $plain, ?string $targetVersion = null): string
 {
     if ($plain === '') {
         return '';
-    }
-    if ($targetVersion === null && secretIsEncrypted($plain)) {
-        return $plain;
     }
     $version = $targetVersion ?? secretActiveKeyVersion();
     if ($version !== 'v1' && !secretVersionIsValid($version)) {
@@ -464,7 +465,7 @@ function secretCipherVersion(string $value): string
         return 'v1';
     }
     if (preg_match('/^enc:v2:([^:]+):/', $value, $m)) {
-        return $m[1];
+        return secretVersionIsValid($m[1]) ? $m[1] : 'invalid';
     }
     return 'invalid';
 }
@@ -513,24 +514,6 @@ function secretDecrypt(string $value): string
         error_log('[secretDecrypt] ' . $e->getMessage());
         return '';
     }
-}
-
-/** Değeri etkin (veya verilen) anahtar sürümüyle yeniden şifreler. */
-function secretReencrypt(string $value, ?string $targetVersion = null): string
-{
-    if ($value === '') {
-        return '';
-    }
-    $version = $targetVersion ?? secretActiveKeyVersion();
-    if (secretCipherVersion($value) === $version) {
-        return $value;
-    }
-    $plain = secretDecryptStrict($value);
-    $encrypted = secretEncrypt($plain, $version);
-    if (secretDecryptStrict($encrypted) !== $plain) {
-        throw new RuntimeException('Yeniden şifreleme doğrulaması başarısız.');
-    }
-    return $encrypted;
 }
 
 /** Hata metni ve loglardan parola gibi sırları temizler. */

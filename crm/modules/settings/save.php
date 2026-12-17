@@ -16,8 +16,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         redirect(BASE_URL . 'modules/settings/index.php');
     }
 
+    $action = (string)($_POST['action'] ?? '');
+
     // ── Mail Ayarları Kaydetme ───────────────────────────────────────
-    if (isset($_POST['action']) && $_POST['action'] === 'mail') {
+    if ($action === 'mail') {
         $pdo = getDBConnection();
 
         // Gelen verileri temizle
@@ -29,6 +31,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $mailFromEmail = trim($_POST['mail_from_email'] ?? '');
         $mailFromName = trim($_POST['mail_from_name'] ?? '');
         $mailSignature = trim($_POST['mail_signature'] ?? '');
+        $ticketNotifyCustomer = trim($_POST['ticket_notify_customer'] ?? '');
+        $ticketNotifyAssignee = trim($_POST['ticket_notify_assignee'] ?? '');
 
         // Parola alanını işle: şifrele ve DB'ye kaydet
         if (!empty($smtpPassword)) {
@@ -38,8 +42,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         } elseif (empty($smtpPassword)) {
             // Boş bırakıldıysa değişme, mevcut değer korunur
         }
-
-        // Diğer ayarları kaydet
+        // SMTP ayarlarını kaydet
         updateSetting('smtp_host', $smtpHost, 'mail');
         updateSetting('smtp_port', $smtpPort, 'mail');
         updateSetting('smtp_username', $smtpUsername, 'mail');
@@ -48,11 +51,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         updateSetting('mail_from_name', $mailFromName, 'mail');
         updateSetting('mail_signature', $mailSignature, 'mail');
 
+        // Ticket bildirim toggles
+        updateSetting('ticket_notify_customer', $ticketNotifyCustomer, 'general');
+        updateSetting('ticket_notify_assignee', $ticketNotifyAssignee, 'general');
+        // Diğer ayarları kaydet
         setFlashMessage('Mail ayarları güncellendi.', 'success');
+        redirect(BASE_URL . 'modules/settings/mail.php');
     }
 
     // ── Test E-postası Gönderme ───────────────────────────────────────
-    if (isset($_POST['action']) && $_POST['action'] === 'send_test_mail') {
+    if ($action === 'send_test_mail') {
         require_once INCLUDES_PATH . 'mailer.php';
         $to = trim((string)($_POST['test_mail_to'] ?? ''));
         $ok = sendTestEmail(getDBConnection(), $to);
@@ -64,7 +72,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 
     // ── IT SM SLA Eskalasyon Ayarları ────────────────────────────────────
-    if (isset($_POST['action']) && $_POST['action'] === 'itsm_escalation') {
+    if ($action === 'itsm_escalation') {
         require_once INCLUDES_PATH . 'sla_escalation.php';
         $enabled = !empty($_POST['enabled']);
         $levels = $_POST['levels'] ?? [];
@@ -84,8 +92,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if ($key === 'dashboard_refresh_interval') {
             $value = max((int)$value, 30);
         }
+        if (in_array($key, ['smtp_password', 'api_key'], true)) {
+            $value = trim((string)$value);
+            if ($value !== '') {
+                $value = secretEncrypt($value);
+            }
+        }
         updateSetting($key, $value, 'general');
     }
     setFlashMessage('Ayarlar güncellendi.', 'success');
-    redirect(BASE_URL . (isset($_POST['action']) && $_POST['action'] === 'mail' ? 'modules/settings/mail.php' : 'modules/settings/index.php'));
+    redirect(BASE_URL . 'modules/settings/index.php');
 }
