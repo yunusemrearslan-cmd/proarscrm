@@ -8,8 +8,9 @@
  *
  * Varsayılanlar (kayıt yoksa):
  *   admin   : tüm modüller manage
- *   manager : raporlar view, IT SM çağrıları manage, diğer CRM modülleri view
- *   user    : CRM modülleri view (rapor/ayar/kullanıcı hariç), IT SM yok
+ *   manager : IT SM tüm modüller view + çağrılar manage, raporlar view, diğer CRM modülleri view
+ *   user    : CRM modülleri view (rapor/ayar/kullanıcı hariç), IT SM varsayılan yok
+ *             (IT destek teknisyenlerine kullanıcı bazlı yetki olarak açılır)
  */
 
 if (!function_exists('appModules')) {
@@ -62,16 +63,15 @@ if (!function_exists('appModules')) {
             if (in_array($moduleKey, ['crm.audit', 'crm.integrations'], true)) {
                 return 'none';
             }
-            if ($moduleKey === 'crm.reports' || $moduleKey === 'itsm.reports' || $moduleKey === 'itsm.dashboard') {
-                return 'view';
-            }
-            if ($moduleKey === 'itsm.tickets') {
-                return 'manage';
+            if ($isItsm) {
+                // IT SM: yönetici tüm modülleri görür, çağrıları yönetir.
+                return $moduleKey === 'itsm.tickets' ? 'manage' : 'view';
             }
             return 'view';
         }
 
-        // user
+        // user: IT SM varsayılan olarak kapalıdır; IT destek teknisyenlerine
+        // kullanıcı bazlı yetki kaydı (user_module_permissions) ile açılır.
         if ($isItsm || $adminOnly) {
             return 'none';
         }

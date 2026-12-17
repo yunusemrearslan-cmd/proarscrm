@@ -29,6 +29,7 @@ $__moduleByDir = [
     'customers' => ['crm.customers', 'view'],
     'products'  => ['crm.products', 'view'],
     'contracts' => ['crm.contracts', 'view'],
+    'invoices'  => ['crm.orders', 'view'],
     'demo'      => ['crm.demo', 'view'],
     'documents' => ['crm.documents', 'view'],
     'users'     => ['crm.users', 'manage'],

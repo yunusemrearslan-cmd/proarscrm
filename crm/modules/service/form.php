@@ -6,6 +6,11 @@ require_once __DIR__ . '/../../config/app.php';
 startSecureSession();
 require_once INCLUDES_PATH . 'auth_check.php';
 
+if (($_SESSION['user_role'] ?? '') !== 'admin') {
+    setFlashMessage('Yetkiniz yok.', 'danger');
+    redirect(BASE_URL . 'dashboard.php');
+}
+
 // ------- CSRF token -------------------------------------------------
 if (!isset($_SESSION['csrf_token'])) {
     $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
@@ -56,7 +61,7 @@ if (!isset($_SESSION['csrf_token'])) {
                     <option value="">Seçiniz</option>
                     <?php
                     // Tickets listesi
-                    $pdo = new PDO('mysql:host=127.0.0.1;dbname=proars_crm;port=3307', 'root', '');
+                    $pdo = getDBConnection();
                     $tickets = $pdo->query('SELECT id, ticket_no, subject FROM tickets WHERE status IN (\'assigned\', \'in_progress\', \'waiting_customer\') ORDER BY created_at DESC')->fetchAll();
                     foreach ($tickets as $t) {
                         echo '<option value="' . $t['id'] . '">' . e($t['ticket_no']) . ' - ' . e($t['subject']) . '</option>';
@@ -71,9 +76,9 @@ if (!isset($_SESSION['csrf_token'])) {
                 <select name="customer_id" class="form-select">
                     <option value="">Seçiniz</option>
                     <?php
-                    $custs = $pdo->query("SELECT id, company_name FROM customers ORDER BY company_name")->fetchAll();
+                    $custs = $pdo->query("SELECT id, customer_type, company_name, first_name, last_name FROM customers ORDER BY company_name")->fetchAll();
                     foreach ($custs as $c) {
-                        echo '<option value="' . $c['id'] . '">' . e($c['company_name']) . '</option>';
+                        echo '<option value="' . $c['id'] . '">' . e(getCustomerDisplayName($c)) . '</option>';
                     }
                     ?>
                 </select>
@@ -86,9 +91,10 @@ if (!isset($_SESSION['csrf_token'])) {
                     <option value="">Seçiniz</option>
                     <?php
                     // Devices from customer_devices or similar
-                    $devices = $pdo->query("SELECT id, device_id, model FROM customer_devices WHERE customer_id = " . ($_POST['customer_id'] ?? 0) . " ORDER BY model")->fetchAll();
+                    $devices = $pdo->query("SELECT id, brand, model, serial_no FROM customer_devices WHERE customer_id = " . (int)($_POST['customer_id'] ?? 0) . " ORDER BY model")->fetchAll();
                     foreach ($devices as $d) {
-                        echo '<option value="' . $d['id'] . '">' . e($d['device_id'] . ' - ' . $d['model']) . '</option>';
+                        $label = trim(((string)($d['brand'] ?? '')) . ' ' . ((string)($d['model'] ?? '')) . ' - ' . ((string)($d['serial_no'] ?? '')));
+                        echo '<option value="' . (int)$d['id'] . '">' . e($label) . '</option>';
                     }
                     ?>
                 </select>

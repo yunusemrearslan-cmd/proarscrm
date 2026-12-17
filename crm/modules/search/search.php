@@ -13,18 +13,19 @@ $query = trim($_GET['q'] ?? '');
 $results = [];
 
 if ($query !== '') {
-    $like = '%' . $pdo->quote($query) . '%';
+    $like = '%' . $query . '%';
 
     // Customers
+    if (canAccessModule('crm.customers', 'view')) {
     $customers = $pdo->prepare(
         "SELECT id, company_name, first_name, last_name, phone
          FROM customers
-         WHERE company_name LIKE :q
-            OR first_name LIKE :q
-            OR last_name LIKE :q
+         WHERE company_name LIKE ?
+            OR first_name LIKE ?
+            OR last_name LIKE ?
         LIMIT 20"
     );
-    $customers->execute(['q' => $like]);
+    $customers->execute([$like, $like, $like]);
     foreach ($customers->fetchAll(PDO::FETCH_ASSOC) as $c) {
         $results[] = [
             'module' => 'customers',
@@ -33,15 +34,17 @@ if ($query !== '') {
             'link' => BASE_URL . 'modules/customers/form.php?id=' . $c['id']
         ];
     }
+    }
 
     // Quotes
+    if (canAccessModule('crm.quotes', 'view')) {
     $quotes = $pdo->prepare(
         "SELECT id, quote_no, customer_id, created_at
          FROM quotes
-         WHERE deleted_at IS NULL AND quote_no LIKE :q
+         WHERE deleted_at IS NULL AND quote_no LIKE ?
          LIMIT 20"
     );
-    $quotes->execute(['q' => $like]);
+    $quotes->execute([$like]);
     foreach ($quotes->fetchAll(PDO::FETCH_ASSOC) as $qrow) {
         $results[] = [
             'module' => 'quotes',
@@ -50,15 +53,17 @@ if ($query !== '') {
             'link' => BASE_URL . 'modules/quotes/form.php?id=' . $qrow['id']
         ];
     }
+    }
 
     // Purchase Orders
+    if (canAccessModule('crm.purchase', 'view')) {
     $pos = $pdo->prepare(
         "SELECT id, po_no, supplier_name, grand_total, currency
          FROM purchase_orders
-         WHERE po_no LIKE :q AND deleted_at IS NULL
+         WHERE po_no LIKE ? AND deleted_at IS NULL
          LIMIT 20"
     );
-    $pos->execute(['q' => $like]);
+    $pos->execute([$like]);
     foreach ($pos->fetchAll(PDO::FETCH_ASSOC) as $row) {
         $results[] = [
             'module' => 'purchase_orders',
@@ -67,16 +72,18 @@ if ($query !== '') {
             'link' => BASE_URL . 'modules/purchase/form.php?id=' . $row['id'] . '&action=edit'
         ];
     }
+    }
 
     // Tickets
+    if (canAccessModule('itsm.tickets', 'view')) {
     $tickets = $pdo->prepare(
         "SELECT id, ticket_no, subject, status, assigned_user_id
          FROM tickets
-         WHERE ticket_no LIKE :q
-            OR subject LIKE :q
+         WHERE ticket_no LIKE ?
+            OR subject LIKE ?
          LIMIT 20"
     );
-    $tickets->execute(['q' => $like]);
+    $tickets->execute([$like, $like]);
     foreach ($tickets->fetchAll(PDO::FETCH_ASSOC) as $t) {
         $results[] = [
             'module' => 'tickets',
@@ -85,19 +92,21 @@ if ($query !== '') {
             'link' => BASE_URL . 'itsm/ticket.php?id=' . $t['id']
         ];
     }
+    }
 
     // Devices (field_jobs)
+    if (canAccessModule('itsm.field', 'view')) {
     $devices = $pdo->prepare(
         "SELECT j.id, j.job_no, c.company_name, d.brand, d.model, d.serial_no
          FROM field_jobs j
          JOIN customers c ON j.customer_id = c.id
          LEFT JOIN customer_devices d ON j.device_id = d.id
-         WHERE j.job_no LIKE :q
-            OR c.company_name LIKE :q
-            OR d.serial_no LIKE :q
+         WHERE j.job_no LIKE ?
+            OR c.company_name LIKE ?
+            OR d.serial_no LIKE ?
          LIMIT 20"
     );
-    $devices->execute(['q' => $like]);
+    $devices->execute([$like, $like, $like]);
     foreach ($devices->fetchAll(PDO::FETCH_ASSOC) as $d) {
         $results[] = [
             'module' => 'devices',
@@ -105,6 +114,7 @@ if ($query !== '') {
             'label' => $d['job_no'] ?? 'Job #' . ($d['id'] ?? ''),
             'link' => BASE_URL . 'itsm/job.php?id=' . $d['id']
         ];
+    }
     }
 }
 ?>

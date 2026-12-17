@@ -3,9 +3,10 @@ Options -Indexes
 <IfModule mod_rewrite.c>
     RewriteEngine On
 
-    # Block access to vendor/composer files and directory
-    RewriteRule ^vendor/composer/ - [F,L]
-    RewriteRule ^vendor/composer/installed.json - [F,L]
+    # CLI-only and private folders
+    RewriteRule ^(?:tools|sql|backup|logs|scripts|config|storage|tmp|vendor|assets/php)(?:/|$) - [F,L]
+
+    # Vendor directory (and composer/autoload) already blocked by broad rule above
     RewriteRule ^modules/purchase/workflow/three_way_match\.php - [F,L]
 
     # Routes all non-existent files/directories to index.php (front controller)

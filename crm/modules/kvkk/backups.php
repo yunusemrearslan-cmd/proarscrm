@@ -71,6 +71,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
 // İndirme: oturum + yetki kontrolü bu dosyada yapılır, dosya yolu dışarı verilmez.
 if (($_GET['download'] ?? '') !== '') {
+    if (!$canManage) {
+        setFlashMessage('Yedek indirmek için yetkiniz yok.', 'danger');
+        redirect(BASE_URL . 'modules/kvkk/backups.php');
+    }
     $id = (int)$_GET['download'];
     $path = kvkkBackupPath($pdo, $id);
 
