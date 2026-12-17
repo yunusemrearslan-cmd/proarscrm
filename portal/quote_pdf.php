@@ -12,7 +12,7 @@ $user = portalRequireLogin();
 $pdo = getDBConnection();
 $id = intval($_GET['id'] ?? 0);
 
-$stmt = $pdo->prepare('SELECT id, quote_no FROM quotes WHERE id = ? AND customer_id = ? LIMIT 1');
+$stmt = $pdo->prepare('SELECT id, quote_no FROM quotes WHERE id = ? AND customer_id = ? AND deleted_at IS NULL LIMIT 1');
 $stmt->execute([$id, (int)$user['customer_id']]);
 $quote = $stmt->fetch(PDO::FETCH_ASSOC);
 

@@ -13,7 +13,7 @@ function portalQuoteList(PDO $pdo, int $customerId): array
 {
     $stmt = $pdo->prepare("SELECT id, quote_no, quote_date, validity_date, status, grand_total, currency
                            FROM quotes
-                           WHERE customer_id = ?
+                           WHERE customer_id = ? AND deleted_at IS NULL
                            ORDER BY quote_date DESC, id DESC");
     $stmt->execute([$customerId]);
 
@@ -28,7 +28,7 @@ function portalQuote(PDO $pdo, int $quoteId, int $customerId): ?array
     $stmt = $pdo->prepare("SELECT id, quote_no, quote_date, validity_date, status, subtotal, total_vat, grand_total,
                                   currency, second_currency, grand_total_second, exchange_rate, show_dual
                            FROM quotes
-                           WHERE id = ? AND customer_id = ? LIMIT 1");
+                           WHERE id = ? AND customer_id = ? AND deleted_at IS NULL LIMIT 1");
     $stmt->execute([$quoteId, $customerId]);
     $quote = $stmt->fetch(PDO::FETCH_ASSOC);
 
