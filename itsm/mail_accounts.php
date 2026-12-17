@@ -6,6 +6,7 @@
  * dönüştürür. Parola ekranda gösterilmez; boş bırakılırsa korunur.
  */
 require_once __DIR__ . '/includes/auth.php';
+require_once INCLUDES_PATH . 'email_module.php';
 require_once __DIR__ . '/includes/mail_to_ticket.php';
 requireModuleAccess('itsm.tickets', 'manage');
 
@@ -29,8 +30,20 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $account = $stmt->fetch(PDO::FETCH_ASSOC);
 
     if ($action === 'delete' && $account) {
-        $pdo->prepare('DELETE FROM mail_accounts WHERE id = ?')->execute([$accountId]);
-        setFlashMessage('E-posta hesabı silindi.', 'success');
+        $pdo->beginTransaction();
+        try {
+            $actorId = (int)($_SESSION['user_id'] ?? 0) ?: null;
+            emailAccountDetachMessages($pdo, $account, $actorId);
+            $pdo->prepare('DELETE FROM mail_accounts WHERE id = ?')->execute([$accountId]);
+            $pdo->commit();
+        } catch (Throwable $e) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            setFlashMessage('E-posta hesabı silinemedi. Lütfen tekrar deneyin.', 'danger');
+            redirect(ITSM_URL . 'mail_accounts.php');
+        }
+        setFlashMessage('E-posta hesabı silindi. Mailler kullanıcı klasörlerinde kaldı.', 'success');
         redirect(ITSM_URL . 'mail_accounts.php');
     }
 
@@ -50,9 +63,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 ->execute(['Bağlantı başarılı (UIDVALIDITY ' . $uidvalidity . ')', $accountId]);
             setFlashMessage('Bağlantı başarılı: ' . $account['host'] . ' / ' . $account['folder'], 'success');
         } catch (Throwable $e) {
+            $plainPass = secretDecrypt((string)($account['password'] ?? ''));
+            $errMsg = secretScrub($e->getMessage(), [$plainPass]);
             $pdo->prepare('UPDATE mail_accounts SET last_checked_at = NOW(), last_status = ?, updated_at = NOW() WHERE id = ?')
-                ->execute(['Bağlantı hatası: ' . mb_substr($e->getMessage(), 0, 200), $accountId]);
-            setFlashMessage('Bağlantı kurulamadı: ' . $e->getMessage(), 'danger');
+                ->execute(['Bağlantı hatası: ' . mb_substr($errMsg, 0, 200), $accountId]);
+            setFlashMessage('Bağlantı kurulamadı: ' . $errMsg, 'danger');
         }
         redirect(ITSM_URL . 'mail_accounts.php');
     }
@@ -63,7 +78,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             setFlashMessage('E-postalar işlendi — ' . mailStatsText($stats)
                 . ($stats['errors'] ? ' (' . implode('; ', array_slice($stats['errors'], 0, 3)) . ')' : ''), $stats['errors'] ? 'warning' : 'success');
         } catch (Throwable $e) {
-            setFlashMessage('E-postalar çekilemedi: ' . $e->getMessage(), 'danger');
+            $plainPass = secretDecrypt((string)($account['password'] ?? ''));
+            setFlashMessage('E-postalar çekilemedi: ' . secretScrub($e->getMessage(), [$plainPass]), 'danger');
         }
         redirect(ITSM_URL . 'mail_accounts.php');
     }
@@ -106,9 +122,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     ->execute([$form['name'], $form['host'], $form['port'], $form['encryption'], $form['username'], $form['folder'],
                         $form['category_id'] ?: null, $form['default_priority'], $form['is_active'], $accountId]);
             } else {
+                $encryptedPassword = secretEncrypt((string)$form['password']);
                 $pdo->prepare('UPDATE mail_accounts SET name = ?, host = ?, port = ?, encryption = ?, username = ?, password = ?, folder = ?,
                                                        category_id = ?, default_priority = ?, is_active = ?, updated_at = NOW() WHERE id = ?')
-                    ->execute([$form['name'], $form['host'], $form['port'], $form['encryption'], $form['username'], $form['password'], $form['folder'],
+                    ->execute([$form['name'], $form['host'], $form['port'], $form['encryption'], $form['username'], $encryptedPassword, $form['folder'],
                         $form['category_id'] ?: null, $form['default_priority'], $form['is_active'], $accountId]);
             }
             setFlashMessage('E-posta hesabı güncellendi.', 'success');
@@ -117,10 +134,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 setFlashMessage('Yeni hesap için parola zorunludur.', 'danger');
                 redirect(ITSM_URL . 'mail_accounts.php');
             }
+            $encryptedPassword = secretEncrypt((string)$form['password']);
             $pdo->prepare('INSERT INTO mail_accounts (name, host, port, encryption, username, password, folder, category_id,
                                                       default_priority, is_active, created_at)
                            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())')
-                ->execute([$form['name'], $form['host'], $form['port'], $form['encryption'], $form['username'], $form['password'],
+                ->execute([$form['name'], $form['host'], $form['port'], $form['encryption'], $form['username'], $encryptedPassword,
                     $form['folder'], $form['category_id'] ?: null, $form['default_priority'], $form['is_active']]);
             setFlashMessage('E-posta hesabı eklendi.', 'success');
         }

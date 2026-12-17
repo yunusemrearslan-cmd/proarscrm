@@ -31,12 +31,16 @@ final class ImapMailbox
 
     public static function fromAccount(array $account): self
     {
+        $password = (string)($account['password'] ?? '');
+        if ($password !== '' && function_exists('secretDecrypt')) {
+            $password = secretDecrypt($password);
+        }
         return new self(
             (string)$account['host'],
             (int)$account['port'],
             (string)$account['encryption'],
             (string)$account['username'],
-            (string)$account['password'],
+            $password,
             (string)($account['folder'] ?? 'INBOX') ?: 'INBOX'
         );
     }

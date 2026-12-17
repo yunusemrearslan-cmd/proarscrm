@@ -41,6 +41,9 @@ function emailVisibleAccounts(PDO $pdo, ?int $userId = null, ?bool $isAdmin = nu
 {
     $userId = $userId ?? emailCurrentUserId();
     $isAdmin = $isAdmin ?? emailIsAdmin();
+    if (!$isAdmin && $userId <= 0) {
+        return [];
+    }
     try {
         if ($isAdmin) {
             return $pdo->query('SELECT * FROM mail_accounts ORDER BY is_active DESC, name ASC')->fetchAll(PDO::FETCH_ASSOC) ?: [];
@@ -66,6 +69,52 @@ function emailFindAccount(PDO $pdo, int $accountId, ?int $userId = null, ?bool $
         return null;
     }
     return $acc;
+}
+
+/**
+ * Hesap sahibi değiştiğinde hesaba bağlı maillerin sahipliğini yeni sahibe
+ * göre günceller. Hesap sahipsiz (sistem) yapılıyorsa eski sahibin maillerini
+ * hesaptan ayırır; böylece kayıtlar görünür kalır.
+ */
+function emailAccountSyncMessageOwnership(PDO $pdo, int $accountId, ?int $previousOwnerId, ?int $newOwnerId): void
+{
+    if ($accountId <= 0) {
+        return;
+    }
+    if ($newOwnerId !== null && $newOwnerId > 0) {
+        $pdo->prepare('UPDATE mail_messages SET user_id = ? WHERE account_id = ? AND user_id <> ?')
+            ->execute([$newOwnerId, $accountId, $newOwnerId]);
+        return;
+    }
+    if ($previousOwnerId !== null && $previousOwnerId > 0) {
+        $pdo->prepare('UPDATE mail_messages SET user_id = ?, account_id = NULL WHERE account_id = ?')
+            ->execute([$previousOwnerId, $accountId]);
+    }
+}
+
+/**
+ * Hesap silinmeden önce o hesaba bağlı mailleri sahipliğini koruyarak
+ * hesaptan ayırır. Sistem hesabında mevcut kullanıcı sahipliği korunur;
+ * sahipsiz kalan kayıt varsa işlemi yapan kullanıcıya bağlanır.
+ */
+function emailAccountDetachMessages(PDO $pdo, array $account, ?int $fallbackOwnerId = null): void
+{
+    $accountId = (int)($account['id'] ?? 0);
+    if ($accountId <= 0) {
+        return;
+    }
+    $ownerId = (int)($account['user_id'] ?? 0);
+    if ($ownerId > 0) {
+        emailAccountSyncMessageOwnership($pdo, $accountId, $ownerId, null);
+        return;
+    }
+    $fallbackOwnerId = ($fallbackOwnerId !== null && $fallbackOwnerId > 0) ? $fallbackOwnerId : null;
+    if ($fallbackOwnerId !== null) {
+        $pdo->prepare('UPDATE mail_messages SET user_id = CASE WHEN user_id > 0 THEN user_id ELSE ? END, account_id = NULL WHERE account_id = ?')
+            ->execute([$fallbackOwnerId, $accountId]);
+        return;
+    }
+    $pdo->prepare('UPDATE mail_messages SET account_id = NULL WHERE account_id = ?')->execute([$accountId]);
 }
 
 /** Mail hesabının şifreli parolalarını işlem için düz metne çevirir (DB'ye yazılmaz). */
@@ -102,6 +151,9 @@ function emailFindVisibleMessage(PDO $pdo, int $id, ?int $userId = null, ?bool $
  */
 function emailVisibilitySql(string $alias = 'm', ?int $userId = null, ?bool $isAdmin = null): array
 {
+    if (!preg_match('/^[A-Za-z_][A-Za-z0-9_]*$/', $alias)) {
+        return ['0=1', []];
+    }
     $userId = $userId ?? emailCurrentUserId();
     $isAdmin = $isAdmin ?? emailIsAdmin();
     if ($isAdmin) {
@@ -1001,21 +1053,16 @@ function emailRelatedMailsHtml(PDO $pdo, string $entityType, int $entityId): str
         return '';
     }
     $types = emailEntityTypes();
-    if ($entityId <= 0 || !isset($types[$entityType])) {
+    if ($entityId <= 0 || !isset($types[$entityType]) || !emailCanAccessEntity($entityType)) {
         return '';
     }
     $label = $types[$entityType]['label'];
-    // Kullanıcı yalnızca oturumdaki kullanıcıya ait maillerin başlıklarını görür (yönetici tümü).
-    $userId = emailCurrentUserId();
-    $isAdmin = emailIsAdmin();
-    if (!$isAdmin && $userId <= 0) {
-        return '';
-    }
-    [$visSql, $visParams] = emailVisibilitySql('m', $userId, $isAdmin);
+    // Görünürlük filtresi kullanıcı/yönetici ve hesap sahipliği kuralını tek yerde uygular.
+    [$visSql, $visParams] = emailVisibilitySql('m');
     try {
         $stmt = $pdo->prepare(
-            "SELECT m.id, m.subject, m.direction, m.from_name, m.from_email, m.to_emails, m.snippet,
-                    m.received_at, m.sent_at, m.created_at, m.is_read, m.send_status, l.created_at AS linked_at
+            "SELECT m.id, m.subject, m.direction, m.from_name, m.from_email, m.to_emails,
+                    m.received_at, m.sent_at, m.created_at, m.is_read
              FROM mail_links l
              JOIN mail_messages m ON m.id = l.message_id
              WHERE l.entity_type = ? AND l.entity_id = ? AND m.deleted_at IS NULL AND m.folder <> 'trash'

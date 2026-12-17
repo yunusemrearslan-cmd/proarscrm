@@ -90,8 +90,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 
     if ($action === 'delete' && $account) {
-        $pdo->prepare('UPDATE mail_messages SET account_id = NULL WHERE account_id = ?')->execute([(int)$account['id']]);
-        $pdo->prepare('DELETE FROM mail_accounts WHERE id = ?')->execute([(int)$account['id']]);
+        $pdo->beginTransaction();
+        try {
+            emailAccountDetachMessages($pdo, $account, $userId);
+            $pdo->prepare('DELETE FROM mail_accounts WHERE id = ?')->execute([(int)$account['id']]);
+            $pdo->commit();
+        } catch (Throwable $e) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            setFlashMessage('E-posta hesabı silinemedi. Lütfen tekrar deneyin.', 'danger');
+            redirect($backUrl);
+        }
         setFlashMessage('E-posta hesabı silindi. Mailler kullanıcı klasörlerinde kaldı.', 'success');
         redirect($backUrl);
     }
@@ -196,11 +206,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             redirect($backUrl);
         }
         if ($account) {
-            if ($password === '') $password = (string)$account['password'];
-            if ($smtpPassword === '') $smtpPassword = (string)($account['smtp_password'] ?? '');
+            $password = $password === '' ? (string)$account['password'] : secretEncrypt($password);
+            $smtpPassword = $smtpPassword === '' ? (string)($account['smtp_password'] ?? '') : secretEncrypt($smtpPassword);
+        } else {
+            $password = secretEncrypt($password);
+            $smtpPassword = secretEncrypt($smtpPassword);
         }
-        $password = secretEncrypt($password);
-        $smtpPassword = secretEncrypt($smtpPassword);
 
         // Hesap sahibi: admin seçebilir; diğer kullanıcı yalnız kendisi adına hesap açar
         $ownerId = (int)($account['user_id'] ?? 0) ?: null;
@@ -221,32 +232,43 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $ownerId = $userId;
         }
 
-        if ($account) {
-            $pdo->prepare('UPDATE mail_accounts SET user_id = ?, name = ?, host = ?, port = ?, encryption = ?, username = ?, password = ?, folder = ?,
-                    smtp_host = ?, smtp_port = ?, smtp_encryption = ?, smtp_username = ?, smtp_password = ?, smtp_from_email = ?,
-                    is_active = ?, is_default = ?, updated_at = NOW() WHERE id = ?')
-                ->execute([$ownerId, $name, $host, $port, $encryption, $username, $password, $folder,
-                    $smtpHost ?: null, $smtpHost !== '' ? $smtpPort : null, $smtpEncryption ?: null,
-                    $smtpUsername ?: null, $smtpPassword !== '' ? $smtpPassword : null, $smtpFrom ?: null,
-                    $isActive, $isDefault, (int)$account['id']]);
-            $savedId = (int)$account['id'];
-            setFlashMessage('E-posta hesabı güncellendi.', 'success');
-        } else {
-            $pdo->prepare('INSERT INTO mail_accounts (user_id, name, host, port, encryption, username, password, folder,
-                    smtp_host, smtp_port, smtp_encryption, smtp_username, smtp_password, smtp_from_email,
-                    is_active, is_default, created_at, updated_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW(), NOW())')
-                ->execute([$ownerId, $name, $host, $port, $encryption, $username, $password, $folder,
-                    $smtpHost ?: null, $smtpHost !== '' ? $smtpPort : null, $smtpEncryption ?: null,
-                    $smtpUsername ?: null, $smtpPassword !== '' ? $smtpPassword : null, $smtpFrom ?: null,
-                    $isActive, $isDefault]);
-            $savedId = (int)$pdo->lastInsertId();
-            setFlashMessage('E-posta hesabı eklendi.', 'success');
+        $previousOwnerId = $account ? ((int)($account['user_id'] ?? 0) ?: null) : null;
+        $pdo->beginTransaction();
+        try {
+            if ($account) {
+                $pdo->prepare('UPDATE mail_accounts SET user_id = ?, name = ?, host = ?, port = ?, encryption = ?, username = ?, password = ?, folder = ?,
+                        smtp_host = ?, smtp_port = ?, smtp_encryption = ?, smtp_username = ?, smtp_password = ?, smtp_from_email = ?,
+                        is_active = ?, is_default = ?, updated_at = NOW() WHERE id = ?')
+                    ->execute([$ownerId, $name, $host, $port, $encryption, $username, $password, $folder,
+                        $smtpHost ?: null, $smtpHost !== '' ? $smtpPort : null, $smtpEncryption ?: null,
+                        $smtpUsername ?: null, $smtpPassword !== '' ? $smtpPassword : null, $smtpFrom ?: null,
+                        $isActive, $isDefault, (int)$account['id']]);
+                $savedId = (int)$account['id'];
+                emailAccountSyncMessageOwnership($pdo, $savedId, $previousOwnerId, $ownerId);
+            } else {
+                $pdo->prepare('INSERT INTO mail_accounts (user_id, name, host, port, encryption, username, password, folder,
+                        smtp_host, smtp_port, smtp_encryption, smtp_username, smtp_password, smtp_from_email,
+                        is_active, is_default, created_at, updated_at)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW(), NOW())')
+                    ->execute([$ownerId, $name, $host, $port, $encryption, $username, $password, $folder,
+                        $smtpHost ?: null, $smtpHost !== '' ? $smtpPort : null, $smtpEncryption ?: null,
+                        $smtpUsername ?: null, $smtpPassword !== '' ? $smtpPassword : null, $smtpFrom ?: null,
+                        $isActive, $isDefault]);
+                $savedId = (int)$pdo->lastInsertId();
+            }
+            if ($isDefault) {
+                $pdo->prepare('UPDATE mail_accounts SET is_default = 0 WHERE user_id <=> ? AND id <> ?')->execute([$ownerId, $savedId]);
+                $pdo->prepare('UPDATE mail_accounts SET is_default = 1 WHERE id = ?')->execute([$savedId]);
+            }
+            $pdo->commit();
+        } catch (Throwable $e) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            setFlashMessage('E-posta hesabı kaydedilemedi. Lütfen tekrar deneyin.', 'danger');
+            redirect($backUrl . ($account ? '?edit=' . (int)$account['id'] : ''));
         }
-        if ($isDefault) {
-            $pdo->prepare('UPDATE mail_accounts SET is_default = 0 WHERE user_id <=> ? AND id <> ?')->execute([$ownerId, $savedId]);
-            $pdo->prepare('UPDATE mail_accounts SET is_default = 1 WHERE id = ?')->execute([$savedId]);
-        }
+        setFlashMessage($account ? 'E-posta hesabı güncellendi.' : 'E-posta hesabı eklendi.', 'success');
         redirect($backUrl);
     }
 

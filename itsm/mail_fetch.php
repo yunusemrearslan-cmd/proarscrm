@@ -61,15 +61,15 @@ if (!$accounts) {
     redirect(ITSM_URL . 'mail_accounts.php');
 }
 
-$total = ['created' => 0, 'replied' => 0, 'duplicate' => 0, 'skipped' => 0, 'errors' => []];
+$total = ['created' => 0, 'replied' => 0, 'duplicate' => 0, 'skipped' => 0, 'pending' => 0, 'errors' => []];
 $failures = 0;
 $warnedAccounts = [];
 
 foreach ($accounts as $account) {
     try {
         $stats = mailFetchAccount($pdo, $account, $limit);
-        foreach (['created', 'replied', 'duplicate', 'skipped'] as $key) {
-            $total[$key] += $stats[$key];
+        foreach (['created', 'replied', 'duplicate', 'skipped', 'pending'] as $key) {
+            $total[$key] += (int)($stats[$key] ?? 0);
         }
         $total['errors'] = array_merge($total['errors'], $stats['errors']);
         $line = sprintf('[%s] %s — %s', $account['name'], $account['username'], mailStatsText($stats));
@@ -102,7 +102,8 @@ foreach ($accounts as $account) {
     } catch (Throwable $e) {
         error_log('[mail_fetch] failure threshold okunamadı: ' . $e->getMessage());
     }
-    $isCritical = ($account['last_status'] !== '' && str_contains($account['last_status'], 'Hata'))
+    $lastStatus = (string)($account['last_status'] ?? '');
+    $isCritical = ($lastStatus !== '' && str_contains($lastStatus, 'Hata'))
         && $daysSince >= $failureThreshold;
     if ($isCritical && !in_array($account['id'], $warnedAccounts)) {
         $warnedAccounts[] = $account['id'];
@@ -122,10 +123,21 @@ foreach ($accounts as $account) {
                 . '<p>Son fetch başarısız: <strong>' . $account['last_status'] . '</strong></p>'
                 . '<p>Başarısız olma süresi: <strong>' . $daysSince . ' gün</strong> (threshold: ' . $failureThreshold . ' gün)</p>'
                 . '<p>Lütfen account ayarlarını kontrol edin veya hatayı düzeltin.</p>';
-            // Basit mail gönderimi (mailer.php'den)
-            if (is_file(__DIR__ . '/../includes/mailer.php')) {
-                require_once __DIR__ . '/../includes/mailer.php';
-                sendMail($adminEmail, $adminEmail, $subject, $message);
+            // Uyarı gönderimi CRM'in ortak mailer'ı üzerinden yapılır.
+            if (!function_exists('sendMailWithSettings') && defined('INCLUDES_PATH')) {
+                require_once INCLUDES_PATH . 'mailer.php';
+            }
+            if (function_exists('sendMailWithSettings')) {
+                $sent = sendMailWithSettings($pdo, [
+                    'to'       => $adminEmail,
+                    'subject'  => $subject,
+                    'body'     => $message,
+                    'alt_body' => strip_tags($message),
+                    'context'  => 'mail_fetch_alert',
+                ]);
+                if (!$sent) {
+                    error_log('[mail_fetch] Uyari e-postasi gonderilemedi: ' . mailLastError());
+                }
             }
         }
     }

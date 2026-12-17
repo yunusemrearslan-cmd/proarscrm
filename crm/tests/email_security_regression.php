@@ -26,6 +26,7 @@ $pdo = getDBConnection();
 $suffix = bin2hex(random_bytes(4));
 $createdUserIds = [];
 $createdUsernames = [];
+$createdAccountIds = [];
 $cookieFiles = [];
 $results = ['pass' => 0, 'fail' => 0, 'failures' => []];
 $cleanedUp = false;
@@ -50,7 +51,7 @@ function qa_mail_in_list(array $ids): string
 
 function qa_mail_cleanup(PDO $pdo): void
 {
-    global $createdUserIds, $createdUsernames, $cookieFiles, $cleanedUp;
+    global $createdUserIds, $createdUsernames, $createdAccountIds, $cookieFiles, $cleanedUp;
     if ($cleanedUp) {
         return;
     }
@@ -80,6 +81,12 @@ function qa_mail_cleanup(PDO $pdo): void
             } catch (Throwable $ignored) {
             }
             $pdo->prepare("DELETE FROM users WHERE id IN ($in)")->execute($userIds);
+        }
+        $accountIds = array_values(array_filter(array_map('intval', $createdAccountIds)));
+        if ($accountIds) {
+            $inA = qa_mail_in_list($accountIds);
+            $pdo->prepare("UPDATE mail_messages SET account_id = NULL WHERE account_id IN ($inA)")->execute($accountIds);
+            $pdo->prepare("DELETE FROM mail_accounts WHERE id IN ($inA)")->execute($accountIds);
         }
         if ($createdUsernames) {
             $inU = qa_mail_in_list($createdUsernames);
@@ -209,12 +216,12 @@ if ($probeBody === false || $probeCode === 0) {
     exit(2);
 }
 
-$makeUser = static function (string $label, ?string $emailAccess = null) use ($pdo, $suffix, &$createdUserIds, &$createdUsernames): array {
+$makeUser = static function (string $label, ?string $emailAccess = null, string $role = 'user') use ($pdo, $suffix, &$createdUserIds, &$createdUsernames): array {
     $username = "qa_mail_{$label}_{$suffix}";
     $password = 'Qa!' . bin2hex(random_bytes(8));
     $stmt = $pdo->prepare("INSERT INTO users (username, email, password, full_name, role, is_active)
-        VALUES (?, ?, ?, ?, 'user', 1)");
-    $stmt->execute([$username, "{$username}@example.invalid", password_hash($password, PASSWORD_DEFAULT), "QA Mail Test {$label}"]);
+        VALUES (?, ?, ?, ?, ?, 1)");
+    $stmt->execute([$username, "{$username}@example.invalid", password_hash($password, PASSWORD_DEFAULT), "QA Mail Test {$label}", $role]);
     $id = (int)$pdo->lastInsertId();
     $createdUserIds[] = $id;
     $createdUsernames[] = $username;
@@ -232,12 +239,14 @@ try {
     $userB = $makeUser('b');
     $userC = $makeUser('c', 'none');
 
-    $insertAccount = static function (int $ownerId, string $label) use ($pdo, $suffix): int {
+    $insertAccount = static function (int $ownerId, string $label) use ($pdo, $suffix, &$createdAccountIds): int {
         $stmt = $pdo->prepare("INSERT INTO mail_accounts
             (user_id, name, host, port, encryption, username, password, folder, is_active, is_default, created_at, updated_at)
             VALUES (?, ?, 'imap.qa.invalid', 993, 'ssl', ?, ?, 'INBOX', 1, 0, NOW(), NOW())");
         $stmt->execute([$ownerId, "QA Hesap {$label} {$suffix}", "qa-{$label}-{$suffix}@example.invalid", secretEncrypt('qa-secret-' . $label)]);
-        return (int)$pdo->lastInsertId();
+        $id = (int)$pdo->lastInsertId();
+        $createdAccountIds[] = $id;
+        return $id;
     };
     $accA = $insertAccount($userA['id'], 'a');
     $accB = $insertAccount($userB['id'], 'b');
@@ -265,16 +274,25 @@ try {
     // İlgili Mailler kartı testi için mevcut bir teklif kaydı (yoksa müşteri).
     $relatedType = '';
     $relatedPath = '';
+    $relatedId = 0;
     $quoteId = (int)$pdo->query('SELECT id FROM quotes WHERE deleted_at IS NULL ORDER BY id LIMIT 1')->fetchColumn();
     if ($quoteId > 0) {
         $relatedType = 'quote';
+        $relatedId = $quoteId;
         $relatedPath = 'modules/quotes/view.php?id=' . $quoteId;
     } else {
         $customerId = (int)$pdo->query('SELECT c.id FROM customers c JOIN quotes q ON q.customer_id = c.id WHERE c.is_active = 1 GROUP BY c.id ORDER BY c.id LIMIT 1')->fetchColumn();
         if ($customerId > 0) {
             $relatedType = 'customer';
+            $relatedId = $customerId;
             $relatedPath = 'modules/customers/view.php?id=' . $customerId;
         }
+    }
+    if ($relatedType !== '') {
+        $linkStmt = $pdo->prepare('INSERT INTO mail_links (message_id, entity_type, entity_id, created_by, created_at)
+            VALUES (?, ?, ?, ?, NOW()) ON DUPLICATE KEY UPDATE created_by = VALUES(created_by)');
+        $linkStmt->execute([$msgA, $relatedType, $relatedId, $userA['id']]);
+        $linkStmt->execute([$msgB, $relatedType, $relatedId, $userB['id']]);
     }
 
     /* -------------------------------------------------------------- */
@@ -287,6 +305,12 @@ try {
     qa_mail_check('Çapraz mesajı A görmez (hesap B sahibi)', emailFindVisibleMessage($pdo, $msgCross, $userA['id'], false) === null);
     qa_mail_check('Çapraz mesajı B görmez (mesaj A sahibi)', emailFindVisibleMessage($pdo, $msgCross, $userB['id'], false) === null);
     qa_mail_check('Admin çapraz mesajı görür', emailFindVisibleMessage($pdo, $msgCross, 1, true) !== null);
+    qa_mail_check('Kullanıcısız görünürlük filtresi mesaj ve hesap döndürmez',
+        emailFindVisibleMessage($pdo, $msgA, 0, false) === null
+        && emailVisibleAccounts($pdo, 0, false) === []
+        && emailVisibilitySql('m', 0, false)[0] === '0=1');
+    qa_mail_check('Geçersiz tablo takma adı görünürlük filtresini kapatır',
+        emailVisibilitySql('m; DROP TABLE x', 1, true)[0] === '0=1');
     qa_mail_check('A, B hesabını göremez', !emailAccountVisible(['id' => $accB, 'user_id' => $userB['id']], $userA['id'], false));
     qa_mail_check('B kendi hesabını görür', emailAccountVisible(['id' => $accB, 'user_id' => $userB['id']], $userB['id'], false));
     $visibleA = array_map('intval', array_column(emailVisibleAccounts($pdo, $userA['id'], false), 'id'));
@@ -347,6 +371,12 @@ try {
         qa_mail_check('Yetkili kullanıcı detay sayfasında İlgili Mailler kartını görür',
             $resOn['status'] === 200 && str_contains($resOn['body'], $cardNeedle) && str_contains($resOn['body'], 'İlgili Mailler'),
             'durum=' . $resOn['status'] . ' tür=' . $relatedType);
+        qa_mail_check('İlgili Mailler kartı A’ya yalnız kendi mailini gösterir',
+            str_contains($resOn['body'], "QA-A-OWN-{$suffix}") && !str_contains($resOn['body'], "QA-B-OWN-{$suffix}"));
+        $resOnB = $httpB->request('GET', $relatedPath);
+        qa_mail_check('İlgili Mailler kartı B’ye yalnız kendi mailini gösterir',
+            $resOnB['status'] === 200 && str_contains($resOnB['body'], "QA-B-OWN-{$suffix}") && !str_contains($resOnB['body'], "QA-A-OWN-{$suffix}"),
+            'durum=' . $resOnB['status']);
         $resOff = $httpC->request('GET', $relatedPath);
         qa_mail_check('crm.email kapalı kullanıcıda İlgili Mailler kartı gizlenir',
             $resOff['status'] === 200 && !str_contains($resOff['body'], $cardNeedle) && !str_contains($resOff['body'], 'İlgili Mailler'),
@@ -440,10 +470,47 @@ try {
         $savedVersion = secretCipherVersion((string)$saved['password']);
         qa_mail_check('Hesap parolası etkin anahtar sürümüyle şifreli saklanır', secretIsEncrypted((string)$saved['password']) && $savedVersion === secretActiveKeyVersion() && $saved['password'] !== $plainPass, 'sürüm=' . $savedVersion);
         qa_mail_check('Hesap parolası geri çözülebilir', secretDecrypt((string)$saved['password']) === $plainPass);
+
+        $savedId = (int)$saved['id'];
+        $prefixedPass = 'enc:v1:kullanici-parolasi-' . $suffix;
+        $prefixedSmtp = 'enc:v1:smtp-parolasi-' . $suffix;
+        $page = $httpA->request('GET', 'modules/email/accounts.php?edit=' . $savedId);
+        $token = $httpA->csrf($page['body']);
+        $res = $httpA->request('POST', 'modules/email/accounts.php', [
+            'csrf_token' => $token, 'action' => 'save', 'id' => $savedId, 'name' => (string)$saved['name'],
+            'host' => (string)$saved['host'], 'port' => (int)$saved['port'], 'encryption' => (string)$saved['encryption'],
+            'username' => (string)$saved['username'], 'password' => $prefixedPass, 'folder' => (string)$saved['folder'],
+            'smtp_host' => 'mock', 'smtp_port' => 587, 'smtp_password' => $prefixedSmtp, 'is_active' => 1,
+        ]);
+        $updated = $pdo->query("SELECT password, smtp_password FROM mail_accounts WHERE id = {$savedId}")->fetch(PDO::FETCH_ASSOC);
+        qa_mail_check('enc:v1: önekli düz parola şifrelenerek saklanır',
+            $res['status'] >= 300 && $res['status'] < 400 && $updated
+            && $updated['password'] !== $prefixedPass && secretCipherVersion((string)$updated['password']) === secretActiveKeyVersion()
+            && secretDecryptStrict((string)$updated['password']) === $prefixedPass
+            && $updated['smtp_password'] !== $prefixedSmtp && secretDecryptStrict((string)$updated['smtp_password']) === $prefixedSmtp,
+            'durum=' . $res['status']);
+
+        $beforeBlank = $pdo->query("SELECT password, smtp_password FROM mail_accounts WHERE id = {$savedId}")->fetch(PDO::FETCH_ASSOC);
+        $page = $httpA->request('GET', 'modules/email/accounts.php?edit=' . $savedId);
+        $token = $httpA->csrf($page['body']);
+        $res = $httpA->request('POST', 'modules/email/accounts.php', [
+            'csrf_token' => $token, 'action' => 'save', 'id' => $savedId, 'name' => (string)$saved['name'],
+            'host' => (string)$saved['host'], 'port' => (int)$saved['port'], 'encryption' => (string)$saved['encryption'],
+            'username' => (string)$saved['username'], 'password' => '', 'folder' => (string)$saved['folder'],
+            'smtp_host' => 'mock', 'smtp_port' => 587, 'smtp_password' => '', 'is_active' => 1,
+        ]);
+        $afterBlank = $pdo->query("SELECT password, smtp_password FROM mail_accounts WHERE id = {$savedId}")->fetch(PDO::FETCH_ASSOC);
+        qa_mail_check('Parola alanları boş bırakılınca mevcut şifreli değerler aynen korunur',
+            $res['status'] >= 300 && $res['status'] < 400 && $beforeBlank && $afterBlank
+            && $afterBlank['password'] === $beforeBlank['password']
+            && $afterBlank['smtp_password'] === $beforeBlank['smtp_password'],
+            'durum=' . $res['status']);
     } else {
         qa_mail_check('Normal kullanıcı hesap sahibini başkası olarak seçemez', false, 'kayıt bulunamadı');
         qa_mail_check('Hesap parolası etkin anahtar sürümüyle şifreli saklanır', false, 'kayıt bulunamadı');
         qa_mail_check('Hesap parolası geri çözülebilir', false, 'kayıt bulunamadı');
+        qa_mail_check('enc:v1: önekli düz parola şifrelenerek saklanır', false, 'kayıt bulunamadı');
+        qa_mail_check('Parola alanları boş bırakılınca mevcut şifreli değerler aynen korunur', false, 'kayıt bulunamadı');
     }
 
     // Geçersiz sunucu adı reddedilir
@@ -528,6 +595,70 @@ try {
         $res['status'] >= 300 && $res['status'] < 400 && $validDraft !== false
         && (int)$validDraft['user_id'] === $userA['id'] && $validDraft['folder'] === 'drafts' && (int)$validDraft['account_id'] === $accA,
         'durum=' . $res['status']);
+
+    /* -------------------------------------------------------------- */
+    /* 7) Hesap sahibi değişimi ve silme tutarlılığı                  */
+    /* -------------------------------------------------------------- */
+    $admin = $makeUser('admin', null, 'admin');
+    $httpAdmin = new QaMailHttp($baseUrl);
+    $cookieFiles[] = $httpAdmin->cookieFile;
+    $httpAdmin->login($admin['username'], $admin['password']);
+
+    $accOwner = $insertAccount($userA['id'], 'owner');
+    $msgOwner = qa_mail_insert_message($pdo, $accOwner, $userA['id'], "QA-OWNER-{$suffix}");
+    $savePayload = [
+        'action' => 'save', 'id' => $accOwner, 'name' => "QA Hesap owner {$suffix}",
+        'host' => 'imap.qa.invalid', 'port' => 993, 'encryption' => 'ssl',
+        'username' => "qa-owner-{$suffix}@example.invalid", 'password' => '', 'folder' => 'INBOX',
+        'smtp_host' => '', 'smtp_port' => 0, 'smtp_encryption' => '', 'smtp_username' => '',
+        'smtp_password' => '', 'smtp_from_email' => '', 'is_active' => 1, 'owner_user_id' => $userB['id'],
+    ];
+    $page = $httpAdmin->request('GET', 'modules/email/accounts.php?edit=' . $accOwner);
+    $savePayload['csrf_token'] = $httpAdmin->csrf($page['body']);
+    $res = $httpAdmin->request('POST', 'modules/email/accounts.php', $savePayload);
+    $accOwnerRow = $pdo->query("SELECT user_id FROM mail_accounts WHERE id = {$accOwner}")->fetch(PDO::FETCH_ASSOC);
+    $msgOwnerRow = $pdo->query("SELECT user_id, account_id FROM mail_messages WHERE id = {$msgOwner}")->fetch(PDO::FETCH_ASSOC);
+    qa_mail_check('Hesap sahibi değişince mevcut mailler yeni sahibe aktarılır ve yeni sahibe görünür',
+        $res['status'] >= 300 && $res['status'] < 400 && $accOwnerRow && (int)$accOwnerRow['user_id'] === $userB['id']
+        && $msgOwnerRow && (int)$msgOwnerRow['user_id'] === $userB['id']
+        && emailFindVisibleMessage($pdo, $msgOwner, $userB['id'], false) !== null
+        && emailFindVisibleMessage($pdo, $msgOwner, $userA['id'], false) === null,
+        'durum=' . $res['status'] . ' mail_owner=' . ($msgOwnerRow['user_id'] ?? 'yok'));
+
+    $page = $httpAdmin->request('GET', 'modules/email/accounts.php?edit=' . $accOwner);
+    $savePayload['csrf_token'] = $httpAdmin->csrf($page['body']);
+    $savePayload['owner_user_id'] = 0;
+    $res = $httpAdmin->request('POST', 'modules/email/accounts.php', $savePayload);
+    $accOwnerRow = $pdo->query("SELECT user_id FROM mail_accounts WHERE id = {$accOwner}")->fetch(PDO::FETCH_ASSOC);
+    $msgOwnerRow = $pdo->query("SELECT user_id, account_id FROM mail_messages WHERE id = {$msgOwner}")->fetch(PDO::FETCH_ASSOC);
+    qa_mail_check('Hesap sahipsiz sisteme alınınca mailler eski sahibinden ayrılmaz',
+        $res['status'] >= 300 && $res['status'] < 400 && $accOwnerRow && $accOwnerRow['user_id'] === null
+        && $msgOwnerRow && (int)$msgOwnerRow['user_id'] === $userB['id'] && $msgOwnerRow['account_id'] === null
+        && emailFindVisibleMessage($pdo, $msgOwner, $userB['id'], false) !== null,
+        'durum=' . $res['status'] . ' account=' . (string)($msgOwnerRow['account_id'] ?? 'null'));
+
+    $page = $httpAdmin->request('GET', 'modules/email/accounts.php');
+    $token = $httpAdmin->csrf($page['body']);
+    $res = $httpAdmin->request('POST', 'modules/email/accounts.php', ['csrf_token' => $token, 'action' => 'delete', 'id' => $accOwner]);
+    $accStill = (int)$pdo->query("SELECT COUNT(*) FROM mail_accounts WHERE id = {$accOwner}")->fetchColumn();
+    $msgOwnerRow = $pdo->query("SELECT user_id, account_id FROM mail_messages WHERE id = {$msgOwner}")->fetch(PDO::FETCH_ASSOC);
+    qa_mail_check('Hesap silinince mailler sahipliğini korur ve eski sahibe görünür',
+        $res['status'] >= 300 && $res['status'] < 400 && $accStill === 0 && $msgOwnerRow
+        && $msgOwnerRow['account_id'] === null && (int)$msgOwnerRow['user_id'] === $userB['id']
+        && emailFindVisibleMessage($pdo, $msgOwner, $userB['id'], false) !== null,
+        'durum=' . $res['status'] . ' kalan_hesap=' . $accStill);
+
+    // Eski/bozuk sahiplik: hesap sahibi B, mesaj sahibi A. Silme öncesi B'ye çekilir.
+    $accDetach = $insertAccount($userB['id'], 'detach');
+    $msgDetach = qa_mail_insert_message($pdo, $accDetach, $userA['id'], "QA-DETACH-{$suffix}");
+    $detachAccount = $pdo->query("SELECT * FROM mail_accounts WHERE id = {$accDetach}")->fetch(PDO::FETCH_ASSOC);
+    emailAccountDetachMessages($pdo, $detachAccount, $admin['id']);
+    $msgDetachRow = $pdo->query("SELECT user_id, account_id FROM mail_messages WHERE id = {$msgDetach}")->fetch(PDO::FETCH_ASSOC);
+    qa_mail_check('Silme öncesi eski sahipli mail hesabın güncel sahibine bağlanır',
+        $msgDetachRow && (int)$msgDetachRow['user_id'] === $userB['id'] && $msgDetachRow['account_id'] === null
+        && emailFindVisibleMessage($pdo, $msgDetach, $userB['id'], false) !== null
+        && emailFindVisibleMessage($pdo, $msgDetach, $userA['id'], false) === null);
+    $pdo->prepare('DELETE FROM mail_accounts WHERE id = ?')->execute([$accDetach]);
 } catch (Throwable $e) {
     echo "[FAIL] Test çalıştırma hatası — " . $e->getMessage() . "\n";
     $results['fail']++;
