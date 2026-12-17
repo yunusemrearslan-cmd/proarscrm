@@ -14,27 +14,30 @@ $companyName = $appSettings['company_name'] ?? APP_NAME;
 $currentPage = basename($_SERVER['PHP_SELF']);
 $currentDir = basename(dirname($_SERVER['PHP_SELF']));
 
-// Süresi geçen demo takibi kayıt sayısı (navbar rozeti için)
+// Süresi geçen demo takibi ve sözleşme sayıları (navbar rozetleri için).
+// Token ile açılan herkese açık takvim sayfasında bu sayaçlar gösterilmez.
 $overdueDemoCount = 0;
-try {
-    $navPdo = getDBConnection();
-    $overdueDemoCount = (int)$navPdo->query("SELECT COUNT(*) as cnt FROM demo_tracking WHERE status = 'teslim_edildi' AND demo_end_date < CURDATE()")->fetch()['cnt'];
-} catch (\Throwable $e) {
-    $overdueDemoCount = 0;
+$expiringContractCount = 0;
+if (empty($isPublicCalendarView)) {
+    try {
+        $navPdo = getDBConnection();
+        $overdueDemoCount = (int)$navPdo->query("SELECT COUNT(*) as cnt FROM demo_tracking WHERE status = 'teslim_edildi' AND demo_end_date < CURDATE()")->fetch()['cnt'];
+    } catch (\Throwable $e) {
+        $overdueDemoCount = 0;
+    }
+
+    try {
+        $contractWarnDays = (int)($appSettings['contract_warning_days'] ?? 30);
+        $expiringContractCount = (int)$navPdo->query("SELECT COUNT(*) FROM contracts
+            WHERE status = 'active'
+              AND end_date BETWEEN CURDATE() AND DATE_ADD(CURDATE(), INTERVAL " . max(0, $contractWarnDays) . " DAY)")->fetchColumn();
+    } catch (\Throwable $e) {
+        $expiringContractCount = 0;
+    }
 }
 
-// Yenileme penceresindeki sözleşme sayısı (navbar rozeti için)
-$expiringContractCount = 0;
-try {
-    $contractWarnDays = (int)($appSettings['contract_warning_days'] ?? 30);
-    $expiringContractCount = (int)$navPdo->query("SELECT COUNT(*) FROM contracts
-        WHERE status = 'active'
-          AND end_date BETWEEN CURDATE() AND DATE_ADD(CURDATE(), INTERVAL " . max(0, $contractWarnDays) . " DAY)")->fetchColumn();
-} catch (\Throwable $e) {
-    $expiringContractCount = 0;
-}
 // Okunmamış e-posta sayısı (navbar "E-posta" rozeti için)
-$canEmail = canAccessModule('crm.email', 'view');
+$canEmail = empty($isPublicCalendarView) && canAccessModule('crm.email', 'view');
 $navEmailUnread = 0;
 try {
     if ($canEmail) {

@@ -1,120 +1,105 @@
 <?php
-/** 
- * Proars CRM - Takvim aboneliği besleme adresleri
- * 
- * ics_generator.php'nin kimlik bilgisi URL'deki token'dır: takvim istemcileri
- * (Outlook, Google Takvim) adresi oturum çerezi göndermeden yoklar. Token'lar
- * modules/calendar/manage_tokens.php'de oluşturulur ve iptal edilir; burada
- * yalnızca o token'ı taşıyan adresler üretilir.
- * 
- * Bu dosya iki modu destekler:
- * 1) Session-based: activeCalendarSubscription($pdo, $userId) - oturum açmış kullanıcı için
- * 2) Token-based: getSubscriptionFromToken($pdo, $tokenBin) - token sadece, oturum gerekmez
+/**
+ * Proars CRM - Takvim aboneliği yardımcıları
+ *
+ * Token'lar modules/calendar/manage_tokens.php içinde üretilir. Base64url
+ * kodlama/çözme ve abonelik yetki kontrolü tek yerde yapılır; .ics adresleri
+ * kullanıcının izin verdiği veri türleri için hazırlanır.
  */
 
-/** Kullanıcının iptal edilmemiş en son aboneliğini; user_id ile veya token ile. */
-// Token-based lookup (no session required)
-function getSubscriptionFromToken(PDO $pdo, string $tokenBin): ?array {
-    // 32 bayt token ve iptal edilmedi kontrolü
-    if ($tokenBin === false || strlen($tokenBin) !== 32) {
-        return null;
+if (!function_exists('calendarBase64UrlEncode')) {
+    function calendarBase64UrlEncode(string $raw): string
+    {
+        return rtrim(strtr(base64_encode($raw), '+/', '-_'), '=');
     }
-
-    $stmt = $pdo->prepare(
-        'SELECT cs.id, cs.user_id, cs.allowed_type, u.is_active
-         FROM calendar_subscriptions cs
-         JOIN users u ON u.id = cs.user_id
-         WHERE cs.token = ? AND cs.revoked_at IS NULL
-         LIMIT 1'
-    );
-    $stmt->execute([$tokenBin]);
-    $sub = $stmt->fetch(PDO::FETCH_ASSOC);
-
-    if ($sub === false) {
-        return null;
-    }
-
-    // Kullanıcı pasifse erişim reddedilir
-    if (!$sub['is_active']) {
-        return null;
-    }
-
-    return [
-        'id' => $sub['id'],
-        'user_id' => $sub['user_id'],
-        'allowed_type' => $sub['allowed_type'],
-    ];
 }
 
-// User-based lookup (original function, requires session)
-function activeCalendarSubscription(PDO $pdo, int $userId): ?array {
-    $stmt = $pdo->prepare(
-        'SELECT token, allowed_type FROM calendar_subscriptions
-         WHERE user_id = ? AND revoked_at IS NULL
-         ORDER BY created_at DESC LIMIT 1'
-    );
-    $stmt->execute([$userId]);
-
-    return $stmt->fetch(PDO::FETCH_ASSOC) ?: null;
-}
-
-/** 
- * Üç besleme türü için adresler. Abonelik yoksa ya da token istenen türü
- * kapsamıyorsa ilgili değer null olur; sayfalar null olan bağlantıyı çizmez.
- * 
- * @param string $base ics_generator.php BASE_URL
- * @param array|object $subscription {'token': string, 'allowed_type': string} or {user_id: int}
- * @return array{activities: ?string, pos: ?string, both: ?string}
- */
-function calendarFeedUrls(string $base, $subscription): array {
-    $allowedType = is_array($subscription) ? ($subscription['allowed_type'] ?? '') : '';
-    $token = is_array($subscription) ? (is_string($subscription['token']) ? $subscription['token'] : '')
-        : ($subscription instanceof stdClass ? ($subscription->token ?? '') : '');
-
-    // Token-based: decode the 64-char base64url token to 32-byte binary
-    $tokenBin = '';
-    if ($token !== '') {
-        $base64 = rtrim(strtr($token, '-_', '+/'), '=');
-        $tokenBin = base64_decode($base64 . str_repeat('=', (4 - strlen($base64) % 4) % 4));
-    }
-
-    $subscriptionData = null;
-    // Try token-based lookup first if we have a valid token
-    if ($tokenBin !== '' && strlen($tokenBin) === 32) {
-        $subscriptionData = getSubscriptionFromToken(is_object($GLOBALS['pdo'] ?? null) ? $GLOBALS['pdo'] : null, $tokenBin);
-    }
-    // Fall back to user-based lookup if no valid token or if explicitly user-provided user_id
-    if ($subscriptionData === null && is_object($subscription) && property_exists($subscription, 'user_id')) {
-        $pdo = is_object($GLOBALS['pdo'] ?? null) ? $GLOBALS['pdo'] : getDBConnection();
-        $subscriptionData = activeCalendarSubscription($pdo, (int)($subscription->user_id));
-    }
-
-    // Normalize to array with 'token' and 'allowed_type' keys for downstream use
-    $subArr = [];
-    if ($subscriptionData !== null) {
-        $subArr = [
-            'token' => $token,
-            'allowed_type' => $subscriptionData['allowed_type'] ?? '',
-        ];
-        // Re-encode the token for the URL if we have it
-        if ($tokenBin !== '' && strlen($tokenBin) === 32) {
-            $subArr['token'] = rtrim(strtr(base64_encode($tokenBin), '+/', '-_'), '=');
+if (!function_exists('calendarBase64UrlDecode')) {
+    /** Base64url kodlu ham 32 baytlık token'ı çözer; geçersizse false döner. */
+    function calendarBase64UrlDecode(mixed $token): string|false
+    {
+        if (!is_string($token) || $token === '' || preg_match('/[^A-Za-z0-9_-]/', $token)) {
+            return false;
         }
+        $base = strtr($token, '-_', '+/');
+        $base .= str_repeat('=', (4 - strlen($base) % 4) % 4);
+        $decoded = base64_decode($base, true);
+        return ($decoded !== false && strlen($decoded) === 32) ? $decoded : false;
     }
-
-    $urls = [];
-    foreach (['activities', 'pos', 'both'] as $type) {
-        $typeAllowed = $subArr['allowed_type'] ?? '';
-        $hasAccess = ($typeAllowed === 'both' || $typeAllowed === $type);
-        $urls[$type] = $subscriptionData !== null && $hasAccess
-            ? $base . '?type=' . $type . '&token=' . $subArr['token']
-            : null;
-    }
-
-    return $urls;
 }
 
-/** Besleme adresinin takvim istemcisine abone olmak için webcal:// karşılığı. */
-function webcalUrl(string $url): string {
-    return (string)preg_replace('#^https?://#', 'webcal://', $url);
+if (!function_exists('calendarUserCan')) {
+    /** Token sahibinin güncel modül yetkisini rolüne göre kontrol eder. */
+    function calendarUserCan(array $subscription, string $moduleKey, string $required = 'view'): bool
+    {
+        $userId = (int)($subscription['user_id'] ?? 0);
+        $role = (string)($subscription['user_role'] ?? 'user');
+        if ($userId <= 0) {
+            return false;
+        }
+        return accessLevelRank(userModuleAccess($userId, $moduleKey, $role)) >= accessLevelRank($required);
+    }
+}
+
+if (!function_exists('calendarSubscriptionFromToken')) {
+    /**
+     * Token'ı doğrular ve abonelik bilgisini döndürür. Token sahibi pasifse,
+     * takvim modülü erişimi kaldırıldıysa veya token iptal edildiyse false döner.
+     *
+     * @return array{id:int, user_id:int, allowed_type:string, user_role:string}|false
+     */
+    function calendarSubscriptionFromToken(PDO $pdo, mixed $token): array|false
+    {
+        $tokenBin = calendarBase64UrlDecode($token);
+        if ($tokenBin === false) {
+            return false;
+        }
+
+        $stmt = $pdo->prepare(
+            'SELECT cs.id, cs.user_id, cs.allowed_type, u.is_active, u.role
+             FROM calendar_subscriptions cs
+             JOIN users u ON u.id = cs.user_id
+             WHERE cs.token = ? AND cs.revoked_at IS NULL
+             LIMIT 1'
+        );
+        $stmt->execute([$tokenBin]);
+        $row = $stmt->fetch(PDO::FETCH_ASSOC);
+        if (!$row || !(int)$row['is_active']) {
+            return false;
+        }
+
+        $subscription = [
+            'id' => (int)$row['id'],
+            'user_id' => (int)$row['user_id'],
+            'allowed_type' => (string)$row['allowed_type'],
+            'user_role' => (string)$row['role'],
+        ];
+        return calendarUserCan($subscription, 'crm.calendar', 'manage') ? $subscription : false;
+    }
+}
+
+if (!function_exists('calendarFeedUrls')) {
+    /**
+     * @param string $base ics_generator.php adresi
+     * @param array{token?: mixed, allowed_type?: mixed} $subscription
+     * @return array{activities: ?string, pos: ?string, both: ?string}
+     */
+    function calendarFeedUrls(string $base, array $subscription): array
+    {
+        $token = is_string($subscription['token'] ?? null) ? $subscription['token'] : '';
+        $allowedType = is_string($subscription['allowed_type'] ?? null) ? $subscription['allowed_type'] : '';
+        $types = ['activities', 'pos', 'both'];
+
+        if ($token === '' || !in_array($allowedType, $types, true)) {
+            return array_fill_keys($types, null);
+        }
+
+        $urls = [];
+        foreach ($types as $type) {
+            $urls[$type] = ($allowedType === 'both' || $allowedType === $type)
+                ? $base . '?type=' . $type . '&token=' . rawurlencode($token)
+                : null;
+        }
+        return $urls;
+    }
 }

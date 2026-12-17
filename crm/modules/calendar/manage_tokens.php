@@ -1,7 +1,7 @@
 <?php
 /** Proars CRM - Takvim aboneliği: kullanıcı tokenlerini yönetir
  *
- * (token oluştur, yenile, iptal, list)
+ * (token oluştur, iptal et, listele)
  *
  * Bu sayfa oturum açmış kullanılabilir. Token URL'leri yalnızca ilgili
  * kullanıcıya ait olur ve iptal edilebilir.
@@ -19,11 +19,10 @@ $userName = (string)($_SESSION['full_name'] ?? $_SESSION['username'] ?? 'Kullan�
 
 // ─── POST actions ──────────────────────────────────────────────────────
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    if (!isset($_SESSION['csrf_token']) || $_POST['csrf_token'] !== $_SESSION['csrf_token']) {
-        setFlashMessage('Geçersiz istek.', 'danger');
+    if (!validateCSRFToken()) {
+        setFlashMessage('Güvenlik doğrulaması başarısız. Sayfayı yenileyip tekrar deneyin.', 'danger');
         redirect(BASE_URL . 'modules/calendar/manage_tokens.php');
     }
-    unset($_SESSION['csrf_token']);
 
     $action = $_POST['action'] ?? '';
 
@@ -32,7 +31,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             ? $_POST['allowed_type']
             : 'both';
 
-        $token = random_bytes(32);
+        $tokenRaw = random_bytes(32);
+        $token = calendarBase64UrlEncode($tokenRaw);
 
         // Varolan iptal edilmemiş token varsa yenisine geç (tek aktif token)
         $pdo->prepare('UPDATE calendar_subscriptions SET revoked_at = CURRENT_TIMESTAMP WHERE user_id = ? AND revoked_at IS NULL')
@@ -42,7 +42,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             'INSERT INTO calendar_subscriptions (user_id, token, allowed_type, created_at, last_used_at, revoked_at)
              VALUES (?, ?, ?, CURRENT_TIMESTAMP, NULL, NULL)'
         );
-        $stmt->execute([$userId, $token, $allowedType]);
+        $stmt->execute([$userId, $tokenRaw, $allowedType]);
 
         // Adres, token'ın izin verdiği türü açıkça taşır; türsüz istek 'both'
         // sayılır ve kısıtlı bir token'da 403 dönerdi.
@@ -69,34 +69,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
         redirect(BASE_URL . 'modules/calendar/manage_tokens.php');
     }
-
-    if ($action === 'regenerate') {
-        $targetId = (int)($_POST['subscription_id'] ?? 0);
-        if ($targetId > 0) {
-            $pdo->prepare('UPDATE calendar_subscriptions SET revoked_at = CURRENT_TIMESTAMP WHERE id = ? AND user_id = ?')
-                ->execute([$targetId, $userId]);
-
-            $token = random_bytes(32);
-            $pdo->prepare(
-                'INSERT INTO calendar_subscriptions (user_id, token, allowed_type, created_at, last_used_at, revoked_at)
-                 VALUES (?, ?, (SELECT allowed_type FROM calendar_subscriptions WHERE id = ? AND user_id = ? LIMIT 1), CURRENT_TIMESTAMP, NULL, NULL)'
-            )->execute([$userId, $token, $targetId, $userId]);
-
-            // eski token artık geçerli değil; yeni URL hesaba kat
-            $feedUrls = calendarFeedUrls(
-                BASE_URL . 'modules/calendar/ics_generator.php',
-                ['token' => $token, 'allowed_type' => $allowedType]
-            );
-            $rawUrl = $feedUrls[$allowedType];
-
-            setFlashMessage(
-                'Abonelik yenilendi. Yeni bağlantı aşağıdadır. Bu bağlantıyı kimseyle paylaşmayın; bu bağlantıya sahip olan kişi aboneliğinizi kullanabilir. '
-                . 'Abonelik bağlantısı: <input type="text" class="form-control mt-2" value="' . e($rawUrl) . '" readonly onclick="this.select()">',
-                'success'
-            );
-        }
-        redirect(BASE_URL . 'modules/calendar/manage_tokens.php');
-    }
 }
 
 // ─── Liste ─────────────────────────────────────────────────────────────
@@ -109,13 +81,11 @@ $subscriptions = $pdo->prepare(
 $subscriptions->execute([$userId]);
 $subs = $subscriptions->fetchAll(PDO::FETCH_ASSOC);
 
-$today = date('Y-m-d');
-
 require_once INCLUDES_PATH . 'header.php';
 ?>
 <div class="page-header">
     <div>
-        <h1><i class="bi bi-linked-repeat me-2"></i>Takvim aboneliği</h1>
+        <h1><i class="bi bi-arrow-repeat me-2"></i>Takvim aboneliği</h1>
         <div class="page-subtitle"><?= e($userName) ?>’nin .ics bağlantıları</div>
     </div>
 </div>
@@ -123,9 +93,10 @@ require_once INCLUDES_PATH . 'header.php';
 <div class="card mb-4">
     <div class="card-body">
         <p class="mb-3">
-            Takvim bağlantılarını bu sayfadan oluşturabilir, yenileyebilir veya iptal edebilirsiniz.
+            Takvim bağlantılarını bu sayfadan oluşturabilir veya iptal edebilirsiniz.
+            Yeni bağlantı oluşturduğunuzda önceki aktif bağlantı geçersiz olur.
             Her bağlantı yalnızca sizin için geçerli ve sizinle sınırlıdır.
-            Karşı tarafa bu bağlantıyı paylaşmayın; bağlantıyı alan kişi aboneliğinizi kullanamaz.
+            Bu bağlantıyı kimseyle paylaşmayın; bağlantıyı alan kişi aboneliğinizi kullanabilir.
         </p>
 
         <form method="post" class="row g-3 align-items-end">
@@ -162,10 +133,12 @@ require_once INCLUDES_PATH . 'header.php';
             <?php foreach ($subs as $s): ?>
                 <?php
                     $isActive = empty($s['revoked_at']);
-                    $feedUrl = calendarFeedUrls(
+                    $tokenUrl = calendarBase64UrlEncode((string)$s['token']);
+                    $feedUrls = calendarFeedUrls(
                         BASE_URL . 'modules/calendar/ics_generator.php',
-                        $s
-                    )[$s['allowed_type']];
+                        ['token' => $tokenUrl, 'allowed_type' => $s['allowed_type']]
+                    );
+                    $feedUrl = $feedUrls[$s['allowed_type']] ?? '';
                 ?>
                 <tr>
                     <td class="text-nowrap"><?= e(date('d.m.Y H:i', strtotime($s['created_at']))) ?></td>

@@ -6,31 +6,7 @@ if (session_status() === PHP_SESSION_ACTIVE) session_destroy();
  * Bootstrap: config/database.php yüklenir
  */
 require_once __DIR__ . '/../../config/app.php';
-
-/** -----------------------------------------------------------
- * PDO bağlantısını getiren yardımcı fonksiyon
- * ----------------------------------------------------------- */
-function getDBConnection() {
-    // DB config from app.php (host, port, user, dbname)
-    $host = '127.0.0.1';
-    $db = 'proars_crm';
-    $user = 'root';
-    $port = 3307;
-    try {
-        return new PDO("mysql:host=$host;dbname=$db;port=$port", $user, "");
-    } catch (PDOException $e) {
-        die('DB bağlantısı başarısız: ' . $e->getMessage());
-    }
-}
-
-/** -----------------------------------------------------------
- * Token helper (base64url -> raw bytes)
- * ----------------------------------------------------------- */
-function base64url_decode(string $data): string|false {
-    $base = strtr($data, '-_', '+/');
-    $base .= str_repeat('=', (4 - strlen($base) % 4) % 4);
-    return base64_decode($base, true);
-}
+require_once INCLUDES_PATH . 'calendar_feed.php';
 
 /** Token doğrulanamadığında veri döndürmeden çıkar. */
 function icsForbidden(string $message): never {
@@ -40,52 +16,16 @@ function icsForbidden(string $message): never {
 }
 
 /** -----------------------------------------------------------
- * Token authorization (no session: the token is the credential)
- * -----------------------------------------------------------
- * ?token=... base64url kodlu ham 32 bayttır; token iptal edilmemiş ve
- * sahibi aktif bir kullanıcı olmalı (pasife alınan kullanıcının beslemesi de
- * kesilir — auth_check'ın oturum için uyguladığı is_active kuralının karşılığı).
- *
- * DÖNDÜRÜR: [allowed_type, user_id] veya false jika token geçersiz.
- * ----------------------------------------------------------- */
-function getSubscriptionFromToken(PDO $pdo, string $tokenBin): array {
-    // 32 bayt token ve iptal edilmedi kontrolü
-    if ($tokenBin === false || strlen($tokenBin) !== 32) {
-        return false;
-    }
-
-    $stmt = $pdo->prepare(
-        'SELECT cs.id, cs.user_id, cs.allowed_type, u.is_active
-         FROM calendar_subscriptions cs
-         JOIN users u ON u.id = cs.user_id
-         WHERE cs.token = ? AND cs.revoked_at IS NULL
-         LIMIT 1'
-    );
-    $stmt->execute([$tokenBin]);
-    $sub = $stmt->fetch(PDO::FETCH_ASSOC);
-
-    if ($sub === false) {
-        return false;
-    }
-
-    // Kullanıcı pasifse erişim reddedilir
-    if (!$sub['is_active']) {
-        return false;
-    }
-
-    return [
-        'id' => $sub['id'],
-        'user_id' => $sub['user_id'],
-        'allowed_type' => $sub['allowed_type'],
-    ];
-}
-
-/** -----------------------------------------------------------
  * ICS escape helpers
  * ----------------------------------------------------------- */
 function icsEscape(?string $value): string {
     $value = str_replace(["\r\n", "\r"], "\n", (string)$value);
-    return strtr($value, ['\\\\' => '\\\\\\\\', ';' => '\\\\;', ',' => '\\\\,', "\n" => '\\\\n']);
+    return strtr($value, [
+        '\\' => '\\\\',
+        ';'  => '\\;',
+        ','  => '\\,',
+        "\n" => '\\n',
+    ]);
 }
 
 function icsStatus(string $status): ?string {
@@ -106,11 +46,15 @@ function icsDayAfter(string $date): string {
 }
 
 function icsFold(string $line): string {
+    // RFC 5545: satırlar 75 sekiz baytı geçemez; çok baytlı UTF-8 karakteri bölünmez.
     $out = '';
-    while (mb_strlen($line, 'UTF-8') > 75) {
-        $chunk = mb_substr($line, 0, 75, 'UTF-8');
+    while (strlen($line) > 75) {
+        $chunk = mb_strcut($line, 0, 75, 'UTF-8');
+        if ($chunk === '') {
+            $chunk = mb_strcut($line, 0, 76, 'UTF-8');
+        }
         $out .= $chunk . "\r\n ";
-        $line = mb_substr($line, 75, null, 'UTF-8');
+        $line = substr($line, strlen($chunk));
     }
     return $out . $line;
 }
@@ -119,7 +63,7 @@ function icsEvent(string $uid, string $date, string $summary, string $descriptio
     $lines = [
         'BEGIN:VEVENT',
         'UID:' . $uid,
-        'DTSTAMP:' . gmdate('Ymd\\\\T\\\\h\\\\i\\\\s\\\\Z'),
+        'DTSTAMP:' . gmdate('Ymd\THis\Z'),
         'DTSTART;VALUE=DATE:' . icsDay($date),
         'DTEND;VALUE=DATE:' . icsDayAfter($date),
         'SUMMARY:' . icsEscape($summary),
@@ -136,7 +80,7 @@ function icsEvent(string $uid, string $date, string $summary, string $descriptio
         $lines[] = 'STATUS:' . $status;
     }
     $lines[] = 'SEQUENCE:1';
-    $lines[] = 'LAST-MODIFIED:' . gmdate('Ymd\\\\\\\\T\\\\h\\\\i\\\\s\\\\\\\\Z');
+    $lines[] = 'LAST-MODIFIED:' . gmdate('Ymd\THis\Z');
     if ($alarmMinutes !== null) {
         $lines[] = 'BEGIN:VALARM';
         $lines[] = 'TRIGGER;RELATED=START:-PT' . $alarmMinutes . 'M';
@@ -153,20 +97,19 @@ function icsEvent(string $uid, string $date, string $summary, string $descriptio
  * Data generation with user filtering
  * ----------------------------------------------------------- */
 function generateActivitiesICS(PDO $pdo, int $user_id): string {
-    $stmt = $pdo->query(
-        "
-        SELECT a.id, a.activity_no, a.title, a.description, a.due_date,
-               a.status, a.linked_type, a.linked_id,
-               u.full_name AS user_name
-        FROM activities a
-        LEFT JOIN users u ON a.user_id = u.id
-        WHERE a.due_date IS NOT NULL
-          AND a.deleted_at IS NULL
-          AND a.user_id = $user_id
-          AND a.status != 'cancelled'
-        ORDER BY a.due_date ASC
-        "
+    $stmt = $pdo->prepare(
+        "SELECT a.id, a.activity_no, a.title, a.description, a.due_date,
+                a.status, a.linked_type, a.linked_id,
+                u.full_name AS user_name
+         FROM activities a
+         LEFT JOIN users u ON a.user_id = u.id
+         WHERE a.due_date IS NOT NULL
+           AND a.deleted_at IS NULL
+           AND a.user_id = ?
+           AND a.status != 'cancelled'
+         ORDER BY a.due_date ASC"
     );
+    $stmt->execute([$user_id]);
 
     $out = '';
     foreach ($stmt->fetchAll() as $act) {
@@ -182,14 +125,14 @@ function generateActivitiesICS(PDO $pdo, int $user_id): string {
             $description === '' ? "\n\n" . $meta : $description . "\n\n" . $meta,
             icsStatus($act['status']),
             60, // alarmMinutes (1 hour)
-            BASE_URL . '/modules/activities/view.php?id=' . $act['id']
+            BASE_URL . 'modules/activities/detail.php?id=' . $act['id']
         );
     }
 
     return $out;
 }
 
-function generatePosICS(PDO $pdo, int $user_id): string {
+function generatePosICS(PDO $pdo): string {
     $stmt = $pdo->query(
         "
         SELECT po.id, po.po_no, po.status, po.order_date, po.expected_delivery,
@@ -219,7 +162,7 @@ function generatePosICS(PDO $pdo, int $user_id): string {
             $description,
             icsStatus($po['status']),
             60, // alarmMinutes (1 hour)
-            BASE_URL . '/modules/purchase/form.php?id=' . $po['id']
+            BASE_URL . 'modules/purchase/form.php?id=' . $po['id']
         );
     }
 
@@ -227,43 +170,48 @@ function generatePosICS(PDO $pdo, int $user_id): string {
 }
 
 /** -----------------------------------------------------------
- * Feed type with per-user filtering
+ * Feed type with token + module permission checks
  * ----------------------------------------------------------- */
-$requestedType = in_array($_GET['type'] ?? '', ['activities', 'pos', 'both'], true)
-    ? $_GET['type']
+$requestedTypeRaw = $_GET['type'] ?? 'both';
+$requestedType = (is_string($requestedTypeRaw) && in_array($requestedTypeRaw, ['activities', 'pos', 'both'], true))
+    ? $requestedTypeRaw
     : 'both';
 
-// Token authorization first (no session required - token is the credential)
-$tokenBin = base64url_decode($_GET['token'] ?? '');
-$subscription = false;
-
-if ($tokenBin !== false && strlen($tokenBin) === 32) {
-    $pdo = getDBConnection();
-    $subscription = getSubscriptionFromToken($pdo, $tokenBin);
-}
-
-// No valid token → 403 (anonymous/invalid-token requests blocked)
+// Token authorization first (no session required - token is the credential).
+// Token sahibinin aktif olması ve takvim modülü yetkisi helper içinde kontrol edilir.
+$pdo = getDBConnection();
+$subscription = calendarSubscriptionFromToken($pdo, $_GET['token'] ?? null);
 if ($subscription === false) {
     icsForbidden('403 Forbidden: geçersiz token.');
 }
 
-$user_id = $subscription['user_id'];
-$allowedType = $subscription['allowed_type'];
+$user_id = (int)$subscription['user_id'];
+$allowedType = (string)$subscription['allowed_type'];
 
 // Token tek türe kısıtlıysa farklı tür istenemez.
 if ($allowedType !== 'both' && $requestedType !== $allowedType) {
     icsForbidden('403 Forbidden: token bu veri türüne erişim izni vermiyor.');
 }
 
-// İzin verilen tür 'both' ise kapsamı istek belirler; kısıtlıysa istek zaten o
-// tür olduğu için iki bayrak yeterli.
-$events = '';
+$wantActivities = $requestedType !== 'pos';
+$wantPos = $requestedType !== 'activities';
+if ($wantActivities && !calendarUserCan($subscription, 'crm.activities', 'view')) {
+    icsForbidden('403 Forbidden: aktivite modülü erişiminiz yok.');
+}
+if ($wantPos && !calendarUserCan($subscription, 'crm.purchase', 'view')) {
+    icsForbidden('403 Forbidden: satın alma modülü erişiminiz yok.');
+}
 
-if ($requestedType !== 'pos') {
+// Son kullanım zamanını güncelle (takvim istemcisi her çektiğinde).
+$pdo->prepare('UPDATE calendar_subscriptions SET last_used_at = CURRENT_TIMESTAMP WHERE id = ?')
+    ->execute([$subscription['id']]);
+
+$events = '';
+if ($wantActivities) {
     $events .= generateActivitiesICS($pdo, $user_id);
 }
-if ($requestedType !== 'activities') {
-    $events .= generatePosICS($pdo, $user_id);
+if ($wantPos) {
+    $events .= generatePosICS($pdo);
 }
 
 $ics = "BEGIN:VCALENDAR\r\n"

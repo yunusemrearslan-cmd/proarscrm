@@ -1,0 +1,485 @@
+/* ============================================================
+   Proars CRM — Takvim Modülü (canlı)
+   CRM v2 renk ve değişkenleriyle uyumlu; en küçük yazı 12px.
+   Yalnızca crm/modules/calendar/index.php sayfasında yüklenir.
+   ============================================================ */
+
+:root {
+    --ev-call-bg: #eff6ff;      --ev-call-bd: #2563eb;      --ev-call-tx: #1e40af;
+    --ev-meeting-bg: #f5f3ff;   --ev-meeting-bd: #7c3aed;   --ev-meeting-tx: #5b21b6;
+    --ev-email-bg: #f0fdfa;     --ev-email-bd: #0d9488;     --ev-email-tx: #115e59;
+    --ev-note-bg: #f8fafc;      --ev-note-bd: #64748b;      --ev-note-tx: #334155;
+    --ev-follow_up-bg: #fffbeb; --ev-follow_up-bd: #d97706; --ev-follow_up-tx: #92400e;
+    --ev-reminder-bg: #fff1f2;  --ev-reminder-bd: #e11d48;  --ev-reminder-tx: #9f1239;
+    --ev-po-bg: #fff7ed;        --ev-po-bd: #ea580c;        --ev-po-tx: #9a3412;
+    --ev-quote-bg: #f0fdf4;     --ev-quote-bd: #16a34a;     --ev-quote-tx: #166534;
+    --ev-contract-bg: #ecfeff;  --ev-contract-bd: #0891b2;  --ev-contract-tx: #155e75;
+    --ev-demo-bg: #fdf2f8;      --ev-demo-bd: #db2777;      --ev-demo-tx: #9d174d;
+}
+
+/* ---------- Araç çubuğu ---------- */
+.cal-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.75rem;
+    padding: 0.85rem 1rem;
+}
+.cal-toolbar .cal-toolbar-sep { flex: 1 1 auto; }
+.cal-toolbar .cal-toolbar-break { flex-basis: 100%; height: 0; }
+
+.view-tabs {
+    display: inline-flex;
+    gap: 2px;
+    padding: 3px;
+    background: #eef2f8;
+    border: 1px solid var(--app-border, #e6ebf5);
+    border-radius: 12px;
+}
+.view-tab {
+    min-height: 38px;
+    padding: 0.35rem 0.85rem;
+    border: 0;
+    border-radius: 9px;
+    background: transparent;
+    color: var(--app-text-soft, #334155);
+    font-size: 13px;
+    font-weight: 600;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    white-space: nowrap;
+    cursor: pointer;
+}
+.view-tab:hover { background: rgba(255, 255, 255, 0.7); color: var(--app-primary-dark, #1e40af); }
+.view-tab.is-active {
+    background: #fff;
+    color: var(--app-primary-dark, #1e40af);
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08), 0 0 0 1px rgba(37, 99, 235, 0.28);
+}
+.view-tab:focus-visible { outline: 3px solid var(--app-primary-ring, rgba(37,99,235,.3)); outline-offset: 1px; }
+
+.cal-nav { display: inline-flex; align-items: center; gap: 0.35rem; }
+.cal-nav .btn-icon { width: 36px; height: 36px; }
+.cal-month-label {
+    font-size: 1.05rem;
+    font-weight: 700;
+    color: var(--app-text, #0f172a);
+    min-width: 150px;
+    text-align: center;
+    letter-spacing: -0.01em;
+}
+
+.cal-filters {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    align-items: center;
+    flex: 1 1 100%;
+}
+.cal-filters .form-control,
+.cal-filters .form-select {
+    font-size: 13px;
+    min-height: 38px;
+    padding: 0.35rem 0.65rem;
+}
+.cal-filters .form-select { width: auto; min-width: 170px; }
+.cal-search { position: relative; flex: 1 1 220px; max-width: 360px; }
+.cal-search .form-control { width: 100%; }
+.cal-search i {
+    position: absolute; left: 0.65rem; top: 50%; transform: translateY(-50%);
+    color: var(--app-text-muted, #475569); font-size: 14px; pointer-events: none;
+}
+.cal-search .form-control { padding-left: 2rem; min-width: 190px; }
+
+/* ---------- Renk açıklaması (legend) ---------- */
+.legend-bar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.35rem 0.9rem;
+    align-items: center;
+    padding: 0.55rem 1rem;
+    border-top: 1px solid var(--app-border-soft, #e9eef6);
+    font-size: 12px;
+    color: var(--app-text-soft, #334155);
+}
+.legend-bar .lg-item { display: inline-flex; align-items: center; gap: 0.35rem; white-space: nowrap; }
+.legend-bar .lg-dot { width: 10px; height: 10px; border-radius: 3px; flex: 0 0 auto; }
+
+/* ---------- Yerleşim ---------- */
+.cal-layout {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 310px;
+    gap: 1rem;
+    align-items: start;
+}
+.cal-panel[hidden] { display: none !important; }
+
+/* ---------- Etkinlik çipleri ---------- */
+.ev-chip {
+    display: flex;
+    align-items: center;
+    gap: 0.3rem;
+    width: 100%;
+    text-align: left;
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 1.25;
+    padding: 0.22rem 0.4rem;
+    border: 0;
+    border-left: 3px solid var(--ev-bd, #2563eb);
+    border-radius: 6px;
+    background: var(--ev-bg, #eff6ff);
+    color: var(--ev-tx, #1e40af);
+    cursor: pointer;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+.ev-chip:hover { filter: brightness(0.97); }
+.ev-chip .ev-time { font-weight: 700; flex: 0 0 auto; font-variant-numeric: tabular-nums; }
+.ev-chip .ev-title { overflow: hidden; text-overflow: ellipsis; }
+.ev-chip:focus-visible { outline: 2px solid var(--app-primary, #2563eb); outline-offset: 1px; }
+
+.type-call      { --ev-bg: var(--ev-call-bg);      --ev-bd: var(--ev-call-bd);      --ev-tx: var(--ev-call-tx); }
+.type-meeting   { --ev-bg: var(--ev-meeting-bg);   --ev-bd: var(--ev-meeting-bd);   --ev-tx: var(--ev-meeting-tx); }
+.type-email     { --ev-bg: var(--ev-email-bg);     --ev-bd: var(--ev-email-bd);     --ev-tx: var(--ev-email-tx); }
+.type-note      { --ev-bg: var(--ev-note-bg);      --ev-bd: var(--ev-note-bd);      --ev-tx: var(--ev-note-tx); }
+.type-follow_up { --ev-bg: var(--ev-follow_up-bg); --ev-bd: var(--ev-follow_up-bd); --ev-tx: var(--ev-follow_up-tx); }
+.type-reminder  { --ev-bg: var(--ev-reminder-bg);  --ev-bd: var(--ev-reminder-bd);  --ev-tx: var(--ev-reminder-tx); }
+.type-po        { --ev-bg: var(--ev-po-bg);        --ev-bd: var(--ev-po-bd);        --ev-tx: var(--ev-po-tx); }
+.type-quote     { --ev-bg: var(--ev-quote-bg);     --ev-bd: var(--ev-quote-bd);     --ev-tx: var(--ev-quote-tx); }
+.type-contract  { --ev-bg: var(--ev-contract-bg);  --ev-bd: var(--ev-contract-bd);  --ev-tx: var(--ev-contract-tx); }
+.type-demo      { --ev-bg: var(--ev-demo-bg);      --ev-bd: var(--ev-demo-bd);      --ev-tx: var(--ev-demo-tx); }
+
+.type-pill {
+    display: inline-flex; align-items: center; gap: 0.35rem;
+    font-size: 12px; font-weight: 650; padding: 0.25rem 0.55rem; border-radius: 999px;
+    background: var(--ev-bg, #eff6ff); color: var(--ev-tx, #1e40af);
+    border: 1px solid color-mix(in srgb, var(--ev-bd, #2563eb) 30%, #fff);
+    white-space: nowrap;
+}
+.type-pill::before {
+    content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--ev-bd, #2563eb);
+}
+
+/* ---------- Ay görünümü ---------- */
+.month-wrap { border: 1px solid var(--app-border, #e6ebf5); border-radius: 12px; overflow: hidden; background: #fff; }
+.month-head {
+    display: grid;
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+    background: #f1f5f9;
+    border-bottom: 1px solid var(--app-border, #e6ebf5);
+}
+.month-head span {
+    padding: 0.55rem 0.5rem;
+    font-size: 12px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--app-text-muted, #475569);
+    text-align: center;
+}
+.month-head span.is-weekend { color: #94a3b8; }
+.month-grid {
+    display: grid;
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+}
+.day-cell {
+    min-height: 112px;
+    padding: 0.4rem;
+    background: #fff;
+    border-right: 1px solid var(--app-border-soft, #e9eef6);
+    border-bottom: 1px solid var(--app-border-soft, #e9eef6);
+    display: flex;
+    flex-direction: column;
+    gap: 0.22rem;
+    min-width: 0;
+}
+.day-cell:nth-child(7n) { border-right: 0; }
+.day-cell:nth-last-child(-n+7) { border-bottom: 0; }
+.day-cell.is-out { background: #f8fafc; }
+.day-cell.is-out .day-num { color: #94a3b8; font-weight: 500; }
+.day-cell.is-today { background: #f4f8ff; box-shadow: inset 0 0 0 2px var(--app-primary, #2563eb); }
+.day-top { display: flex; align-items: center; justify-content: space-between; gap: 0.25rem; }
+.day-num {
+    font-size: 13px;
+    font-weight: 650;
+    color: var(--app-text-soft, #334155);
+    width: 26px; height: 26px;
+    display: inline-flex; align-items: center; justify-content: center;
+    border-radius: 50%;
+    font-variant-numeric: tabular-nums;
+}
+.day-cell.is-today .day-num { background: var(--app-primary, #2563eb); color: #fff; }
+.day-count {
+    font-size: 12px; color: var(--app-text-muted, #475569);
+    background: #f1f5f9; border-radius: 999px; padding: 0 0.4rem; line-height: 1.5;
+}
+.ev-more {
+    border: 0; background: transparent; padding: 0 0.4rem;
+    font-size: 12px; font-weight: 600; color: var(--app-primary, #2563eb);
+    text-align: left; cursor: pointer; border-radius: 6px;
+}
+.ev-more:hover { background: var(--app-primary-soft, #eff5ff); }
+
+/* Mobil kompakt ay listesi (varsayılan olarak gizli) */
+.month-mobile-list { display: none; }
+
+/* ---------- Hafta görünümü ---------- */
+.week-grid {
+    display: grid;
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+    border: 1px solid var(--app-border, #e6ebf5);
+    border-radius: 12px;
+    overflow: hidden;
+    background: #fff;
+}
+.week-col { border-right: 1px solid var(--app-border-soft, #e9eef6); min-width: 0; }
+.week-col:last-child { border-right: 0; }
+.week-col-head {
+    padding: 0.5rem 0.4rem;
+    text-align: center;
+    background: #f1f5f9;
+    border-bottom: 1px solid var(--app-border, #e6ebf5);
+    display: flex; flex-direction: column; align-items: center; gap: 2px;
+}
+.week-col-head .wd { font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; color: var(--app-text-muted, #475569); line-height: 1.2; }
+.week-col-head .dn { font-size: 16px; font-weight: 700; color: var(--app-text, #0f172a); line-height: 1.2; }
+.week-col.is-today .week-col-head { background: var(--app-primary-soft, #eff5ff); }
+.week-col.is-today .week-col-head .dn { color: var(--app-primary-dark, #1e40af); }
+.week-col-body { padding: 0.4rem; display: flex; flex-direction: column; gap: 0.3rem; min-height: 300px; }
+
+/* ---------- Gün görünümü (saatlik ızgara) ---------- */
+.day-grid-card {
+    border: 1px solid var(--app-border, #e6ebf5);
+    border-radius: 12px;
+    overflow: hidden;
+    background: #fff;
+}
+.day-grid-head {
+    display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; flex-wrap: wrap;
+    padding: 0.6rem 1rem; background: #f1f5f9; border-bottom: 1px solid var(--app-border, #e6ebf5);
+    font-size: 13px; font-weight: 600; color: var(--app-text-soft, #334155);
+}
+.day-untimed {
+    padding: 0.6rem 1rem;
+    border-bottom: 1px solid var(--app-border-soft, #e9eef6);
+    background: #f8fafc;
+    display: flex; flex-direction: column; gap: 0.3rem;
+}
+.day-untimed .ut-title { font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; color: var(--app-text-muted, #475569); }
+.day-grid-scroll { overflow-x: auto; }
+.day-grid {
+    display: grid;
+    grid-template-columns: 64px minmax(0, 1fr);
+    min-width: 420px;
+}
+.day-hours { border-right: 1px solid var(--app-border-soft, #e9eef6); }
+.day-hour {
+    height: 56px;
+    padding: 0.2rem 0.55rem 0 0;
+    text-align: right;
+    font-size: 12px;
+    color: var(--app-text-muted, #475569);
+    font-variant-numeric: tabular-nums;
+    border-top: 1px solid var(--app-border-soft, #e9eef6);
+}
+.day-hour:first-child { border-top: 0; }
+.day-track {
+    position: relative;
+    background-image: repeating-linear-gradient(
+        to bottom,
+        var(--app-border-soft, #e9eef6) 0,
+        var(--app-border-soft, #e9eef6) 1px,
+        transparent 1px,
+        transparent 56px
+    );
+}
+.day-ev {
+    position: absolute;
+    left: 8px;
+    right: 8px;
+    padding: 0.3rem 0.55rem;
+    border-radius: 8px;
+    border: 1px solid color-mix(in srgb, var(--ev-bd, #2563eb) 35%, #fff);
+    border-left: 4px solid var(--ev-bd, #2563eb);
+    background: var(--ev-bg, #eff6ff);
+    color: var(--ev-tx, #1e40af);
+    text-align: left;
+    cursor: pointer;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    gap: 0.05rem;
+}
+.day-ev:hover { filter: brightness(0.98); }
+.day-ev .t { font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums; margin-right: 0.3rem; }
+.day-ev .s { font-size: 13px; font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 1.3; }
+.day-ev .m { font-size: 12px; opacity: 0.9; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 1.3; }
+.day-ev.is-short .m { display: none; }
+
+/* ---------- Ajanda tablosu ---------- */
+.agenda-date { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.agenda-date strong { display: block; color: var(--app-text, #0f172a); font-size: 13px; }
+.agenda-date span { font-size: 12px; color: var(--app-text-muted, #475569); }
+.agenda-sub { font-weight: 600; color: var(--app-text, #0f172a); }
+.agenda-meta { font-size: 12px; color: var(--app-text-muted, #475569); }
+.table-app tbody td.agenda-time { white-space: nowrap; font-variant-numeric: tabular-nums; font-weight: 600; color: var(--app-text, #0f172a); }
+
+/* ---------- Yaklaşan etkinlikler ---------- */
+.upcoming-list .list-row { align-items: flex-start; padding: 0.7rem 1rem; cursor: pointer; border-left: 0; }
+.upcoming-list .list-row:hover { background: #f8faff; }
+.date-badge {
+    width: 42px; flex: 0 0 auto;
+    border: 1px solid var(--app-border, #e6ebf5);
+    border-radius: 10px;
+    background: #fff;
+    text-align: center;
+    overflow: hidden;
+}
+.date-badge .m {
+    display: block; font-size: 12px; font-weight: 700; text-transform: uppercase;
+    letter-spacing: 0.04em; color: #fff; background: var(--app-primary, #2563eb); line-height: 1.5;
+}
+.date-badge .d { display: block; font-size: 16px; font-weight: 700; color: var(--app-text, #0f172a); line-height: 1.5; }
+.upcoming-list .list-title { white-space: normal; font-size: 13px; }
+.upcoming-list .list-meta { font-size: 12px; }
+
+/* ---------- Hızlı önizleme penceresi ---------- */
+.cal-modal-overlay {
+    position: fixed; inset: 0; z-index: 2000;
+    background: rgba(15, 23, 42, 0.48);
+    display: none; align-items: center; justify-content: center;
+    padding: 1rem;
+}
+.cal-modal-overlay.is-open { display: flex; }
+.cal-modal {
+    width: 100%; max-width: 520px;
+    background: #fff; border-radius: 16px;
+    border: 1px solid var(--app-border, #e6ebf5);
+    box-shadow: 0 24px 60px -20px rgba(15, 23, 42, 0.45);
+    max-height: calc(100vh - 2rem);
+    overflow: auto;
+}
+.cal-modal-head {
+    display: flex; align-items: flex-start; justify-content: space-between; gap: 0.75rem;
+    padding: 1rem 1.15rem 0.75rem;
+    border-bottom: 1px solid var(--app-border-soft, #e9eef6);
+}
+.cal-modal-head h2 { font-size: 1.1rem; font-weight: 700; margin: 0; line-height: 1.3; color: var(--app-text, #0f172a); }
+.cal-modal-body { padding: 1rem 1.15rem; }
+.cal-modal-foot {
+    display: flex; justify-content: flex-end; gap: 0.5rem; flex-wrap: wrap;
+    padding: 0.85rem 1.15rem;
+    border-top: 1px solid var(--app-border-soft, #e9eef6);
+    background: #f8fafc;
+    border-radius: 0 0 16px 16px;
+}
+
+/* ---------- Yeni etkinlik formu ---------- */
+.form-card { max-width: 780px; }
+.form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.85rem 1rem; }
+.form-grid .span-2 { grid-column: 1 / -1; }
+.form-hint { font-size: 12px; color: var(--app-text-muted, #475569); margin-top: 0.25rem; }
+.form-actions {
+    display: flex; justify-content: flex-end; gap: 0.6rem; flex-wrap: wrap;
+    background: #f8fafc; border-top: 1px solid var(--app-border, #dbe3ef);
+    padding: 0.85rem 1.15rem; border-radius: 0 0 var(--app-radius, 16px) var(--app-radius, 16px);
+}
+
+/* ---------- Boş sonuç ---------- */
+.empty-note {
+    padding: 1.25rem 1rem; text-align: center;
+    font-size: 13px; color: var(--app-text-muted, #475569);
+}
+
+/* ---------- Duyarlı ---------- */
+@media (max-width: 1199.98px) {
+    .cal-layout { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 991.98px) {
+    .day-cell { min-height: 96px; }
+    .week-col-body { min-height: 220px; }
+}
+@media (max-width: 575.98px) {
+    .cal-toolbar { padding: 0.7rem 0.75rem; gap: 0.55rem; }
+    .view-tabs { width: 100%; display: grid; grid-template-columns: repeat(4, 1fr); }
+    .view-tab { justify-content: center; min-height: 44px; padding: 0.35rem 0.3rem; font-size: 13px; }
+    .cal-nav { width: 100%; justify-content: space-between; }
+    .cal-month-label { flex: 1 1 auto; min-width: 0; font-size: 1rem; }
+    .cal-nav .btn-icon { width: 44px; height: 44px; }
+    .cal-filters { width: 100%; display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem; }
+    .cal-search { grid-column: 1 / -1; }
+    .cal-search .form-control { min-width: 0; width: 100%; min-height: 44px; }
+    .cal-filters .form-select { min-height: 44px; width: 100%; min-width: 0; }
+    .cal-toolbar .btn { min-height: 44px; }
+
+    /* Ay görünümü: mobilde kompakt liste */
+    .month-wrap { display: none; }
+    .month-mobile-list { display: block; }
+    .m-list-day {
+        display: flex; gap: 0.6rem; padding: 0.55rem 0.75rem;
+        border-top: 1px solid var(--app-border-soft, #e9eef6);
+    }
+    .m-list-day:first-child { border-top: 0; }
+    .m-list-day .m-date {
+        width: 46px; flex: 0 0 auto; text-align: center;
+        border: 1px solid var(--app-border, #e6ebf5); border-radius: 10px;
+        background: #fff; padding: 0.2rem 0; height: fit-content;
+    }
+    .m-list-day.is-today .m-date { border-color: var(--app-primary, #2563eb); background: var(--app-primary-soft, #eff5ff); }
+    .m-list-day .m-date .d { display: block; font-size: 16px; font-weight: 700; line-height: 1.2; color: var(--app-text, #0f172a); }
+    .m-list-day .m-date .w { display: block; font-size: 12px; color: var(--app-text-muted, #475569); }
+    .m-list-day .m-events { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 0.3rem; }
+    .m-list-day .ev-chip { padding: 0.45rem 0.5rem; min-height: 40px; font-size: 13px; }
+
+    /* Hafta görünümü: mobilde dikey gün listesi */
+    .week-grid { grid-template-columns: minmax(0, 1fr); }
+    .week-col { border-right: 0; border-bottom: 1px solid var(--app-border-soft, #e9eef6); }
+    .week-col:last-child { border-bottom: 0; }
+    .week-col-head { display: flex; flex-direction: row; align-items: center; gap: 0.5rem; text-align: left; padding: 0.5rem 0.75rem; }
+    .cal-toolbar .cal-toolbar-break { display: none; }
+    .week-col-head .wd { font-size: 12px; }
+    .week-col-body { min-height: 0; padding: 0.45rem 0.75rem 0.65rem; }
+    .week-col-body:empty::after {
+        content: "Etkinlik yok"; font-size: 12px; color: var(--app-text-muted, #475569);
+    }
+    .week-col-body .ev-chip { min-height: 40px; padding: 0.45rem 0.5rem; font-size: 13px; }
+    .week-col-body .ev-chip .ev-title { white-space: normal; }
+
+    /* Gün görünümü */
+    .day-grid { grid-template-columns: 52px minmax(0, 1fr); min-width: 0; }
+    .day-hour { font-size: 12px; padding-right: 0.4rem; }
+    .day-ev { left: 4px; right: 4px; padding: 0.25rem 0.45rem; }
+
+    /* Form */
+    .form-grid { grid-template-columns: minmax(0, 1fr); }
+    .form-actions { padding: 0.75rem; }
+    .form-actions .btn { flex: 1 1 auto; min-height: 44px; }
+    .cal-modal-foot .btn { flex: 1 1 auto; min-height: 44px; }
+
+    /* Ajanda: yatay kaydırma yerine kart satırları */
+    .agenda-table thead { display: none; }
+    .agenda-table tbody tr {
+        display: block;
+        padding: 0.65rem 0.75rem;
+        border-bottom: 1px solid var(--app-border-soft, #e9eef6);
+    }
+    .agenda-table tbody tr:last-child { border-bottom: 0; }
+    .agenda-table tbody td {
+        display: flex; justify-content: space-between; align-items: center; gap: 0.75rem;
+        border: 0; padding: 0.2rem 0; text-align: left !important;
+        white-space: normal;
+    }
+    .agenda-table tbody td::before {
+        content: attr(data-label);
+        font-size: 12px; font-weight: 700; color: var(--app-text-muted, #475569);
+        flex: 0 0 auto;
+    }
+    .agenda-table tbody td .agenda-cell-main { text-align: right; min-width: 0; }
+    .agenda-table tbody td.agenda-subject { display: block; }
+    .agenda-table tbody td.agenda-subject::before { display: block; margin-bottom: 0.15rem; }
+    .agenda-table tbody td.agenda-subject .agenda-cell-main { text-align: left; }
+    .agenda-table .btn { min-height: 40px; }
+}
