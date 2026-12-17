@@ -367,7 +367,7 @@ function poWorkflowApply(PDO $pdo, array $po, int $userId, string $userName, str
     $state = poApprovalState($pdo, $po);
 
     // Ensure the caller has permission to perform this action.
-    $role = $_SESSION['role'] ?? '';
+    $role = $_SESSION['user_role'] ?? $_SESSION['role'] ?? '';
     if (!poCanApprove($userId, $role, $state)) {
         return ['ok' => false, 'error' => 'Insufficient permissions to approve this step.'];
     }
@@ -418,12 +418,6 @@ function poWorkflowApply(PDO $pdo, array $po, int $userId, string $userName, str
     }
 
     return ['ok' => true, 'stage' => $completed ? 'approved' : 'pending', 'completed' => $completed];
-}
-
-/**
- * Gecikmiş onaylar: geçerli adımı eskale süresi geçmiş bekleyen siparişler.
- */
-    return $overdue;
 }
 
 /**
