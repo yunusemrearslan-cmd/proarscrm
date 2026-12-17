@@ -14,7 +14,8 @@ if (!defined('LOGIN_LOCKOUT_MINUTES')) define('LOGIN_LOCKOUT_MINUTES', 15);
 function loginIpAddress(): string
 {
     $ip = $_SERVER['REMOTE_ADDR'] ?? '';
-    return substr(is_string($ip) ? $ip : '', 0, 45);
+    // Fallback: use a sentinel so empty-IP requests still count toward the IP throttle
+    return $ip !== '' ? substr($ip, 0, 45) : '0.0.0.0';
 }
 
 /** Normalize a login name so username and e-mail variants share one counter. */
@@ -25,6 +26,19 @@ function loginUsernameKey(string $username): string
         ? mb_strtolower($username, 'UTF-8')
         : strtolower($username);
     return substr($username, 0, 255);
+}
+
+/**
+ * Throttle name for a login attempt.
+ * Non-existent users share one counter so an attacker cannot bypass the
+ * per-account throttle by trying many different usernames.
+ */
+function loginThrottleName(?array $user, string $rawUsername): string
+{
+    if ($user && !empty($user['username'])) {
+        return (string)$user['username'];
+    }
+    return '__unknown__';
 }
 
 /** Delete old rows once per request. */

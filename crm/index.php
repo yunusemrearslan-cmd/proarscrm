@@ -43,8 +43,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && !validateCSRFToken()) {
         $stmt->execute([$username, $username]);
         $user = $stmt->fetch();
 
-        // Hesap adı biliniyorsa onu kullan: e-posta ve kullanıcı adı aynı sayacı paylaşır.
-        $throttleName = $user ? (string)$user['username'] : $username;
+        // Non-existent users share one counter so an attacker cannot bypass
+        // the per-account throttle by trying many different usernames.
+        $throttleName = loginThrottleName($user ?: null, $username);
         $throttle = loginThrottleStatus($pdo, $loginIp, $throttleName);
 
         if ($throttle['locked']) {
@@ -77,6 +78,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && !validateCSRFToken()) {
             }
         } else {
             logLoginFailure($pdo, $loginIp, $throttleName);
+            // Recompute lock state from the just-logged failure
             $throttle = loginThrottleStatus($pdo, $loginIp, $throttleName);
             $error = $throttle['locked']
                 ? loginLockoutMessage($throttle['retry_minutes'])
@@ -176,12 +178,20 @@ $hasLogo = $logo && file_exists(UPLOADS_PATH . 'logo/' . $logo);
                 </div>
             <?php endif; ?>
 
-            <?php if (!empty($_SESSION['flash_message'])): ?>
-                <div class="alert alert-<?= e($_SESSION['flash_type'] ?? 'info') ?> d-flex align-items-center py-2 mb-3">
+            <?php
+            $flashMessage = $_SESSION['flash_message'] ?? null;
+            $flashText = is_array($flashMessage) ? ($flashMessage['text'] ?? '') : (string)$flashMessage;
+            $flashType = is_array($flashMessage) ? ($flashMessage['type'] ?? 'info') : ($_SESSION['flash_type'] ?? 'info');
+            if (!in_array($flashType, ['success', 'danger', 'warning', 'info'], true)) {
+                $flashType = 'info';
+            }
+            unset($_SESSION['flash_message'], $_SESSION['flash_type']);
+            ?>
+            <?php if ($flashText !== ''): ?>
+                <div class="alert alert-<?= e($flashType) ?> d-flex align-items-center py-2 mb-3">
                     <i class="bi bi-info-circle-fill me-2"></i>
-                    <small><?= e($_SESSION['flash_message']) ?></small>
+                    <small><?= e($flashText) ?></small>
                 </div>
-                <?php unset($_SESSION['flash_message'], $_SESSION['flash_type']); ?>
             <?php endif; ?>
 
             <form method="POST" action="" autocomplete="off" id="loginForm">
