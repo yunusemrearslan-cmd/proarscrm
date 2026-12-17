@@ -365,6 +365,11 @@ function mailProcessMessage(PDO $pdo, array $account, string $raw): array
 
     itsmLogEvent($ticketId, 'create', 'E-posta ile oluşturuldu: ' . $parsed['from_email']);
 
+    require_once __DIR__ . '/ticket_notifications.php';
+    itsmTicketNotify($pdo, $ticketId, 'created', [
+        'actor_user_id' => 0,
+    ]);
+
     integrationDispatch('ticket.created', [
         'ticket_no' => $ticketNo,
         'subject' => mb_substr($parsed['subject'], 0, 120),
@@ -394,7 +399,7 @@ function mailMessageKey(array $parsed): string
  */
 function mailFetchAccount(PDO $pdo, array $account, int $limit = 25): array
 {
-    $stats = ['created' => 0, 'replied' => 0, 'duplicate' => 0, 'skipped' => 0, 'errors' => []];
+    $stats = ['created' => 0, 'replied' => 0, 'duplicate' => 0, 'skipped' => 0, 'pending' => 0, 'errors' => []];
     $client = ImapMailbox::fromAccount($account);
     $lastUid = (int)$account['last_uid'];
 
@@ -441,8 +446,10 @@ function mailFetchAccount(PDO $pdo, array $account, int $limit = 25): array
                 mailStatsText($stats), (int)$account['id'],
             ]);
     } catch (Throwable $e) {
+        $secrets = [function_exists('secretDecrypt') ? secretDecrypt((string)($account['password'] ?? '')) : ''];
+        $safeMsg = function_exists('secretScrub') ? secretScrub($e->getMessage(), $secrets) : $e->getMessage();
         $pdo->prepare('UPDATE mail_accounts SET last_checked_at = NOW(), last_status = ?, updated_at = NOW() WHERE id = ?')
-            ->execute(['Hata: ' . mb_substr($e->getMessage(), 0, 200), (int)$account['id']]);
+            ->execute(['Hata: ' . mb_substr($safeMsg, 0, 200), (int)$account['id']]);
         throw $e;
     } finally {
         $client->logout();
@@ -456,12 +463,12 @@ function mailFetchAccount(PDO $pdo, array $account, int $limit = 25): array
  */
 function mailStatsText(array $stats): string
 {
-    $text = sprintf('%d yeni çağrı, %d yanıt, %d tekrar', $stats['created'], $stats['replied'], $stats['duplicate']);
-    if ($stats['skipped'] > 0) {
-        $text .= ', ' . $stats['skipped'] . ' atlandı';
+    $text = sprintf('%d yeni çağrı, %d yanıt, %d tekrar', (int)($stats['created'] ?? 0), (int)($stats['replied'] ?? 0), (int)($stats['duplicate'] ?? 0));
+    if (!empty($stats['skipped'])) {
+        $text .= ', ' . (int)$stats['skipped'] . ' atlandı';
     }
-    if ($stats['pending'] > 0) {
-        $text .= ', ' . $stats['pending'] . ' pending';
+    if (!empty($stats['pending'])) {
+        $text .= ', ' . (int)$stats['pending'] . ' onay bekliyor';
     }
     if ($stats['errors']) {
         $text .= ', ' . count($stats['errors']) . ' hata';

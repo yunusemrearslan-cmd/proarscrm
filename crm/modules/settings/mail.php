@@ -21,6 +21,7 @@ if (!function_exists('sendTestEmail')) {
 }
 
 $canSendTest = function_exists('sendTestEmail');
+require_once INCLUDES_PATH . 'mail_health.php';
 
 // ── Bank Detay Değişiklik İş Akışı ──────────────────────────────────────
 /**
@@ -429,9 +430,10 @@ function showMailForm(array $settings, bool $canSendTest): void
         error_log('[settings/mail] mail_outbox okunamadi: ' . $e->getMessage());
     }
     ?>
+    <?= renderMailHealthWarning($pdo) ?>
     <div class="page-header">
         <div>
-            <h1><i class="bi bi-envelope-gear me-2"></i>Mail Ayarları</h1>
+            <h1><i class="bi bi-envelope-at me-2"></i>Mail Ayarları</h1>
             <div class="page-subtitle">SMTP bağlantısı, gönderici bilgileri ve test gönderimi</div>
         </div>
         <a href="<?= BASE_URL ?>modules/settings/index.php" class="btn btn-outline-secondary">
@@ -450,13 +452,12 @@ function showMailForm(array $settings, bool $canSendTest): void
                     <div class="card-body">
                         <?php
                         $smtpHostValue = strtolower(trim((string)($settings['smtp_host'] ?? '')));
-                        $isLocalSmtp = in_array($smtpHostValue, ['127.0.0.1', 'localhost', '::1'], true)
-                            || (int)($settings['smtp_port'] ?? 0) === 2525;
+                        $isLocalSmtp = in_array($smtpHostValue, ['127.0.0.1', 'localhost', '::1', '[::1]'], true);
                         ?>
                         <?php if ($isLocalSmtp): ?>
                             <div class="alert alert-warning mb-3">
                                 <i class="bi bi-exclamation-triangle me-1"></i>
-                                Bu SMTP ayarı yerel bir test alıcısına işaret ediyor. Gerçek e-posta gönderimi için sağlayıcınızın SMTP sunucusunu girin.
+                                Bu SMTP ayarı yerel bir sunucuya işaret ediyor. Yerel test alıcısı gerçek e-posta gönderemez; gerçek gönderim için sağlayıcınızın SMTP sunucusunu girin.
                             </div>
                         <?php endif; ?>
                         <div class="form-text mb-3">
@@ -527,6 +528,31 @@ function showMailForm(array $settings, bool $canSendTest): void
                                 <textarea class="form-control" id="mail_signature" name="mail_signature" rows="3"><?= e((string)($settings['mail_signature'] ?? '')) ?></textarea>
                                 <div class="form-text">Tüm giden e-postaların sonuna eklenir (HTML).</div>
                             </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="card mb-4">
+                    <div class="card-header"><i class="bi bi-bell me-2"></i>Ticket Bildirimleri</div>
+                    <div class="card-body">
+                        <p class="form-text small text-muted">
+                            Ticket e-postalarının gönderilip gönderilmeyeceğini seçiniz.
+                        </p>
+                        <div class="form-check mb-2">
+                            <input class="form-check-input" type="checkbox" name="ticket_notify_customer"
+                                   id="ticket_notify_customer"
+                                   <?= (bool)($settings['ticket_notify_customer'] ?? true) ? 'checked' : '' ?>>
+                            <label class="form-check-label" for="ticket_notify_customer">
+                                Müşterilere ticket e-postası gönder
+                            </label>
+                        </div>
+                        <div class="form-check mb-2">
+                            <input class="form-check-input" type="checkbox" name="ticket_notify_assignee"
+                                   id="ticket_notify_assignee"
+                                   <?= (bool)($settings['ticket_notify_assignee'] ?? true) ? 'checked' : '' ?>>
+                            <label class="form-check-label" for="ticket_notify_assignee">
+                                Atanan kullanıcılara ticket e-postası gönder
+                            </label>
                         </div>
                     </div>
                 </div>
