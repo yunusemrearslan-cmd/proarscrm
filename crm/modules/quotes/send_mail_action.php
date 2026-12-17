@@ -4,6 +4,7 @@ require_once __DIR__ . '/../../config/app.php';
 
 startSecureSession();
 require_once INCLUDES_PATH . 'auth_check.php';
+requireModuleAccess('crm.quotes', 'manage');
 require_once INCLUDES_PATH . 'quote_pdf.php';
 require_once INCLUDES_PATH . 'mailer.php'; // tek gönderim yolu + mail_outbox kaydı
 

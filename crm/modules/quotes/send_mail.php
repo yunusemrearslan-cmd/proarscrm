@@ -5,6 +5,7 @@
 require_once __DIR__ . '/../../config/app.php';
 startSecureSession();
 require_once INCLUDES_PATH . 'auth_check.php';
+requireModuleAccess('crm.quotes', 'manage');
 
 $pdo = getDBConnection();
 $id = intval($_GET['id'] ?? 0);
@@ -113,8 +114,8 @@ Sorularınız olması halinde bizimle iletişime geçmekten çekinmeyin.
                         </div>
                     </div>
                     
-                    <div class="text-end mt-4">
-                        <a href="view.php?id=<?= $id ?>" class="btn btn-outline-secondary me-2">İptal</a>
+                    <div class="d-flex flex-column flex-sm-row justify-content-end gap-2 mt-4">
+                        <a href="view.php?id=<?= $id ?>" class="btn btn-outline-secondary">İptal</a>
                         <button type="submit" class="btn btn-primary btn-lg"><i class="bi bi-send me-2"></i>Gönder</button>
                     </div>
                 </form>

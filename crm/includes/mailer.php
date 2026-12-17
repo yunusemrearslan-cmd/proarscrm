@@ -46,6 +46,9 @@ if (!class_exists('PHPMailer\\PHPMailer\\PHPMailer')) {
     }
 }
 
+// KVKK yardımcılarını yükle — kvkkConsentAllowed sendMailWithSettings içinde kullanılır.
+require_once __DIR__ . '/kvkk.php';
+
 // Mail ile ilgili loglar uygulama loglarından ayrı tutulur.
 $mailLogPath = __DIR__ . DIRECTORY_SEPARATOR . '..' . DIRECTORY_SEPARATOR . 'logs' . DIRECTORY_SEPARATOR . 'mail.log';
 if (is_writable($mailLogPath) || (is_dir(dirname($mailLogPath)) && is_writable(dirname($mailLogPath)))) {

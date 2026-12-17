@@ -473,3 +473,26 @@ function kvkkUploadsBackupInfo(PDO $pdo, int $id): ?array
         'download_path' => $path,
     ];
 }
+
+/**
+ * KVKK rızası kontrolü: belirtilen müşteri için aktif rıza var mı?
+ * @param PDO $pdo
+ * @param int $customerId
+ * @param string $purpose (opsiyonel) rıza amacı
+ * @return bool
+ */
+function kvkkConsentAllowed(PDO $pdo, int $customerId, string $purpose = ''): bool
+{
+    if ($customerId <= 0) {
+        return false;
+    }
+    $sql = "SELECT COUNT(*) FROM kvkk_consents WHERE customer_id = ? AND status = 'active' AND (withdrawn_at IS NULL OR withdrawn_at > CURDATE())";
+    $params = [$customerId];
+    if ($purpose !== '') {
+        $sql .= " AND purpose = ?";
+        $params[] = $purpose;
+    }
+    $stmt = $pdo->prepare($sql);
+    $stmt->execute($params);
+    return (int)$stmt->fetchColumn() > 0;
+}
