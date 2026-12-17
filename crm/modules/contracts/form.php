@@ -242,4 +242,7 @@ require_once INCLUDES_PATH . 'header.php';
 </div>
 <?php endif; ?>
 
+<?php if (!empty($contract['id'])): ?>
+<?php require_once INCLUDES_PATH . 'related_mails.php'; echo renderRelatedMails($pdo, 'contract', (int)$contract['id']); ?>
+<?php endif; ?>
 <?php require_once INCLUDES_PATH . 'footer.php'; ?>

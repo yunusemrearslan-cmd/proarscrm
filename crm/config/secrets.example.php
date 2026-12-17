@@ -13,4 +13,21 @@
 return [
     // Gerçek SMTP parolası. Gmail'de hesap parolası değil, uygulama şifresi kullanın.
     // 'smtp_password' => 'uygulama-şifresi',
+
+    // Eski tek anahtar (v1). Mevcut enc:v1 kayıtları okumak için korunur.
+    // Yedek/ KVKK şifrelemesi de bu alanı kullanır; silmeyin.
+    'encryption_key' => 'base64-32-bayt-eski-anahtar',
+
+    // Sürümlü anahtar halkası: sürüm adı => base64 kodlu 32 baytlık anahtar.
+    // Rotasyon sırasında eski sürümü geçici olarak burada tutun; tüm kayıtlar
+    // yeni sürüme çevrildikten ve doğrulandıktan sonra eski sürümü kaldırın.
+    // v1 adı eski encryption_key alanına ayrılmıştır.
+    // 'encryption_keys' => [
+    //     '2026-12' => 'base64-32-bayt-yeni-anahtar',
+    // ],
+    // 'encryption_active_version' => '2026-12',
+
+    // Alternatif: bu değerler ortam değişkeniyle de verilebilir.
+    // ENCRYPTION_ACTIVE_VERSION=2026-12
+    // ENCRYPTION_KEYS={"2026-12":"base64-anahtar"}
 ];

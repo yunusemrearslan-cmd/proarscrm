@@ -1,0 +1,211 @@
+/* ============================================================
+   Proars CRM — E-posta Modülü (canlı)
+   CRM v2 değişkenleriyle uyumlu; en küçük yazı 12px.
+   Bu dosya e-posta sayfalarında ve "İlgili Mailler" kartında yüklenir.
+   ============================================================ */
+
+.email-page .page-header { margin-bottom: 1.25rem; }
+
+/* ---------- Klasör sekmeleri ---------- */
+.email-folder-tabs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+}
+.email-folder-tab {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    padding: 0.45rem 0.85rem;
+    border-radius: 10px;
+    border: 1px solid var(--app-border, #e6ebf5);
+    background: #fff;
+    color: var(--app-text-soft, #334155);
+    font-size: 13px;
+    font-weight: 600;
+    text-decoration: none;
+    white-space: nowrap;
+}
+.email-folder-tab:hover { background: var(--app-primary-soft, #eff5ff); color: var(--app-primary-dark, #1e40af); }
+.email-folder-tab.is-active {
+    background: var(--app-primary, #2563eb);
+    border-color: var(--app-primary, #2563eb);
+    color: #fff;
+}
+.email-folder-tab .badge {
+    font-size: 12px;
+    font-weight: 700;
+    border-radius: 999px;
+    padding: 0.15em 0.5em;
+    background: #e2e8f0;
+    color: #334155;
+}
+.email-folder-tab.is-active .badge { background: rgba(255, 255, 255, 0.25); color: #fff; }
+.email-folder-tab .badge.is-unread { background: #dc2626; color: #fff; }
+.email-folder-tab.is-active .badge.is-unread { background: #fff; color: #b91c1c; }
+
+/* ---------- Filtre çubuğu ---------- */
+.email-filter-bar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    align-items: flex-end;
+    padding: 0.85rem 1rem;
+}
+.email-filter-bar .ef-field { display: flex; flex-direction: column; gap: 0.25rem; }
+.email-filter-bar label { font-size: 12px; font-weight: 600; color: var(--app-text-muted, #475569); }
+.email-filter-bar .form-control,
+.email-filter-bar .form-select { font-size: 13px; min-height: 38px; padding: 0.35rem 0.65rem; }
+.email-filter-bar .ef-search { flex: 1 1 220px; min-width: 190px; }
+.email-filter-bar .ef-from { flex: 1 1 180px; min-width: 160px; }
+.email-filter-bar .ef-date { width: 145px; }
+.email-filter-bar .ef-select { min-width: 150px; }
+
+/* ---------- Mail listesi ---------- */
+.email-list { width: 100%; border-collapse: separate; border-spacing: 0; }
+.email-list thead th {
+    background: #f1f5f9;
+    color: var(--app-text-muted, #475569);
+    font-size: 12px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    padding: 0.65rem 0.85rem;
+    border-bottom: 1px solid var(--app-border, #e6ebf5);
+    white-space: nowrap;
+}
+.email-list tbody td {
+    padding: 0.7rem 0.85rem;
+    border-bottom: 1px solid var(--app-border-soft, #e9eef6);
+    vertical-align: top;
+    font-size: 13px;
+    color: var(--app-text-soft, #334155);
+}
+.email-list tbody tr:last-child td { border-bottom: 0; }
+.email-list tbody tr:hover { background: #f8faff; }
+.email-list tbody tr.is-unread { background: #f7faff; }
+.email-list tbody tr.is-unread .email-subject { font-weight: 700; color: var(--app-text, #0f172a); }
+.email-from { font-weight: 600; color: var(--app-text, #0f172a); word-break: break-word; }
+.email-from-sub { font-size: 12px; color: var(--app-text-muted, #475569); word-break: break-word; }
+.email-subject { font-weight: 500; color: var(--app-text, #0f172a); text-decoration: none; word-break: break-word; }
+.email-subject:hover { color: var(--app-primary-dark, #1e40af); text-decoration: underline; }
+.email-snippet { font-size: 12px; color: var(--app-text-muted, #475569); margin-top: 0.15rem; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.email-date { font-size: 12px; color: var(--app-text-muted, #475569); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.email-badges { display: inline-flex; flex-wrap: wrap; gap: 0.25rem; margin-top: 0.25rem; }
+.email-badge {
+    display: inline-flex; align-items: center; gap: 0.2rem;
+    font-size: 12px; font-weight: 650; padding: 0.15rem 0.5rem; border-radius: 999px;
+    background: #eff6ff; color: #1e40af; border: 1px solid #bfdbfe; white-space: nowrap;
+}
+.email-badge.is-muted { background: #f1f5f9; color: #475569; border-color: #e2e8f0; }
+.email-badge.is-warn { background: #fffbeb; color: #92400e; border-color: #fde68a; }
+.email-badge.is-sent { background: #ecfdf5; color: #166534; border-color: #bbf7d0; }
+.email-badge.is-danger { background: #fef2f2; color: #991b1b; border-color: #fecaca; }
+.email-unread-dot {
+    display: inline-block; width: 8px; height: 8px; border-radius: 50%;
+    background: #2563eb; margin-right: 0.4rem; vertical-align: middle;
+}
+.email-empty { padding: 2.2rem 1rem; text-align: center; color: var(--app-text-muted, #475569); font-size: 14px; }
+.email-empty i { display: block; font-size: 2rem; color: #cbd5e1; margin-bottom: 0.5rem; }
+
+/* ---------- Mail görüntüleme ---------- */
+.email-view-card .email-view-head { padding: 1.1rem 1.25rem; border-bottom: 1px solid var(--app-border-soft, #e9eef6); }
+.email-view-subject { font-size: 1.2rem; font-weight: 700; color: var(--app-text, #0f172a); margin: 0 0 0.6rem; line-height: 1.3; word-break: break-word; }
+.email-view-meta { display: flex; flex-wrap: wrap; gap: 0.35rem 1.25rem; font-size: 13px; color: var(--app-text-soft, #334155); }
+.email-view-meta .ev-k { color: var(--app-text-muted, #475569); font-size: 12px; }
+.email-view-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; padding: 0.75rem 1.25rem; border-bottom: 1px solid var(--app-border-soft, #e9eef6); background: #f8fafc; }
+.email-view-body { padding: 1.25rem; }
+.email-body-html { font-size: 14px; line-height: 1.55; color: var(--app-text, #0f172a); overflow-wrap: anywhere; word-break: break-word; max-width: 100%; overflow-x: auto; }
+.email-body-html img { max-width: 100%; height: auto; }
+.email-body-html table { max-width: 100%; }
+.email-body-html a { color: #1d4ed8; }
+.email-body-plain { font-size: 14px; line-height: 1.55; color: var(--app-text, #0f172a); white-space: pre-wrap; overflow-wrap: anywhere; word-break: break-word; }
+.email-view-note { font-size: 12px; color: var(--app-text-muted, #475569); margin-top: 0.75rem; }
+.email-attachments { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.email-attachment-chip {
+    display: inline-flex; align-items: center; gap: 0.4rem;
+    padding: 0.45rem 0.7rem; border: 1px solid var(--app-border, #e6ebf5); border-radius: 10px;
+    background: #fff; color: var(--app-text-soft, #334155); font-size: 13px; text-decoration: none;
+    max-width: 100%; overflow-wrap: anywhere;
+}
+.email-attachment-chip:hover { border-color: var(--app-primary, #2563eb); color: var(--app-primary-dark, #1e40af); }
+.email-attachment-chip .size { font-size: 12px; color: var(--app-text-muted, #475569); }
+
+/* ---------- Sağ kenar çubuğu ---------- */
+.email-side-card .card-header { font-size: 14px; }
+.email-linked-list { list-style: none; margin: 0; padding: 0; }
+.email-linked-item {
+    display: flex; align-items: flex-start; justify-content: space-between; gap: 0.5rem;
+    padding: 0.65rem 0.85rem; border-top: 1px solid var(--app-border-soft, #e9eef6);
+    font-size: 13px;
+}
+.email-linked-item:first-child { border-top: 0; }
+.email-linked-main { min-width: 0; }
+.email-linked-type { display: inline-flex; align-items: center; gap: 0.25rem; font-size: 12px; font-weight: 700; color: var(--app-primary-dark, #1e40af); text-transform: uppercase; letter-spacing: 0.03em; }
+.email-linked-title { color: var(--app-text, #0f172a); font-weight: 600; text-decoration: none; word-break: break-word; }
+.email-linked-title:hover { color: var(--app-primary-dark, #1e40af); text-decoration: underline; }
+.email-link-picker .ep-results { display: flex; flex-direction: column; gap: 0.35rem; margin-top: 0.5rem; max-height: 240px; overflow-y: auto; }
+.email-link-result {
+    display: block; width: 100%; text-align: left; padding: 0.5rem 0.65rem;
+    border: 1px solid var(--app-border, #e6ebf5); border-radius: 9px; background: #fff;
+    font-size: 13px; color: var(--app-text, #0f172a); cursor: pointer;
+}
+.email-link-result:hover { border-color: var(--app-primary, #2563eb); background: var(--app-primary-soft, #eff5ff); }
+.email-link-result .sub { display: block; font-size: 12px; color: var(--app-text-muted, #475569); }
+
+/* ---------- Form / compose ---------- */
+.email-form-card .form-label { font-size: 13px; font-weight: 600; color: var(--app-text-soft, #334155); margin-bottom: 0.3rem; }
+.email-form-card .form-control,
+.email-form-card .form-select { font-size: 14px; }
+.email-form-card .form-text { font-size: 12px; }
+.email-compose-body { min-height: 300px; font-size: 14px; line-height: 1.5; }
+.email-source-attachments { font-size: 13px; color: var(--app-text-soft, #334155); }
+.email-compose-actions {
+    display: flex; flex-wrap: wrap; gap: 0.5rem; justify-content: flex-end;
+    padding: 0.85rem 1.15rem; border-top: 1px solid var(--app-border, #dbe3ef); background: #f8fafc;
+    border-radius: 0 0 var(--app-radius, 16px) var(--app-radius, 16px);
+}
+.email-quote-preview { background: #f8fafc; border-left: 3px solid #cbd5e1; padding: 0.65rem 0.85rem; border-radius: 0 8px 8px 0; font-size: 12px; color: #475569; white-space: pre-wrap; max-height: 220px; overflow: auto; }
+
+/* ---------- Hesap ayarları ---------- */
+.email-account-card .card-header { flex-wrap: wrap; }
+.email-account-meta { font-size: 13px; color: var(--app-text-soft, #334155); }
+.email-account-meta .row-line { display: flex; gap: 0.4rem; flex-wrap: wrap; }
+.email-account-meta .k { color: var(--app-text-muted, #475569); font-size: 12px; font-weight: 600; }
+.email-account-actions { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-top: 0.6rem; }
+.email-account-form .form-label { font-size: 13px; font-weight: 600; color: var(--app-text-soft, #334155); }
+.email-account-form .form-text { font-size: 12px; }
+.email-section-title { font-size: 13px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; color: var(--app-text-muted, #475569); margin: 1rem 0 0.6rem; }
+
+/* ---------- İlgili Mailler (detay sayfaları) ---------- */
+.email-related-card .card-header { flex-wrap: wrap; }
+.email-related-item { text-decoration: none; padding: 0.7rem 1rem; }
+.email-related-item:hover { background: #f8faff; }
+.email-related-subject { font-size: 14px; color: var(--app-text, #0f172a); word-break: break-word; }
+
+/* ---------- Duyarlı ---------- */
+@media (max-width: 991.98px) {
+    .email-filter-bar .ef-search { flex-basis: 100%; }
+}
+@media (max-width: 767.98px) {
+    .email-list thead { display: none; }
+    .email-list tbody tr {
+        display: block;
+        padding: 0.75rem 0.85rem;
+        border-bottom: 1px solid var(--app-border-soft, #e9eef6);
+    }
+    .email-list tbody tr:last-child { border-bottom: 0; }
+    .email-list tbody td {
+        display: block; border: 0; padding: 0.1rem 0;
+    }
+    .email-list tbody td.email-col-date { margin-top: 0.2rem; }
+    .email-list tbody td.email-col-action { margin-top: 0.45rem; }
+    .email-view-head, .email-view-actions, .email-view-body { padding-left: 0.85rem; padding-right: 0.85rem; }
+    .email-filter-bar { padding: 0.75rem; }
+    .email-filter-bar .ef-field { flex: 1 1 100%; }
+    .email-filter-bar .ef-date { width: 100%; }
+    .email-filter-bar .ef-select { width: 100%; min-width: 0; }
+    .email-folder-tab { min-height: 42px; }
+    .email-view-actions .btn, .email-compose-actions .btn { flex: 1 1 auto; min-height: 42px; }
+    .email-compose-body { min-height: 220px; }
+}

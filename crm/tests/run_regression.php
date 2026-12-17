@@ -1,0 +1,154 @@
+<?php
+/**
+ * Proars CRM - Kalıcı regresyon test koşucusu
+ *
+ * Kullanım:
+ *   php crm/tests/run_regression.php              # tüm testler
+ *   php crm/tests/run_regression.php email        # yalnız e-posta güvenlik/veri görünürlüğü
+ *   php crm/tests/run_regression.php secrets      # yalnız parola şifreleme/anahtar rotasyonu
+ *   php crm/tests/run_regression.php jobs         # yalnız zamanlanmış iş sağlığı
+ *   php crm/tests/run_regression.php email secrets
+ *   php crm/tests/run_regression.php --list
+ *
+ * E-posta HTTP testleri CRM_TEST_BASE_URL adresini kullanır
+ * (varsayılan: http://localhost:8080/crm/). Her test kendi geçici QA
+ * kullanıcı/verisini oluşturur ve sonunda temizler; çıkış kodu 0 ise tümü geçti.
+ */
+
+declare(strict_types=1);
+
+if (PHP_SAPI !== 'cli') {
+    http_response_code(403);
+    header('Content-Type: text/plain; charset=UTF-8');
+    echo "This script can only run from the command line.\n";
+    exit(1);
+}
+
+$tests = [
+    'secrets' => [
+        'label'  => 'Parola şifreleme ve anahtar sürümleme/rotasyon',
+        'script' => __DIR__ . DIRECTORY_SEPARATOR . 'secret_rotation_regression.php',
+        'http'   => false,
+    ],
+    'email' => [
+        'label'  => 'E-posta yetki, veri görünürlüğü, CSRF, menü ve İlgili Mailler kartı',
+        'script' => __DIR__ . DIRECTORY_SEPARATOR . 'email_security_regression.php',
+        'http'   => true,
+    ],
+    'jobs' => [
+        'label'  => 'Zamanlanmış iş sağlığı ve yönetici uyarısı',
+        'script' => __DIR__ . DIRECTORY_SEPARATOR . 'job_health_regression.php',
+        'http'   => false,
+    ],
+];
+
+$args = array_slice($argv, 1);
+if (in_array('--help', $args, true) || in_array('-h', $args, true)) {
+    echo "Kullanım: php crm/tests/run_regression.php [all|email|secrets|jobs ...]\n";
+    echo "  --list  Test adlarını gösterir\n";
+    exit(0);
+}
+if (in_array('--list', $args, true)) {
+    foreach ($tests as $name => $test) {
+        echo "{$name}: {$test['label']}\n";
+    }
+    exit(0);
+}
+$allFlag = false;
+$selected = [];
+foreach ($args as $arg) {
+    if ($arg === 'all') {
+        $allFlag = true;
+        continue;
+    }
+    if (str_starts_with($arg, '--')) {
+        fwrite(STDERR, "Bilinmeyen seçenek: {$arg}\n");
+        exit(2);
+    }
+    if (!isset($tests[$arg])) {
+        fwrite(STDERR, "Bilinmeyen test: {$arg}\nGeçerli testler: " . implode(', ', array_keys($tests)) . "\n");
+        exit(2);
+    }
+    $selected[$arg] = true;
+}
+if ($allFlag || !$selected) {
+    $selected = [];
+    foreach ($tests as $name => $test) {
+        if (is_file($test['script'])) {
+            $selected[$name] = true;
+        } else {
+            echo "[SKIP] {$name} test dosyası yok: {$test['script']}\n";
+        }
+    }
+}
+
+$baseUrl = getenv('CRM_TEST_BASE_URL');
+if (!is_string($baseUrl) || trim($baseUrl) === '') {
+    $baseUrl = 'http://localhost:8080/crm/';
+    putenv('CRM_TEST_BASE_URL=' . $baseUrl);
+}
+
+$php = [PHP_BINARY];
+$ini = php_ini_loaded_file();
+if (is_string($ini) && $ini !== '' && is_file($ini)) {
+    $php[] = '-c';
+    $php[] = $ini;
+}
+
+echo "=== Proars CRM Regresyon Testleri ===\n";
+echo "PHP: " . PHP_BINARY . "\n";
+echo "HTTP tabanı: {$baseUrl}\n";
+echo 'Çalışacak testler: ' . implode(', ', array_keys($selected)) . "\n\n";
+
+$passed = 0;
+$failed = 0;
+$failedNames = [];
+$cwd = dirname(__DIR__, 2);
+
+foreach (array_keys($tests) as $name) {
+    if (!isset($selected[$name])) {
+        continue;
+    }
+    $test = $tests[$name];
+    echo "--- [{$name}] {$test['label']} ---\n";
+    if (!is_file($test['script'])) {
+        echo "[FAIL] Test dosyası bulunamadı: {$test['script']}\n\n";
+        $failed++;
+        $failedNames[] = $name;
+        continue;
+    }
+    $command = array_merge($php, [$test['script']]);
+    $descriptors = [
+        0 => ['pipe', 'r'],
+        1 => STDOUT,
+        2 => STDERR,
+    ];
+    $proc = proc_open($command, $descriptors, $pipes, $cwd);
+    if (!is_resource($proc)) {
+        echo "[FAIL] Test başlatılamadı: {$name}\n\n";
+        $failed++;
+        $failedNames[] = $name;
+        continue;
+    }
+    if (isset($pipes[0]) && is_resource($pipes[0])) {
+        fclose($pipes[0]);
+    }
+    $exitCode = proc_close($proc);
+    if ($exitCode === 0) {
+        echo "[OK] {$name} testi geçti.\n\n";
+        $passed++;
+    } else {
+        echo "[FAIL] {$name} testi başarısız (çıkış kodu: {$exitCode}).\n\n";
+        $failed++;
+        $failedNames[] = $name;
+    }
+}
+
+echo "=== ÖZET ===\n";
+echo "Geçen test dosyası: {$passed}\n";
+echo "Başarısız test dosyası: {$failed}\n";
+if ($failedNames) {
+    echo 'Başarısız: ' . implode(', ', $failedNames) . "\n";
+    exit(1);
+}
+exit(0);

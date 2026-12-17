@@ -1,0 +1,25 @@
+{
+    "name": "proars/crm",
+    "type": "project",
+    "description": "Proars CRM - Customer Relationship Management System",
+    "require": {
+        "php": ">= 8.1.0",
+        "dompdf/dompdf": "*",
+        "masterminds/html5": "*",
+        "phpmailer/phpmailer": "*",
+        "sabberworm/php-css-parser": "*",
+        "thecodingmachine/safe": "*"
+    },
+    "autoload": {
+        "files": [
+            "crm/includes/vendor_guard.php"
+        ]
+    },
+    "scripts": {
+        "test": "php crm/tests/run_regression.php",
+        "test:email": "php crm/tests/run_regression.php email"
+    },
+    "config": {
+        "vendor-dir": "crm/vendor"
+    }
+}

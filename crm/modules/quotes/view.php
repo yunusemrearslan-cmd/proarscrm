@@ -373,4 +373,5 @@ require_once INCLUDES_PATH . 'header.php';
     </div>
 </div>
 
+<?php require_once INCLUDES_PATH . 'related_mails.php'; echo renderRelatedMails($pdo, 'quote', (int)$id); ?>
 <?php require_once INCLUDES_PATH . 'footer.php'; ?>

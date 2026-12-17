@@ -33,6 +33,22 @@ try {
 } catch (\Throwable $e) {
     $expiringContractCount = 0;
 }
+// Okunmamış e-posta sayısı (navbar "E-posta" rozeti için)
+$canEmail = canAccessModule('crm.email', 'view');
+$navEmailUnread = 0;
+try {
+    if ($canEmail) {
+        if (!function_exists('emailUnreadCount')) {
+            require_once INCLUDES_PATH . 'email_module.php';
+        }
+        if (isset($navPdo) && $navPdo instanceof PDO) {
+            $navEmailUnread = emailUnreadCount($navPdo);
+        }
+    }
+} catch (\Throwable $e) {
+    $navEmailUnread = 0;
+}
+
 
 $userRole = $_SESSION['user_role'] ?? '';
 $userFullName = $_SESSION['full_name'] ?? 'Kullanıcı';
@@ -155,6 +171,35 @@ $roleLabels = ['admin' => 'Yönetici', 'manager' => 'İşletme Yöneticisi', 'us
                         <?php endif; ?>
                     </a>
                 </li>
+                <?php if ($canEmail): ?>
+                <li class="nav-item dropdown">
+                    <a class="nav-link dropdown-toggle <?= $currentDir === 'email' ? 'active' : '' ?>" href="#" role="button" data-bs-toggle="dropdown" aria-expanded="false">
+                        <i class="bi bi-envelope"></i> E-posta
+                        <?php if ($navEmailUnread > 0): ?>
+                            <span class="badge bg-danger"><?= $navEmailUnread > 99 ? '99+' : $navEmailUnread ?></span>
+                        <?php endif; ?>
+                    </a>
+                    <ul class="dropdown-menu">
+                        <li>
+                            <a class="dropdown-item" href="<?= BASE_URL ?>modules/email/index.php">
+                                <i class="bi bi-inbox me-2"></i> Gelen Kutusu
+                                <?php if ($navEmailUnread > 0): ?><span class="badge bg-danger ms-auto"><?= $navEmailUnread > 99 ? '99+' : $navEmailUnread ?></span><?php endif; ?>
+                            </a>
+                        </li>
+                        <li>
+                            <a class="dropdown-item" href="<?= BASE_URL ?>modules/email/compose.php?mode=new">
+                                <i class="bi bi-pencil-square me-2"></i> Yeni Mail
+                            </a>
+                        </li>
+                        <li><hr class="dropdown-divider"></li>
+                        <li>
+                            <a class="dropdown-item" href="<?= BASE_URL ?>modules/email/accounts.php">
+                                <i class="bi bi-gear me-2"></i> Hesap Ayarları
+                            </a>
+                        </li>
+                    </ul>
+                </li>
+                <?php endif; ?>
                 <li class="nav-item">
                     <a class="nav-link <?= $currentDir === 'demo' ? 'active' : '' ?>" href="<?= BASE_URL ?>modules/demo/index.php">
                         <i class="bi bi-box-arrow-up-right"></i> Demo Takibi

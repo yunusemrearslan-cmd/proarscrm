@@ -306,4 +306,5 @@ function showMailLogs(quoteId) {
 }
 </script>
 
+<?php require_once INCLUDES_PATH . 'related_mails.php'; echo renderRelatedMails($pdo, 'product', (int)$id); ?>
 <?php require_once INCLUDES_PATH . 'footer.php'; ?>

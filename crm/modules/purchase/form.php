@@ -673,4 +673,6 @@ $(document).ready(function() {
 });</script>
 JSBLOCK;
 
+require_once INCLUDES_PATH . 'related_mails.php';
+echo renderRelatedMails($pdo, 'purchase_order', (int)$poId);
 require_once INCLUDES_PATH . 'footer.php';
