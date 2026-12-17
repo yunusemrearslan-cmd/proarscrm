@@ -1,92 +1,141 @@
 <?php
 /**
- * Proars CRM - Satın Alma Siparişini tedarikçiye e-posta ile gönderir.
- * PDF ekini aynı şablonla üretir; gönderim denemesi mail_outbox'a yazılır.
+ * Proars CRM - Satın Talep'e Tedarikçi E-postası Gönder
+ *
+ * form.php bu dosyaya POST yollar: id (PO no), to_email (tedarikçi e-postası).
+ * Gönderim öncesi: supplier_email boşsa mailing yapmadan uyarı kaydedilir.
+ * Gönderim yapılıyorsa: sendMailWithSettings ile mail_outbox'a kaydedilir.
  */
+
 require_once __DIR__ . '/../../config/app.php';
 startSecureSession();
 require_once INCLUDES_PATH . 'auth_check.php';
-require_once INCLUDES_PATH . 'po_pdf.php';
+requireModuleAccess('crm.purchase', 'manage');
 require_once INCLUDES_PATH . 'mailer.php';
 
-requireModuleAccess('crm.purchase', 'manage');
+$pdo = getDBConnection();
 
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     redirect(BASE_URL . 'modules/purchase/index.php');
 }
 
-$pdo = getDBConnection();
-$poId = (int)($_POST['id'] ?? 0);
-$toEmail = trim((string)($_POST['to_email'] ?? ''));
-$redirectUrl = BASE_URL . 'modules/purchase/form.php?id=' . $poId . '&action=edit';
+// PO ID'si
+$poId = intval($_POST['id'] ?? 0);
+if ($poId <= 0) {
+    die('Geçersiz PO ID.');
+}
 
 if (!validateCSRFToken()) {
     setFlashMessage('Güvenlik doğrulaması başarısız.', 'danger');
-    redirect($redirectUrl);
+    redirect(BASE_URL . 'modules/purchase/form.php?id=' . $poId . '&action=edit');
 }
 
-if ($poId <= 0) {
-    setFlashMessage('Geçersiz satın alma siparişi.', 'danger');
-    redirect(BASE_URL . 'modules/purchase/index.php');
+// PO verilerini yükle
+$stmt = $pdo->prepare('SELECT * FROM purchase_orders WHERE id = ?');
+$stmt->execute([$poId]);
+$po = $stmt->fetch();
+if (!$po) {
+    die('PO bulunamadı.');
 }
 
-$pdfData = getPurchaseOrderPdfData($pdo, $poId);
-if (!$pdfData) {
-    setFlashMessage('Satın alma siparişi bulunamadı.', 'danger');
-    redirect(BASE_URL . 'modules/purchase/index.php');
+// Tedarikçi e-posta adresi (PO kaydı ve form input'ından)
+$supplierEmail = trim($_POST['to_email'] ?? ($po['supplier_email'] ?? ''));
+
+// UYARI: Eğer supplier_email boşsa, mailing yapmadan uyarı logla ve outbox'a 'skipped' kaydı oluştur
+if ($supplierEmail === '') {
+    $subject = 'PO Gönderimi - ' . $po['po_no'];
+    $body = '<p>Sipariş ' . e($po['po_no']) . ' için tedarikçi e-posta adresi belirtilmemiş.</p>' .
+            '<p>Gönderim iptal edildi. Lütfen PO düzenle sayfasından tedarikçi e-postasını giriniz.</p>';
+
+    // Uyarıyı error_log'a kaydet
+    error_log('[send_po] Uyarı: PO #' . $poId . ' ('.$po['po_no'].') için supplier_email boş, mailing atlandı.');
+
+    // mail_outbox'a 'skipped' kaydı oluştur (audit trails için)
+    try {
+        $stmt = $pdo->prepare("INSERT INTO mail_outbox
+            (to_emails, cc_emails, subject, body, status, error_message, context, related_type, related_id, user_id, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())");
+        $stmt->execute([
+            mb_substr($supplierEmail, 0, 1000),
+            null,
+            mb_substr($subject, 0, 255),
+            $body,
+            'skipped',
+            'Supplier email address is missing for PO ' . $po['po_no'],
+            'po_send',
+            'purchase_order',
+            $poId,
+            (int)($_SESSION['user_id'] ?? 0),
+        ]);
+    } catch (Throwable $e) {
+        error_log('[send_po] mail_outbox kaydı yazılamadı: ' . $e->getMessage());
+    }
+
+    // Kullanıcıya uyarı ver ve formu tekrar göster
+    $_SESSION['flash_message'] = ['type' => 'warning', 'text' => 'Tedarikçi e-posta adresi belirtilmemiş, e-posta gönderilmedi.'];
+    $_SESSION['flash_keep'] = true;
+    header('Location: ' . BASE_URL . 'modules/purchase/form.php?id=' . $poId . '&action=edit');
+    exit;
 }
 
-if ($toEmail === '' || !filter_var($toEmail, FILTER_VALIDATE_EMAIL)) {
-    setFlashMessage('Geçerli bir tedarikçi e-posta adresi girin.', 'danger');
-    redirect($redirectUrl);
+// E-posta varsa, sendMailWithSettings ile gönder
+$subject = 'Sipariş Onayı - ' . $po['po_no'];
+$currency = (string)($po['currency'] ?? 'TRY');
+$amount = number_format((float)($po['grand_total'] ?? 0), 2, ',', '.') . ' ' . $currency;
+
+$htmlBody = '<h3>Sipariş Bilgileri</h3>'.
+    '<p><strong>Sipariş:</strong> ' . e($po['po_no']) . '</p>'.
+    '<p><strong>Tedarikçi:</strong> ' . e((string)($po['supplier_name'] ?? '-')) . '</p>'.
+    '<p><strong>Tutar:</strong> ' . e($amount) . '</p>'.
+    '<p><strong>Durum:</strong> ' . e($po['status'] ?? '') . '</p>'.
+    '<p><a href="'. BASE_URL . 'modules/purchase/form.php?id=' . $poId . '" style="display:inline-block;padding:10px 22px;background:#2563eb;color:#fff;text-decoration:none;border-radius:8px;">'
+    . 'PO Sayfasına Git</a></p>';
+
+// SMTP varsa gönder, yoksa atla
+$smtpHost = $pdo->query("SELECT setting_value FROM settings WHERE setting_key = 'smtp_host'")->fetchColumn() ?? '';
+if ($smtpHost !== '') {
+    $ok = sendMailWithSettings($pdo, [
+        'to'       => [$supplierEmail],
+        'subject'  => $subject,
+        'body'     => $htmlBody,
+        'alt_body' => 'Sipariş Bilgileri - ' . $po['po_no'] . '. Toplam: ' . $amount . '. Detaylar için PO sayfasına gidin.',
+        'context'  => 'po_send',
+        'related_type' => 'purchase_order',
+        'related_id'   => $poId,
+    ]);
+
+    if ($ok) {
+        $_SESSION['flash_message'] = ['type' => 'success', 'text' => 'E-posta başarıyla gönderildi.'];
+    } else {
+        $_SESSION['flash_message'] = ['type' => 'danger', 'text' => 'E-posta gönderilirken hata oluştu.'];
+    }
+} else {
+    // SMTP konfigürsüz: henüz gönderme yapma, outbox'a skipped kaydı ama uyarı ver
+    error_log('[send_po] SMTP konfigürsüz, PO #' . $poId . ' için mailing atlandı.');
+
+    try {
+        $stmt = $pdo->prepare("INSERT INTO mail_outbox
+            (to_emails, cc_emails, subject, body, status, error_message, context, related_type, related_id, user_id, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())");
+        $stmt->execute([
+            mb_substr($supplierEmail, 0, 1000),
+            null,
+            mb_substr($subject, 0, 255),
+            $htmlBody,
+            'skipped',
+            'SMTP configuration not found',
+            'po_send',
+            'purchase_order',
+            $poId,
+            (int)($_SESSION['user_id'] ?? 0),
+        ]);
+    } catch (Throwable $e) {
+        error_log('[send_po] mail_outbox kaydı yazılamadı: ' . $e->getMessage());
+    }
+
+    $_SESSION['flash_message'] = ['type' => 'warning', 'text' => 'SMTP yapılandırması bulunamadı, e-posta gönderilemedi.'];
 }
 
-$pdfOutput = buildPurchaseOrderPdf($pdfData);
-if ($pdfOutput === null) {
-    setFlashMessage('PDF oluşturulamadı. Dompdf kütüphanesini kontrol edin.', 'danger');
-    redirect($redirectUrl);
-}
-
-$po = $pdfData['po'];
-$settings = $pdfData['settings'];
-$companyName = $settings['company_name'] ?? APP_NAME;
-$fromEmail = $settings['mail_from_email'] ?? ($settings['smtp_username'] ?? '');
-$fromName = $settings['mail_from_name'] ?? $companyName;
-$contact = trim((string)($po['supplier_contact'] ?? ''));
-
-$bodyText = ($contact !== '' ? 'Sayın ' . $contact : 'Sayın Yetkili') . ",\n\n"
-    . $po['po_no'] . " numaralı satın alma siparişimiz ekte yer almaktadır.\n\n"
-    . "Sipariş tarihi: " . formatDate($po['order_date']) . "\n"
-    . "Beklenen teslim: " . ($po['expected_delivery'] ? formatDate($po['expected_delivery']) : '-') . "\n"
-    . "Genel toplam: " . formatMoney($po['grand_total'], $po['currency']) . "\n\n"
-    . "Saygılarımızla,\n" . $companyName;
-
-$subject = 'Satın Alma Siparişi - ' . $po['po_no'];
-$pdfFileName = 'PO_' . $po['po_no'] . '.pdf';
-
-$options = [
-    'to'           => [$toEmail],
-    'subject'      => $subject,
-    'body'         => nl2br(e($bodyText)),
-    'alt_body'     => $bodyText,
-    'attachments'  => [['data' => $pdfOutput, 'name' => $pdfFileName]],
-    'context'      => 'purchase_order',
-    'related_type' => 'purchase_order',
-    'related_id'   => $poId,
-    'user_id'      => (int)($_SESSION['user_id'] ?? 0) ?: null,
-];
-
-if ($fromEmail !== '' && filter_var($fromEmail, FILTER_VALIDATE_EMAIL)) {
-    $options['reply_to'] = ['email' => $fromEmail, 'name' => $fromName];
-}
-
-$sent = sendMailWithSettings($pdo, $options);
-
-setFlashMessage(
-    $sent
-        ? 'Satın alma siparişi tedarikçiye e-posta ile gönderildi.'
-        : 'E-posta gönderilemedi: ' . mailLastError(),
-    $sent ? 'success' : 'danger'
-);
-
-redirect($redirectUrl);
+// Sayfaya geri yönlendir
+header('Location: ' . BASE_URL . 'modules/purchase/form.php?id=' . $poId . '&action=edit');
+exit;
