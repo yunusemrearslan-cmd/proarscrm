@@ -15,7 +15,7 @@ if (!$msg) {
     redirect(BASE_URL . 'modules/email/index.php');
 }
 $viewUrl = BASE_URL . 'modules/email/view.php?id=' . $messageId;
-$canActivity = emailCanAccessEntity('activity');
+$canCreateActivity = canAccessModule('crm.activities', 'manage');
 
 $kindLabels = ['task' => 'Görev', 'reminder' => 'Hatırlatma', 'meeting' => 'Toplantı'];
 $kindTypes = ['task' => 'follow_up', 'reminder' => 'reminder', 'meeting' => 'meeting'];
@@ -65,8 +65,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 
     if ($action === 'create_action') {
-        if (!$canActivity) {
-            setFlashMessage('Aktivite modülüne erişim yetkiniz yok.', 'danger');
+        if (!$canCreateActivity) {
+            setFlashMessage('Aktivite oluşturmak için yönetim yetkiniz bulunmuyor.', 'danger');
             redirect($viewUrl);
         }
         $kind = (string)($_POST['kind'] ?? '');
@@ -206,8 +206,8 @@ $kind = (string)($_GET['kind'] ?? 'task');
 if (!isset($kindTypes[$kind])) {
     redirect($viewUrl);
 }
-if (!$canActivity) {
-    setFlashMessage('Aktivite modülüne erişim yetkiniz yok.', 'danger');
+if (!$canCreateActivity) {
+    setFlashMessage('Aktivite oluşturmak için yönetim yetkiniz bulunmuyor.', 'danger');
     redirect($viewUrl);
 }
 

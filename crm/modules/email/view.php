@@ -179,7 +179,7 @@ require_once INCLUDES_PATH . 'header.php';
                 </div>
             </div>
 
-            <?php if (emailCanAccessEntity('activity')): ?>
+            <?php if (canAccessModule('crm.activities', 'manage')): ?>
             <div class="card email-form-card">
                 <div class="card-header"><i class="bi bi-lightning-charge me-2"></i>Mailden Aksiyon Oluştur</div>
                 <div class="card-body">
