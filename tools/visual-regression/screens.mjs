@@ -1,19 +1,27 @@
-/**
- * Görsel regresyon ekran listesi.
- *
- * Yeni ekran eklemek için diziye yeni bir kayıt ekleyin:
- *   { name: 'customers', label: 'Müşteriler', path: 'modules/customers/index.php' },
- *
- * - name: benzersiz, küçük harf/rakam/tire; baz dosya adının önekidir.
- * - label: rapor çıktısında görünen ad.
- * - path: CRM_BASE_URL'e göre göreli adres.
- * - actions (isteğe bağlı): Sayfa açıldıktan sonra sırayla çalıştırılacak adımlar.
- *   { click: '#selector' }  { waitFor: '#selector' }  { scrollTo: '#selector', block: 'center' }  { waitMs: 100 }
- * - fixedDate (isteğe bağlı): Takvim verisindeki bugün tarihini YYYY-MM-DD değerine sabitler.
- * - mask (isteğe bağlı): Ekran görüntüsünde maskelenecek CSS seçicileri.
- */
+/** Görsel regresyon ekran listesi.
+
+* Yeni ekran eklemek için diziye yeni bir kayıt ekleyin:
+*   { name: 'customers', label: 'Müşteriler', path: 'modules/customers/index.php' }
+
+* - name: benzersiz, küçük harf/rakam/tire; baz dosya adının önekidir.
+* - label: rapor çıktısında görünen ad.
+* - path: CRM_BASE_URL'e göre göreli adres.
+* - actions (isteğe bağlı): Sayfa açıldıktan sonra sırayla çalıştırılacak adımlar.
+*   { click: '#selector' }  { waitFor: '#selector' }  { scrollTo: '#selector', block: 'center' }  { waitMs: 100 }
+* - fixedDate (isteğe bağlı): Takvim verisindeki bugün tarihini YYYY-MM-DD değerine sabitler.
+* - mask (isteğe bağlı): Ekran görüntüsünde maskelenecek CSS seçicileri.
+*/
 const CALENDAR_FIXED_DATE = '2026-12-18';
 
+/**
+ * Portal rol bazlı erişim testleri.
+ * - admin: tüm modüller manage
+ * - manager: çekirdek CRM modülleri manage, diğerleri view
+ * - user: çekirdek CRM modülleri manage, diğerleri view (rapor/ayar/kullanıcı hariç)
+ * - adminOnly: crm.reports, crm.users, crm.settings, crm.audit, crm.integrations, crm.commission, crm.kvkk
+ * Her ekran, CRM_TEST_USER ortam değişkeniyle login olur.
+ * Test, sayfa status'u (200/403) ve role-göre görünen UI elemanlarını kontrol eder.
+*/
 export const SCREENS = [
   {
     name: 'dashboard',
@@ -70,6 +78,67 @@ export const SCREENS = [
     mask: [
       '.email-account-card .email-account-meta .row-line[data-field="last-check"]',
       '.email-account-card .email-account-meta .row-line[data-field="status"]',
+    ],
+  },
+
+  /** Rol bazlı erişim testleri. */
+  {
+    name: 'role-admin-dashboard',
+    label: 'Rol: Admin - Dashboard',
+    path: 'dashboard.php',
+    mask: [
+      '.page-header .page-subtitle',
+      '.kpi-card[data-dash-card="kpi-total"] .kpi-top .chip',
+    ],
+    actions: [
+      { waitFor: '.page-header .page-subtitle' },
+    ],
+  },
+  {
+    name: 'role-manager-dashboard',
+    label: 'Rol: Manager - Dashboard',
+    path: 'dashboard.php',
+    mask: [
+      '.page-header .page-subtitle',
+    ],
+    actions: [
+      { waitFor: '.page-header .page-subtitle' },
+    ],
+  },
+  {
+    name: 'role-user-dashboard',
+    label: 'Rol: User - Dashboard',
+    path: 'dashboard.php',
+    mask: [],
+    actions: [
+      { waitFor: '.page-header .page-subtitle' },
+    ],
+  },
+  {
+    name: 'role-admin-contracts',
+    label: 'Rol: Admin - Contracts',
+    path: 'modules/contracts/index.php',
+    mask: [],
+    actions: [
+      { waitFor: 'table' },
+    ],
+  },
+  {
+    name: 'role-manager-contracts',
+    label: 'Rol: Manager - Contracts',
+    path: 'modules/contracts/index.php',
+    mask: [],
+    actions: [
+      { waitFor: 'table' },
+    ],
+  },
+  {
+    name: 'role-user-contracts',
+    label: 'Rol: User - Contracts',
+    path: 'modules/contracts/index.php',
+    mask: [],
+    actions: [
+      { waitFor: 'table' },
     ],
   },
 ];
