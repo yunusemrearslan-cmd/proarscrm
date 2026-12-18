@@ -564,7 +564,7 @@ $calendarJsVersion = APP_VERSION . '.' . (int)@filemtime(ASSETS_PATH . 'js/calen
             <div class="card">
                 <div class="card-header">
                     <span><i class="bi bi-list-ul me-2"></i>Etkinlik Listesi</span>
-                    <span class="chip muted" id="agendaCount">0 kayıt</span>
+                    <span class="chip muted" id="agendaCount" aria-live="polite">0 kayıt</span>
                 </div>
                 <div class="table-responsive">
                     <table class="table table-app agenda-table mb-0">
@@ -580,6 +580,15 @@ $calendarJsVersion = APP_VERSION . '.' . (int)@filemtime(ASSETS_PATH . 'js/calen
                         </thead>
                         <tbody id="agendaBody"></tbody>
                     </table>
+                </div>
+                <div class="agenda-pager" id="agendaPager" hidden>
+                    <button type="button" class="btn btn-sm btn-outline-secondary" id="agendaPrev" aria-label="Önceki sayfa">
+                        <i class="bi bi-chevron-left me-1"></i> Önceki
+                    </button>
+                    <span class="agenda-page-info" id="agendaPageInfo" aria-live="polite"></span>
+                    <button type="button" class="btn btn-sm btn-outline-secondary" id="agendaNext" aria-label="Sonraki sayfa">
+                        Sonraki <i class="bi bi-chevron-right ms-1"></i>
+                    </button>
                 </div>
             </div>
         </section>

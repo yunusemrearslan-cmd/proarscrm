@@ -325,7 +325,17 @@
 .agenda-date span { font-size: 12px; color: var(--app-text-muted, #475569); }
 .agenda-sub { font-weight: 600; color: var(--app-text, #0f172a); }
 .agenda-meta { font-size: 12px; color: var(--app-text-muted, #475569); }
+.agenda-meta-owner { display: none; }
+.agenda-table tbody tr { cursor: pointer; }
 .table-app tbody td.agenda-time { white-space: nowrap; font-variant-numeric: tabular-nums; font-weight: 600; color: var(--app-text, #0f172a); }
+.agenda-pager {
+    display: flex; align-items: center; justify-content: space-between; gap: 0.75rem;
+    padding: 0.65rem 0.85rem;
+    border-top: 1px solid var(--app-border-soft, #e9eef6);
+}
+.agenda-pager[hidden] { display: none !important; }
+.agenda-page-info { font-size: 12px; color: var(--app-text-muted, #475569); text-align: center; font-variant-numeric: tabular-nums; }
+.agenda-pager .btn { min-height: 34px; white-space: nowrap; }
 
 /* ---------- Yaklaşan etkinlikler ---------- */
 .upcoming-list .list-row { align-items: flex-start; padding: 0.7rem 1rem; cursor: pointer; border-left: 0; }
@@ -459,27 +469,39 @@
     .form-actions .btn { flex: 1 1 auto; min-height: 44px; }
     .cal-modal-foot .btn { flex: 1 1 auto; min-height: 44px; }
 
-    /* Ajanda: yatay kaydırma yerine kart satırları */
+    /* Ajanda: kompakt mobil kart satırları ve sayfalama */
     .agenda-table thead { display: none; }
+    .agenda-table,
+    .agenda-table tbody { display: block; width: 100%; }
     .agenda-table tbody tr {
-        display: block;
-        padding: 0.65rem 0.75rem;
+        display: flex; flex-wrap: wrap; align-items: center; gap: 0.2rem 0.45rem;
+        padding: 0.5rem 0.7rem;
         border-bottom: 1px solid var(--app-border-soft, #e9eef6);
     }
     .agenda-table tbody tr:last-child { border-bottom: 0; }
     .agenda-table tbody td {
-        display: flex; justify-content: space-between; align-items: center; gap: 0.75rem;
-        border: 0; padding: 0.2rem 0; text-align: left !important;
-        white-space: normal;
+        display: inline-flex; align-items: center; justify-content: flex-start; gap: 0.25rem;
+        border: 0; padding: 0; text-align: left !important;
+        white-space: normal; width: auto;
     }
-    .agenda-table tbody td::before {
-        content: attr(data-label);
-        font-size: 12px; font-weight: 700; color: var(--app-text-muted, #475569);
-        flex: 0 0 auto;
-    }
-    .agenda-table tbody td .agenda-cell-main { text-align: right; min-width: 0; }
-    .agenda-table tbody td.agenda-subject { display: block; }
-    .agenda-table tbody td.agenda-subject::before { display: block; margin-bottom: 0.15rem; }
-    .agenda-table tbody td.agenda-subject .agenda-cell-main { text-align: left; }
-    .agenda-table .btn { min-height: 40px; }
+    .agenda-table tbody td::before { display: none; }
+    .agenda-table tbody td .agenda-cell-main { text-align: left; min-width: 0; }
+    .agenda-table tbody td[data-label="Tarih"] { order: 1; }
+    .agenda-table tbody td[data-label="Saat"] { order: 2; font-size: 12px; }
+    .agenda-table tbody td[data-label="Tür"] { order: 3; }
+    .agenda-table tbody td[data-label="İşlem"] { order: 4; margin-left: auto; }
+    .agenda-table tbody td.agenda-subject { order: 5; flex: 1 1 100%; display: block; padding-top: 0.05rem; }
+    .agenda-table tbody td[data-label="Sorumlu"] { display: none; }
+    .agenda-table tbody td.empty-note { display: block; flex: 1 1 100%; text-align: center !important; padding: 0.6rem 0; }
+    .agenda-table .agenda-date { white-space: nowrap; }
+    .agenda-table .agenda-date strong { display: inline; font-size: 12px; }
+    .agenda-table .agenda-date span { display: none; }
+    .agenda-table .agenda-sub { display: block; font-size: 13px; line-height: 1.3; overflow-wrap: anywhere; }
+    .agenda-table .agenda-meta { font-size: 12px; line-height: 1.3; margin-top: 0.05rem; overflow-wrap: anywhere; }
+    .agenda-table .agenda-meta-owner { display: inline; }
+    .agenda-table .btn { min-height: 32px; padding: 0.2rem 0.45rem; }
+    .agenda-action-label { display: none; }
+    .agenda-pager { padding: 0.55rem 0.7rem; }
+    .agenda-pager .btn { min-height: 40px; }
+    .agenda-page-info { font-size: 12px; }
 }

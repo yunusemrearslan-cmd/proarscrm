@@ -25,6 +25,7 @@
   var WD_LONG = ['Pazar', 'Pazartesi', 'Salı', 'Çarşamba', 'Perşembe', 'Cuma', 'Cumartesi'];
   var WD_SHORT = ['Paz', 'Pzt', 'Sal', 'Çar', 'Per', 'Cum', 'Cmt'];
   var MONTHS = ['Ocak', 'Şubat', 'Mart', 'Nisan', 'Mayıs', 'Haziran', 'Temmuz', 'Ağustos', 'Eylül', 'Ekim', 'Kasım', 'Aralık'];
+  var AGENDA_PAGE_SIZE = 10;
 
   var EVENT_MAP = {};
   EVENTS.forEach(function (e) { EVENT_MAP[String(e.id)] = e; });
@@ -47,7 +48,9 @@
     cursor: parseISO(TODAY || iso(new Date())),
     search: '',
     type: '',
-    owner: ''
+    owner: '',
+    agendaPage: 1,
+    agendaScopeKey: ''
   };
   var lastViewBeforeForm = 'month';
 
@@ -66,6 +69,14 @@
 
   function eventsOn(dateStr, list) {
     return list.filter(function (e) { return e.date === dateStr; });
+  }
+
+  function eventsInMonth(list, date) {
+    var y = date.getFullYear(), m = date.getMonth();
+    return list.filter(function (e) {
+      var d = parseISO(e.date);
+      return d.getFullYear() === y && d.getMonth() === m;
+    });
   }
 
   function typePill(type) {
@@ -226,25 +237,50 @@
   /* ---------- Ajanda ---------- */
   function renderAgenda(list) {
     var body = document.getElementById('agendaBody');
-    if (!list.length) {
-      body.innerHTML = '<tr><td colspan="6" class="empty-note">Filtrelere uygun etkinlik bulunamadı.</td></tr>';
+    var pager = document.getElementById('agendaPager');
+    var prev = document.getElementById('agendaPrev');
+    var next = document.getElementById('agendaNext');
+    var info = document.getElementById('agendaPageInfo');
+    var scope = eventsInMonth(list, state.cursor);
+    var scopeKey = state.cursor.getFullYear() + '-' + state.cursor.getMonth() + '|' + state.search + '|' + state.type + '|' + state.owner;
+    if (state.agendaScopeKey !== scopeKey) {
+      state.agendaScopeKey = scopeKey;
+      state.agendaPage = 1;
+    }
+    var total = scope.length;
+    var totalPages = Math.max(1, Math.ceil(total / AGENDA_PAGE_SIZE));
+    if (state.agendaPage > totalPages) state.agendaPage = totalPages;
+    if (state.agendaPage < 1) state.agendaPage = 1;
+    var start = (state.agendaPage - 1) * AGENDA_PAGE_SIZE;
+    var pageList = scope.slice(start, start + AGENDA_PAGE_SIZE);
+
+    if (!total) {
+      body.innerHTML = '<tr><td colspan="6" class="empty-note">Bu dönemde filtrelere uygun etkinlik bulunamadı.</td></tr>';
     } else {
       var html = '';
-      list.forEach(function (e) {
+      pageList.forEach(function (e) {
         var d = parseISO(e.date);
         var timeText = e.start ? (esc(e.start) + (e.end ? ' – ' + esc(e.end) : '')) : '—';
-        html += '<tr>' +
+        html += '<tr data-id="' + esc(e.id) + '">' +
           '<td data-label="Tarih"><div class="agenda-cell-main agenda-date"><strong>' + d.getDate() + ' ' + MONTHS[d.getMonth()] + ' ' + d.getFullYear() + '</strong><span>' + WD_LONG[d.getDay()] + '</span></div></td>' +
           '<td data-label="Saat" class="agenda-time"><span class="agenda-cell-main">' + timeText + '</span></td>' +
           '<td data-label="Tür"><span class="agenda-cell-main">' + typePill(e.type) + '</span></td>' +
-          '<td data-label="Konu" class="agenda-subject"><div class="agenda-cell-main"><span class="agenda-sub">' + esc(e.title) + '</span><div class="agenda-meta">' + esc(e.customer) + '</div></div></td>' +
+          '<td data-label="Konu" class="agenda-subject"><div class="agenda-cell-main"><span class="agenda-sub">' + esc(e.title) + '</span><div class="agenda-meta">' + esc(e.customer) + '<span class="agenda-meta-owner">' + (e.owner ? (e.customer ? ' · ' : '') + esc(e.owner) : '') + '</span></div></div></td>' +
           '<td data-label="Sorumlu"><span class="agenda-cell-main">' + esc(e.owner || '—') + '</span></td>' +
-          '<td data-label="İşlem" class="text-end"><span class="agenda-cell-main"><button type="button" class="btn btn-sm btn-outline-primary ev-open" data-id="' + esc(e.id) + '"><i class="bi bi-eye me-1"></i> Görüntüle</button></span></td>' +
+          '<td data-label="İşlem" class="text-end"><span class="agenda-cell-main"><button type="button" class="btn btn-sm btn-outline-primary ev-open" data-id="' + esc(e.id) + '" aria-label="Etkinliği görüntüle"><i class="bi bi-eye"></i><span class="agenda-action-label ms-1">Görüntüle</span></button></span></td>' +
           '</tr>';
       });
       body.innerHTML = html;
     }
-    document.getElementById('agendaCount').textContent = list.length + ' kayıt';
+    document.getElementById('agendaCount').textContent = total + ' kayıt';
+    if (pager && prev && next && info) {
+      pager.hidden = totalPages <= 1;
+      prev.disabled = state.agendaPage <= 1;
+      next.disabled = state.agendaPage >= totalPages;
+      info.textContent = total > 0
+        ? (start + 1) + '–' + Math.min(start + AGENDA_PAGE_SIZE, total) + ' / ' + total + ' · Sayfa ' + state.agendaPage + '/' + totalPages
+        : '';
+    }
   }
 
   /* ---------- Yaklaşan etkinlikler ---------- */
@@ -425,11 +461,30 @@
   document.getElementById('filterType').addEventListener('change', onFilterChange);
   document.getElementById('filterOwner').addEventListener('change', onFilterChange);
 
+  var agendaPrev = document.getElementById('agendaPrev');
+  if (agendaPrev) agendaPrev.addEventListener('click', function () {
+    if (state.agendaPage <= 1) return;
+    state.agendaPage--;
+    renderAgenda(filtered());
+    var panel = document.getElementById('panel-agenda');
+    if (panel && panel.scrollIntoView) panel.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  });
+  var agendaNext = document.getElementById('agendaNext');
+  if (agendaNext) agendaNext.addEventListener('click', function () {
+    state.agendaPage++;
+    renderAgenda(filtered());
+    var panel = document.getElementById('panel-agenda');
+    if (panel && panel.scrollIntoView) panel.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  });
+
   // Çip / satır tıklamaları (delegasyon)
   document.addEventListener('click', function (ev) {
     var more = ev.target.closest('.ev-more');
     if (more) {
+      var moreDate = more.getAttribute('data-more');
+      if (moreDate) state.cursor = parseISO(moreDate);
       setView('agenda');
+      renderAll();
       return;
     }
     var open = ev.target.closest('[data-id], .ev-open');
