@@ -46,9 +46,6 @@ if (!class_exists('PHPMailer\\PHPMailer\\PHPMailer')) {
     }
 }
 
-// KVKK yardımcılarını yükle — kvkkConsentAllowed sendMailWithSettings içinde kullanılır.
-require_once __DIR__ . '/kvkk.php';
-
 // Mail ile ilgili loglar uygulama loglarından ayrı tutulur.
 $mailLogPath = __DIR__ . DIRECTORY_SEPARATOR . '..' . DIRECTORY_SEPARATOR . 'logs' . DIRECTORY_SEPARATOR . 'mail.log';
 if (is_writable($mailLogPath) || (is_dir(dirname($mailLogPath)) && is_writable(dirname($mailLogPath)))) {
@@ -640,9 +637,8 @@ function sendTestEmail(PDO $db, string $to): bool
 }
 
 /**
- * Teklif e-postalarının eklerini yeniden üretir.
- * Outbox gövdeyi saklar, ekleri saklamaz; teklif PDF'i ve bağlı belgeler
- * ilişkili teklif kaydından yeniden oluşturulur.
+ * Teklif, fatura ve satın alma siparişi e-postalarının eklerini yeniden üretir.
+ * Outbox gövdeyi saklar, ekleri saklamaz; ekler ilişkili kayıttan yeniden oluşturulur.
  */
 function mailOutboxAttachments(PDO $db, array $row): array
 {
@@ -651,12 +647,34 @@ function mailOutboxAttachments(PDO $db, array $row): array
     $relatedId = (int)($row['related_id'] ?? 0);
 
     $isInvoiceMail = ($relatedType === 'invoice' || $context === 'invoice');
-    if ($relatedId <= 0 || ((!( $relatedType === 'quote' || in_array($context, ['quote', 'quote_reminder'], true))) && !$isInvoiceMail)) {
+    $isQuoteMail = ($relatedType === 'quote' || in_array($context, ['quote', 'quote_reminder'], true));
+    $isPurchaseOrderMail = in_array($context, ['purchase_order', 'po_send'], true);
+    if ($relatedId <= 0 || (!$isInvoiceMail && !$isQuoteMail && !$isPurchaseOrderMail)) {
         return [];
     }
 
     if (!class_exists('Dompdf\\Dompdf')) {
-        error_log('[mailer] Teklif eki yeniden olusturulamadi: Dompdf yok.');
+        error_log('[mailer] Ek yeniden olusturulamadi: Dompdf yok.');
+        return [];
+    }
+
+    if ($isPurchaseOrderMail) {
+        require_once __DIR__ . '/po_pdf.php';
+        try {
+            $poData = getPurchaseOrderPdfData($db, $relatedId);
+            if ($poData) {
+                $poPdf = buildPurchaseOrderPdf($poData);
+                if (is_string($poPdf) && $poPdf !== '') {
+                    $poNo = (string)($poData['po']['po_no'] ?? $relatedId);
+                    return [[
+                        'data' => $poPdf,
+                        'name' => 'PO_' . preg_replace('/[^A-Za-z0-9._-]+/u', '_', $poNo) . '.pdf',
+                    ]];
+                }
+            }
+        } catch (Throwable $e) {
+            error_log('[mailer] Satin alma siparisi PDF eki olusturulamadi: ' . $e->getMessage());
+        }
         return [];
     }
 
@@ -783,9 +801,12 @@ function resendMailOutboxEntry(PDO $db, int $outboxId): bool
     // mark the resend as failed instead of sending without it.
     $isQuoteContext = in_array((string)($row['context'] ?? ''), ['quote', 'quote_reminder'], true)
         || (string)($row['related_type'] ?? '') === 'quote';
+    $isPurchaseOrderContext = in_array((string)($row['context'] ?? ''), ['purchase_order', 'po_send'], true);
 
-    if ($isQuoteContext && empty($attachments)) {
-        $error = 'Teklif PDF yeniden olusturulamadi; e-posta gonderilmedi.';
+    if (($isQuoteContext || $isPurchaseOrderContext) && empty($attachments)) {
+        $error = $isPurchaseOrderContext
+            ? 'Satin alma siparisi PDF yeniden olusturulamadi; e-posta gonderilmedi.'
+            : 'Teklif PDF yeniden olusturulamadi; e-posta gonderilmedi.';
         $GLOBALS['__mailer_last_error'] = $error;
         mailOutboxUpdateResult($db, $outboxId, ['status' => 'failed', 'error' => $error]);
         return false;

@@ -32,7 +32,7 @@ $buildBackUrl = static function (string $status, string $context): string {
 };
 
 // --- Retry actions ---
-if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
     if (!validateCSRFToken()) {
         setFlashMessage('Güvenlik doğrulaması başarısız.', 'danger');
         redirect(BASE_URL . 'modules/settings/mail_health.php');
