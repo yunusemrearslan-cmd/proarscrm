@@ -1,16 +1,22 @@
 <?php
 /**
- * Anahtar sürümleme ve mail hesabı parola rotasyonu regresyon testi.
+ * Anahtar sürümleme, mail hesabı parola rotasyonu, entegrasyon sırrı, API anahtarı,
+ * TOTP sırrı ve migration 114 dönüşümü regresyon testi.
  *
- * Geçici bir TEMPORARY mail_accounts tablosu kullanır; gerçek kayıtlara dokunmaz.
+ * Geçici TEMPORARY tablolar kullanır; gerçek kayıtlara dokunmaz.
  * Çalıştırma:
  *   php crm/tests/secret_rotation_regression.php
+ *   php crm/tests/run_regression.php secrets
  */
 
 declare(strict_types=1);
 
 require_once __DIR__ . '/../config/app.php';
 require_once INCLUDES_PATH . 'secret_rotation.php';
+require_once INCLUDES_PATH . 'integrations.php';
+require_once INCLUDES_PATH . 'totp.php';
+require_once __DIR__ . '/../sql/migrate_114_encrypt_plaintext_secrets.php';
+require_once __DIR__ . '/../api/config.php';
 
 $results = ['pass' => 0, 'fail' => 0, 'failures' => []];
 
@@ -49,6 +55,8 @@ try {
     // Test sırasında dış ortam değişkenleri etkisiz olsun.
     putenv('ENCRYPTION_KEYS');
     putenv('ENCRYPTION_ACTIVE_VERSION');
+    putenv('CRM_API_KEY');
+    putenv('API_KEY');
 
     // 1) Anahtarlık yokken eski davranış korunur: enc:v1
     $legacy = secretEncrypt('eski-gizli-parola');
@@ -220,6 +228,266 @@ try {
     $verifyBad = mailSecretVerify($pdo);
     secret_qa_check('Doğrulama bozuk kaydı yakalar', !$verifyBad['ok'] && count($verifyBad['failures']) === 1);
     $pdo->exec("UPDATE mail_accounts SET password = " . $pdo->quote($snapshotBeforeFail[count($snapshotBeforeFail) - 1]['password']) . " WHERE id = {$corruptId}");
+
+    // 3) Entegrasyon sırrı, API anahtarı, TOTP sırrı ve migration 114 dönüşümü
+    $pdo->exec("CREATE TEMPORARY TABLE `settings` (
+        `id` int(10) unsigned NOT NULL AUTO_INCREMENT PRIMARY KEY,
+        `setting_key` varchar(100) NOT NULL,
+        `setting_value` text,
+        `setting_group` varchar(50) DEFAULT NULL,
+        `updated_at` datetime DEFAULT NULL
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+    $pdo->exec("CREATE TEMPORARY TABLE `integrations` (
+        `id` int(10) unsigned NOT NULL AUTO_INCREMENT PRIMARY KEY,
+        `name` varchar(100) NOT NULL,
+        `type` enum('webhook','slack','teams') NOT NULL DEFAULT 'webhook',
+        `endpoint_url` varchar(500) NOT NULL,
+        `secret` varchar(255) DEFAULT NULL,
+        `events` text,
+        `is_active` tinyint(1) NOT NULL DEFAULT 1,
+        `last_run_at` datetime DEFAULT NULL,
+        `last_status` varchar(255) DEFAULT NULL,
+        `created_at` datetime DEFAULT NULL,
+        `updated_at` datetime DEFAULT NULL
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+    $pdo->exec("CREATE TEMPORARY TABLE `portal_users` (
+        `id` int(10) unsigned NOT NULL AUTO_INCREMENT PRIMARY KEY,
+        `customer_id` int(10) unsigned DEFAULT NULL,
+        `email` varchar(150) DEFAULT NULL,
+        `password_hash` varchar(255) DEFAULT NULL,
+        `full_name` varchar(150) DEFAULT NULL,
+        `totp_secret` varchar(32) DEFAULT NULL,
+        `totp_verified_at` datetime DEFAULT NULL,
+        `totp_failed_attempts` int(10) unsigned NOT NULL DEFAULT 0,
+        `totp_locked_until` datetime DEFAULT NULL,
+        `backup_codes` text,
+        `is_active` tinyint(1) NOT NULL DEFAULT 1,
+        `last_login_at` datetime DEFAULT NULL,
+        `created_at` datetime DEFAULT NULL,
+        `updated_at` datetime DEFAULT NULL
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+
+    $migSmtpPlain = 'qa-mig-smtp-plain';
+    $migApiPlain = 'qa-mig-api-plain';
+    $migOutsideSetting = 'qa-outside@example.invalid';
+    $migIntegrationPlain = 'qa-mig-integration-plain';
+    $migIntegrationEnc = secretEncrypt('qa-mig-integration-enc');
+    $migTotpPlain = 'JBSWY3DPEHPK3PXP';
+    $migTotpEnc = secretEncrypt('KRSXG5CTMVRXEZLU');
+
+    $insertSetting = $pdo->prepare("INSERT INTO settings (setting_key, setting_value, setting_group, updated_at) VALUES (?, ?, ?, NOW())");
+    $insertSetting->execute(['smtp_password', $migSmtpPlain, 'mail']);
+    $insertSetting->execute(['api_key', $migApiPlain, 'general']);
+    $insertSetting->execute(['mail_from_email', $migOutsideSetting, 'mail']);
+
+    $insertIntegration = $pdo->prepare("INSERT INTO integrations (name, type, endpoint_url, secret, events, is_active, created_at, updated_at)
+        VALUES (?, 'webhook', ?, ?, '[\"quote.created\"]', 1, NOW(), NOW())");
+    $insertIntegration->execute(['QA Migration Plain', 'https://example.invalid/plain', $migIntegrationPlain]);
+    $migIntegrationPlainId = (int)$pdo->lastInsertId();
+    $insertIntegration->execute(['QA Migration Encrypted', 'https://example.invalid/encrypted', $migIntegrationEnc]);
+    $migIntegrationEncId = (int)$pdo->lastInsertId();
+
+    $insertPortal = $pdo->prepare("INSERT INTO portal_users (customer_id, email, password_hash, full_name, is_active, created_at, updated_at, totp_secret)
+        VALUES (1, ?, 'x', ?, 1, NOW(), NOW(), ?)");
+    $insertPortal->execute(['qa-mig-totp-plain@example.invalid', 'QA Migration Plain', $migTotpPlain]);
+    $migPortalPlainId = (int)$pdo->lastInsertId();
+
+    $migrationValues = static function (PDO $pdo): array {
+        return [
+            'settings' => $pdo->query('SELECT id, setting_key, setting_value FROM settings ORDER BY id')->fetchAll(PDO::FETCH_ASSOC),
+            'integrations' => $pdo->query('SELECT id, secret FROM integrations ORDER BY id')->fetchAll(PDO::FETCH_ASSOC),
+            'portal_users' => $pdo->query('SELECT id, totp_secret FROM portal_users ORDER BY id')->fetchAll(PDO::FETCH_ASSOC),
+        ];
+    };
+    $portalSecretType = static function (PDO $pdo): string {
+        $col = $pdo->query("SHOW COLUMNS FROM portal_users LIKE 'totp_secret'")->fetch(PDO::FETCH_ASSOC);
+        return strtolower((string)($col['Type'] ?? ''));
+    };
+
+    $before114 = $migrationValues($pdo);
+    $dry114 = migrate114EncryptPlaintextSecrets($pdo, true);
+    secret_qa_check('Migration 114 dry-run planı doğru sayı verir',
+        $dry114['settings'] === 2 && $dry114['integrations'] === 1 && $dry114['totp'] === 1 && $dry114['portal_column_changed'] === true,
+        json_encode($dry114));
+    secret_qa_check('Migration 114 dry-run veri ve kolonu değiştirmez',
+        $migrationValues($pdo) === $before114 && $portalSecretType($pdo) === 'varchar(32)');
+
+    $run114 = migrate114EncryptPlaintextSecrets($pdo, false);
+    secret_qa_check('Migration 114 dönüşüm sayıları doğru',
+        $run114['settings'] === 2 && $run114['integrations'] === 1 && $run114['totp'] === 1 && $run114['portal_column_changed'] === true,
+        json_encode($run114));
+
+    $after114 = $migrationValues($pdo);
+    $settingRows = [];
+    foreach ($after114['settings'] as $row) {
+        $settingRows[(int)$row['id']] = $row;
+    }
+    secret_qa_check('Migration 114 settings smtp_password ve api_key değerlerini şifreler',
+        secretIsEncrypted((string)$settingRows[1]['setting_value']) && secretCipherVersion((string)$settingRows[1]['setting_value']) === $active
+        && secretDecryptStrict((string)$settingRows[1]['setting_value']) === $migSmtpPlain
+        && secretIsEncrypted((string)$settingRows[2]['setting_value']) && secretCipherVersion((string)$settingRows[2]['setting_value']) === $active
+        && secretDecryptStrict((string)$settingRows[2]['setting_value']) === $migApiPlain
+        && $settingRows[3]['setting_value'] === $migOutsideSetting);
+
+    $integrationRows = [];
+    foreach ($after114['integrations'] as $row) {
+        $integrationRows[(int)$row['id']] = $row;
+    }
+    secret_qa_check('Migration 114 entegrasyon sırrını şifreler, mevcut şifreliyi korur',
+        secretIsEncrypted((string)$integrationRows[$migIntegrationPlainId]['secret'])
+        && secretCipherVersion((string)$integrationRows[$migIntegrationPlainId]['secret']) === $active
+        && secretDecryptStrict((string)$integrationRows[$migIntegrationPlainId]['secret']) === $migIntegrationPlain
+        && $integrationRows[$migIntegrationEncId]['secret'] === $migIntegrationEnc);
+
+    $portalRows = [];
+    foreach ($after114['portal_users'] as $row) {
+        $portalRows[(int)$row['id']] = $row;
+    }
+    secret_qa_check('Migration 114 TOTP sırrını şifreler ve kolonu genişletir',
+        secretIsEncrypted((string)$portalRows[$migPortalPlainId]['totp_secret'])
+        && secretCipherVersion((string)$portalRows[$migPortalPlainId]['totp_secret']) === $active
+        && secretDecryptStrict((string)$portalRows[$migPortalPlainId]['totp_secret']) === $migTotpPlain
+        && $portalSecretType($pdo) === 'varchar(255)');
+
+    $insertPortal->execute(['qa-mig-totp-enc@example.invalid', 'QA Migration Encrypted', $migTotpEnc]);
+    $migPortalEncId = (int)$pdo->lastInsertId();
+    $after114Snapshot = $migrationValues($pdo);
+    $again114 = migrate114EncryptPlaintextSecrets($pdo, false);
+    $encryptedPortalKept = false;
+    foreach ($migrationValues($pdo)['portal_users'] as $row) {
+        if ((int)$row['id'] === $migPortalEncId && $row['totp_secret'] === $migTotpEnc) {
+            $encryptedPortalKept = true;
+        }
+    }
+    secret_qa_check('Migration 114 ikinci çalıştırmada değişiklik yapmaz ve mevcut şifreli TOTP sırrını korur',
+        $again114['settings'] === 0 && $again114['integrations'] === 0 && $again114['totp'] === 0
+        && $again114['portal_column_changed'] === false && $migrationValues($pdo) === $after114Snapshot
+        && $encryptedPortalKept);
+
+    $pdo->exec("INSERT INTO settings (setting_key, setting_value, setting_group, updated_at) VALUES ('smtp_password', 'qa-rollback-smtp', 'mail', NOW())");
+    $pdo->prepare("INSERT INTO integrations (name, type, endpoint_url, secret, events, is_active, created_at, updated_at)
+        VALUES ('QA Migration Corrupt', 'webhook', 'https://example.invalid/corrupt', ?, '[\"quote.created\"]', 1, NOW(), NOW())")
+        ->execute(['enc:v2:k-new:bozuk-veri']);
+    $beforeCorrupt114 = $migrationValues($pdo);
+    $corrupt114Failed = false;
+    try {
+        migrate114EncryptPlaintextSecrets($pdo, false);
+    } catch (Throwable $e) {
+        $corrupt114Failed = true;
+    }
+    secret_qa_check('Migration 114 bozuk şifreli kayıtta tüm değişiklikleri geri alır',
+        $corrupt114Failed && $migrationValues($pdo) === $beforeCorrupt114);
+
+    // API anahtarı: ayarlardan şifreli değeri çözerek doğrular.
+    $pdo->exec('DELETE FROM settings');
+    $apiPlain = 'qa-api-anahtar-' . bin2hex(random_bytes(6));
+    $apiCipher = secretEncrypt($apiPlain);
+    $pdo->prepare("INSERT INTO settings (setting_key, setting_value, setting_group, updated_at) VALUES ('api_key', ?, 'general', NOW())")
+        ->execute([$apiCipher]);
+    $configuredApiKeys = apiConfiguredKeys();
+    secret_qa_check('API anahtarı ayarlardan şifreli olarak çözülür ve doğrulanır',
+        in_array($apiPlain, $configuredApiKeys, true)
+        && !in_array($apiCipher, $configuredApiKeys, true)
+        && apiValidateKey($apiPlain));
+    secret_qa_check('Yanlış veya boş API anahtarı reddedilir',
+        !apiValidateKey($apiPlain . '-yanlis') && !apiValidateKey(''));
+    $pdo->prepare("UPDATE settings SET setting_value = ? WHERE setting_key = 'api_key'")->execute(['qa-legacy-api-anahtar']);
+    secret_qa_check('Eski düz metin API anahtarı geriye dönük doğrulanır', apiValidateKey('qa-legacy-api-anahtar'));
+    $pdo->prepare("UPDATE settings SET setting_value = ? WHERE setting_key = 'api_key'")->execute(['enc:v2:k-new:bozuk-veri']);
+    secret_qa_check('Bozuk şifreli API anahtarı kabul edilmez',
+        !in_array('enc:v2:k-new:bozuk-veri', apiConfiguredKeys(), true) && !apiValidateKey($apiPlain));
+
+    // Entegrasyon sırrı: şifreli kayıttan çözülüp HMAC imzasında kullanılır.
+    $pdo->exec('DELETE FROM integrations');
+    $integrationPlain = 'qa-entegrasyon-sirri-' . bin2hex(random_bytes(4));
+    $pdo->prepare("INSERT INTO integrations (name, type, endpoint_url, secret, events, is_active, created_at, updated_at)
+        VALUES ('QA Integration', 'webhook', 'https://example.invalid/hook', ?, '[\"quote.created\"]', 1, NOW(), NOW())")
+        ->execute([secretEncrypt($integrationPlain)]);
+    $integrationId = (int)$pdo->lastInsertId();
+    $integrationRow = $pdo->query('SELECT * FROM integrations WHERE id = ' . $integrationId)->fetch(PDO::FETCH_ASSOC);
+    $integrationPayload = ['quote_id' => 42, 'olay' => 'qa'];
+    $integrationRequest = integrationBuildRequest($integrationRow, 'quote.created', $integrationPayload);
+    $integrationSignature = '';
+    foreach ($integrationRequest['headers'] as $header) {
+        if (str_starts_with($header, 'X-Proars-Signature: sha256=')) {
+            $integrationSignature = substr($header, strlen('X-Proars-Signature: sha256='));
+        }
+    }
+    secret_qa_check('Entegrasyon sırrı şifreli kayıttan çözülüp HMAC imzasında kullanılır',
+        secretIsEncrypted((string)$integrationRow['secret'])
+        && secretCipherVersion((string)$integrationRow['secret']) === $active
+        && secretDecryptStrict((string)$integrationRow['secret']) === $integrationPlain
+        && $integrationSignature !== ''
+        && hash_equals(hash_hmac('sha256', $integrationRequest['body'], $integrationPlain), $integrationSignature)
+        && !str_contains($integrationRequest['body'], $integrationPlain)
+        && !str_contains(implode("\n", $integrationRequest['headers']), $integrationPlain));
+
+    $legacyIntegration = ['id' => 0, 'type' => 'webhook', 'secret' => 'qa-eski-entegrasyon-sirri'];
+    $legacyIntegrationRequest = integrationBuildRequest($legacyIntegration, 'quote.created', $integrationPayload);
+    $legacyIntegrationSignature = '';
+    foreach ($legacyIntegrationRequest['headers'] as $header) {
+        if (str_starts_with($header, 'X-Proars-Signature: sha256=')) {
+            $legacyIntegrationSignature = substr($header, strlen('X-Proars-Signature: sha256='));
+        }
+    }
+    secret_qa_check('Eski düz metin entegrasyon sırrı geriye dönük imzalanır',
+        $legacyIntegrationSignature !== ''
+        && hash_equals(hash_hmac('sha256', $legacyIntegrationRequest['body'], $legacyIntegration['secret']), $legacyIntegrationSignature));
+
+    $corruptIntegrationFailed = false;
+    try {
+        integrationBuildRequest(['id' => 0, 'type' => 'webhook', 'secret' => 'enc:v2:k-new:bozuk-veri'], 'quote.created', $integrationPayload);
+    } catch (Throwable $e) {
+        $corruptIntegrationFailed = true;
+    }
+    secret_qa_check('Bozuk şifreli entegrasyon sırrı imzalama akışını durdurur', $corruptIntegrationFailed);
+
+    $emptyIntegrationRequest = integrationBuildRequest(['id' => 0, 'type' => 'webhook', 'secret' => ''], 'quote.created', $integrationPayload);
+    $emptyIntegrationHasSignature = false;
+    foreach ($emptyIntegrationRequest['headers'] as $header) {
+        if (str_starts_with($header, 'X-Proars-Signature:')) {
+            $emptyIntegrationHasSignature = true;
+        }
+    }
+    secret_qa_check('Sırrı olmayan entegrasyon imza başlığı üretmez', !$emptyIntegrationHasSignature);
+
+    // TOTP sırrı: şifreli saklanır, doğrulamada çözülür.
+    $pdo->exec('DELETE FROM portal_users');
+    $pdo->prepare("INSERT INTO portal_users (customer_id, email, password_hash, full_name, is_active, created_at, updated_at)
+        VALUES (1, ?, 'x', 'QA TOTP', 1, NOW(), NOW())")
+        ->execute(['qa-totp@example.invalid']);
+    $totpUserId = (int)$pdo->lastInsertId();
+    $totpPlain = 'JBSWY3DPEHPK3PXP';
+    $totpEnabled = totpEnable($pdo, $totpUserId, $totpPlain, ['12345678', '87654321']);
+    $totpStored = (string)$pdo->query('SELECT totp_secret FROM portal_users WHERE id = ' . $totpUserId)->fetchColumn();
+    $totpNow = time();
+    $totpCode = totpGenerateCode($totpPlain, $totpNow);
+    $wrongTotpCode = str_pad((string)(((int)$totpCode + 1) % 1000000), 6, '0', STR_PAD_LEFT);
+    secret_qa_check('TOTP sırrı şifreli saklanır ve etkinleştirilir',
+        $totpEnabled && $totpStored !== $totpPlain && secretIsEncrypted($totpStored)
+        && secretCipherVersion($totpStored) === $active && secretDecryptStrict($totpStored) === $totpPlain
+        && totpIsEnabled($pdo, $totpUserId) && totpPlainSecret($totpStored) === $totpPlain);
+    secret_qa_check('TOTP doğrulaması şifreli sırrı çözer',
+        totpVerifyCode($totpStored, $totpCode)
+        && totpPlainSecret($totpPlain) === $totpPlain
+        && totpVerifyCode($totpPlain, totpGenerateCode($totpPlain, $totpNow))
+        && !totpVerifyCode($totpStored, '')
+        && !totpVerifyCode($totpStored, $wrongTotpCode));
+
+    $totpPlain2 = 'KRSXG5CTMVRXEZLU';
+    $totpEnabledEncrypted = totpEnable($pdo, $totpUserId, secretEncrypt($totpPlain2), ['11112222']);
+    $totpStored2 = (string)$pdo->query('SELECT totp_secret FROM portal_users WHERE id = ' . $totpUserId)->fetchColumn();
+    secret_qa_check('TOTP etkinleştirme şifreli girdiyi çift şifrelemez',
+        $totpEnabledEncrypted && secretIsEncrypted($totpStored2)
+        && secretDecryptStrict($totpStored2) === $totpPlain2
+        && !secretIsEncrypted(secretDecryptStrict($totpStored2))
+        && totpVerifyCode($totpStored2, totpGenerateCode($totpPlain2, $totpNow)));
+
+    $corruptTotp = 'enc:v2:k-new:bozuk-veri';
+    secret_qa_check('Bozuk şifreli TOTP sırrı okunamaz ve doğrulanmaz',
+        totpPlainSecret($corruptTotp) === null
+        && !totpVerifyCode($corruptTotp, $totpCode)
+        && !totpEnable($pdo, $totpUserId, $corruptTotp, ['1']));
 } catch (Throwable $e) {
     echo "[FAIL] Test çalıştırma hatası — " . $e->getMessage() . "\n";
     $results['fail']++;
@@ -231,8 +499,16 @@ try {
         } catch (Throwable $ignored) {
         }
     }
+    foreach (['settings', 'integrations', 'portal_users'] as $tempTable) {
+        try {
+            $pdo->exec("DROP TEMPORARY TABLE IF EXISTS `{$tempTable}`");
+        } catch (Throwable $ignored) {
+        }
+    }
     putenv('ENCRYPTION_KEYS');
     putenv('ENCRYPTION_ACTIVE_VERSION');
+    putenv('CRM_API_KEY');
+    putenv('API_KEY');
 }
 
 echo "\nSonuç: {$results['pass']} geçti, {$results['fail']} başarısız.\n";
