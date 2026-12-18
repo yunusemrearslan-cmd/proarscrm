@@ -1,0 +1,112 @@
+# Görsel Regresyon Kontrolü
+
+Dashboard, Sözleşmeler, Satın Alma, Tedarikçi Yönetimi, Takvim (Ay, Hafta, Gün, Ajanda) ve E-posta Hesap Ayarları ekranlarını masaüstü ve mobilde kontrol eder.
+
+Kontroller:
+
+- Yatay taşma
+- Konsol ve sayfa hataları, başarısız belge/stil/betik istekleri
+- Bozuk Bootstrap ikonları
+- Ekran görüntüsü farkı
+
+## Kurulum
+
+```bash
+cd tools/visual-regression
+npm ci
+```
+
+Chrome kuruluysa kullanılır. Kurulu değilse Playwright Chromium kullanılır. Farklı bir kanal için `CHROME_CHANNEL` verilebilir.
+
+## Her önemli dağıtım öncesi
+
+Kontrolü dağıtım hedefinde çalıştırın. Varsayılan adres `http://localhost:8080/crm/` adresidir.
+
+```bash
+cd tools/visual-regression
+CRM_BASE_URL="https://crm.example.com/crm/" \
+CRM_TEST_USER="..." \
+CRM_TEST_PASS="..." \
+npm run check
+```
+
+PowerShell:
+
+```powershell
+cd tools/visual-regression
+$env:CRM_BASE_URL = "https://crm.example.com/crm/"
+$env:CRM_TEST_USER = "..."
+$env:CRM_TEST_PASS = "..."
+npm run check
+```
+
+Kurallar:
+
+- Tüm ekranlar masaüstü ve mobilde geçmeden önemli dağıtım yapmayın.
+- Hata varsa `artifacts/` içindeki `*.current.png` ve `*.diff.png` dosyalarını inceleyin.
+- Gerçek hatayı gizlemek için baz görüntülerini güncellemeyin.
+- Bilinçli arayüz değişikliğinde bazları `UPDATE_BASELINES=1 npm run check` ile güncelleyin ve değişen görüntüleri gözden geçirin.
+
+## Baz görüntüleri
+
+- `baselines/`: ilk ekranı (viewport) kapsayan baz görüntüleri. Varsayılan fark kontrolü bunları kullanır.
+- `baselines-full/`: isteğe bağlı tam sayfa baz görüntüleri. Git dışında tutulur.
+- `artifacts/`: başarısız kontrollerin güncel ve fark görüntüleri. Git dışında tutulur.
+
+Tam sayfa taşma, konsol ve bozuk ikon kontrolleri her zaman tüm sayfada çalışır. Tam sayfa ekran görüntüsü farkı ayrıdır:
+
+```bash
+FULL_PAGE=1 npm run check
+```
+
+İlk çalıştırmada tam sayfa bazları `baselines-full/` altında oluşur. Bu klasör büyük olduğu için Git dışında tutulur.
+
+## Yeni ekran ekleme
+
+1. `screens.mjs` dosyasına yeni kaydı ekleyin:
+
+```js
+{ name: 'customers', label: 'Müşteriler', path: 'modules/customers/index.php' },
+```
+
+- `name`: benzersiz olmalı; küçük harf, rakam ve tire kullanın.
+- `label`: rapor çıktısında görünen ad.
+- `path`: `CRM_BASE_URL` adresine göre göreli yol.
+- `actions` (isteğe bağlı): Sayfa açıldıktan sonra çalışacak adımlar. Sekme veya görünüm seçmek için `click`, öğe görünmesini beklemek için `waitFor`, forma kaydırmak için `scrollTo` kullanılabilir.
+- `fixedDate` (isteğe bağlı): Takvim verisindeki bugün tarihini `YYYY-MM-DD` değerine sabitler; takvim ekranları `2026-12-18` tarihine sabitlenir.
+- `mask` (isteğe bağlı): Ekran görüntüsünde maskelenecek CSS seçicileri. Başlıktaki kullanıcı alanı tüm ekranlarda; dashboard tarih/selamlama alanları ve e-posta hesap kartlarındaki “Son kontrol” ve “Durum” satırları maskelenir. Her maske seçicisinin en az bir öğeyle eşleşmesi zorunludur.
+
+```js
+{
+  name: 'calendar-week',
+  label: 'Takvim / Hafta',
+  path: 'modules/calendar/index.php',
+  fixedDate: '2026-12-18',
+  actions: [
+    { click: 'button[data-view="week"]' },
+    { click: '#btnPrev' },
+    { waitFor: '#panel-week:not([hidden]) .week-col' },
+  ],
+},
+{
+  name: 'email-accounts',
+  label: 'E-posta Hesap Ayarları',
+  path: 'modules/email/accounts.php',
+  mask: ['.email-account-card .email-account-meta .row-line[data-field="last-check"]'],
+},
+```
+
+2. `npm run check` çalıştırın. Yeni ekranın baz görüntüsü yoksa otomatik oluşturulur; mevcut bazlar karşılaştırılmaya devam eder.
+3. Yeni baz görüntüsünü gözden geçirip `baselines/` altına ekleyin.
+
+## Ortam değişkenleri
+
+| Değişken | Varsayılan | Açıklama |
+|---|---|---|
+| `CRM_BASE_URL` | `http://localhost:8080/crm/` | Kontrol edilecek CRM adresi |
+| `CRM_TEST_USER` | zorunlu | Giriş kullanıcısı |
+| `CRM_TEST_PASS` | zorunlu | Giriş parolası |
+| `UPDATE_BASELINES` | kapalı | `1` ise baz görüntülerini günceller |
+| `FULL_PAGE` | kapalı | `1` ise tam sayfa ekran görüntüsü farkı kullanır |
+| `MAX_DIFF_RATIO` | `0.005` | İzin verilen en yüksek fark oranı |
+| `CHROME_CHANNEL` | `chrome` | Kullanılacak Chrome kanalı |

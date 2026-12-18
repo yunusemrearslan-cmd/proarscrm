@@ -348,9 +348,9 @@ require_once INCLUDES_PATH . 'header.php';
                                 <span class="text-muted">Hesaba özel tanım yok — genel Mail Ayarları kullanılır</span>
                             <?php endif; ?>
                         </div>
-                        <div class="row-line mb-1"><span class="k">Son kontrol:</span> <?= !empty($acc['last_checked_at']) ? e(date('d.m.Y H:i', strtotime((string)$acc['last_checked_at']))) : '—' ?></div>
+                        <div class="row-line mb-1" data-field="last-check"><span class="k">Son kontrol:</span> <?= !empty($acc['last_checked_at']) ? e(date('d.m.Y H:i', strtotime((string)$acc['last_checked_at']))) : '—' ?></div>
                         <?php if (!empty($acc['last_status'])): ?>
-                            <div class="row-line mb-1"><span class="k">Durum:</span> <span class="<?= str_starts_with((string)$acc['last_status'], 'Hata') ? 'text-danger' : 'text-muted' ?>"><?= e((string)$acc['last_status']) ?></span></div>
+                            <div class="row-line mb-1" data-field="status"><span class="k">Durum:</span> <span class="<?= str_starts_with((string)$acc['last_status'], 'Hata') ? 'text-danger' : 'text-muted' ?>"><?= e((string)$acc['last_status']) ?></span></div>
                         <?php endif; ?>
                     </div>
                     <div class="email-account-actions">

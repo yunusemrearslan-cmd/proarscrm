@@ -1,0 +1,13 @@
+{
+  "name": "proars-visual-regression",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "check": "node visual-regression.mjs"
+  },
+  "dependencies": {
+    "pixelmatch": "^7.1.0",
+    "playwright-core": "^1.66.0",
+    "pngjs": "^7.0.0"
+  }
+}
