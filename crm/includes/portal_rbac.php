@@ -52,12 +52,11 @@ if (!function_exists('portalModules')) {
      */
     function portalRoleCatalog(?PDO $pdo = null): array
     {
-        $roles = [
-            'admin' => ['label' => 'Yönetici', 'description' => 'Sistem yöneticisi', 'sort_order' => 1, 'is_system' => true],
-            'editor' => ['label' => 'Yetkili Kullanıcı', 'description' => 'Modüllerde düzenleme yetkisi', 'sort_order' => 2, 'is_system' => false],
-            'viewer' => ['label' => 'Görüntüleyici', 'description' => 'Sadece görüntüleme yetkisi', 'sort_order' => 3, 'is_system' => false],
+        return [
+            'admin'   => ['label' => 'Yönetici', 'description' => 'Sistem yöneticisi', 'sort_order' => 1, 'is_system' => true],
+            'editor'  => ['label' => 'Yetkili Kullanıcı', 'description' => 'Modüllerde düzenleme yetkisi', 'sort_order' => 2, 'is_system' => false],
+            'viewer'  => ['label' => 'Görüntüleyici', 'description' => 'Sadece görüntüleme yetkisi', 'sort_order' => 3, 'is_system' => false],
         ];
-        return $roles;
     }
 
     /** Rol etiketini döner
@@ -71,9 +70,9 @@ if (!function_exists('portalModules')) {
         return $catalog[$roleKey]['label'] ?? $roleKey;
     }
 
-    /** Varsayılan rol izinleri
+    /** Varsayılan rol izinleri (tüm yetkiler kapalı)
      * @param PDO $pdo
-     * @return array<array{module_key: string, capability_key: string, allowed: bool}>
+     * @return array<string, array<string, bool>>
      */
     function portalDefaultRolePermissions(): array
     {
@@ -139,112 +138,6 @@ if (!function_exists('portalModules')) {
             'user_id' => $userId,
             'role' => $_SESSION['role'] ?? 'user',
         ];
-    }
-
-    /** Rol bazlı modül yetki matrisi
-     * @param PDO $pdo
-     * @return array<string, array<string, array<string, bool>>>
-     */
-    function portalRolePermissionMatrix(PDO $pdo): array
-    {
-        $matrix = [];
-        foreach (array_keys(portalRoleCatalog($pdo)) as $roleKey) {
-            $matrix[$roleKey] = portalRolePermissions($pdo, $roleKey);
-        }
-        return $matrix;
-    }
-
-    /** Yetki matrisini kaydeder; Panel görüntüleme her rolde açık kalır
-     * @param array<string, array<string, array<string, bool>>> $matrix [rol][modül][işlem] => bool
-     * @return int Kaydedilen hücre sayısı
-     */
-    function portalApplyRolePermissionMatrix(PDO $pdo, array $matrix): int
-    {
-        $roles = portalRoleCatalog($pdo);
-        $modules = portalModules();
-        $stmt = $pdo->prepare(
-            "INSERT INTO portal_role_capabilities (role_key, module_key, capability_key, allowed)
-             VALUES (?, ?, ?, ?)
-             ON DUPLICATE KEY UPDATE allowed = VALUES(allowed)"
-        );
-
-        $saved = 0;
-        unset($GLOBALS['__portal_role_permission_cache']);
-        foreach (array_keys($roles) as $roleKey) {
-            if (!isset($matrix[$roleKey]) || !is_array($matrix[$roleKey])) {
-                continue;
-            }
-            foreach ($modules as $moduleKey => $module) {
-                foreach ($module['capabilities'] as $capability) {
-                    $allowed = !empty($matrix[$roleKey][$moduleKey][$capability]) ? 1 : 0;
-                    if ($moduleKey === 'dashboard' && $capability === 'view') {
-                        $allowed = 1;
-                    }
-                    $stmt->execute([$roleKey, $moduleKey, $capability, $allowed]);
-                    $saved++;
-                }
-            }
-        }
-        unset($GLOBALS['__portal_role_permission_cache']);
-
-        return $saved;
-    }
-
-    /** Kullanıcınınrol bazlı erişim seviyesi: none | view | manage
-     * @param int $userId
-     * @param string $moduleKey
-     * @param string|null $role
-     * @return string
-     */
-    function userModuleAccess(int $userId, string $moduleKey, ?string $role = null): string
-    {
-        $modules = appModules();
-        if (!isset($modules[$moduleKey]) || (int)$modules[$moduleKey]['is_enabled'] !== 1) {
-            return 'none';
-        }
-        $role = $role ?? ($_SESSION['user_role'] ?? 'user');
-
-        static $perUser = [];
-        if (!isset($perUser[$userId])) {
-            $perUser[$userId] = [];
-            try {
-                $stmt = getDBConnection()->prepare("SELECT module_key, access FROM user_module_permissions WHERE user_id = ?");
-                $stmt->execute([$userId]);
-                foreach ($stmt->fetchAll() as $row) {
-                    $perUser[$userId][$row['module_key']] = $row['access'];
-                }
-            } catch (Throwable $e) {
-                // Tablo yoksa varsayılanlarla devam et
-            }
-        }
-
-        if (isset($perUser[$userId][$moduleKey])) {
-            return $perUser[$userId][$moduleKey];
-        }
-
-        return defaultModuleAccess($role, $moduleKey);
-    }
-
-    /** Oturumdaki kullanıcı için kısayol
-     * @param string $moduleKey
-     * @param string $required
-     * @return bool
-     */
-    function canAccessModule(string $moduleKey, string $required = 'view'): bool
-    {
-        $userId = (int)($_SESSION['user_id'] ?? 0);
-        if ($userId <= 0) {
-            return false;
-        }
-        // Check user_module_permissions first
-        $perUser = array_key_exists($userId, $GLOBALS['__user_module_access_cache'] ?? []) ? $GLOBALS['__user_module_access_cache'][$userId] : [];
-        if (isset($perUser[$moduleKey])) {
-            return accessLevelRank($perUser[$moduleKey]) >= accessLevelRank($required);
-        }
-
-        // Fall back to role-based default
-        $role = $_SESSION['user_role'] ?? 'user';
-        return accessLevelRank(defaultModuleAccess($role, $moduleKey)) >= accessLevelRank($required);
     }
 
     /** Oturum başlatma yardımcı function
