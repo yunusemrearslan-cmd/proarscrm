@@ -26,11 +26,6 @@ function calendarCustomerName(array $row): string
     return trim((string)($row['first_name'] ?? '') . ' ' . (string)($row['last_name'] ?? ''));
 }
 
-function calendarHm(?string $time): string
-{
-    return activityClock($time);
-}
-
 $token = $_GET['token'] ?? '';
 $tokenMode = is_string($token) && $token !== '';
 $subscriptionData = null;
@@ -252,8 +247,8 @@ foreach ($actStmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
         'id' => 'a' . $row['id'],
         'activityId' => (int)$row['id'],
         'date' => $row['due_date'],
-        'start' => calendarHm($row['start_time']),
-        'end' => calendarHm($row['end_time']),
+        'start' => activityClock($row['start_time']),
+        'end' => activityClock($row['end_time']),
         'type' => $row['activity_type'],
         'title' => $row['title'],
         'customer' => calendarCustomerName($row) ?: 'Genel',

@@ -69,18 +69,12 @@ if ($action === 'bulk') {
         redirect(BASE_URL . 'modules/activities/index.php');
     }
 
-    $in = sqlPlaceholders($ids);
-
     if ($bulkStatus === 'cancelled') {
-        $stmt = $pdo->prepare("UPDATE activities
-            SET status = 'cancelled', completed_at = NULL, deleted_at = NOW(), updated_at = CURRENT_TIMESTAMP
-            WHERE id IN ($in) AND status <> 'cancelled' AND deleted_at IS NULL");
-
-        $stmt->execute($ids);
-        $changed = $stmt->rowCount();
+        $changed = activityArchive($pdo, $ids);
 
         setFlashMessage($changed . ' aktivite iptal edildi ve arşivlendi.', 'success');
     } else {
+        $in = sqlPlaceholders($ids);
         $stmt = $pdo->prepare("UPDATE activities
             SET status = ?,
                 completed_at = CASE WHEN ? = 'completed' THEN NOW() ELSE NULL END,
