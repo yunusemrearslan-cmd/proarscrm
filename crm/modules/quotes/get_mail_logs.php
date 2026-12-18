@@ -9,6 +9,11 @@ if (!isset($_SESSION['user_id'])) {
     die('<div class="alert alert-danger">Oturum süreniz dolmuş. Lütfen sayfayı yenileyin.</div>');
 }
 
+if (!canAccessModule('crm.quotes', 'view')) {
+    http_response_code(403);
+    die('<div class="alert alert-danger">Bu bilgiye erişim yetkiniz yok.</div>');
+}
+
 $pdo = getDBConnection();
 $quote_id = intval($_GET['quote_id'] ?? 0);
 

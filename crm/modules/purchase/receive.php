@@ -13,8 +13,8 @@
 
 require_once __DIR__ . '/../../config/app.php';
 startSecureSession();
-requireModuleAccess('crm.purchase', 'manage');
 require_once INCLUDES_PATH . 'auth_check.php';
+requireModuleAccess('crm.purchase', 'manage');
 $pdo = getDBConnection();
 
 $action = strtolower(trim((string)($_POST['action'] ?? '')));

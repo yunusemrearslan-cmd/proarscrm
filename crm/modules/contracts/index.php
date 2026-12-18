@@ -8,6 +8,7 @@ startSecureSession();
 require_once INCLUDES_PATH . 'auth_check.php';
 require_once INCLUDES_PATH . 'contracts.php';
 
+$canManage = canAccessModule('crm.contracts', 'manage');
 $pdo = getDBConnection();
 $warnDays = contractWarningDays();
 
@@ -80,7 +81,9 @@ require_once INCLUDES_PATH . 'header.php';
         <h1><i class="bi bi-file-earmark-check me-2"></i>Sözleşmeler</h1>
         <div class="page-subtitle"><?= $totalRecords ?> kayıt · yenileme penceresi <?= $warnDays ?> gün</div>
     </div>
+    <?php if ($canManage): ?>
     <a href="form.php" class="btn btn-app"><i class="bi bi-plus-lg me-1"></i> Yeni Sözleşme</a>
+    <?php endif; ?>
 </div>
 
 <div class="row g-3 mb-4">
@@ -186,7 +189,11 @@ require_once INCLUDES_PATH . 'header.php';
                         ?>
                         <tr>
                             <td>
+                                <?php if ($canManage): ?>
                                 <a href="form.php?id=<?= (int)$contract['id'] ?>" class="text-decoration-none fw-semibold"><?= e($contract['contract_no']) ?></a>
+                                <?php else: ?>
+                                <span class="fw-semibold"><?= e($contract['contract_no']) ?></span>
+                                <?php endif; ?>
                                 <div class="small text-muted text-truncate" style="max-width:220px;" title="<?= e($contract['title']) ?>"><?= e($contract['title']) ?></div>
                             </td>
                             <td class="text-truncate" style="max-width:180px;"><?= e($customerName) ?></td>
@@ -204,9 +211,10 @@ require_once INCLUDES_PATH . 'header.php';
                             <td class="text-end text-nowrap"><?= formatMoney((float)$contract['amount'], $contract['currency']) ?></td>
                             <td><span class="badge bg-<?= $status['badge'] ?>"><?= e($status['label']) ?></span></td>
                             <td class="text-center text-nowrap">
-                                <?php if ($contract['status'] === 'active'): ?>
+                                <?php if ($canManage && $contract['status'] === 'active'): ?>
                                     <a href="form.php?id=<?= (int)$contract['id'] ?>&renew=1" class="btn btn-sm btn-outline-success me-1" title="Yenile"><i class="bi bi-arrow-repeat"></i></a>
                                 <?php endif; ?>
+                                <?php if ($canManage): ?>
                                 <a href="form.php?id=<?= (int)$contract['id'] ?>" class="btn btn-sm btn-outline-secondary me-1" title="Düzenle"><i class="bi bi-pencil"></i></a>
                                 <form method="POST" action="save.php" class="d-inline"
                                       onsubmit="return confirm('<?= $contract['status'] === 'active' ? 'Bu sözleşme iptal edilsin mi?' : 'Bu sözleşme silinsin mi?' ?>')">
@@ -217,6 +225,7 @@ require_once INCLUDES_PATH . 'header.php';
                                         <i class="bi bi-<?= $contract['status'] === 'active' ? 'slash-circle' : 'trash' ?>"></i>
                                     </button>
                                 </form>
+                                <?php endif; ?>
                             </td>
                         </tr>
                     <?php endforeach; ?>

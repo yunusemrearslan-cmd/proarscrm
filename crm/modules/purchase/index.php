@@ -7,6 +7,7 @@ require_once __DIR__ . '/../../config/app.php';
 startSecureSession();
 require_once INCLUDES_PATH . 'auth_check.php';
 requireModuleAccess('crm.purchase');
+$canManage = canAccessModule('crm.purchase', 'manage');
 
 $pdo = getDBConnection();
 
@@ -100,8 +101,10 @@ if ($poPendingCount > 0):
 
 <div class="d-flex gap-2 mb-3">
     <a href="<?= BASE_URL ?>modules/purchase/vendors.php" class="btn btn-outline-app"><i class="bi bi-shop me-1"></i> Tedarikçi Panosu</a>
+    <?php if ($canManage): ?>
     <a href="<?= BASE_URL ?>modules/purchase/form.php?action=create" class="btn btn-app"><i class="bi bi-plus-lg me-1"></i> Yeni PO</a>
     <a href="<?= BASE_URL ?>modules/purchase/receive.php" class="btn btn-outline-success"><i class="bi bi-box-seam me-1"></i> Teslim Alma (Receive)</a>
+    <?php endif; ?>
     <a href="<?= BASE_URL ?>modules/purchase/workflow/three_way_match_export.php" class="btn btn-outline-app"><i class="bi bi-download me-1"></i> Mutabakat CSV</a>
 </div>
 
@@ -195,12 +198,14 @@ if ($poPendingCount > 0):
                 </td>
                 <td>
                     <div class="d-flex gap-1">
+                        <?php if ($canManage): ?>
                         <a href="<?= BASE_URL ?>modules/purchase/form.php?id=<?= (int)$po['id'] ?>&action=edit" class="btn btn-sm btn-outline-secondary" title="Düzenle">
                             <i class="bi bi-pencil"></i>
                         </a>
+                        <?php endif; ?>
                         <a href="<?= BASE_URL ?>modules/purchase/po_pdf.php?id=<?= (int)$po['id'] ?>" target="_blank" class="btn btn-sm btn-outline-secondary" title="PO PDF"><i class="bi bi-file-earmark-pdf"></i></a>
                         <a href="<?= BASE_URL ?>modules/purchase/qr_code.php?po_id=<?= (int)$po['id'] ?>" class="btn btn-sm btn-outline-secondary" title="QR kodu"><i class="bi bi-qr-code"></i></a>
-                        <?php if ($po['status'] !== 'received' && $po['status'] !== 'cancelled'): ?>
+                        <?php if ($canManage && $po['status'] !== 'received' && $po['status'] !== 'cancelled'): ?>
                             <a href="<?= BASE_URL ?>modules/purchase/receive.php?id=<?= (int)$po['id'] ?>" class="btn btn-sm btn-outline-success" title="Teslim Alma (Receive)">
                                 <i class="bi bi-box-seam"></i>
                                 <span class="d-none d-sm-inline ms-1">Alındı</span>

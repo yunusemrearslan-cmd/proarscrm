@@ -9,6 +9,7 @@ require_once __DIR__ . '/../../config/app.php';
 startSecureSession();
 require_once INCLUDES_PATH . 'auth_check.php';
 requireModuleAccess('crm.purchase');
+$canManage = canAccessModule('crm.purchase', 'manage');
 require_once INCLUDES_PATH . 'approval_workflow.php';
 
 $pdo = getDBConnection();
@@ -22,6 +23,7 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST' && isset($_GET['approve'])) {
 
 // --- İşlem: Onay / ret (yalnızca POST + CSRF) ---
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    requireModuleAccess('crm.purchase', 'manage');
     if (!validateCSRFToken()) {
         setFlashMessage('Güvenlik doğrulaması başarısız.', 'danger');
         redirect(BASE_URL . 'modules/purchase/approval_queue.php');
@@ -81,7 +83,7 @@ foreach ($candidateStmt->fetchAll(PDO::FETCH_ASSOC) as $po) {
     $poList[] = [
         'po' => $po,
         'state' => $state,
-        'can_approve' => poCanApprove($userId, $userRole, $state),
+        'can_approve' => $canManage && poCanApprove($userId, $userRole, $state),
     ];
 }
 
@@ -95,9 +97,11 @@ $pageTitle = 'Onay Bekleyen PO Kuyruğu';
         <div class="page-subtitle">Onayına geçmeyi bekleyen satınalma talepleri</div>
     </div>
     <div>
+        <?php if ($canManage): ?>
         <a href="<?= BASE_URL ?>modules/purchase/form.php?action=create" class="btn btn-app">
             <i class="bi bi-plus-lg me-1"></i> Yeni PO
         </a>
+        <?php endif; ?>
         <a href="<?= BASE_URL ?>modules/purchase/index.php" class="btn btn-outline-secondary">
             <i class="bi bi-arrow-left me-1"></i> Tüm PO'lar
         </a>
@@ -126,9 +130,13 @@ $pageTitle = 'Onay Bekleyen PO Kuyruğu';
                 <?php $po = $item['po']; $state = $item['state']; ?>
                 <tr>
                     <td>
+                        <?php if ($canManage): ?>
                         <a href="<?= BASE_URL ?>modules/purchase/form.php?id=<?= (int)$po['id'] ?>&amp;action=edit" class="text-decoration-none fw-semibold">
                             <?= e($po['po_no'] ?? '—') ?>
                         </a>
+                        <?php else: ?>
+                        <span class="fw-semibold"><?= e($po['po_no'] ?? '—') ?></span>
+                        <?php endif; ?>
                     </td>
                     <td><?= e(($po['supplier_name'] ?? '') !== '' ? $po['supplier_name'] : '—') ?></td>
                     <td><?= e($po['customer_name'] ?? '—') ?></td>

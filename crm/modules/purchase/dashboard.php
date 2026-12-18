@@ -17,6 +17,7 @@ startSecureSession();
 $base = BASE_URL;
 require_once INCLUDES_PATH . 'auth_check.php';
 requireModuleAccess('crm.purchase');
+$canManage = canAccessModule('crm.purchase', 'manage');
 require_once __DIR__ . '/dashboard_data.php';
 
 // Duplicate Invoices Detection (inline)
@@ -176,9 +177,11 @@ include INCLUDES_PATH . 'header.php';
         <a href="<?= e($base) ?>modules/purchase/index.php" class="btn btn-outline-app">
             <i class="bi bi-list-ul me-1"></i>PO Listesi
         </a>
+        <?php if ($canManage): ?>
         <a href="<?= e($base) ?>modules/purchase/form.php?action=create" class="btn btn-app">
             <i class="bi bi-plus-lg me-1"></i>Yeni PO
         </a>
+        <?php endif; ?>
     </div>
 </div>
 
@@ -188,9 +191,11 @@ include INCLUDES_PATH . 'header.php';
             <strong>Henüz satın alma siparişi yok.</strong>
             Kartlar ilk PO kaydıyla dolar. Demo veri varsa temizleyip kendi PO'larınızı ekleyin.
         </div>
+        <?php if ($canManage): ?>
         <a href="<?= e($base) ?>modules/purchase/form.php?action=create" class="btn btn-sm btn-primary">
             <i class="bi bi-plus-lg me-1"></i>Yeni PO
         </a>
+        <?php endif; ?>
     </div>
 <?php endif; ?>
 

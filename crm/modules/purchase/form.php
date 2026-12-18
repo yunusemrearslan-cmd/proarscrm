@@ -6,6 +6,7 @@
 require_once __DIR__ . '/../../config/app.php';
 startSecureSession();
 require_once INCLUDES_PATH . 'auth_check.php';
+requireModuleAccess('crm.purchase', 'manage');
 require_once INCLUDES_PATH . 'approval_workflow.php';
 
 $pdo = getDBConnection();

@@ -5,13 +5,8 @@
 require_once __DIR__ . '/../../config/app.php';
 startSecureSession();
 require_once INCLUDES_PATH . 'auth_check.php';
+requireModuleAccess('crm.contracts', 'manage');
 require_once INCLUDES_PATH . 'audit.php';
-
-// Sadece 'manage' seviyesine sahip kullanıcılar sözleşme kaydedebilir, yenileyebilir, iptal edebilir ve silebilir.
-if (!canAccessModule('crm.contracts', 'manage')) {
-    setFlashMessage('Bu işlem için yetkiniz yok.', 'danger');
-    redirect(BASE_URL . 'modules/contracts/index.php');
-}
 
 require_once INCLUDES_PATH . 'contracts.php';
 

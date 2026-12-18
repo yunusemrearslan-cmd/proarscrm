@@ -7,7 +7,7 @@ startSecureSession();
 require_once INCLUDES_PATH . 'auth_check.php';
 require_once INCLUDES_PATH . 'po_pdf.php';
 
-requireModuleAccess('crm.purchase', 'manage');
+requireModuleAccess('crm.purchase');
 
 $pdo = getDBConnection();
 $poId = (int)($_GET['id'] ?? 0);

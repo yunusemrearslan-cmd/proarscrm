@@ -13,6 +13,12 @@ if (!isLoggedIn()) {
 
 header('Content-Type: application/json; charset=utf-8');
 
+if (!canAccessModule('crm.customers', 'view')) {
+    http_response_code(403);
+    echo json_encode(['error' => 'Forbidden']);
+    exit;
+}
+
 $pdo = getDBConnection();
 
 // Tek müşteri bilgisi

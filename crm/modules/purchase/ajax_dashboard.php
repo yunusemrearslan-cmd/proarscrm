@@ -12,7 +12,7 @@
  */
 require_once __DIR__ . '/../../config/app.php';
 startSecureSession();
-requireModuleAccess('crm.purchase', 'manage');
+requireModuleAccess('crm.purchase');
 require_once __DIR__ . '/dashboard_data.php';
 
 header('Content-Type: application/json; charset=utf-8');

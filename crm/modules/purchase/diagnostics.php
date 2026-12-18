@@ -5,6 +5,11 @@
  * Run: php crm/modules/purchase/diagnostics.php
  */
 
+if (PHP_SAPI !== 'cli') {
+    http_response_code(404);
+    exit;
+}
+
 // Docroot
 $docroot = $_SERVER['DOCUMENT_ROOT'] ?? 'not set';
 
