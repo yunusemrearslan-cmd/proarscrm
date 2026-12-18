@@ -31,32 +31,24 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             ? $_POST['allowed_type']
             : 'both';
 
-        $tokenRaw = random_bytes(32);
-        $token = calendarBase64UrlEncode($tokenRaw);
+        try {
+            $created = calendarCreateSubscription($pdo, $userId, $allowedType);
 
-        // Varolan iptal edilmemiş token varsa yenisine geç (tek aktif token)
-        $pdo->prepare('UPDATE calendar_subscriptions SET revoked_at = CURRENT_TIMESTAMP WHERE user_id = ? AND revoked_at IS NULL')
-            ->execute([$userId]);
-
-        $stmt = $pdo->prepare(
-            'INSERT INTO calendar_subscriptions (user_id, token, allowed_type, created_at, last_used_at, revoked_at)
-             VALUES (?, ?, ?, CURRENT_TIMESTAMP, NULL, NULL)'
-        );
-        $stmt->execute([$userId, $tokenRaw, $allowedType]);
-
-        // Adres, token'ın izin verdiği türü açıkça taşır; türsüz istek 'both'
-        // sayılır ve kısıtlı bir token'da 403 dönerdi.
-        $feedUrls = calendarFeedUrls(
-            BASE_URL . 'modules/calendar/ics_generator.php',
-            ['token' => $token, 'allowed_type' => $allowedType]
-        );
-        $rawUrl = $feedUrls[$allowedType];
-
-        setFlashMessage(
-            'Yeni aboneliğe ilişkin bağlantı oluşturuldu. Bu bağlantıyı kimseyle paylaşmayın; bu bağlantıya sahip olan kişi aboneliğinizi kullanabilir. '
-            . 'Abonelik bağlantısı: <input type="text" class="form-control mt-2" value="' . e($rawUrl) . '" readonly onclick="this.select()">',
-            'success'
-        );
+            // Adres, token'ın izin verdiği türü açıkça taşır; türsüz istek 'both'
+            // sayılır ve kısıtlı bir token'da 403 dönerdi.
+            $feedUrls = calendarFeedUrls(
+                BASE_URL . 'modules/calendar/ics_generator.php',
+                ['token' => $created['token'], 'allowed_type' => $created['allowed_type']]
+            );
+            $rawUrl = $feedUrls[$created['allowed_type']] ?? '';
+            if ($rawUrl === '') {
+                throw new RuntimeException('Takvim abonelik bağlantısı üretilemedi.');
+            }
+            $_SESSION['calendar_new_feed_url'] = $rawUrl;
+        } catch (Throwable $e) {
+            error_log('[calendar/manage_tokens] abonelik oluşturulamadı: ' . $e->getMessage());
+            setFlashMessage('Abonelik bağlantısı oluşturulamadı. Lütfen tekrar deneyin.', 'danger');
+        }
         redirect(BASE_URL . 'modules/calendar/manage_tokens.php');
     }
 
@@ -73,7 +65,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
 // ─── Liste ─────────────────────────────────────────────────────────────
 $subscriptions = $pdo->prepare(
-    'SELECT id, token, allowed_type, created_at, last_used_at, revoked_at
+    'SELECT id, allowed_type, created_at, last_used_at, revoked_at
      FROM calendar_subscriptions
      WHERE user_id = ?
      ORDER BY created_at DESC'
@@ -82,7 +74,19 @@ $subscriptions->execute([$userId]);
 $subs = $subscriptions->fetchAll(PDO::FETCH_ASSOC);
 
 require_once INCLUDES_PATH . 'header.php';
+$newFeedUrl = (string)($_SESSION['calendar_new_feed_url'] ?? '');
+unset($_SESSION['calendar_new_feed_url']);
 ?>
+<?php if ($newFeedUrl !== ''): ?>
+<div class="alert alert-success alert-dismissible fade show" role="alert">
+    <div class="pe-4">
+        Yeni aboneliğe ilişkin bağlantı oluşturuldu. Bu bağlantıyı kimseyle paylaşmayın; bu bağlantıya sahip olan kişi aboneliğinizi kullanabilir.
+    </div>
+    <label class="form-label mt-2 mb-1" for="newSubscriptionFeedUrl">Abonelik bağlantısı</label>
+    <input type="text" class="form-control" id="newSubscriptionFeedUrl" value="<?= e($newFeedUrl) ?>" readonly onclick="this.select()" onfocus="this.select()">
+    <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Kapat"></button>
+</div>
+<?php endif; ?>
 <div class="page-header">
     <div>
         <h1><i class="bi bi-arrow-repeat me-2"></i>Takvim aboneliği</h1>
@@ -133,12 +137,6 @@ require_once INCLUDES_PATH . 'header.php';
             <?php foreach ($subs as $s): ?>
                 <?php
                     $isActive = empty($s['revoked_at']);
-                    $tokenUrl = calendarBase64UrlEncode((string)$s['token']);
-                    $feedUrls = calendarFeedUrls(
-                        BASE_URL . 'modules/calendar/ics_generator.php',
-                        ['token' => $tokenUrl, 'allowed_type' => $s['allowed_type']]
-                    );
-                    $feedUrl = $feedUrls[$s['allowed_type']] ?? '';
                 ?>
                 <tr>
                     <td class="text-nowrap"><?= e(date('d.m.Y H:i', strtotime($s['created_at']))) ?></td>
@@ -170,26 +168,20 @@ require_once INCLUDES_PATH . 'header.php';
                         <?php endif; ?>
                     </td>
                     <td>
-                        <input type="text" class="form-control form-control-sm"
-                               value="<?= e($feedUrl) ?>"
-                               readonly
-                               onclick="this.select()"
-                               title="Bağlantıyı kopyala">
-                        <div class="small text-muted mt-1">
-                            <?php if ($isActive): ?>
-                                <form method="post" class="d-inline">
-                                    <?php echo csrfField(); ?>
-                                    <input type="hidden" name="action" value="revoke">
-                                    <input type="hidden" name="subscription_id" value="<?= (int)$s['id'] ?>">
-                                    <button type="submit" class="btn btn-sm btn-outline-danger"
-                                            onclick="return confirm('Bu aboneliği iptal etmek istediğinize emin misiniz?')">
-                                        İptal et
-                                    </button>
-                                </form>
-                            <?php else: ?>
-                                <span class="text-muted">İptal edilmiş bağlantı.</span>
-                            <?php endif; ?>
-                        </div>
+                        <?php if ($isActive): ?>
+                            <div class="small text-muted mb-2">Bağlantı güvenlik nedeniyle yalnızca oluşturulduğu anda gösterilir. Yeni bağlantı oluşturmak için yukarıdaki formu kullanın.</div>
+                            <form method="post" class="d-inline">
+                                <?php echo csrfField(); ?>
+                                <input type="hidden" name="action" value="revoke">
+                                <input type="hidden" name="subscription_id" value="<?= (int)$s['id'] ?>">
+                                <button type="submit" class="btn btn-sm btn-outline-danger"
+                                        onclick="return confirm('Bu aboneliği iptal etmek istediğinize emin misiniz?')">
+                                    İptal et
+                                </button>
+                            </form>
+                        <?php else: ?>
+                            <span class="text-muted">İptal edilmiş bağlantı.</span>
+                        <?php endif; ?>
                     </td>
                 </tr>
             <?php endforeach; ?>

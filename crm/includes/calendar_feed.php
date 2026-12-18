@@ -2,8 +2,9 @@
 /**
  * Proars CRM - Takvim aboneliği yardımcıları
  *
- * Token'lar modules/calendar/manage_tokens.php içinde üretilir. Base64url
- * kodlama/çözme ve abonelik yetki kontrolü tek yerde yapılır; .ics adresleri
+ * Token'lar modules/calendar/manage_tokens.php içinde üretilir; veritabanında
+ * ham token yerine SHA-256 hash saklanır. Base64url kodlama/çözme, hash
+ * eşleştirme ve abonelik yetki kontrolü tek yerde yapılır; .ics adresleri
  * kullanıcının izin verdiği veri türleri için hazırlanır.
  */
 
@@ -25,6 +26,14 @@ if (!function_exists('calendarBase64UrlDecode')) {
         $base .= str_repeat('=', (4 - strlen($base) % 4) % 4);
         $decoded = base64_decode($base, true);
         return ($decoded !== false && strlen($decoded) === 32) ? $decoded : false;
+    }
+}
+
+if (!function_exists('calendarTokenHash')) {
+    /** 32 baytlık ham token için SHA-256 hex özeti döndürür. */
+    function calendarTokenHash(string $rawToken): string
+    {
+        return hash('sha256', $rawToken);
     }
 }
 
@@ -55,14 +64,16 @@ if (!function_exists('calendarSubscriptionFromToken')) {
             return false;
         }
 
+        // Yeni kayıtlar hash ile eşleşir; migration öncesi ham kayıtlar için
+        // geçiş döneminde ham token da kabul edilir.
         $stmt = $pdo->prepare(
             'SELECT cs.id, cs.user_id, cs.allowed_type, u.is_active, u.role
              FROM calendar_subscriptions cs
              JOIN users u ON u.id = cs.user_id
-             WHERE cs.token = ? AND cs.revoked_at IS NULL
+             WHERE (cs.token = ? OR cs.token = ?) AND cs.revoked_at IS NULL
              LIMIT 1'
         );
-        $stmt->execute([$tokenBin]);
+        $stmt->execute([calendarTokenHash($tokenBin), $tokenBin]);
         $row = $stmt->fetch(PDO::FETCH_ASSOC);
         if (!$row || !(int)$row['is_active']) {
             return false;
@@ -75,6 +86,47 @@ if (!function_exists('calendarSubscriptionFromToken')) {
             'user_role' => (string)$row['role'],
         ];
         return calendarUserCan($subscription, 'crm.calendar', 'manage') ? $subscription : false;
+    }
+}
+
+if (!function_exists('calendarCreateSubscription')) {
+    /**
+     * Yeni abonelik üretir. Ham token yalnızca çağırana döner; veritabanına
+     * SHA-256 hash yazılır. Önceki aktif abonelik aynı transaction içinde iptal edilir.
+     *
+     * @return array{id:int,token:string,allowed_type:string}
+     */
+    function calendarCreateSubscription(PDO $pdo, int $userId, string $allowedType): array
+    {
+        $allowedType = in_array($allowedType, ['activities', 'pos', 'both'], true) ? $allowedType : 'both';
+        $tokenRaw = random_bytes(32);
+        $token = calendarBase64UrlEncode($tokenRaw);
+        $started = false;
+
+        try {
+            if (!$pdo->inTransaction()) {
+                $pdo->beginTransaction();
+                $started = true;
+            }
+            $pdo->prepare('UPDATE calendar_subscriptions SET revoked_at = CURRENT_TIMESTAMP WHERE user_id = ? AND revoked_at IS NULL')
+                ->execute([$userId]);
+            $stmt = $pdo->prepare(
+                'INSERT INTO calendar_subscriptions (user_id, token, allowed_type, created_at, last_used_at, revoked_at)
+                 VALUES (?, ?, ?, CURRENT_TIMESTAMP, NULL, NULL)'
+            );
+            $stmt->execute([$userId, calendarTokenHash($tokenRaw), $allowedType]);
+            $id = (int)$pdo->lastInsertId();
+            if ($started) {
+                $pdo->commit();
+                $started = false;
+            }
+            return ['id' => $id, 'token' => $token, 'allowed_type' => $allowedType];
+        } catch (Throwable $e) {
+            if ($started && $pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            throw $e;
+        }
     }
 }
 

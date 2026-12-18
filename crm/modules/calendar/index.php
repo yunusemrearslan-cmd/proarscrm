@@ -15,6 +15,7 @@
 
 require_once __DIR__ . '/../../config/app.php';
 require_once INCLUDES_PATH . 'calendar_feed.php';
+require_once INCLUDES_PATH . 'activities.php';
 
 function calendarCustomerName(array $row): string
 {
@@ -48,6 +49,7 @@ if ($tokenMode) {
 
 // Token geçersizse veya yoksa oturum moduna düş.
 if ($subscriptionData === null) {
+    $tokenMode = false;
     startSecureSession();
     if (!isLoggedIn()) {
         redirect(BASE_URL . 'index.php');
@@ -60,7 +62,7 @@ if ($subscriptionData === null) {
     $pdo = getDBConnection();
     $userId = (int)($_SESSION['user_id'] ?? 0);
     $stmt = $pdo->prepare(
-        'SELECT token, allowed_type FROM calendar_subscriptions
+        'SELECT id, allowed_type FROM calendar_subscriptions
          WHERE user_id = ? AND revoked_at IS NULL
          ORDER BY created_at DESC LIMIT 1'
     );
@@ -73,8 +75,7 @@ if ($subscriptionData === null) {
             'user_id' => $userId,
             'allowed_type' => $sub['allowed_type'] ?? '',
         ];
-        // DB'deki token ham 32 bayttır; URL'de base64url olarak taşınır.
-        $subscriptionToken = calendarBase64UrlEncode((string)$sub['token']);
+        // Token yalnızca oluşturulduğu anda gösterilir; DB'de yalnızca hash saklanır.
     }
 }
 
@@ -123,6 +124,13 @@ if ($pageMode === 'subscription'):
     <div class="card-body text-center text-muted py-4">
         Henüz etkin bir aboneliğiniz yok.
         <a href="manage_tokens.php" class="btn btn-app ms-2"><i class="bi bi-plus-lg me-1"></i> Bağlantı oluştur</a>
+    </div>
+</div>
+<?php elseif (empty($urls)): ?>
+<div class="card">
+    <div class="card-body">
+        <p class="mb-3">Güvenlik nedeniyle mevcut aboneliğin bağlantısı yalnızca oluşturulduğu anda gösterilir. Yeni bir bağlantı oluşturduğunuzda önceki aktif bağlantı geçersiz olur.</p>
+        <a href="manage_tokens.php" class="btn btn-primary">Yeni bağlantı oluştur</a>
     </div>
 </div>
 <?php else: ?>
@@ -210,6 +218,7 @@ $pdo = getDBConnection();
 $events = [];
 
 $canViewActivities = canAccessModule('crm.activities', 'view');
+$canManageActivities = canAccessModule('crm.activities', 'manage');
 $canViewPurchase = canAccessModule('crm.purchase', 'view');
 $canViewQuotes = canAccessModule('crm.quotes', 'view');
 $canViewContracts = canAccessModule('crm.contracts', 'view');
@@ -231,7 +240,6 @@ $actStmt = $pdo->query(
        AND a.due_date IS NOT NULL
      ORDER BY a.due_date ASC, a.start_time ASC, a.id ASC"
 );
-$activityStatusLabels = ['pending' => 'Beklemede', 'completed' => 'Tamamlandı', 'cancelled' => 'İptal'];
 foreach ($actStmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
     $noteParts = [];
     if (trim((string)$row['description']) !== '') {
@@ -240,7 +248,7 @@ foreach ($actStmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
     if (trim((string)$row['notes']) !== '') {
         $noteParts[] = trim((string)$row['notes']);
     }
-    $noteParts[] = 'Durum: ' . ($activityStatusLabels[$row['status']] ?? $row['status']);
+    $noteParts[] = 'Durum: ' . activityStatusLabel($row['status'] ?? '');
     $events[] = [
         'id' => 'a' . $row['id'],
         'date' => $row['due_date'],
@@ -417,19 +425,12 @@ $customers = $canViewCustomers
     )->fetchAll(PDO::FETCH_ASSOC)
     : [];
 
-$calendarTypes = $canViewActivities ? [
-    'call' => 'Arama',
-    'meeting' => 'Toplantı',
-    'email' => 'E-posta',
-    'note' => 'Not',
-    'follow_up' => 'Takip',
-    'reminder' => 'Hatırlatma',
-] : [];
+$calendarTypes = $canViewActivities ? activityTypeLabels() : [];
 if ($canViewPurchase) $calendarTypes['po'] = 'Satın Alma Siparişi';
 if ($canViewQuotes) $calendarTypes['quote'] = 'Teklif';
 if ($canViewContracts) $calendarTypes['contract'] = 'Sözleşme';
 if ($canViewDemo) $calendarTypes['demo'] = 'Demo';
-$recordTypes = array_diff_key($calendarTypes, array_flip(['call', 'meeting', 'email', 'note', 'follow_up', 'reminder']));
+$recordTypes = array_diff_key($calendarTypes, array_flip(array_keys(activityTypeLabels())));
 $legendColors = [
     'call' => '#2563eb',
     'meeting' => '#7c3aed',
@@ -463,7 +464,7 @@ $calendarJson = json_encode($calendarData, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG
             <i class="bi bi-link-45deg me-1"></i> Abonelik bağlantıları
         </a>
         <button class="btn btn-outline-secondary" type="button" id="btnTodayTop"><i class="bi bi-calendar-event me-1"></i> Bugün</button>
-        <?php if ($canViewActivities): ?>
+        <?php if ($canManageActivities): ?>
         <button class="btn btn-primary" type="button" id="btnNewTop"><i class="bi bi-plus-lg me-1"></i> Yeni Etkinlik</button>
         <?php endif; ?>
     </div>
@@ -691,7 +692,7 @@ $calendarJson = json_encode($calendarData, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG
             </div>
         </div>
         <div class="cal-modal-foot">
-            <?php if ($canViewActivities): ?>
+            <?php if ($canManageActivities): ?>
             <button class="btn btn-outline-secondary" type="button" id="mNewBtn"><i class="bi bi-plus-lg me-1"></i> Yeni Etkinlik</button>
             <?php endif; ?>
             <a class="btn btn-primary" href="#" id="mOpenActivity"><i class="bi bi-box-arrow-up-right me-1"></i> Aktivitede aç</a>

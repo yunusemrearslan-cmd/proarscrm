@@ -8,12 +8,15 @@
 require_once __DIR__ . '/../../config/app.php';
 startSecureSession();
 require_once INCLUDES_PATH . 'auth_check.php';
+require_once INCLUDES_PATH . 'activities.php';
 
 // Only POST requests are accepted – return 405 Method Not Allowed for GET/HEAD/etc.
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     http_response_code(405);
     die('Method not allowed');
 }
+
+requireModuleAccess('crm.activities', 'manage');
 
 $pdo = getDBConnection();
 
@@ -93,33 +96,119 @@ if ($action === 'bulk') {
     redirect(BASE_URL . 'modules/activities/index.php');
 }
 
-// Shared input for both create and update paths
-$userId = (int)($_POST['user_id'] ?? 0);
+$formReturn = BASE_URL . 'modules/activities/form.php'
+    . ($action === 'edit' ? '?id=' . $id . '&action=edit' : '');
+
+// Düzenlemede formda olmayan alanlar (müşteri, proje, bağlantı, sorumlu,
+// hatırlatma vb.) sıfırlanmasın; gönderilmeyenler mevcut kayıttan korunur.
+$existing = null;
+if ($action === 'edit') {
+    $stmt = $pdo->prepare('SELECT * FROM activities WHERE id = ? AND deleted_at IS NULL LIMIT 1');
+    $stmt->execute([$id]);
+    $existing = $stmt->fetch(PDO::FETCH_ASSOC);
+    if (!$existing) {
+        setFlashMessage('Aktivite bulunamadı.', 'danger');
+        redirect(BASE_URL . 'modules/activities/index.php');
+    }
+}
+
+$postedUserId = (int)($_POST['user_id'] ?? 0);
+$userId = 0;
+if ($postedUserId > 0) {
+    $uCheck = $pdo->prepare('SELECT id FROM users WHERE id = ? AND is_active = 1 LIMIT 1');
+    $uCheck->execute([$postedUserId]);
+    if ($uCheck->fetchColumn()) {
+        $userId = $postedUserId;
+    }
+}
+if ($userId <= 0 && $existing !== null) {
+    $userId = (int)$existing['user_id'];
+}
 if ($userId <= 0) {
     $userId = (int)($_SESSION['user_id'] ?? 0);
 }
-$activityType = $_POST['activity_type'] ?? 'call';
-$title = trim($_POST['title'] ?? '');
-$description = $_POST['description'] ?? '';
-$linkedType = $_POST['linked_type'] ?? 'manual';
-$linkedId = intval($_POST['linked_id'] ?? 0);
-$dueDate = $_POST['due_date'] ?? date('Y-m-d');
-$reminderDate = trim($_POST['reminder_date'] ?? '') ?: null;
-$status = $_POST['status'] ?? 'pending';
-$notes = $_POST['notes'] ?? '';
-$billable = intval($_POST['billable'] ?? '0');
-$rate = floatval($_POST['rate'] ?? '0.00');
+if ($userId <= 0) {
+    setFlashMessage('Geçerli bir sorumlu seçin.', 'danger');
+    redirect($formReturn);
+}
+
+$activityType = (string)($_POST['activity_type'] ?? ($existing['activity_type'] ?? 'call'));
+$title = trim((string)($_POST['title'] ?? ''));
+$description = array_key_exists('description', $_POST)
+    ? (string)$_POST['description']
+    : (string)($existing['description'] ?? '');
+$linkedType = array_key_exists('linked_type', $_POST)
+    ? (string)$_POST['linked_type']
+    : (string)($existing['linked_type'] ?? 'manual');
+$linkedId = array_key_exists('linked_id', $_POST)
+    ? intval($_POST['linked_id'])
+    : (int)($existing['linked_id'] ?? 0);
+
+$dueDateRaw = array_key_exists('due_date', $_POST)
+    ? trim((string)$_POST['due_date'])
+    : (string)($existing['due_date'] ?? date('Y-m-d'));
+$dueDate = $dueDateRaw !== '' ? $dueDateRaw : null;
+
+$startRaw = array_key_exists('start_time', $_POST)
+    ? (string)$_POST['start_time']
+    : ($existing['start_time'] ?? null);
+$endRaw = array_key_exists('end_time', $_POST)
+    ? (string)$_POST['end_time']
+    : ($existing['end_time'] ?? null);
+$startTime = activityNormalizeTime($startRaw);
+if ($startTime === false) {
+    $startTime = null;
+}
+$endTime = activityNormalizeTime($endRaw);
+if ($endTime === false) {
+    $endTime = null;
+}
+if ($startTime === null || ($endTime !== null && $endTime <= $startTime)) {
+    $endTime = null;
+}
+
+$reminderDate = array_key_exists('reminder_date', $_POST)
+    ? (trim((string)$_POST['reminder_date']) ?: null)
+    : ($existing['reminder_date'] ?? null);
+$status = (string)($_POST['status'] ?? ($existing['status'] ?? 'pending'));
+$notes = array_key_exists('notes', $_POST)
+    ? (string)$_POST['notes']
+    : (string)($existing['notes'] ?? '');
+$billable = array_key_exists('billable', $_POST)
+    ? intval($_POST['billable'])
+    : (int)($existing['billable'] ?? 0);
+$rate = array_key_exists('rate', $_POST)
+    ? floatval($_POST['rate'])
+    : (float)($existing['rate'] ?? 0.00);
 
 // Customer / project assignment (project defaults to the customer's project)
-$customerId = intval($_POST['customer_select'] ?? '0');
-$projectId = intval($_POST['project_select'] ?? '0');
+$customerId = array_key_exists('customer_select', $_POST)
+    ? intval($_POST['customer_select'])
+    : (int)($existing['customer_id'] ?? 0);
+$projectId = array_key_exists('project_select', $_POST)
+    ? intval($_POST['project_select'])
+    : (int)($existing['project_id'] ?? 0);
 
-if ($customerId > 0 && $projectId == 0) {
-    $pStmt = $pdo->prepare("SELECT id FROM projects WHERE customer_id = ? LIMIT 1");
+if ($customerId > 0) {
+    $cCheck = $pdo->prepare('SELECT id FROM customers WHERE id = ? LIMIT 1');
+    $cCheck->execute([$customerId]);
+    if (!$cCheck->fetchColumn()) {
+        $customerId = 0;
+    }
+}
+if ($projectId > 0) {
+    $pCheck = $pdo->prepare('SELECT id FROM projects WHERE id = ? LIMIT 1');
+    $pCheck->execute([$projectId]);
+    if (!$pCheck->fetchColumn()) {
+        $projectId = 0;
+    }
+}
+if ($customerId > 0 && $projectId === 0) {
+    $pStmt = $pdo->prepare('SELECT id FROM projects WHERE customer_id = ? LIMIT 1');
     $pStmt->execute([$customerId]);
-    $existingProject = $pStmt->fetch();
+    $existingProject = $pStmt->fetchColumn();
     if ($existingProject) {
-        $projectId = $existingProject['id'];
+        $projectId = (int)$existingProject;
     }
 }
 
@@ -129,17 +218,22 @@ $projectId = $projectId > 0 ? $projectId : null;
 
 if ($title === '') {
     setFlashMessage('Aktivite basligi gereklidir.', 'danger');
-    redirect(BASE_URL . 'modules/activities/form.php');
+    redirect($formReturn);
+}
+if ($dueDate !== null) {
+    $dateObj = DateTime::createFromFormat('Y-m-d', $dueDate);
+    if (!$dateObj || $dateObj->format('Y-m-d') !== $dueDate) {
+        setFlashMessage('Geçerli bir tarih seçin.', 'danger');
+        redirect($formReturn);
+    }
 }
 
 // Kapalı enum alanlar: bu oturumda sql_mode strict değil, yani geçersiz değer
 // hata vermeden '' olarak yazılıyordu. Liste sayfasındaki match() boş değerde
 // UnhandledMatchError verdiği için kayıt sessizce bozulmak yerine reddedilir.
-$validActivityTypes = ['call', 'meeting', 'email', 'note', 'follow_up', 'reminder'];
-$validLinkedTypes   = ['quote', 'order', 'customer', 'product', 'purchase_order', 'manual'];
-$validStatuses      = ['pending', 'completed', 'cancelled'];
-$formReturn = BASE_URL . 'modules/activities/form.php'
-    . ($action === 'edit' ? '?id=' . $id . '&action=edit' : ''); // edit dalında id>0 garanti
+$validActivityTypes = activityTypes();
+$validLinkedTypes   = activityLinkedTypes();
+$validStatuses      = array_keys(activityStatusLabels());
 
 if (!in_array($activityType, $validActivityTypes, true)) {
     setFlashMessage('Geçersiz aktivite tipi.', 'danger');
@@ -154,49 +248,68 @@ if (!in_array($status, $validStatuses, true)) {
     redirect($formReturn);
 }
 
+$isCreate = $action !== 'edit';
+
 if ($action === 'edit') {
-    // Update existing activity
     $completedAtSql = $status === 'completed'
         ? "CASE WHEN status = 'completed' THEN completed_at ELSE NOW() END"
         : 'NULL';
 
-    $updateStmt = $pdo->prepare("
-        UPDATE activities SET activity_type = ?, title = ?, description = ?, linked_type = ?,
-                               linked_id = ?, user_id = ?, due_date = ?, reminder_date = ?,
-                               completed_at = $completedAtSql,
-                               status = ?, notes = ?, billable = ?, rate = ?,
-                               customer_id = ?, project_id = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?
-    ");
-    $updateStmt->execute([$activityType, $title, $description, $linkedType, $linkedId, $userId, $dueDate, $reminderDate, $status, $notes, $billable, $rate, $customerId, $projectId, $id]);
-
-    $mailSent = true;
-
-    setFlashMessage(
-        $mailSent
-            ? 'Aktivite güncellendi.'
-            : 'Aktivite güncellendi, ancak hatırlatma e-postası gönderilemedi: ' . mailLastError(),
-        $mailSent ? 'success' : 'warning'
-    );
-
-    redirect(BASE_URL . 'modules/activities/form.php?id=' . $id . '&action=edit');
+    try {
+        $updateStmt = $pdo->prepare("
+            UPDATE activities SET activity_type = ?, title = ?, description = ?, linked_type = ?,
+                                   linked_id = ?, user_id = ?, due_date = ?, start_time = ?, end_time = ?, reminder_date = ?,
+                                   completed_at = $completedAtSql,
+                                   status = ?, notes = ?, billable = ?, rate = ?,
+                                   customer_id = ?, project_id = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?
+        ");
+        if (!$updateStmt->execute([$activityType, $title, $description, $linkedType, $linkedId, $userId, $dueDate, $startTime, $endTime, $reminderDate, $status, $notes, $billable, $rate, $customerId, $projectId, $id])) {
+            throw new RuntimeException($updateStmt->errorInfo[2] ?? 'Bilinmeyen veri tabanı hatası.');
+        }
+    } catch (Throwable $e) {
+        error_log('[activities/save] UPDATE hatası: ' . $e->getMessage());
+        setFlashMessage('Aktivite güncellenemedi. Lütfen tekrar deneyin.', 'danger');
+        redirect($formReturn);
+    }
+} else {
+    // Buraya yalnızca edit dalı çalışmadığında gelinir (action=create).
+    $activityNo = activityNextNumber($pdo);
+    try {
+        $insertStmt = $pdo->prepare("
+            INSERT INTO activities (activity_no, activity_type, title, description, linked_type, linked_id, user_id, due_date, start_time, end_time, reminder_date, status, completed_at, notes, billable, rate, customer_id, project_id, created_at, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW(), NOW())
+        ");
+        if (!$insertStmt->execute([$activityNo, $activityType, $title, $description, $linkedType, $linkedId, $userId, $dueDate, $startTime, $endTime, $reminderDate, $status, $status === 'completed' ? date('Y-m-d H:i:s') : null, $notes, $billable, $rate, $customerId, $projectId])) {
+            throw new RuntimeException($insertStmt->errorInfo[2] ?? 'Bilinmeyen veri tabanı hatası.');
+        }
+        $id = (int)$pdo->lastInsertId();
+    } catch (Throwable $e) {
+        error_log('[activities/save] INSERT hatası: ' . $e->getMessage());
+        setFlashMessage('Aktivite kaydedilemedi. Lütfen tekrar deneyin.', 'danger');
+        redirect(BASE_URL . 'modules/activities/form.php');
+    }
 }
 
-// Buraya yalnızca edit dalı çalışmadığında gelinir (action=create).
-$nextActivityId = (int)$pdo->query('SELECT COALESCE(MAX(id), 0) + 1 FROM activities')->fetchColumn();
-$activityNo = 'ACT-' . date('Y') . '-' . str_pad((string)$nextActivityId, 6, '0', STR_PAD_LEFT);
-$insertStmt = $pdo->prepare("
-    INSERT INTO activities (activity_no, activity_type, title, description, linked_type, linked_id, user_id, due_date, reminder_date, status, completed_at, notes, billable, rate, customer_id, project_id, created_at, updated_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW(), NOW())
-");
-$insertStmt->execute([$activityNo, $activityType, $title, $description, $linkedType, $linkedId, $userId, $dueDate, $reminderDate, $status, $status === 'completed' ? date('Y-m-d H:i:s') : null, $notes, $billable, $rate, $customerId, $projectId]);
-$id = (int)$pdo->lastInsertId();
+$reminderSent = true;
+$mailError = '';
+try {
+    $reminderSent = sendActivityReminderEmail($pdo, $id, $status);
+} catch (Throwable $e) {
+    $reminderSent = false;
+    $mailError = $e->getMessage();
+}
+if (!$reminderSent && $mailError === '') {
+    $mailError = mailLastError();
+}
 
-$mailSent = true;
-
-setFlashMessage(
-        $mailSent
-            ? 'Yeni aktivite oluşturuldu.'
-            : 'Yeni aktivite oluşturuldu, ancak hatırlatma e-postası gönderilemedi: ' . mailLastError(),
-    $mailSent ? 'success' : 'warning'
-);
+$doneText = $isCreate ? 'Yeni aktivite oluşturuldu.' : 'Aktivite güncellendi.';
+if ($reminderSent) {
+    setFlashMessage($doneText, 'success');
+} else {
+    setFlashMessage(
+        rtrim($doneText, '.') . ', ancak hatırlatma e-postası gönderilemedi: '
+            . ($mailError !== '' ? $mailError : 'bilinmeyen hata.'),
+        'warning'
+    );
+}
 redirect(BASE_URL . 'modules/activities/form.php?id=' . $id . '&action=edit');

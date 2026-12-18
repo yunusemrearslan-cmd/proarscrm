@@ -6,12 +6,13 @@
  * Kayıt böylece Aktivite Modülü'nde de görünür (activity_type,
  * due_date, start_time, end_time, customer_id, user_id, notes).
  * CSRF doğrulaması ve alan kontrolleri activities/save.php ile aynı
- * kurallara dayanır.
+ * yardımcıları kullanır.
  * ------------------------------------------------------------ */
 
 require_once __DIR__ . '/../../config/app.php';
 startSecureSession();
 require_once INCLUDES_PATH . 'auth_check.php';
+require_once INCLUDES_PATH . 'activities.php';
 
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     http_response_code(405);
@@ -21,10 +22,7 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
 
 $back = BASE_URL . 'modules/calendar/index.php';
 
-if (!canAccessModule('crm.activities', 'view')) {
-    setFlashMessage('Etkinlik oluşturmak için aktivite yetkiniz bulunmuyor.', 'danger');
-    redirect($back);
-}
+requireModuleAccess('crm.activities', 'manage');
 
 if (!validateCSRFToken()) {
     setFlashMessage('Güvenlik doğrulaması başarısız. Sayfayı yenileyip tekrar deneyin.', 'danger');
@@ -36,13 +34,11 @@ $pdo = getDBConnection();
 $title = trim((string)($_POST['title'] ?? ''));
 $activityType = (string)($_POST['activity_type'] ?? 'call');
 $date = trim((string)($_POST['due_date'] ?? ''));
-$start = trim((string)($_POST['start_time'] ?? ''));
-$end = trim((string)($_POST['end_time'] ?? ''));
 $customerId = (int)($_POST['customer_select'] ?? 0);
 $ownerId = (int)($_POST['owner_id'] ?? 0);
 $notes = trim((string)($_POST['notes'] ?? ''));
 
-$validTypes = ['call', 'meeting', 'email', 'note', 'follow_up', 'reminder'];
+$validTypes = activityTypes();
 
 if ($title === '' || mb_strlen($title, 'UTF-8') > 255) {
     setFlashMessage('Etkinlik konusu zorunludur (en fazla 255 karakter).', 'danger');
@@ -57,21 +53,25 @@ if (!$dateObj || $dateObj->format('Y-m-d') !== $date) {
     setFlashMessage('Geçerli bir tarih seçin.', 'danger');
     redirect($back . '?open=form');
 }
-$timeRe = '/^([01]\d|2[0-3]):[0-5]\d$/';
-if ($start !== '' && !preg_match($timeRe, $start)) {
+
+$start = activityNormalizeTime($_POST['start_time'] ?? null);
+if ($start === false) {
     setFlashMessage('Başlangıç saati geçersiz.', 'danger');
     redirect($back . '?open=form');
 }
-if ($end !== '' && !preg_match($timeRe, $end)) {
+$end = activityNormalizeTime($_POST['end_time'] ?? null);
+if ($end === false) {
     setFlashMessage('Bitiş saati geçersiz.', 'danger');
     redirect($back . '?open=form');
 }
-if ($start !== '' && $end !== '' && $end <= $start) {
+if ($start === null && $end !== null) {
+    setFlashMessage('Başlangıç saati olmadan bitiş saati girilemez.', 'danger');
+    redirect($back . '?open=form');
+}
+if ($start !== null && $end !== null && $end <= $start) {
     setFlashMessage('Bitiş saati başlangıç saatinden sonra olmalı.', 'danger');
     redirect($back . '?open=form');
 }
-$start = $start !== '' ? $start . ':00' : null;
-$end = $end !== '' ? $end . ':00' : null;
 
 // Sorumlu: aktif kullanıcı olmalı; değilse oturumdaki kullanıcı.
 if ($ownerId <= 0) {
@@ -108,8 +108,7 @@ if ($customerId !== null) {
     }
 }
 
-$nextActivityId = (int)$pdo->query('SELECT COALESCE(MAX(id), 0) + 1 FROM activities')->fetchColumn();
-$activityNo = 'ACT-' . date('Y') . '-' . str_pad((string)$nextActivityId, 6, '0', STR_PAD_LEFT);
+$activityNo = activityNextNumber($pdo);
 
 try {
     $stmt = $pdo->prepare(
