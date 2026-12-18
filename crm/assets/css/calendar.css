@@ -328,14 +328,10 @@
 .agenda-meta-owner { display: none; }
 .agenda-table tbody tr { cursor: pointer; }
 .table-app tbody td.agenda-time { white-space: nowrap; font-variant-numeric: tabular-nums; font-weight: 600; color: var(--app-text, #0f172a); }
-.agenda-pager {
-    display: flex; align-items: center; justify-content: space-between; gap: 0.75rem;
-    padding: 0.65rem 0.85rem;
-    border-top: 1px solid var(--app-border-soft, #e9eef6);
-}
+.agenda-pager { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; padding: 0.6rem 0.7rem; border-top: 1px solid var(--app-border-soft, #e9eef6); }
 .agenda-pager[hidden] { display: none !important; }
 .agenda-page-info { font-size: 12px; color: var(--app-text-muted, #475569); text-align: center; font-variant-numeric: tabular-nums; }
-.agenda-pager .btn { min-height: 34px; white-space: nowrap; }
+.agenda-pager .btn { min-height: 32px; white-space: nowrap; }
 
 /* ---------- Yaklaşan etkinlikler ---------- */
 .upcoming-list .list-row { align-items: flex-start; padding: 0.7rem 1rem; cursor: pointer; border-left: 0; }
@@ -501,7 +497,6 @@
     .agenda-table .agenda-meta-owner { display: inline; }
     .agenda-table .btn { min-height: 32px; padding: 0.2rem 0.45rem; }
     .agenda-action-label { display: none; }
-    .agenda-pager { padding: 0.55rem 0.7rem; }
-    .agenda-pager .btn { min-height: 40px; }
+
     .agenda-page-info { font-size: 12px; }
 }
