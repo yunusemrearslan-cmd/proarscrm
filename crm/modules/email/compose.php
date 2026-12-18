@@ -139,7 +139,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if ($action === 'draft') {
         $payload = [
             'account_id' => $account ? (int)$account['id'] : null,
-            'user_id' => $draftMsg ? (int)$draftMsg['user_id'] : $msgOwnerId,
+            'user_id' => $msgOwnerId,
             'from_email' => $fromEmail,
             'from_name' => $sessionName,
             'to_emails' => implode(', ', $to),
@@ -151,9 +151,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             'snippet' => emailSnippet($bodyText),
         ];
         if ($draftMsg) {
-            $stmt = $pdo->prepare("UPDATE mail_messages SET account_id = ?, from_email = ?, from_name = ?, to_emails = ?, cc_emails = ?, bcc_emails = ?,
+            $stmt = $pdo->prepare("UPDATE mail_messages SET account_id = ?, user_id = ?, from_email = ?, from_name = ?, to_emails = ?, cc_emails = ?, bcc_emails = ?,
                 subject = ?, body_text = ?, body_html = ?, snippet = ?, updated_at = NOW() WHERE id = ? AND folder = 'drafts'");
-            $stmt->execute([$payload['account_id'], $payload['from_email'], $payload['from_name'], $payload['to_emails'],
+            $stmt->execute([$payload['account_id'], $payload['user_id'], $payload['from_email'], $payload['from_name'], $payload['to_emails'],
                 $payload['cc_emails'], $payload['bcc_emails'], $payload['subject'], $payload['body_text'], $payload['body_html'],
                 $payload['snippet'], $draftId]);
             $savedId = $draftId;
@@ -268,8 +268,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $errorMsg = (string)($result['error'] ?? 'Gönderim başarısız.');
     if ($draftMsg) {
         $savedId = $draftId;
-        $pdo->prepare("UPDATE mail_messages SET account_id = ?, to_emails = ?, cc_emails = ?, bcc_emails = ?, subject = ?, body_text = ?, body_html = ?, snippet = ?, updated_at = NOW() WHERE id = ?")
-            ->execute([$account ? (int)$account['id'] : null, implode(', ', $to), implode(', ', $cc) ?: null,
+        $pdo->prepare("UPDATE mail_messages SET account_id = ?, user_id = ?, from_email = ?, from_name = ?, to_emails = ?, cc_emails = ?, bcc_emails = ?, subject = ?, body_text = ?, body_html = ?, snippet = ?, updated_at = NOW() WHERE id = ?")
+            ->execute([$account ? (int)$account['id'] : null, $msgOwnerId, $fromEmail, $sessionName, implode(', ', $to), implode(', ', $cc) ?: null,
                 implode(', ', $bcc) ?: null, $subject, $bodyText, $htmlBody, emailSnippet($bodyText), $savedId]);
     } else {
         $stmt = $pdo->prepare("INSERT INTO mail_messages

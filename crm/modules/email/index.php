@@ -176,8 +176,8 @@ $buildUrl = static function (array $changes = []) use ($baseQuery, $folder): str
                 <?php endforeach; ?>
             </div>
             <div class="text-muted" style="font-size:12px;">
-                <?= $total ?> mail
-                <?php if ($folder === 'inbox' && $unreadInbox > 0): ?> · <?= $unreadInbox ?> okunmamış<?php endif; ?>
+                <?= (int)$total ?> e-posta
+                <?php if ($folder === 'inbox' && $unreadInbox > 0): ?> · <?= (int)$unreadInbox ?> okunmamış<?php endif; ?>
             </div>
         </div>
         <form method="GET" action="<?= BASE_URL ?>modules/email/index.php" class="email-filter-bar border-top">
@@ -309,7 +309,7 @@ $buildUrl = static function (array $changes = []) use ($baseQuery, $folder): str
         </div>
         <?php if ($totalPages > 1): ?>
         <div class="card-body d-flex flex-wrap align-items-center justify-content-between gap-2 border-top">
-            <span class="text-muted" style="font-size:13px;">Sayfa <?= $page ?> / <?= $totalPages ?> · <?= $total ?> mail</span>
+            <span class="text-muted" style="font-size:13px;">Sayfa <?= (int)$page ?> / <?= (int)$totalPages ?> · <?= (int)$total ?> e-posta</span>
             <div class="d-flex gap-1">
                 <?php if ($page > 1): ?>
                     <a class="btn btn-sm btn-outline-secondary" href="<?= e($buildUrl(['page' => $page - 1])) ?>"><i class="bi bi-chevron-left"></i> Önceki</a>

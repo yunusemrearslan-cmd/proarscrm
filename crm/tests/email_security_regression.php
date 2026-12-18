@@ -2,8 +2,10 @@
 /**
  * Proars CRM - E-posta güvenlik regresyon testi (yetki, veri görünürlüğü, CSRF)
  *
- * Kullanım:
- *   CRM_TEST_BASE_URL=http://localhost:8080/crm/ php crm/tests/email_security_regression.php
+ * Kullanım (tek komut):
+ *   Windows      : test-email.cmd
+ *   Git Bash     : .localphp/php82/php.exe -c .localphp/php82/php.ini crm/tests/run_regression.php email
+ *   Doğrudan PHP : CRM_TEST_BASE_URL=http://localhost:8080/crm/ php crm/tests/email_security_regression.php
  *
  * Test kendi geçici QA kullanıcılarını, hesaplarını, maillerini ve eklerini
  * doğrudan veritabanında oluşturur; HTTP kontrollerini gerçek oturumlarla
@@ -30,6 +32,7 @@ $createdAccountIds = [];
 $cookieFiles = [];
 $results = ['pass' => 0, 'fail' => 0, 'failures' => []];
 $cleanedUp = false;
+$cleanupErrors = [];
 
 function qa_mail_check(string $name, bool $condition, string $detail = ''): void
 {
@@ -46,12 +49,12 @@ function qa_mail_check(string $name, bool $condition, string $detail = ''): void
 
 function qa_mail_in_list(array $ids): string
 {
-    return implode(',', array_fill(0, max(1, count($ids)), '?'));
+    return implode(',', array_fill(0, count($ids), '?'));
 }
 
 function qa_mail_cleanup(PDO $pdo): void
 {
-    global $createdUserIds, $createdUsernames, $createdAccountIds, $cookieFiles, $cleanedUp;
+    global $createdUserIds, $createdUsernames, $createdAccountIds, $cookieFiles, $cleanedUp, $cleanupErrors;
     if ($cleanedUp) {
         return;
     }
@@ -78,7 +81,8 @@ function qa_mail_cleanup(PDO $pdo): void
             try {
                 $pdo->prepare("DELETE FROM audit_log WHERE user_id IN ($in) OR (table_name = 'users' AND record_id IN ($in))")
                     ->execute(array_merge($userIds, $userIds));
-            } catch (Throwable $ignored) {
+            } catch (Throwable $e) {
+                $cleanupErrors[] = 'audit_log: ' . $e->getMessage();
             }
             $pdo->prepare("DELETE FROM users WHERE id IN ($in)")->execute($userIds);
         }
@@ -93,11 +97,12 @@ function qa_mail_cleanup(PDO $pdo): void
             $pdo->prepare("DELETE FROM login_attempts WHERE username IN ($inU)")->execute($createdUsernames);
         }
     } catch (Throwable $e) {
+        $cleanupErrors[] = 'temizlik: ' . $e->getMessage();
         fwrite(STDERR, "TEMİZLİK HATASI: " . $e->getMessage() . "\n");
     }
     foreach ($cookieFiles as $file) {
-        if (is_file($file)) {
-            @unlink($file);
+        if (is_file($file) && !@unlink($file)) {
+            $cleanupErrors[] = 'çerez silinemedi: ' . basename($file);
         }
     }
 }
@@ -109,7 +114,6 @@ register_shutdown_function(static function () use ($pdo): void {
 final class QaMailHttp
 {
     public string $cookieFile;
-    public string $lastUrl = '';
 
     public function __construct(private string $base)
     {
@@ -164,14 +168,18 @@ final class QaMailHttp
         if (preg_match_all('/^Location:\s*(.+)$/mi', $headers, $lm)) {
             $location = trim((string)end($lm[1]));
         }
-        $this->lastUrl = $effectiveUrl;
         return ['status' => $status, 'headers' => $headers, 'body' => $body, 'location' => $location, 'url' => $effectiveUrl];
     }
 
     public function csrf(string $html): string
     {
-        if (preg_match('/name="csrf_token"\s+value="([^"]+)"/', $html, $m)) {
-            return html_entity_decode($m[1], ENT_QUOTES | ENT_HTML5, 'UTF-8');
+        if (preg_match_all('/<input\b[^>]*>/i', $html, $tags)) {
+            foreach ($tags[0] as $tag) {
+                if (preg_match('/\bname=["\']csrf_token["\']/i', $tag)
+                    && preg_match('/\bvalue=["\']([^"\']*)["\']/i', $tag, $m)) {
+                    return html_entity_decode($m[1], ENT_QUOTES | ENT_HTML5, 'UTF-8');
+                }
+            }
         }
         return '';
     }
@@ -185,10 +193,19 @@ final class QaMailHttp
             'username' => $username,
             'password' => $password,
         ], true);
-        if ($res['status'] !== 200 || str_contains($res['body'], 'id="loginForm"')) {
+        $loginPath = (string)(parse_url($res['url'], PHP_URL_PATH) ?: '');
+        if ($res['status'] !== 200 || str_ends_with($loginPath, '/index.php')) {
             throw new RuntimeException("QA kullanıcısı ile giriş yapılamadı: {$username}");
         }
     }
+}
+
+function qa_mail_client(string $baseUrl): QaMailHttp
+{
+    global $cookieFiles;
+    $client = new QaMailHttp($baseUrl);
+    $cookieFiles[] = $client->cookieFile;
+    return $client;
 }
 
 function qa_mail_insert_message(PDO $pdo, ?int $accountId, int $userId, string $subject, string $folder = 'inbox', int $isRead = 0): int
@@ -216,7 +233,7 @@ if ($probeBody === false || $probeCode === 0) {
     exit(2);
 }
 
-$makeUser = static function (string $label, ?string $emailAccess = null, string $role = 'user') use ($pdo, $suffix, &$createdUserIds, &$createdUsernames): array {
+$makeUser = static function (string $label, array $permissions = [], string $role = 'user') use ($pdo, $suffix, &$createdUserIds, &$createdUsernames): array {
     $username = "qa_mail_{$label}_{$suffix}";
     $password = 'Qa!' . bin2hex(random_bytes(8));
     $stmt = $pdo->prepare("INSERT INTO users (username, email, password, full_name, role, is_active)
@@ -225,9 +242,9 @@ $makeUser = static function (string $label, ?string $emailAccess = null, string 
     $id = (int)$pdo->lastInsertId();
     $createdUserIds[] = $id;
     $createdUsernames[] = $username;
-    if ($emailAccess !== null) {
-        $pdo->prepare("INSERT INTO user_module_permissions (user_id, module_key, access) VALUES (?, 'crm.email', ?)
-            ON DUPLICATE KEY UPDATE access = VALUES(access)")->execute([$id, $emailAccess]);
+    foreach ($permissions as $moduleKey => $access) {
+        $pdo->prepare("INSERT INTO user_module_permissions (user_id, module_key, access) VALUES (?, ?, ?)
+            ON DUPLICATE KEY UPDATE access = VALUES(access)")->execute([$id, $moduleKey, $access]);
     }
     return ['id' => $id, 'username' => $username, 'password' => $password];
 };
@@ -235,11 +252,22 @@ $makeUser = static function (string $label, ?string $emailAccess = null, string 
 try {
     qa_mail_check('crm.email modülü app_modules içinde etkin', (bool)$pdo->query("SELECT 1 FROM app_modules WHERE module_key = 'crm.email' AND is_enabled = 1")->fetchColumn());
 
-    $userA = $makeUser('a');
-    $userB = $makeUser('b');
-    $userC = $makeUser('c', 'none');
+    $unsafeHtml = emailSanitizeHtml('<p onclick="alert(1)" style="color:#123456; background:url(//evil/x)">Merhaba</p><a href="javascript:alert(1)">x</a><img src="https://evil/x.png" alt="x">');
+    qa_mail_check('HTML temizleyici olay, uzak görsel ve javascript bağlantısını kaldırır',
+        str_contains($unsafeHtml, 'Merhaba') && str_contains($unsafeHtml, '#123456')
+        && !str_contains($unsafeHtml, 'onclick') && !str_contains($unsafeHtml, 'javascript:')
+        && !str_contains($unsafeHtml, 'evil/x.png') && str_contains($unsafeHtml, 'data-blocked-image'));
+    $escapedCss = emailSanitizeHtml('<span style="color:#123456; background-image:u\72l(//evil/x)">x</span>');
+    qa_mail_check('HTML temizleyici CSS kaçışıyla uzak kaynak yüklenmesini engeller',
+        str_contains($escapedCss, '#123456') && !str_contains($escapedCss, 'background-image')
+        && !str_contains($escapedCss, 'evil') && !str_contains($escapedCss, 'u\\72l'));
 
-    $insertAccount = static function (int $ownerId, string $label) use ($pdo, $suffix, &$createdAccountIds): int {
+    $coreView = ['crm.customers' => 'view', 'crm.quotes' => 'view'];
+    $userA = $makeUser('a', ['crm.email' => 'view'] + $coreView);
+    $userB = $makeUser('b', ['crm.email' => 'view'] + $coreView);
+    $userC = $makeUser('c', ['crm.email' => 'none'] + $coreView);
+
+    $insertAccount = static function (?int $ownerId, string $label) use ($pdo, $suffix, &$createdAccountIds): int {
         $stmt = $pdo->prepare("INSERT INTO mail_accounts
             (user_id, name, host, port, encryption, username, password, folder, is_active, is_default, created_at, updated_at)
             VALUES (?, ?, 'imap.qa.invalid', 993, 'ssl', ?, ?, 'INBOX', 1, 0, NOW(), NOW())");
@@ -271,7 +299,7 @@ try {
     $attA = $insertAttachment($msgA, 'qa-a.txt', $attAContent);
     $attB = $insertAttachment($msgB, 'qa-b.txt', 'QA ek içeriği B');
 
-    // İlgili Mailler kartı testi için mevcut bir teklif kaydı (yoksa müşteri).
+    // İlgili Mailler kartı testi için mevcut bir teklif (yoksa aktif müşteri) kaydı.
     $relatedType = '';
     $relatedPath = '';
     $relatedId = 0;
@@ -281,7 +309,7 @@ try {
         $relatedId = $quoteId;
         $relatedPath = 'modules/quotes/view.php?id=' . $quoteId;
     } else {
-        $customerId = (int)$pdo->query('SELECT c.id FROM customers c JOIN quotes q ON q.customer_id = c.id WHERE c.is_active = 1 GROUP BY c.id ORDER BY c.id LIMIT 1')->fetchColumn();
+        $customerId = (int)$pdo->query('SELECT id FROM customers WHERE is_active = 1 ORDER BY id LIMIT 1')->fetchColumn();
         if ($customerId > 0) {
             $relatedType = 'customer';
             $relatedId = $customerId;
@@ -304,7 +332,7 @@ try {
     qa_mail_check('B sistem mesajını (account_id NULL) görür', emailFindVisibleMessage($pdo, $msgBSystem, $userB['id'], false) !== null);
     qa_mail_check('Çapraz mesajı A görmez (hesap B sahibi)', emailFindVisibleMessage($pdo, $msgCross, $userA['id'], false) === null);
     qa_mail_check('Çapraz mesajı B görmez (mesaj A sahibi)', emailFindVisibleMessage($pdo, $msgCross, $userB['id'], false) === null);
-    qa_mail_check('Admin çapraz mesajı görür', emailFindVisibleMessage($pdo, $msgCross, 1, true) !== null);
+    qa_mail_check('Admin çapraz mesajı görür', emailFindVisibleMessage($pdo, $msgCross, $userA['id'], true) !== null);
     qa_mail_check('Kullanıcısız görünürlük filtresi mesaj ve hesap döndürmez',
         emailFindVisibleMessage($pdo, $msgA, 0, false) === null
         && emailVisibleAccounts($pdo, 0, false) === []
@@ -321,12 +349,9 @@ try {
     /* -------------------------------------------------------------- */
     /* 2) HTTP oturumları                                             */
     /* -------------------------------------------------------------- */
-    $httpA = new QaMailHttp($baseUrl);
-    $httpB = new QaMailHttp($baseUrl);
-    $httpC = new QaMailHttp($baseUrl);
-    $cookieFiles[] = $httpA->cookieFile;
-    $cookieFiles[] = $httpB->cookieFile;
-    $cookieFiles[] = $httpC->cookieFile;
+    $httpA = qa_mail_client($baseUrl);
+    $httpB = qa_mail_client($baseUrl);
+    $httpC = qa_mail_client($baseUrl);
     $httpA->login($userA['username'], $userA['password']);
     $httpB->login($userB['username'], $userB['password']);
     $httpC->login($userC['username'], $userC['password']);
@@ -599,10 +624,33 @@ try {
     /* -------------------------------------------------------------- */
     /* 7) Hesap sahibi değişimi ve silme tutarlılığı                  */
     /* -------------------------------------------------------------- */
-    $admin = $makeUser('admin', null, 'admin');
-    $httpAdmin = new QaMailHttp($baseUrl);
-    $cookieFiles[] = $httpAdmin->cookieFile;
+    $admin = $makeUser('admin', [], 'admin');
+    $httpAdmin = qa_mail_client($baseUrl);
     $httpAdmin->login($admin['username'], $admin['password']);
+
+    // İlgili Mailler kartı hedef kayıt modülü yetkisi: crm.email yetkisi ve
+    // mail görünürlüğü olsa da hedef modül yetkisi yoksa kart gizlenir.
+    $targetEntityId = 900000000 + random_int(1, 50000000);
+    $pdo->prepare('INSERT INTO mail_links (message_id, entity_type, entity_id, created_by, created_at)
+        VALUES (?, ?, ?, ?, NOW()) ON DUPLICATE KEY UPDATE created_by = VALUES(created_by)')
+        ->execute([$msgA, 'ticket', $targetEntityId, $userA['id']]);
+    $previousSession = $_SESSION ?? null;
+    $_SESSION = ['user_id' => (int)$admin['id'], 'user_role' => 'admin'];
+    $cardForAdmin = emailRelatedMailsHtml($pdo, 'ticket', $targetEntityId);
+    $_SESSION = ['user_id' => (int)$userA['id'], 'user_role' => 'user'];
+    $userAEmailAllowed = canAccessModule('crm.email', 'view');
+    $userATicketAllowed = emailCanAccessEntity('ticket');
+    $cardWithoutTargetPermission = emailRelatedMailsHtml($pdo, 'ticket', $targetEntityId);
+    if ($previousSession === null) {
+        unset($_SESSION);
+    } else {
+        $_SESSION = $previousSession;
+    }
+    qa_mail_check('İlgili Mailler kartı hedef kayıt modülü yetkisi yoksa gizlenir',
+        str_contains($cardForAdmin, 'data-related-mails="ticket"')
+        && str_contains($cardForAdmin, "QA-A-OWN-{$suffix}")
+        && $userAEmailAllowed && !$userATicketAllowed && $cardWithoutTargetPermission === '',
+        'email=' . var_export($userAEmailAllowed, true) . ' ticket=' . var_export($userATicketAllowed, true));
 
     $accOwner = $insertAccount($userA['id'], 'owner');
     $msgOwner = qa_mail_insert_message($pdo, $accOwner, $userA['id'], "QA-OWNER-{$suffix}");
@@ -658,7 +706,24 @@ try {
         $msgDetachRow && (int)$msgDetachRow['user_id'] === $userB['id'] && $msgDetachRow['account_id'] === null
         && emailFindVisibleMessage($pdo, $msgDetach, $userB['id'], false) !== null
         && emailFindVisibleMessage($pdo, $msgDetach, $userA['id'], false) === null);
-    $pdo->prepare('DELETE FROM mail_accounts WHERE id = ?')->execute([$accDetach]);
+
+    // Sistem hesabı silinirken sahipli mailler korunur, sahipsiz kalanlar silen yöneticiye bağlanır.
+    $accSystem = $insertAccount(null, 'system');
+    $msgSysA = qa_mail_insert_message($pdo, $accSystem, $userA['id'], "QA-SYS-A-{$suffix}");
+    $msgSysB = qa_mail_insert_message($pdo, $accSystem, $userB['id'], "QA-SYS-B-{$suffix}");
+    $sysAccount = $pdo->query("SELECT * FROM mail_accounts WHERE id = {$accSystem}")->fetch(PDO::FETCH_ASSOC);
+    emailAccountDetachMessages($pdo, $sysAccount, $admin['id']);
+    $sysRows = [];
+    foreach ($pdo->query("SELECT id, user_id, account_id FROM mail_messages WHERE id IN ({$msgSysA}, {$msgSysB})")->fetchAll(PDO::FETCH_ASSOC) as $row) {
+        $sysRows[(int)$row['id']] = $row;
+    }
+    qa_mail_check('Sistem hesabı silinince sahipli mailler korunur ve hesapsız kalır',
+        isset($sysRows[$msgSysA], $sysRows[$msgSysB])
+        && (int)$sysRows[$msgSysA]['user_id'] === $userA['id'] && $sysRows[$msgSysA]['account_id'] === null
+        && (int)$sysRows[$msgSysB]['user_id'] === $userB['id'] && $sysRows[$msgSysB]['account_id'] === null
+        && emailFindVisibleMessage($pdo, $msgSysA, $userA['id'], false) !== null
+        && emailFindVisibleMessage($pdo, $msgSysB, $userB['id'], false) !== null);
+    $pdo->prepare('DELETE FROM mail_accounts WHERE id = ?')->execute([$accSystem]);
 } catch (Throwable $e) {
     echo "[FAIL] Test çalıştırma hatası — " . $e->getMessage() . "\n";
     $results['fail']++;
@@ -666,24 +731,44 @@ try {
 } finally {
     qa_mail_cleanup($pdo);
 
-    // Temizlik doğrulaması
+    // Temizlik doğrulaması: kullanıcıya bağlı kayıtlar, sahipsiz kalan
+    // hesaplar, giriş denemeleri ve geçici çerez dosyaları dahil.
     $left = 0;
     if ($createdUserIds) {
         $in = qa_mail_in_list($createdUserIds);
-        $stmt = $pdo->prepare("SELECT COUNT(*) FROM users WHERE id IN ($in)");
-        $stmt->execute($createdUserIds);
-        $left += (int)$stmt->fetchColumn();
-        $stmt = $pdo->prepare("SELECT COUNT(*) FROM mail_accounts WHERE user_id IN ($in)");
-        $stmt->execute($createdUserIds);
-        $left += (int)$stmt->fetchColumn();
-        $stmt = $pdo->prepare("SELECT COUNT(*) FROM mail_messages WHERE user_id IN ($in)");
-        $stmt->execute($createdUserIds);
-        $left += (int)$stmt->fetchColumn();
-        $stmt = $pdo->prepare("SELECT COUNT(*) FROM user_module_permissions WHERE user_id IN ($in)");
-        $stmt->execute($createdUserIds);
+        foreach ([
+            'users' => "id IN ($in)",
+            'mail_accounts' => "user_id IN ($in)",
+            'mail_messages' => "user_id IN ($in)",
+            'user_module_permissions' => "user_id IN ($in)",
+            'mail_links' => "created_by IN ($in)",
+            'audit_log' => "user_id IN ($in)",
+        ] as $table => $where) {
+            $stmt = $pdo->prepare("SELECT COUNT(*) FROM $table WHERE $where");
+            $stmt->execute($createdUserIds);
+            $left += (int)$stmt->fetchColumn();
+        }
+    }
+    if ($createdAccountIds) {
+        $inA = qa_mail_in_list($createdAccountIds);
+        $stmt = $pdo->prepare("SELECT COUNT(*) FROM mail_accounts WHERE id IN ($inA)");
+        $stmt->execute($createdAccountIds);
         $left += (int)$stmt->fetchColumn();
     }
-    qa_mail_check('Geçici QA kullanıcı ve verileri temizlendi', $left === 0, 'kalan kayıt=' . $left);
+    if ($createdUsernames) {
+        $inU = qa_mail_in_list($createdUsernames);
+        $stmt = $pdo->prepare("SELECT COUNT(*) FROM login_attempts WHERE username IN ($inU)");
+        $stmt->execute($createdUsernames);
+        $left += (int)$stmt->fetchColumn();
+    }
+    $cookieLeft = 0;
+    foreach ($cookieFiles as $file) {
+        if (is_file($file)) {
+            $cookieLeft++;
+        }
+    }
+    qa_mail_check('Geçici QA kullanıcı, hesap, veri ve çerezleri temizlendi', $left === 0 && $cookieLeft === 0, 'kalan kayıt=' . $left . ' çerez=' . $cookieLeft);
+    qa_mail_check('Temizlik hatasız tamamlandı', $cleanupErrors === [], implode('; ', array_slice($cleanupErrors, 0, 3)));
 }
 
 echo "\nSonuç: {$results['pass']} geçti, {$results['fail']} başarısız.\n";

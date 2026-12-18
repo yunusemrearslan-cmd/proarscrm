@@ -110,15 +110,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             redirect(BASE_URL . 'modules/email/action.php?message_id=' . $messageId . '&kind=' . urlencode($kind));
         }
 
-        // Mail bir firmaya bağlıysa aktiviteye de müşteri olarak yaz
+        // Mail bir firmaya bağlıysa ve kullanıcı müşteri modülüne erişebiliyorsa aktiviteye de müşteri olarak yaz
         $customerId = null;
-        $cStmt = $pdo->prepare("SELECT entity_id FROM mail_links WHERE message_id = ? AND entity_type = 'customer' ORDER BY id DESC LIMIT 1");
-        $cStmt->execute([$messageId]);
-        $cVal = $cStmt->fetchColumn();
-        if ($cVal) {
-            $cExists = $pdo->prepare('SELECT id FROM customers WHERE id = ? LIMIT 1');
-            $cExists->execute([(int)$cVal]);
-            if ($cExists->fetchColumn()) $customerId = (int)$cVal;
+        if (emailCanAccessEntity('customer')) {
+            $cStmt = $pdo->prepare("SELECT entity_id FROM mail_links WHERE message_id = ? AND entity_type = 'customer' ORDER BY id DESC LIMIT 1");
+            $cStmt->execute([$messageId]);
+            $cVal = $cStmt->fetchColumn();
+            if ($cVal) {
+                $cExists = $pdo->prepare('SELECT id FROM customers WHERE id = ? LIMIT 1');
+                $cExists->execute([(int)$cVal]);
+                if ($cExists->fetchColumn()) $customerId = (int)$cVal;
+            }
         }
         $projectId = null;
         if ($customerId !== null) {
@@ -155,6 +157,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 
     if ($action === 'delete') {
+        if ($msg['folder'] === 'drafts') {
+            setFlashMessage('Taslaklar çöp kutusuna taşınmaz; Taslaklar klasöründen yönetin.', 'warning');
+            redirect($viewUrl);
+        }
         $pdo->prepare("UPDATE mail_messages SET folder = 'trash', updated_at = NOW() WHERE id = ? AND deleted_at IS NULL")
             ->execute([$messageId]);
         setFlashMessage('Mail çöp kutusuna taşındı.', 'info');
@@ -163,9 +169,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     if ($action === 'restore') {
         if ($msg['folder'] === 'trash') {
-            $target = $msg['direction'] === 'out' ? 'sent' : 'inbox';
+            $isDraft = $msg['direction'] === 'out' && in_array((string)($msg['send_status'] ?? ''), ['none', 'failed'], true);
+            $target = $isDraft ? 'drafts' : ($msg['direction'] === 'out' ? 'sent' : 'inbox');
             $pdo->prepare('UPDATE mail_messages SET folder = ?, updated_at = NOW() WHERE id = ?')->execute([$target, $messageId]);
-            setFlashMessage('Mail geri alındı.', 'success');
+            setFlashMessage($isDraft ? 'Taslak Taslaklar klasörüne geri alındı.' : 'Mail geri alındı.', 'success');
+            redirect(BASE_URL . 'modules/email/index.php?folder=' . $target);
         }
         redirect(BASE_URL . 'modules/email/index.php?folder=' . ($msg['direction'] === 'out' ? 'sent' : 'inbox'));
     }

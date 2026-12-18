@@ -542,7 +542,26 @@ function emailSanitizeHtml(string $html): string
         'table', 'thead', 'tbody', 'tfoot', 'tr', 'td', 'th', 'blockquote', 'pre', 'code',
         'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'hr', 'img', 'font', 'center', 'small', 'sub', 'sup', 'dl', 'dt', 'dd'];
 
-    $walk = function (DOMNode $node) use (&$walk, $allowed, $doc) {
+    $allowedStyleProps = ['color', 'background-color', 'font-family', 'font-size', 'font-weight', 'font-style',
+        'text-decoration', 'text-align', 'line-height', 'letter-spacing', 'width', 'height', 'max-width', 'min-width',
+        'margin', 'margin-top', 'margin-right', 'margin-bottom', 'margin-left', 'padding', 'padding-top', 'padding-right',
+        'padding-bottom', 'padding-left', 'border', 'border-top', 'border-right', 'border-bottom', 'border-left',
+        'border-radius', 'border-collapse', 'vertical-align', 'display', 'white-space', 'word-break', 'overflow-wrap', 'table-layout'];
+    $cleanStyle = static function (string $style) use ($allowedStyleProps): string {
+        $safe = [];
+        foreach (explode(';', $style) as $declaration) {
+            $colon = strpos($declaration, ':');
+            if ($colon === false) continue;
+            $prop = strtolower(trim(substr($declaration, 0, $colon)));
+            $val = trim(substr($declaration, $colon + 1));
+            if ($val === '' || !in_array($prop, $allowedStyleProps, true)) continue;
+            if (preg_match('/\\\\|[<>@]|url\s*\(|image-set|expression|javascript/i', $val)) continue;
+            $safe[] = $prop . ': ' . $val;
+        }
+        return implode('; ', $safe);
+    };
+
+    $walk = function (DOMNode $node) use (&$walk, $allowed, $doc, $cleanStyle) {
         $children = [];
         foreach ($node->childNodes as $child) {
             $children[] = $child;
@@ -571,6 +590,7 @@ function emailSanitizeHtml(string $html): string
             }
             // Öznitelikleri temizle
             $removeAttrs = [];
+            $blockedImage = false;
             foreach ($child->attributes as $attr) {
                 $name = strtolower($attr->name);
                 $value = (string)$attr->value;
@@ -596,8 +616,7 @@ function emailSanitizeHtml(string $html): string
                         if (preg_match('#^(https?:)?//#i', $src) || stripos($src, 'cid:') === 0) {
                             // Uzak/cid görsel: yükleme, yerine bilgi koy
                             $removeAttrs[] = $attr->name;
-                            $child->setAttribute('data-blocked-image', '1');
-                            $child->setAttribute('style', 'display:inline-block;padding:4px 8px;border:1px dashed #cbd5e1;border-radius:6px;font-size:12px;color:#475569;background:#f8fafc;');
+                            $blockedImage = true;
                             $alt = $child->getAttribute('alt');
                             if ($alt === '') {
                                 $child->setAttribute('alt', '[Uzak görsel engellendi]');
@@ -614,14 +633,15 @@ function emailSanitizeHtml(string $html): string
                     }
                 }
                 if ($name === 'style') {
-                    $clean = preg_replace('/url\s*\([^)]*\)/i', 'none', $value) ?? '';
-                    $clean = preg_replace('/expression\s*\([^)]*\)/i', '', $clean) ?? '';
-                    $clean = preg_replace('/@import[^;]+;?/i', '', $clean) ?? '';
-                    $child->setAttribute('style', $clean);
+                    $child->setAttribute('style', $cleanStyle($value));
                 }
             }
             foreach ($removeAttrs as $attrName) {
                 $child->removeAttribute($attrName);
+            }
+            if ($blockedImage) {
+                $child->setAttribute('data-blocked-image', '1');
+                $child->setAttribute('style', 'display:inline-block;padding:4px 8px;border:1px dashed #cbd5e1;border-radius:6px;font-size:12px;color:#475569;background-color:#f8fafc;');
             }
             if ($tag === 'a') {
                 if ($child->hasAttribute('href')) {

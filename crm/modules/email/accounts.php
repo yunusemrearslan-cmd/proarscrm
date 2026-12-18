@@ -23,7 +23,9 @@ $syncAccount = static function (array $account) use ($pdo, $userId, $imapClientF
         $client->connect();
         $uidvalidity = $client->selectFolder();
         $uids = $client->searchSince((int)($account['last_uid'] ?? 0));
-        $uids = array_slice($uids, -25);
+        sort($uids, SORT_NUMERIC);
+        // İlk 25 UID'yi işle; last_uid yalnız işlenen en yüksek UID'ye ilerler.
+        $uids = array_slice($uids, 0, 25);
         $raws = $uids ? $client->fetchRaw($uids) : [];
         $client->logout();
 
@@ -214,7 +216,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
 
         // Hesap sahibi: admin seçebilir; diğer kullanıcı yalnız kendisi adına hesap açar
-        $ownerId = (int)($account['user_id'] ?? 0) ?: null;
+        $previousOwnerId = $account ? ((int)($account['user_id'] ?? 0) ?: null) : null;
+        $ownerId = $previousOwnerId;
         if ($isAdmin) {
             if (isset($_POST['owner_user_id'])) {
                 $wanted = (int)$_POST['owner_user_id'];
@@ -232,7 +235,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $ownerId = $userId;
         }
 
-        $previousOwnerId = $account ? ((int)($account['user_id'] ?? 0) ?: null) : null;
         $pdo->beginTransaction();
         try {
             if ($account) {
