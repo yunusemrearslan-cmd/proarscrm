@@ -297,9 +297,10 @@ if ($ownerIds) {
 $unread = emailUnreadCount($pdo, $userId, $isAdmin);
 
 $pageTitle = 'E-posta Hesap Ayarları';
+$emailCssVersion = APP_VERSION . '.' . (int)@filemtime(ASSETS_PATH . 'css/email.css');
 require_once INCLUDES_PATH . 'header.php';
 ?>
-<link href="<?= ASSETS_URL ?>css/email.css?v=<?= APP_VERSION ?>" rel="stylesheet">
+<link href="<?= ASSETS_URL ?>css/email.css?v=<?= $emailCssVersion ?>" rel="stylesheet">
 <div class="email-page">
     <div class="page-header">
         <div>

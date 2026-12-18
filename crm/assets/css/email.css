@@ -168,7 +168,14 @@
 .email-quote-preview { background: #f8fafc; border-left: 3px solid #cbd5e1; padding: 0.65rem 0.85rem; border-radius: 0 8px 8px 0; font-size: 12px; color: #475569; white-space: pre-wrap; max-height: 220px; overflow: auto; }
 
 /* ---------- Hesap ayarları ---------- */
-.email-account-card .card-header { flex-wrap: wrap; }
+.email-account-card .card-header {
+    display: flex; align-items: center; justify-content: space-between;
+    gap: 0.5rem; flex-wrap: nowrap;
+}
+.email-account-card .card-header > .text-truncate { flex: 1 1 auto; min-width: 0; }
+.email-account-card .card-header > .d-flex {
+    flex: 0 0 auto; justify-content: flex-end; align-items: center; flex-wrap: nowrap;
+}
 .email-account-meta { font-size: 13px; color: var(--app-text-soft, #334155); }
 .email-account-meta .row-line { display: flex; gap: 0.4rem; flex-wrap: wrap; }
 .email-account-meta .k { color: var(--app-text-muted, #475569); font-size: 12px; font-weight: 600; }
