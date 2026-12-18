@@ -28,8 +28,7 @@ function calendarCustomerName(array $row): string
 
 function calendarHm(?string $time): string
 {
-    $time = (string)$time;
-    return $time !== '' ? substr($time, 0, 5) : '';
+    return activityClock($time);
 }
 
 $token = $_GET['token'] ?? '';
@@ -251,6 +250,7 @@ foreach ($actStmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
     $noteParts[] = 'Durum: ' . activityStatusLabel($row['status'] ?? '');
     $events[] = [
         'id' => 'a' . $row['id'],
+        'activityId' => (int)$row['id'],
         'date' => $row['due_date'],
         'start' => calendarHm($row['start_time']),
         'end' => calendarHm($row['end_time']),
@@ -451,8 +451,10 @@ $calendarData = [
     'events' => $events,
 ];
 $calendarJson = json_encode($calendarData, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT);
+$calendarCssVersion = APP_VERSION . '.' . (int)@filemtime(ASSETS_PATH . 'css/calendar.css');
+$calendarJsVersion = APP_VERSION . '.' . (int)@filemtime(ASSETS_PATH . 'js/calendar.js');
 ?>
-<link href="<?= ASSETS_URL ?>css/calendar.css?v=<?= APP_VERSION ?>" rel="stylesheet">
+<link href="<?= ASSETS_URL ?>css/calendar.css?v=<?= $calendarCssVersion ?>" rel="stylesheet">
 
 <div class="page-header">
     <div>
@@ -693,6 +695,11 @@ $calendarJson = json_encode($calendarData, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG
         </div>
         <div class="cal-modal-foot">
             <?php if ($canManageActivities): ?>
+            <form method="post" action="<?= BASE_URL ?>modules/calendar/delete_event.php" id="mDeleteActivityForm" class="me-auto" hidden>
+                <?= csrfField() ?>
+                <input type="hidden" name="activity_id" id="mDeleteActivityId" value="">
+                <button type="submit" class="btn btn-outline-danger" id="mDeleteActivityBtn"><i class="bi bi-trash me-1"></i> Sil</button>
+            </form>
             <button class="btn btn-outline-secondary" type="button" id="mNewBtn"><i class="bi bi-plus-lg me-1"></i> Yeni Etkinlik</button>
             <?php endif; ?>
             <a class="btn btn-primary" href="#" id="mOpenActivity"><i class="bi bi-box-arrow-up-right me-1"></i> Aktivitede aç</a>
@@ -701,5 +708,5 @@ $calendarJson = json_encode($calendarData, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG
 </div>
 
 <script>window.CALENDAR_DATA = <?= $calendarJson ?>;</script>
-<script src="<?= ASSETS_URL ?>js/calendar.js?v=<?= APP_VERSION ?>"></script>
+<script src="<?= ASSETS_URL ?>js/calendar.js?v=<?= $calendarJsVersion ?>"></script>
 <?php require_once INCLUDES_PATH . 'footer.php'; ?>

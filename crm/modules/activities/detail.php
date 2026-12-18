@@ -110,9 +110,7 @@ require_once INCLUDES_PATH . 'header.php';
                 </div>
                 <div class="mb-3">
                     <div class="text-muted small mb-1">Saat</div>
-                    <div class="fw-semibold">
-                        <?= ($activity['start_time'] ?? '') ? e(substr($activity['start_time'], 0, 5) . (!empty($activity['end_time']) ? ' – ' . substr($activity['end_time'], 0, 5) : '')) : '—' ?>
-                    </div>
+                    <div class="fw-semibold"><?= e(activityTimeLabel($activity['start_time'] ?? null, $activity['end_time'] ?? null)) ?></div>
                 </div>
                 <div class="mb-3">
                     <div class="text-muted small mb-1">Hatırlatma Tarihi</div>

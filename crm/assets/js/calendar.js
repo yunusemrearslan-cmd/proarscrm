@@ -316,6 +316,13 @@
     } else {
       openLink.classList.add('d-none');
     }
+    var modalDeleteForm = document.getElementById('mDeleteActivityForm');
+    if (modalDeleteForm) {
+      var deleteInput = document.getElementById('mDeleteActivityId');
+      var canDelete = !!e.activityId;
+      deleteInput.value = canDelete ? String(e.activityId) : '';
+      modalDeleteForm.hidden = !canDelete;
+    }
     modal.classList.add('is-open');
     document.getElementById('mClose').focus();
   }
@@ -398,6 +405,15 @@
     }
     document.getElementById('fEnd').classList.remove('is-invalid');
   });
+
+  var deleteForm = document.getElementById('mDeleteActivityForm');
+  if (deleteForm) {
+    deleteForm.addEventListener('submit', function (ev) {
+      if (!window.confirm('Bu aktiviteyi silmek istediğinize emin misiniz? Kayıt iptal edilip arşivlenecek.')) {
+        ev.preventDefault();
+      }
+    });
+  }
 
   function onFilterChange() {
     state.search = document.getElementById('filterSearch').value;

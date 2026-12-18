@@ -1,12 +1,14 @@
 <?php
-/** Proars CRM - Aktivite Modülü Giriş Sayfası
- * Aktivite listesini gösterir ve detay sayfasına yönlendirme sağlar
+/**
+ * Proars CRM - Aktiviteler Listesi
  */
-
+$pageTitle = 'Aktiviteler';
 require_once __DIR__ . '/../../config/app.php';
 startSecureSession();
 require_once INCLUDES_PATH . 'auth_check.php';
+require_once INCLUDES_PATH . 'activities.php';
 
+$canManage = canAccessModule('crm.activities', 'manage');
 $pdo = getDBConnection();
 
 $perPage = 20;
@@ -19,7 +21,7 @@ $offset = ($page - 1) * $perPage;
 
 // LIMIT/OFFSET are integers built from validated values, not user strings.
 $stmt = $pdo->query("
-    SELECT a.id, a.activity_type, a.title, a.due_date, a.status,
+    SELECT a.id, a.activity_type, a.title, a.due_date, a.start_time, a.end_time, a.status,
            a.created_at, a.completed_at,
            u.full_name as user_name
     FROM activities a
@@ -40,116 +42,135 @@ $completionStats = $pdo->query("
       AND completed_at IS NOT NULL
 ")->fetch(PDO::FETCH_ASSOC);
 
-$completedCount = (int)($completionStats['completed_count'] ?? 0);
 $dueCount = (int)($completionStats['due_count'] ?? 0);
 $onTimeCount = (int)($completionStats['on_time_count'] ?? 0);
 $onTimePct = $dueCount > 0 ? (int)round($onTimeCount / $dueCount * 100) : null;
 
-function formatActivityDuration(?string $start, ?string $end): string
-{
-    if (!$start || !$end) {
-        return '—';
-    }
 
-    $seconds = strtotime($end) - strtotime($start);
-    if ($seconds < 0) {
-        return '—';
-    }
-
-    $days = intdiv($seconds, 86400);
-    $hours = intdiv($seconds % 86400, 3600);
-    $minutes = intdiv($seconds % 3600, 60);
-
-    if ($days > 0) {
-        return $days . ' gün ' . $hours . ' saat';
-    }
-    if ($hours > 0) {
-        return $hours . ' saat ' . $minutes . ' dk';
-    }
-    return max(1, $minutes) . ' dk';
-}
+require_once INCLUDES_PATH . 'header.php';
 ?>
 
-<!DOCTYPE html>
-<html lang="tr">
-<head>
-    <meta charset="UTF-8">
-    <title>Aktiviteler</title>
-    <style>
-        body {font-family: Arial, sans-serif; margin: 2rem;}
-        table {width: 100%; border-collapse: collapse; margin-top: 1rem;}
-        th, td {padding: 0.5rem; text-align: left; border-bottom: 1px solid #ddd;}
-        .status-pending {color: #856404;}
-        .status-completed {color: #155724;}
-        .status-cancelled {color: #721c25;}
-        .btn {display: inline-block; padding: 0.5rem 1rem; background: #007bff; color: white; text-decoration: none; border-radius: 4px; margin-right: 0.5rem;}
-        .btn-secondary {background: #6c757d;}
-        .pager {display: flex; justify-content: space-between; align-items: center; margin-top: 1rem; font-size: 0.95rem;}
-        .pager a {color: #007bff; text-decoration: none;}
-        .summary {margin: 0.5rem 0 1rem; color: #555;}
-    </style>
-</head>
-<body>
+<div class="page-header">
+    <div>
+        <h1><i class="bi bi-check2-square me-2"></i>Aktiviteler</h1>
+        <div class="page-subtitle">
+            Toplam <?= (int)$total ?> aktivite<?= $onTimePct !== null ? ' · Zamanında tamamlama %' . (int)$onTimePct : '' ?>
+        </div>
+    </div>
+    <div class="d-flex gap-2 flex-wrap">
+        <?php if ($canManage): ?>
+        <a href="<?= BASE_URL ?>modules/activities/form.php" class="btn btn-app">
+            <i class="bi bi-plus-lg me-1"></i>Yeni Aktivite
+        </a>
+        <?php endif; ?>
+    </div>
+</div>
 
-<h1>Aktivite Listesi</h1>
+<div class="card mb-4">
+    <div class="card-body py-3 d-flex flex-wrap align-items-center justify-content-between gap-2">
+        <?php if ($onTimePct !== null): ?>
+            <div class="d-flex align-items-center gap-2">
+                <i class="bi bi-speedometer2 text-primary fs-5"></i>
+                <div>
+                    <div class="fw-semibold">Zamanında tamamlama</div>
+                    <div class="small text-muted"><?= (int)$onTimeCount ?>/<?= (int)$dueCount ?> · teslim tarihi olan</div>
+                </div>
+            </div>
+            <div class="fs-4 fw-bold text-success">%<?= (int)$onTimePct ?></div>
+        <?php else: ?>
+            <div class="text-muted small">
+                <i class="bi bi-info-circle me-1"></i>Zamanında tamamlama için henüz tamamlanma kaydı yok.
+            </div>
+        <?php endif; ?>
+    </div>
+</div>
 
-<p class="summary">
-    <?php if ($onTimePct !== null): ?>
-        Zamanında tamamlama: <strong>%<?= $onTimePct ?></strong>
-        <span>(<?= $onTimeCount ?>/<?= $dueCount ?> · teslim tarihi olan)</span>
-    <?php else: ?>
-        Zamanında tamamlama için henüz tamamlanma kaydı yok.
+<div class="card">
+    <div class="card-body p-0">
+        <?php if (!$activities): ?>
+            <div class="empty-state">
+                <div class="empty-state-icon"><i class="bi bi-check2-square"></i></div>
+                <h5>Aktivite bulunamadı</h5>
+                <p>Yeni bir aktivite ekleyerek takibe başlayın.</p>
+            </div>
+        <?php else: ?>
+            <div class="table-responsive">
+                <table class="table table-app table-mobile-cards align-middle mb-0">
+                    <thead>
+                        <tr>
+                            <th>Başlık</th>
+                            <th>Tür</th>
+                            <th>Sorumlu</th>
+                            <th>Teslim Tarihi</th>
+                            <th>Saat</th>
+                            <th>Durum</th>
+                            <th>Süre</th>
+                            <th class="text-center">İşlem</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <?php foreach ($activities as $act): ?>
+                        <tr>
+                            <td data-label="Başlık">
+                                <a href="<?= BASE_URL ?>modules/activities/detail.php?id=<?= (int)$act['id'] ?>" class="fw-semibold text-decoration-none">
+                                    <?= e($act['title'] ?: '—') ?>
+                                </a>
+                            </td>
+                            <td data-label="Tür"><?= e(activityTypeLabel($act['activity_type'] ?? '')) ?></td>
+                            <td data-label="Sorumlu"><?= e($act['user_name'] ?: '—') ?></td>
+                            <td data-label="Teslim Tarihi" class="text-nowrap">
+                                <?= !empty($act['due_date']) ? e(formatDate($act['due_date'])) : '—' ?>
+                            </td>
+                            <td data-label="Saat" class="text-nowrap">
+                                <?= e(activityTimeLabel($act['start_time'] ?? null, $act['end_time'] ?? null)) ?>
+                            </td>
+                            <td data-label="Durum">
+                                <span class="badge badge-status bg-<?= e(activityStatusBadge($act['status'] ?? '')) ?>">
+                                    <?= e(activityStatusLabel($act['status'] ?? '')) ?>
+                                </span>
+                            </td>
+                            <td data-label="Süre">
+                                <?= e(formatActivityDuration($act['created_at'] ?? null, $act['completed_at'] ?? null)) ?>
+                            </td>
+                            <td class="text-center text-nowrap cell-actions" data-label="İşlem">
+                                <div class="d-inline-flex flex-wrap gap-1 justify-content-center">
+                                    <a href="<?= BASE_URL ?>modules/activities/detail.php?id=<?= (int)$act['id'] ?>" class="btn btn-sm btn-outline-info" title="Detay">
+                                        <i class="bi bi-eye"></i>
+                                    </a>
+                                    <?php if ($canManage): ?>
+                                    <a href="<?= BASE_URL ?>modules/activities/form.php?id=<?= (int)$act['id'] ?>&action=edit" class="btn btn-sm btn-outline-secondary" title="Düzenle">
+                                        <i class="bi bi-pencil"></i>
+                                    </a>
+                                    <?php endif; ?>
+                                </div>
+                            </td>
+                        </tr>
+                        <?php endforeach; ?>
+                    </tbody>
+                </table>
+            </div>
+        <?php endif; ?>
+    </div>
+    <?php if ($totalPages > 1): ?>
+        <div class="card-footer d-flex flex-wrap align-items-center justify-content-between gap-2">
+            <span class="small text-muted">Sayfa <?= (int)$page ?> / <?= (int)$totalPages ?> · <?= (int)$total ?> aktivite</span>
+            <nav aria-label="Aktivite sayfaları">
+                <ul class="pagination pagination-sm mb-0">
+                    <li class="page-item <?= $page <= 1 ? 'disabled' : '' ?>">
+                        <a class="page-link" href="?page=<?= max(1, $page - 1) ?>">Önceki</a>
+                    </li>
+                    <?php for ($i = 1; $i <= $totalPages; $i++): ?>
+                    <li class="page-item <?= $i === $page ? 'active' : '' ?>">
+                        <a class="page-link" href="?page=<?= (int)$i ?>"><?= (int)$i ?></a>
+                    </li>
+                    <?php endfor; ?>
+                    <li class="page-item <?= $page >= $totalPages ? 'disabled' : '' ?>">
+                        <a class="page-link" href="?page=<?= min($totalPages, $page + 1) ?>">Sonraki</a>
+                    </li>
+                </ul>
+            </nav>
+        </div>
     <?php endif; ?>
-</p>
+</div>
 
-<table>
-    <thead>
-        <tr>
-            <th>Başlık</th>
-            <th>Tip</th>
-            <th>Sorumlu</th>
-            <th>Due Date</th>
-            <th>Durum</th>
-            <th>Süre</th>
-            <th>Detay</th>
-        </tr>
-    </thead>
-    <tbody>
-        <?php foreach ($activities as $act): ?>
-        <tr>
-            <td><?= htmlspecialchars($act['title'] ?? '') ?></td>
-            <td><?= htmlspecialchars($act['activity_type'] ?? '') ?></td>
-            <td><?= htmlspecialchars($act['user_name'] ?? '') ?></td>
-            <td><?= $act['due_date'] ? date('d.m.Y', strtotime($act['due_date'])) : '—' ?></td>
-            <td>
-                <span class="status-<?= $act['status'] ?>">
-                    <?= $act['status'] ?>
-                </span>
-            </td>
-            <td><?= htmlspecialchars(formatActivityDuration($act['created_at'] ?? null, $act['completed_at'] ?? null)) ?></td>
-            <td>
-                <a href="<?= BASE_URL . 'modules/activities/detail.php?id=' . $act['id'] ?>" class="btn">Detay</a>
-            </td>
-        </tr>
-        <?php endforeach; ?>
-    </tbody>
-</table>
-
-<?php if ($totalPages > 1): ?>
-<nav class="pager">
-    <span>Sayfa <?= $page ?> / <?= $totalPages ?> · <?= $total ?> aktivite</span>
-    <span>
-        <?php if ($page > 1): ?>
-            <a href="<?= BASE_URL ?>modules/activities/index.php?page=<?= $page - 1 ?>">← Önceki</a>
-        <?php endif; ?>
-        <?php if ($page < $totalPages): ?>
-            <a href="<?= BASE_URL ?>modules/activities/index.php?page=<?= $page + 1 ?>">Sonraki →</a>
-        <?php endif; ?>
-    </span>
-</nav>
-<?php endif; ?>
-
-<p><a href="<?= BASE_URL . 'modules/activities/form.php' ?>">Yeni Aktivite</a></p>
-
-</body>
-</html>
+<?php require_once INCLUDES_PATH . 'footer.php'; ?>

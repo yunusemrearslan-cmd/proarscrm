@@ -158,3 +158,56 @@ if (!function_exists('formatActivityDuration')) {
         return max(1, $minutes) . ' dk';
     }
 }
+
+if (!function_exists('activityClock')) {
+
+    /** "HH:MM:SS" veya "HH:MM" saatini "HH:MM" biçimine indirger. */
+    function activityClock(?string $time): string
+    {
+        $time = (string)$time;
+        return $time !== '' ? substr($time, 0, 5) : '';
+    }
+}
+
+if (!function_exists('activityTimeLabel')) {
+
+    /** Başlangıç/bitiş saatini "09:00 – 10:00" biçiminde gösterir. */
+    function activityTimeLabel(?string $start, ?string $end): string
+    {
+        $startClock = activityClock($start);
+        $endClock = activityClock($end);
+        if ($startClock === '') {
+            return '—';
+        }
+        return $endClock !== '' ? $startClock . ' – ' . $endClock : $startClock;
+    }
+}
+
+if (!function_exists('activityArchive')) {
+
+    /**
+     * Aktiviteleri Aktivite Modülü kuralına göre iptal eder ve arşivler:
+     * status='cancelled', completed_at=NULL, deleted_at=NOW().
+     *
+     * @param int[] $ids
+     * @return int Etkilenen kayıt sayısı
+     */
+    function activityArchive(PDO $pdo, array $ids): int
+    {
+        $ids = array_values(array_unique(array_filter(
+            array_map('intval', $ids),
+            static fn(int $id): bool => $id > 0
+        )));
+        if (!$ids) {
+            return 0;
+        }
+
+        $in = implode(',', array_fill(0, count($ids), '?'));
+        $stmt = $pdo->prepare("UPDATE activities
+            SET status = 'cancelled', completed_at = NULL, deleted_at = NOW(), updated_at = CURRENT_TIMESTAMP
+            WHERE id IN ($in) AND status <> 'cancelled' AND deleted_at IS NULL");
+        $stmt->execute($ids);
+
+        return $stmt->rowCount();
+    }
+}
