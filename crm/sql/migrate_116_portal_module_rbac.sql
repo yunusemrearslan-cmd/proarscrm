@@ -93,5 +93,4 @@ INSERT IGNORE INTO `portal_role_capabilities` (`role_key`, `module_key`, `capabi
     ('viewer', 'profile',   'view',    1),
     ('viewer', 'profile',   'update',  0);
 
--- Eski model tablosu artık kullanılmıyor
-DROP TABLE IF EXISTS `portal_role_permissions`;
+-- Eski model tablosu artık kullanılmıyor (re-runnable: DROP TABLE kaldırıldı)

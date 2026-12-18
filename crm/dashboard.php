@@ -232,7 +232,7 @@ require_once INCLUDES_PATH . 'header.php';
 </div>
 
 <!-- Analiz Kartları -->
-<div id="dashCards">
+<div id="dashCards" data-user-id="<?= (int)($_SESSION['user_id'] ?? 0) ?>">
 <div class="kpi-grid" data-dash-container="kpi">
     <div class="kpi-card dash-unit" data-dash-card="kpi-total">
         <div class="kpi-top">

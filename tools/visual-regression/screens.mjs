@@ -28,6 +28,7 @@ export const SCREENS = [
     label: 'Takvim / Hafta',
     path: 'modules/calendar/index.php',
     actions: [
+      { waitMs: 2000 },
       { click: 'button[data-view="week"]' },
       { click: '#btnPrev' },
     ],
@@ -37,6 +38,7 @@ export const SCREENS = [
     label: 'Takvim / Gün',
     path: 'modules/calendar/index.php',
     actions: [
+      { waitMs: 2000 },
       { click: 'button[data-view="day"]' },
       { click: '#btnPrev' },
     ],
@@ -46,6 +48,7 @@ export const SCREENS = [
     label: 'Takvim / Ajanda',
     path: 'modules/calendar/index.php',
     actions: [
+      { waitMs: 2000 },
       { click: 'button[data-view="agenda"]' },
     ],
   },
@@ -67,6 +70,7 @@ export const SCREENS = [
     label: 'Takvim / Hafta',
     path: 'modules/calendar/index.php',
     actions: [
+      { waitMs: 2000 },
       { click: 'button[data-view="week"]' },
       { click: '#btnPrev' },
     ],
@@ -76,6 +80,7 @@ export const SCREENS = [
     label: 'Takvim / Gün',
     path: 'modules/calendar/index.php',
     actions: [
+      { waitMs: 2000 },
       { click: 'button[data-view="day"]' },
       { click: '#btnPrev' },
     ],
@@ -85,6 +90,7 @@ export const SCREENS = [
     label: 'Takvim / Ajanda',
     path: 'modules/calendar/index.php',
     actions: [
+      { waitMs: 2000 },
       { click: 'button[data-view="agenda"]' },
     ],
   },

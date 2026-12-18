@@ -10,7 +10,11 @@
 (function () {
     'use strict';
 
-    var STORAGE_KEY = 'proars.dashboard.layout.v1';
+    // Kullanıcı kimliği verisinden oluşturulan benzersiz depolama anahtarı
+    // Farklı kullanıcılar farklı anahtarları kullanır; aynı oturumda farklı kullanıcılar
+    // için farklı paneller sağlanır.
+    var userId = document.getElementById('dashCards').getAttribute('data-user-id');
+    var STORAGE_KEY = userId ? 'proars.dashboard.layout.v1.' + userId : 'proars.dashboard.layout.v1';
     var root = document.getElementById('dashCards');
     if (!root) {
         return;

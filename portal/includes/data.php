@@ -45,6 +45,51 @@ function portalQuote(PDO $pdo, int $quoteId, int $customerId): ?array
 }
 
 /**
+ * Portalda modül yetkisi kontrolü
+ *
+ * Kullanıcının rolüne göre modül erişim yetkisini kontrol eder. * @param string $moduleKey Modül anahtarı (dashboard, quotes, orders, tickets, contracts) * @param string $capabilityKey Yetki anahtarı (view, create, update, manage) * @return bool Kullanıcının yetkisi varsa true, yoksa false */
+function portalCan(string $moduleKey, string $capabilityKey): bool{
+    $user = portalUser();
+    if (!$user) {
+        return false;
+    }
+
+    $roleKey = (string)($user['role'] ?? 'user');
+    $pdo = getDBConnection();
+
+    $perms = portalRolePermissions($pdo, $roleKey);
+    return $perms[$moduleKey][$capabilityKey] ?? false;
+}
+
+/**
+ * Portal yetki kontrolü — yetkisiz ise 403 döner ve çıkış yapar
+ *
+ * @param string $moduleKey Modül anahtarı
+ * @param string $capabilityKey Yetki anahtarı
+ * @return array Oturumdaki portal kullanıcı bilgileri
+ */
+function portalRequireAccess(string $moduleKey, string $capabilityKey): array
+{
+    $user = portalUser();
+    if (!$user) {
+        redirect('index.php');
+    }
+
+    if (!portalCan($moduleKey, $capabilityKey)) {
+        http_response_code(403);
+        echo '<!DOCTYPE html><html lang="tr"><head><meta charset="UTF-8"><title>Yetkisiz Erişim | Proars Portal</title></head>'
+            . '<body class="bg-light"><div class="container py-5"><div class="card shadow-sm"><div class="card-body p-4">'
+            . '<h1 class="h4 text-danger"><i class="bi bi-shield-lock me-2"></i>Yetkisiz Erişim</h1>'
+            . '<p class="mb-3">Bu işlem için yetkiniz bulunmuyor.</p>'
+            . '<a class="btn btn-primary" href="dashboard.php">Panele Dön</a>'
+            . '</div></div></div></body></html>';
+        exit;
+    }
+
+    return $user;
+}
+
+/**
  * Müşterinin siparişleri
  */
 function portalOrderList(PDO $pdo, int $customerId): array

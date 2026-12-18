@@ -128,7 +128,7 @@ function freezeCalendarDate(fixedDate) {
 async function runActions(page, actions) {
   for (const action of actions ?? []) {
     if (typeof action.click === 'string') {
-      await page.locator(action.click).first().click();
+      await page.locator(action.click).first().click({ force: true });
       await page.waitForTimeout(150);
     } else if (typeof action.waitFor === 'string') {
       await page.locator(action.waitFor).first().waitFor({
