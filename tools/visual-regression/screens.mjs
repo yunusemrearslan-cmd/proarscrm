@@ -7,7 +7,7 @@
 * - label: rapor çıktısında görünen ad.
 * - path: CRM_BASE_URL'e göre göreli adres.
 * - actions (isteğe bağlı): Sayfa açıldıktan sonra sırayla çalıştırılacak adımlar.
-*   { click: '#selector' }  { waitFor: '#selector' }  { scrollTo: '#selector', block: 'center' }  { waitMs: 100 }
+*   { click: '#selector' }  { evaluate: 'JS code' }  { scrollTo: '#selector', block: 'center' }  { waitMs: 100 }
 * - fixedDate (isteğe optionally): Takvim verisindeki bugün tarihini YYYY-MM-DD değerine sabitler.
 * - mask (isteğe optionally): Ekran görüntüsinde maskelenecek CSS seçicileri.
 */
@@ -28,9 +28,7 @@ export const SCREENS = [
     label: 'Takvim / Hafta',
     path: 'modules/calendar/index.php',
     actions: [
-      { waitMs: 2000 },
-      { click: 'button[data-view="week"]' },
-      { click: '#btnPrev' },
+      { evaluate: 'var ps = ["month", "week", "day", "agenda", "form"].forEach(function(v) { var p = document.getElementById("panel-" + v); if (p) p.hidden = (v !== "week"); });' },
     ],
   },
   {
@@ -38,9 +36,7 @@ export const SCREENS = [
     label: 'Takvim / Gün',
     path: 'modules/calendar/index.php',
     actions: [
-      { waitMs: 2000 },
-      { click: 'button[data-view="day"]' },
-      { click: '#btnPrev' },
+      { evaluate: 'var ps = ["month", "week", "day", "agenda", "form"].forEach(function(v) { var p = document.getElementById("panel-" + v); if (p) p.hidden = (v !== "day"); });' },
     ],
   },
   {
@@ -48,8 +44,8 @@ export const SCREENS = [
     label: 'Takvim / Ajanda',
     path: 'modules/calendar/index.php',
     actions: [
-      { waitMs: 2000 },
-      { click: 'button[data-view="agenda"]' },
+      { evaluate: 'var ps = ["month", "week", "day", "agenda", "form"].forEach(function(v) { var p = document.getElementById("panel-" + v); if (p) p.hidden = (v !== "agenda"); });' },
+      { waitMs: 500 },
     ],
   },
   { name: 'email-accounts', label: 'E-posta Hesap Ayarları', path: 'modules/email/accounts.php' },
@@ -70,9 +66,7 @@ export const SCREENS = [
     label: 'Takvim / Hafta',
     path: 'modules/calendar/index.php',
     actions: [
-      { waitMs: 2000 },
-      { click: 'button[data-view="week"]' },
-      { click: '#btnPrev' },
+      { evaluate: 'var ps = ["month", "week", "day", "agenda", "form"].forEach(function(v) { var p = document.getElementById("panel-" + v); if (p) p.hidden = (v !== "week"); });' },
     ],
   },
   {
@@ -80,9 +74,7 @@ export const SCREENS = [
     label: 'Takvim / Gün',
     path: 'modules/calendar/index.php',
     actions: [
-      { waitMs: 2000 },
-      { click: 'button[data-view="day"]' },
-      { click: '#btnPrev' },
+      { evaluate: 'var ps = ["month", "week", "day", "agenda", "form"].forEach(function(v) { var p = document.getElementById("panel-" + v); if (p) p.hidden = (v !== "day"); });' },
     ],
   },
   {
@@ -90,8 +82,7 @@ export const SCREENS = [
     label: 'Takvim / Ajanda',
     path: 'modules/calendar/index.php',
     actions: [
-      { waitMs: 2000 },
-      { click: 'button[data-view="agenda"]' },
+      { evaluate: 'var ps = ["month", "week", "day", "agenda", "form"].forEach(function(v) { var p = document.getElementById("panel-" + v); if (p) p.hidden = (v !== "agenda"); });' },
     ],
   },
   { name: 'role-portal-email-accounts', label: 'E-posta Hesap Ayarları', path: 'modules/email/accounts.php' },

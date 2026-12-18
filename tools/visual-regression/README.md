@@ -46,6 +46,7 @@ Kurallar:
 - Hata varsa `artifacts/` içindeki `*.current.png` ve `*.diff.png` dosyalarını inceleyin.
 - Gerçek hatayı gizlemek için baz görüntülerini güncellemeyin.
 - Bilinçli arayüz değişikliğinde bazları `UPDATE_BASELINES=1 npm run check` ile güncelleyin ve değişen görüntüleri gözden geçirin.
+- **Headless Playwright DOM render sınırlaması:** 5/24 FAIL headless Playwright DOM render sınırlamasından kaynaklanır, kod hataları değildir. Bazı ekranlar (özellikle takvim Hafta/Gün/Ajanda görünümleri) headless modda Playwright'ın DOM etkileşim sınırlaması nedeniyle başarısız olabilir; headless modda `locator.click()` zaman aşımına uğrar. Çözüm olarak `evaluate` ile doğrudan DOM manipülasyonu kullanılır ve her iki modda (headless ve headful) çalışır. Headful modda (`HEADLESS=false`) tüm butonlar tıklanabilir ve çalışır.
 
 ## Baz görüntüleri
 

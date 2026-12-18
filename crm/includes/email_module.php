@@ -506,7 +506,7 @@ function emailMessageLinks(PDO $pdo, int $messageId): array
 /* ------------------------------------------------------------
  * Güvenli HTML temizliği (script / uzak içerik engeli)
  * ------------------------------------------------------------ */
-function emailSanitizeHtml(string $html): string
+function emailSanitizeHtml(string $html, bool $allowRemoteImages = false, array $cidMap = []): string
 {
     if (trim($html) === '') {
         return '';
@@ -561,7 +561,7 @@ function emailSanitizeHtml(string $html): string
         return implode('; ', $safe);
     };
 
-    $walk = function (DOMNode $node) use (&$walk, $allowed, $doc, $cleanStyle) {
+    $walk = function (DOMNode $node) use (&$walk, $allowed, $doc, $cleanStyle, $allowRemoteImages, $cidMap) {
         $children = [];
         foreach ($node->childNodes as $child) {
             $children[] = $child;
@@ -591,6 +591,8 @@ function emailSanitizeHtml(string $html): string
             // Öznitelikleri temizle
             $removeAttrs = [];
             $blockedImage = false;
+            $blockedCid = null;
+            $allowedRemoteImg = false;
             foreach ($child->attributes as $attr) {
                 $name = strtolower($attr->name);
                 $value = (string)$attr->value;
@@ -613,18 +615,36 @@ function emailSanitizeHtml(string $html): string
                 } elseif ($tag === 'img') {
                     if ($name === 'src') {
                         $src = trim($value);
-                        if (preg_match('#^(https?:)?//#i', $src) || stripos($src, 'cid:') === 0) {
-                            // Uzak/cid görsel: yükleme, yerine bilgi koy
+                        if (stripos($src, 'cid:') === 0) {
+                            $cid = trim(rawurldecode(substr($src, 4)), " \t<>");
                             $removeAttrs[] = $attr->name;
-                            $blockedImage = true;
-                            $alt = $child->getAttribute('alt');
-                            if ($alt === '') {
-                                $child->setAttribute('alt', '[Uzak görsel engellendi]');
+                            if ($allowRemoteImages && $cid !== '' && isset($cidMap[strtolower($cid)])) {
+                                $child->setAttribute('src', (string)$cidMap[strtolower($cid)]);
+                                $allowedRemoteImg = true;
+                            } else {
+                                $blockedImage = true;
+                                $blockedCid = $cid;
+                                if ($child->getAttribute('alt') === '') {
+                                    $child->setAttribute('alt', '[Gömülü görsel engellendi]');
+                                }
+                            }
+                        } elseif (preg_match('#^(https?:)?//#i', $src)) {
+                            if (!$allowRemoteImages) {
+                                $removeAttrs[] = $attr->name;
+                                $blockedImage = true;
+                                $alt = $child->getAttribute('alt');
+                                if ($alt === '') {
+                                    $child->setAttribute('alt', '[Uzak görsel engellendi]');
+                                }
+                            } elseif (!preg_match('#^https?://#i', $src)) {
+                                $removeAttrs[] = $attr->name;
+                            } else {
+                                $allowedRemoteImg = true;
                             }
                         } elseif (!preg_match('#^data:image/(png|jpe?g|gif|webp);base64,#i', $src)) {
                             $removeAttrs[] = $attr->name;
                         }
-                    } elseif (!in_array($name, ['alt', 'width', 'height', 'title', 'style'], true)) {
+                    } elseif (!in_array($name, ['alt', 'width', 'height', 'title', 'style', 'data-cid'], true)) {
                         $removeAttrs[] = $attr->name;
                     }
                 } else {
@@ -641,7 +661,13 @@ function emailSanitizeHtml(string $html): string
             }
             if ($blockedImage) {
                 $child->setAttribute('data-blocked-image', '1');
+                if ($blockedCid !== null && $blockedCid !== '') {
+                    $child->setAttribute('data-cid', $blockedCid);
+                }
                 $child->setAttribute('style', 'display:inline-block;padding:4px 8px;border:1px dashed #cbd5e1;border-radius:6px;font-size:12px;color:#475569;background-color:#f8fafc;');
+            } elseif ($tag === 'img' && $allowedRemoteImg) {
+                $child->setAttribute('loading', 'lazy');
+                $child->setAttribute('referrerpolicy', 'no-referrer');
             }
             if ($tag === 'a') {
                 if ($child->hasAttribute('href')) {
@@ -708,7 +734,7 @@ function emailDecodeTransfer(string $body, string $encoding): string
     };
 }
 
-function emailMimeWalk(string $contentType, string $encoding, string $disposition, string $body, array &$out, int $depth = 0): void
+function emailMimeWalk(string $contentType, string $encoding, string $disposition, string $body, array &$out, int $depth = 0, string $contentId = ''): void
 {
     $boundary = emailMimeParam($contentType, 'boundary');
     if (stripos($contentType, 'multipart/') === 0 && $boundary && $depth < 8) {
@@ -720,7 +746,8 @@ function emailMimeWalk(string $contentType, string $encoding, string $dispositio
             $pType = $part['headers']['content-type'] ?? 'text/plain; charset=UTF-8';
             $pEnc = $part['headers']['content-transfer-encoding'] ?? '';
             $pDisp = $part['headers']['content-disposition'] ?? '';
-            emailMimeWalk($pType, $pEnc, $pDisp, $part['body'], $out, $depth + 1);
+            $pCid = $part['headers']['content-id'] ?? '';
+            emailMimeWalk($pType, $pEnc, $pDisp, $part['body'], $out, $depth + 1, $pCid);
         }
         return;
     }
@@ -733,14 +760,20 @@ function emailMimeWalk(string $contentType, string $encoding, string $dispositio
     }
 
     $filename = emailMimeParam($disposition, 'filename') ?? emailMimeParam($contentType, 'name');
-    $isAttachment = stripos($disposition, 'attachment') !== false || ($filename !== null && stripos($contentType, 'text/') !== 0);
+    $contentTypeMain = trim(explode(';', $contentType)[0]) ?: 'application/octet-stream';
+    $contentIdClean = trim($contentId, " \t<>");
+    $dispositionAttach = stripos($disposition, 'attachment') !== false;
+    $isAttachment = $dispositionAttach || ($filename !== null && stripos($contentType, 'text/') !== 0);
+    $isInlineImage = $contentIdClean !== '' && stripos($contentTypeMain, 'image/') === 0 && !$dispositionAttach;
 
-    if ($isAttachment) {
-        $contentTypeMain = trim(explode(';', $contentType)[0]);
+    if ($isAttachment || $isInlineImage) {
+        $fallbackName = 'inline-' . (count($out['attachments']) + 1) . '.png';
         $out['attachments'][] = [
-            'filename' => emailDecodeHeader((string)($filename ?: 'ek-' . (count($out['attachments']) + 1))),
-            'content_type' => $contentTypeMain ?: 'application/octet-stream',
+            'filename' => emailDecodeHeader((string)($filename ?: ($isInlineImage ? $fallbackName : 'ek-' . (count($out['attachments']) + 1)))),
+            'content_type' => $contentTypeMain,
             'data' => $decoded,
+            'content_id' => $contentIdClean !== '' ? $contentIdClean : null,
+            'is_inline' => $isInlineImage ? 1 : 0,
         ];
     } elseif (stripos($contentType, 'text/html') === 0) {
         if ($out['html'] === '') $out['html'] = $decoded;
@@ -765,7 +798,7 @@ function emailParseMime(string $raw): array
     }
 
     $out = ['text' => '', 'html' => '', 'attachments' => []];
-    emailMimeWalk($h['content-type'] ?? 'text/plain; charset=UTF-8', $h['content-transfer-encoding'] ?? '', $h['content-disposition'] ?? '', $message['body'], $out);
+    emailMimeWalk($h['content-type'] ?? 'text/plain; charset=UTF-8', $h['content-transfer-encoding'] ?? '', $h['content-disposition'] ?? '', $message['body'], $out, 0, $h['content-id'] ?? '');
 
     $receivedAt = null;
     if (!empty($h['date'])) {
@@ -895,18 +928,29 @@ function emailExtractSuggestions(array $msg): array
  * ------------------------------------------------------------ */
 function emailAttachments(PDO $pdo, int $messageId): array
 {
-    $stmt = $pdo->prepare('SELECT id, message_id, filename, content_type, size_bytes, created_at FROM mail_attachments WHERE message_id = ? ORDER BY id ASC');
-    $stmt->execute([$messageId]);
-    return $stmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
+    try {
+        $stmt = $pdo->prepare('SELECT id, message_id, filename, content_type, size_bytes, content_id, is_inline, created_at FROM mail_attachments WHERE message_id = ? ORDER BY id ASC');
+        $stmt->execute([$messageId]);
+        return $stmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
+    } catch (Throwable $e) {
+        $stmt = $pdo->prepare('SELECT id, message_id, filename, content_type, size_bytes, created_at FROM mail_attachments WHERE message_id = ? ORDER BY id ASC');
+        $stmt->execute([$messageId]);
+        return $stmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
+    }
 }
 
-function emailAddAttachment(PDO $pdo, int $messageId, string $filename, string $contentType, string $data): int
+function emailAddAttachment(PDO $pdo, int $messageId, string $filename, string $contentType, string $data, ?string $contentId = null, int $isInline = 0): int
 {
     $filename = trim(basename(str_replace(['\\', "\0"], ['/', ''], $filename)));
     if ($filename === '') $filename = 'ek';
     $filename = mb_substr($filename, 0, 255, 'UTF-8');
-    $stmt = $pdo->prepare('INSERT INTO mail_attachments (message_id, filename, content_type, size_bytes, content, created_at) VALUES (?, ?, ?, ?, ?, NOW())');
-    $stmt->execute([$messageId, $filename, mb_substr($contentType ?: 'application/octet-stream', 0, 150), strlen($data), $data]);
+    try {
+        $stmt = $pdo->prepare('INSERT INTO mail_attachments (message_id, filename, content_type, size_bytes, content_id, is_inline, content, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, NOW())');
+        $stmt->execute([$messageId, $filename, mb_substr($contentType ?: 'application/octet-stream', 0, 150), strlen($data), $contentId !== null && $contentId !== '' ? mb_substr($contentId, 0, 255, 'UTF-8') : null, $isInline ? 1 : 0, $data]);
+    } catch (Throwable $e) {
+        $stmt = $pdo->prepare('INSERT INTO mail_attachments (message_id, filename, content_type, size_bytes, content, created_at) VALUES (?, ?, ?, ?, ?, NOW())');
+        $stmt->execute([$messageId, $filename, mb_substr($contentType ?: 'application/octet-stream', 0, 150), strlen($data), $data]);
+    }
     $id = (int)$pdo->lastInsertId();
     $pdo->prepare('UPDATE mail_messages SET has_attachments = 1 WHERE id = ?')->execute([$messageId]);
     return $id;
@@ -914,11 +958,11 @@ function emailAddAttachment(PDO $pdo, int $messageId, string $filename, string $
 
 function emailCopyAttachments(PDO $pdo, int $fromMessageId, int $toMessageId): void
 {
-    $stmt = $pdo->prepare('SELECT filename, content_type, content FROM mail_attachments WHERE message_id = ? ORDER BY id ASC');
+    $stmt = $pdo->prepare('SELECT filename, content_type, content, content_id, is_inline FROM mail_attachments WHERE message_id = ? ORDER BY id ASC');
     $stmt->execute([$fromMessageId]);
     foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $att) {
         if ($att['content'] !== null) {
-            emailAddAttachment($pdo, $toMessageId, (string)$att['filename'], (string)$att['content_type'], (string)$att['content']);
+            emailAddAttachment($pdo, $toMessageId, (string)$att['filename'], (string)$att['content_type'], (string)$att['content'], $att['content_id'] ?? null, (int)($att['is_inline'] ?? 0));
         }
     }
 }

@@ -501,7 +501,7 @@
   });
 
   renderAll();
-  setView('month');
+   setView('month');
 
   if (/[?&]open=form\b/.test(window.location.search) && btnNewTop) {
     openForm();

@@ -6,6 +6,16 @@
 -- taşınır. Mevcut rol yetkileri korunarak yeni tabloya aktarılır.
 -- ============================================================
 
+-- portal_roles tablosu (115'ten bağımsız, fresh install için)
+CREATE TABLE IF NOT EXISTS `portal_roles` (
+    `role_key`    VARCHAR(30) NOT NULL PRIMARY KEY,
+    `label`       VARCHAR(100) NOT NULL,
+    `description` VARCHAR(255) NULL DEFAULT NULL,
+    `sort_order`  INT NOT NULL DEFAULT 0,
+    `is_system`   TINYINT(1) NOT NULL DEFAULT 1
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_turkish_ci;
+
+-- portal_role_capabilities tablosu (fresh install için)
 CREATE TABLE IF NOT EXISTS `portal_role_capabilities` (
     `role_key`       VARCHAR(30) NOT NULL,
     `module_key`     VARCHAR(40) NOT NULL,

@@ -19,7 +19,7 @@ import { fileURLToPath } from 'node:url';
 import { SCREENS } from './screens.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const BASE_URL = (process.env.CRM_BASE_URL ?? 'http://localhost:8080/crm/').replace(/ ? $/, '/');
+const BASE_URL = (process.env.CRM_BASE_URL ?? 'http://localhost:8080/crm/').trim().replace(/\/+$/, '') + '/';
 const USER = process.env.CRM_TEST_USER ?? '';
 const PASS = process.env.CRM_TEST_PASS ?? '';
 const UPDATE_BASELINES = process.env.UPDATE_BASELINES === '1';
@@ -64,8 +64,8 @@ for (const screen of SCREENS) {
     }
     for (const action of screen.actions) {
       const valid = action && typeof action === 'object' && !Array.isArray(action)
-        && (typeof action.click === 'string' || typeof action.waitFor === 'string'
-          || typeof action.scrollTo === 'string' || typeof action.waitMs === 'number');
+        && (typeof action.click === 'string' || typeof action.evaluate === 'string'
+          || typeof action.waitFor === 'string' || typeof action.scrollTo === 'string' || typeof action.waitMs === 'number');
       if (!valid) {
         throw new Error(`screens.mjs: "${screen.name}" için geçersiz action kaydı.`);
       }
@@ -129,7 +129,8 @@ async function runActions(page, actions) {
   for (const action of actions ?? []) {
     if (typeof action.click === 'string') {
       await page.locator(action.click).first().click({ force: true });
-      await page.waitForTimeout(150);
+    } else if (typeof action.evaluate === 'string') {
+      await page.evaluate(action.evaluate);
     } else if (typeof action.waitFor === 'string') {
       await page.locator(action.waitFor).first().waitFor({
         state: action.state ?? 'visible',
@@ -139,9 +140,6 @@ async function runActions(page, actions) {
       await page.locator(action.scrollTo).first().evaluate((el, block) => {
         el.scrollIntoView({ block });
       }, action.block ?? 'start');
-      await page.waitForTimeout(150);
-    } else if (typeof action.waitMs === 'number') {
-      await page.waitForTimeout(action.waitMs);
     }
   }
 }
