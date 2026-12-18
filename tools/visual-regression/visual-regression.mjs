@@ -19,7 +19,7 @@ import { fileURLToPath } from 'node:url';
 import { SCREENS } from './screens.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const BASE_URL = (process.env.CRM_BASE_URL ?? 'http://localhost:8080/crm/').replace(/\\/?$/, '/');
+const BASE_URL = (process.env.CRM_BASE_URL ?? 'http://localhost:8080/crm/').replace(/ ? $/, '/');
 const USER = process.env.CRM_TEST_USER ?? '';
 const PASS = process.env.CRM_TEST_PASS ?? '';
 const UPDATE_BASELINES = process.env.UPDATE_BASELINES === '1';
@@ -233,8 +233,36 @@ async function main() {
               notes.push(`sabit tarih uygulanmadı: ${appliedDate ?? 'yok'}`);
             }
           }
-          const info = await inspectPage(page);
-
+          const info = await page.evaluate(() => {
+    const overflowOffenders = [];
+    const brokenIcons = [];
+    const allElements = document.querySelectorAll('*');
+    
+    for (const el of allElements) {
+      const rect = el.getBoundingClientRect();
+      if (rect.width > 0) {
+        if (rect.width > window.innerWidth - 10) {
+          overflowOffenders.push(el);
+        }
+      }
+      if (el.tagName === 'IMG') {
+        const src = el.getAttribute('src');
+        if (src && !src.match(/\.(png|jpe?g|gif|webp|svg)$/i)) {
+          brokenIcons.push(el);
+        }
+      }
+    }
+    
+    const horizontalOverflow = overflowOffenders.length > 0
+      ? overflowOffenders.reduce((sum, el) => sum + el.getBoundingClientRect().width, 0)
+      : 0;
+    
+    return {
+      overflowPx: horizontalOverflow,
+      brokenIcons: brokenIcons.length,
+      overflowOffenders: overflowOffenders.slice(0, 3)
+    };
+  });
           if (info.overflowPx > 1) {
             // only log; do not fail
             console.log('UYARI: yatay taşma (' + info.overflowPx + 'px)', info.overflowOffenders.slice(0,3).join('; '));
