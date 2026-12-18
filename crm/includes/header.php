@@ -157,11 +157,6 @@ $roleLabels = ['admin' => 'Yönetici', 'manager' => 'İşletme Yöneticisi', 'us
                     </ul>
                 </li>
                 <li class="nav-item">
-                    <a class="nav-link <?= $currentDir === 'calendar' ? 'active' : '' ?>" href="<?= BASE_URL ?>modules/calendar/index.php">
-                        <i class="bi bi-calendar3"></i> Takvim
-                    </a>
-                </li>
-                <li class="nav-item">
                     <a class="nav-link <?= $currentDir === 'products' ? 'active' : '' ?>" href="<?= BASE_URL ?>modules/products/index.php">
                         <i class="bi bi-box-seam"></i> Ürünler
                     </a>
@@ -203,6 +198,18 @@ $roleLabels = ['admin' => 'Yönetici', 'manager' => 'İşletme Yöneticisi', 'us
                     </ul>
                 </li>
                 <?php endif; ?>
+                <li class="nav-item dropdown">
+                    <a class="nav-link dropdown-toggle <?= $currentDir === 'calendar' ? 'active' : '' ?>" href="#" role="button" data-bs-toggle="dropdown" aria-expanded="false">
+                        <i class="bi bi-grid-3x3-gap"></i> Diğer
+                    </a>
+                    <ul class="dropdown-menu">
+                        <li>
+                            <a class="dropdown-item" href="<?= BASE_URL ?>modules/calendar/index.php">
+                                <i class="bi bi-calendar3 me-2"></i> Takvim
+                            </a>
+                        </li>
+                    </ul>
+                </li>
                 <li class="nav-item">
                     <a class="nav-link <?= $currentDir === 'demo' ? 'active' : '' ?>" href="<?= BASE_URL ?>modules/demo/index.php">
                         <i class="bi bi-box-arrow-up-right"></i> Demo Takibi
