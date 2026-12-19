@@ -149,6 +149,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if ($fromEmail === '') $fromEmail = $sessionEmail;
 
     if ($isAutosave) {
+        $uploaded = $readUploads();
+        $flashError = $uploaded['error'];
         $htmlBodyAuto = $bodyToHtml($bodyText);
         $snippetAuto = emailSnippet($bodyText);
         if ($draftMsg) {
@@ -170,6 +172,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 emailCopyAttachments($pdo, (int)$sourceMsg['id'], $savedId);
             }
         }
+        $storeAttachments($pdo, $savedId, $uploaded['attachments'], $flashError);
         header('Content-Type: application/json; charset=utf-8');
         header('X-Content-Type-Options: nosniff');
         echo json_encode(['ok' => true, 'draft_id' => $savedId, 'saved_at' => date('H:i')], JSON_UNESCAPED_UNICODE);
