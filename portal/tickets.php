@@ -14,8 +14,11 @@ $canCreateTicket = portalCan('tickets', 'create');
 
 // POST, PUT, DELETE: tek yetki kapısı; not yalnız POST ile eklenir
 if (in_array($_SERVER['REQUEST_METHOD'], ['POST', 'PUT', 'DELETE'], true)) {
+    if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+        parse_str((string)file_get_contents('php://input'), $_POST);
+    }
     portalRequireAccess('tickets', 'update');
-    if ($_SERVER['REQUEST_METHOD'] === 'POST' && !validateCSRFToken()) {
+    if (!validateCSRFToken($_SERVER['REQUEST_METHOD'] === 'POST')) {
         setFlashMessage('Güvenlik doğrulaması başarısız. Sayfayı yenileyip tekrar deneyin.', 'danger');
         redirect('tickets.php');
     }

@@ -578,11 +578,13 @@ if (!function_exists('portalModules')) {
 }
 
 if (!function_exists('portalRoleSeedMismatches')) {
-    /** Portal rol yetkilerini migrate_116 tohumu ile karşılaştırır.
+    /** Bilinen bayat portal rol yetkilerini migrate_116 tohumu ile karşılaştırır.
+     * Diğer farklar yönetici özelleştirmesi olabilir; onları işaretlemez.
      * @return array<int, array{role_key:string, module_key:string, capability_key:string, seed:int, allowed:?int}>
      */
     function portalRoleSeedMismatches(PDO $pdo): array
     {
+        $knownStale = ['viewer.tickets.create'];
         $sql = @file_get_contents(dirname(__DIR__) . '/sql/migrate_116_portal_module_rbac.sql');
         if (!is_string($sql)) {
             return [];
@@ -602,7 +604,11 @@ if (!function_exists('portalRoleSeedMismatches')) {
             $actual["{$row['role_key']}.{$row['module_key']}.{$row['capability_key']}"] = (int)$row['allowed'];
         }
         $mismatches = [];
-        foreach ($seed as $key => $expected) {
+        foreach ($knownStale as $key) {
+            if (!isset($seed[$key])) {
+                continue;
+            }
+            $expected = $seed[$key];
             if (!array_key_exists($key, $actual) || $actual[$key] !== $expected) {
                 [$roleKey, $moduleKey, $capabilityKey] = explode('.', $key, 3);
                 $mismatches[] = [

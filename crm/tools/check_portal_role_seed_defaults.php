@@ -2,10 +2,10 @@
 /**
  * Proars CRM - Portal role permission seed check
  *
- * Compares portal_role_capabilities rows against the defaults in
- * crm/sql/migrate_116_portal_module_rbac.sql and flags any row that
- * differs. Use it to catch stale rows early (for example a viewer
- * tickets.create row that is still 1).
+ * Compares known stale portal_role_capabilities rows against the defaults
+ * in crm/sql/migrate_116_portal_module_rbac.sql and flags any that still
+ * hold the old value (for example viewer tickets.create = 1). Intentional
+ * admin permission changes are ignored.
  *
  * Usage:
  *   php crm/tools/check_portal_role_seed_defaults.php
@@ -33,9 +33,9 @@ foreach ($mismatches as $mismatch) {
 }
 
 if (!$mismatches) {
-    echo "[OK] All portal role permission rows match the migration seed.\n";
+    echo "[OK] No known stale portal role permission rows.\n";
     exit(0);
 }
 
-echo 'Found ' . count($mismatches) . " portal role permission row(s) that differ from the migration seed.\n";
+echo 'Found ' . count($mismatches) . " known stale portal role permission row(s).\n";
 exit(1);

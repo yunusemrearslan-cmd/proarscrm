@@ -20,13 +20,16 @@ $canTicketsView = portalCan('tickets', 'view');
 $canTicketsCreate = portalCan('tickets', 'create');
 
 if (in_array($_SERVER['REQUEST_METHOD'], ['POST', 'PUT', 'DELETE'], true)) {
+    if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+        parse_str((string)file_get_contents('php://input'), $_POST);
+    }
     // Yetki kontrolü CSRF'den önce gelir: yetkisiz işlem her durumda 403 döner
     if (isset($_POST['ticket_action'])) {
         portalRequireAccess('tickets', 'create');
     } else {
         portalRequireAccess('profile', 'update');
     }
-    if ($_SERVER['REQUEST_METHOD'] === 'POST' && !validateCSRFToken()) {
+    if (!validateCSRFToken($_SERVER['REQUEST_METHOD'] === 'POST')) {
         setFlashMessage('Güvenlik doğrulaması başarısız. Sayfayı yenileyip tekrar deneyin.', 'danger');
         redirect('profile.php');
     }

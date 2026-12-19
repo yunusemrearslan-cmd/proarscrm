@@ -588,6 +588,54 @@ foreach (['PUT', 'DELETE'] as $method) {
 }
 
 /* ------------------------------------------------------------------ */
+/* PUT / DELETE: eksik veya geçersiz CSRF jetonu reddedilmeli         */
+/* ------------------------------------------------------------------ */
+
+foreach (['PUT', 'DELETE'] as $method) {
+    foreach ($roles as $role) {
+        $fx = $fixtures[$role];
+        $client = $clients[$role];
+        $canWrite = in_array($role, ['admin', 'editor'], true);
+
+        foreach (['missing' => null, 'invalid' => 'qa-invalid-csrf-' . $suffix] as $case => $badToken) {
+            $before = $stateFor($pdo, $fx);
+            $payload = static function (array $data) use ($badToken): array {
+                return $badToken === null ? $data : $data + ['csrf_token' => $badToken];
+            };
+            $noteMsg = "QA {$method} bad csrf {$case} note {$role} {$suffix}";
+            $requests = [
+                ['tickets.php', $payload(['action' => 'add_note', 'ticket_id' => $fx['fixture_ticket_id'], 'message' => $noteMsg])],
+                ['ticket_detail.php?id=' . $fx['fixture_ticket_id'], $payload(['action' => 'add_note', 'message' => $noteMsg])],
+                ['profile.php', $payload(['full_name' => "QA {$method} bad csrf {$role}", 'company_name' => 'QA Bad CSRF', 'email' => $fx['customer_email']])],
+                ['2fa_setup.php', $payload(['action' => 'disable', 'code' => '000000'])],
+            ];
+
+            $responsesOk = true;
+            foreach ($requests as [$path, $data]) {
+                $res = $client->request($method, $path, $data);
+                if (!$canWrite) {
+                    $responsesOk = $responsesOk && $res['status'] === 403 && str_contains($res['body'], 'Yetkisiz Erişim');
+                    continue;
+                }
+                if ($path === '2fa_setup.php') {
+                    $responsesOk = $responsesOk && $res['status'] === 200 && str_contains($res['body'], 'Güvenlik doğrulaması başarısız');
+                    continue;
+                }
+                $follow = $res['location'] !== '' ? $client->request('GET', $res['location']) : ['status' => 0, 'body' => ''];
+                $responsesOk = $responsesOk
+                    && $res['status'] === 302
+                    && $follow['status'] === 200
+                    && str_contains($follow['body'], 'Güvenlik doğrulaması başarısız');
+            }
+            qa_portal_check(
+                "[{$role}] {$method} bad CSRF ({$case}) -> reddedildi, veri değişmedi",
+                $responsesOk && $stateFor($pdo, $fx) === $before
+            );
+        }
+    }
+}
+
+/* ------------------------------------------------------------------ */
 /* Profil filtre veri kontrolleri (sadece eşleşen satırlar)            */
 /* ------------------------------------------------------------------ */
 
