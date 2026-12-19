@@ -10,6 +10,7 @@
  *   php crm/tests/run_regression.php portal       # yalnız müşteri portalı RBAC HTTP
  *   php crm/tests/run_regression.php portal_roles # yalnız portal rol seçimi ve rol geçmişi
  *   php crm/tests/run_regression.php portal_rbac_revert # portal RBAC geçmiş geri alma birim testi
+ *   php crm/tests/run_regression.php portal_seed # portal rol yetkisi varsayılanları
  *   php crm/tests/run_regression.php email secrets
  *   php crm/tests/run_regression.php --list
  *
@@ -71,6 +72,11 @@ $tests = [
     'portal_rbac_revert' => [
         'label'  => 'Portal RBAC geçmiş geri alma: yetki matrisi, kullanıcı rolü ve geçersiz kayıtlar',
         'script' => __DIR__ . DIRECTORY_SEPARATOR . 'portal_rbac_history_revert_regression.php',
+        'http'   => false,
+    ],
+    'portal_seed' => [
+        'label'  => 'Portal rol yetkisi varsayılanları: migrate_116 tohumu ile karşılaştırma',
+        'script' => dirname(__DIR__) . DIRECTORY_SEPARATOR . 'tools' . DIRECTORY_SEPARATOR . 'check_portal_role_seed_defaults.php',
         'http'   => false,
     ],
 ];
