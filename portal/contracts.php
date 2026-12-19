@@ -4,7 +4,7 @@
  */
 require_once __DIR__ . '/includes/bootstrap.php';
 
-$user = portalRequireLogin();
+$user = portalRequireAccess('contracts', 'view');
 $pdo = getDBConnection();
 $contracts = portalContractList($pdo, (int)$user['customer_id']);
 $warnDays = contractWarningDays();

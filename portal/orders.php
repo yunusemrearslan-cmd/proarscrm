@@ -4,7 +4,7 @@
  */
 require_once __DIR__ . '/includes/bootstrap.php';
 
-$user = portalRequireLogin();
+$user = portalRequireAccess('orders', 'view');
 $pdo = getDBConnection();
 $orders = portalOrderList($pdo, (int)$user['customer_id']);
 

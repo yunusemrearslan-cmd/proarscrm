@@ -8,7 +8,7 @@
 require_once __DIR__ . '/includes/bootstrap.php';
 require_once INCLUDES_PATH . 'quote_pdf.php';
 
-$user = portalRequireLogin();
+$user = portalRequireAccess('quotes', 'view');
 $pdo = getDBConnection();
 $id = intval($_GET['id'] ?? 0);
 

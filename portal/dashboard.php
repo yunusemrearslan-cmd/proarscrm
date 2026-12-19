@@ -4,13 +4,16 @@
  */
 require_once __DIR__ . '/includes/bootstrap.php';
 
-$user = portalRequireLogin();
+$user = portalRequireAccess('dashboard', 'view');
 $pdo = getDBConnection();
 $customerId = (int)$user['customer_id'];
+$canQuotes = portalCan('quotes', 'view');
+$canOrders = portalCan('orders', 'view');
+$canContracts = portalCan('contracts', 'view');
 
 $summary = portalSummary($pdo, $customerId);
-$quotes = array_slice(portalQuoteList($pdo, $customerId), 0, 5);
-$contracts = array_slice(portalContractList($pdo, $customerId), 0, 5);
+$quotes = $canQuotes ? array_slice(portalQuoteList($pdo, $customerId), 0, 5) : [];
+$contracts = $canContracts ? array_slice(portalContractList($pdo, $customerId), 0, 5) : [];
 $warnDays = contractWarningDays();
 
 portalHeader('Panel', 'dashboard');
@@ -24,6 +27,7 @@ portalHeader('Panel', 'dashboard');
 </div>
 
 <div class="row g-3 mb-4">
+    <?php if ($canQuotes): ?>
     <div class="col-6 col-lg-3">
         <div class="card h-100"><div class="card-body">
             <div class="text-muted small text-uppercase">Onay bekleyen teklif</div>
@@ -36,12 +40,16 @@ portalHeader('Panel', 'dashboard');
             <div class="kpi-value text-success"><?= $summary['approved_quotes'] ?></div>
         </div></div>
     </div>
+    <?php endif; ?>
+    <?php if ($canOrders): ?>
     <div class="col-6 col-lg-3">
         <div class="card h-100"><div class="card-body">
             <div class="text-muted small text-uppercase">Sipariş</div>
             <div class="kpi-value"><?= $summary['orders'] ?></div>
         </div></div>
     </div>
+    <?php endif; ?>
+    <?php if ($canContracts): ?>
     <div class="col-6 col-lg-3">
         <div class="card h-100"><div class="card-body">
             <div class="text-muted small text-uppercase">Yürürlükteki sözleşme</div>
@@ -51,9 +59,11 @@ portalHeader('Panel', 'dashboard');
             <?php endif; ?>
         </div></div>
     </div>
+    <?php endif; ?>
 </div>
 
 <div class="row g-3">
+    <?php if ($canQuotes): ?>
     <div class="col-lg-7">
         <div class="card h-100">
             <div class="card-header d-flex justify-content-between align-items-center">
@@ -84,7 +94,9 @@ portalHeader('Panel', 'dashboard');
             </div>
         </div>
     </div>
+    <?php endif; ?>
 
+    <?php if ($canContracts): ?>
     <div class="col-lg-5">
         <div class="card h-100">
             <div class="card-header d-flex justify-content-between align-items-center">
@@ -113,6 +125,7 @@ portalHeader('Panel', 'dashboard');
             </div>
         </div>
     </div>
+    <?php endif; ?>
 </div>
 
 <?php portalFooter(); ?>
