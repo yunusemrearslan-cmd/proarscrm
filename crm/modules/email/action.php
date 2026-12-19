@@ -451,7 +451,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $read = (string)($in['read'] ?? '');
         if (!in_array($read, ['read', 'unread'], true)) $read = '';
         $att = (string)($in['att'] ?? '');
-        if (!in_array($att, ['1', '0'], true)) $att = '';
         $filters = [
             'q' => mb_substr(trim((string)($in['q'] ?? '')), 0, 300, 'UTF-8'),
             'from' => mb_substr(trim((string)($in['from'] ?? '')), 0, 190, 'UTF-8'),
