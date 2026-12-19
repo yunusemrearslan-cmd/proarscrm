@@ -70,12 +70,12 @@ $roleLabels = ['admin' => 'Yönetici', 'manager' => 'İşletme Yöneticisi', 'us
     <meta name="description" content="<?= e(APP_DESCRIPTION) ?>">
     <meta name="application-name" content="<?= e(APP_BRAND) ?>">
     <meta name="theme-color" content="#2563eb">
-    <title><?= isset($pageTitle) ? e($pageTitle) . ' | ' : '' ?>><?= e(APP_BRAND) ?></title>
+    <title><?= $navEmailUnread > 0 ? '(' . ($navEmailUnread > 99 ? '99+' : (int)$navEmailUnread) . ') ' : '' ?><?= isset($pageTitle) ? e($pageTitle) . ' | ' : '' ?><?= e(APP_BRAND) ?></title>
 
     <!-- Bootstrap 5 CSS -->
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
     <!-- Bootstrap Icons -->
-    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.15.0/font/bootstrap-icons.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
     <!-- Google Fonts - Inter -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -110,7 +110,7 @@ $roleLabels = ['admin' => 'Yönetici', 'manager' => 'İşletme Yöneticisi', 'us
     <!-- Favicon -->
     <link rel="icon" href="<?= ASSETS_URL ?>icons/favicon.png" type="image/x-icon">
 </head>
-<body>
+<body<?= !empty($bodyClass) ? ' class="' . e($bodyClass) . '"' : '' ?>>
 
 <!-- Üst Navbar (camsı) -->
 <nav class="navbar navbar-expand-lg app-navbar sticky-top" id="mainNavbar">
@@ -173,15 +173,13 @@ $roleLabels = ['admin' => 'Yönetici', 'manager' => 'İşletme Yöneticisi', 'us
                 <li class="nav-item dropdown">
                     <a class="nav-link dropdown-toggle <?= $currentDir === 'email' ? 'active' : '' ?>" href="#" role="button" data-bs-toggle="dropdown" aria-expanded="false">
                         <i class="bi bi-envelope"></i> E-posta
-                        <?php if ($navEmailUnread > 0): ?>
-                            <span class="badge bg-danger"><?= $navEmailUnread > 99 ? '99+' : $navEmailUnread ?></span>
-                        <?php endif; ?>
+                        <span class="badge bg-danger ms-1" id="navEmailBadge"<?= $navEmailUnread > 0 ? '' : ' style="display:none"' ?>><?= $navEmailUnread > 99 ? '99+' : (int)$navEmailUnread ?></span>
                     </a>
                     <ul class="dropdown-menu">
                         <li>
                             <a class="dropdown-item" href="<?= BASE_URL ?>modules/email/index.php">
                                 <i class="bi bi-inbox me-2"></i> Gelen Kutusu
-                                <?php if ($navEmailUnread > 0): ?><span class="badge bg-danger ms-auto"><?= $navEmailUnread > 99 ? '99+' : $navEmailUnread ?></span><?php endif; ?>
+                                <span class="badge bg-danger ms-auto" id="navEmailMenuBadge"<?= $navEmailUnread > 0 ? '' : ' style="display:none"' ?>><?= $navEmailUnread > 99 ? '99+' : (int)$navEmailUnread ?></span>
                             </a>
                         </li>
                         <li>
@@ -333,6 +331,13 @@ $roleLabels = ['admin' => 'Yönetici', 'manager' => 'İşletme Yöneticisi', 'us
 
             <!-- Sağ taraf: hızlı işlem + kullanıcı -->
             <ul class="navbar-nav align-items-lg-center gap-2 flex-row">
+                <?php if ($canEmail): ?>
+                <li class="nav-item">
+                    <button type="button" class="nav-link p-0" id="mailNotifyToggle" title="Yeni mail bildirimleri" aria-label="Yeni mail bildirimleri" style="border:0;background:transparent;color:inherit;">
+                        <i class="bi bi-bell" id="mailNotifyIcon"></i>
+                    </button>
+                </li>
+                <?php endif; ?>
                 <?php $logo = $appSettings['company_logo'] ?? '';
                 if ($logo && file_exists(UPLOADS_PATH . 'logo/' . $logo)): ?>
                 <li class="nav-item d-none d-lg-flex align-items-center">

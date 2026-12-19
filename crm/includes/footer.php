@@ -31,5 +31,15 @@
     <?= $pageScripts ?>
 <?php endif; ?>
 
+<?php if (!empty($canEmail) && !empty($_SESSION['user_id'])): ?>
+<script type="application/json" id="mailNotifyConfig"><?= json_encode([
+    'url' => BASE_URL . 'modules/email/notifications.php',
+    'inboxUrl' => BASE_URL . 'modules/email/index.php',
+    'userId' => (int)$_SESSION['user_id'],
+    'icon' => ASSETS_URL . 'icons/favicon.png',
+], JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP) ?></script>
+<script src="<?= ASSETS_URL ?>js/mail_notifications.js?v=<?= APP_VERSION . '.' . (int)@filemtime(ASSETS_PATH . 'js/mail_notifications.js') ?>"></script>
+<?php endif; ?>
+
 </body>
 </html>
