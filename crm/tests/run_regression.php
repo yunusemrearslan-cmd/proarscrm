@@ -79,6 +79,11 @@ $tests = [
         'script' => dirname(__DIR__) . DIRECTORY_SEPARATOR . 'tools' . DIRECTORY_SEPARATOR . 'check_portal_role_seed_defaults.php',
         'http'   => false,
     ],
+    'portal_health' => [
+        'label'  => 'Admin sağlık sayfası portal rol tohum uyarısı',
+        'script' => __DIR__ . DIRECTORY_SEPARATOR . 'portal_health_seed_warning_regression.php',
+        'http'   => true,
+    ],
 ];
 
 $args = array_slice($argv, 1);

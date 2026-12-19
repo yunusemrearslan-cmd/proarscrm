@@ -599,9 +599,7 @@ foreach (['PUT', 'DELETE'] as $method) {
 
         foreach (['missing' => null, 'invalid' => 'qa-invalid-csrf-' . $suffix] as $case => $badToken) {
             $before = $stateFor($pdo, $fx);
-            $payload = static function (array $data) use ($badToken): array {
-                return $badToken === null ? $data : $data + ['csrf_token' => $badToken];
-            };
+            $payload = static fn(array $data): array => $badToken === null ? $data : $data + ['csrf_token' => $badToken];
             $noteMsg = "QA {$method} bad csrf {$case} note {$role} {$suffix}";
             $requests = [
                 ['tickets.php', $payload(['action' => 'add_note', 'ticket_id' => $fx['fixture_ticket_id'], 'message' => $noteMsg])],

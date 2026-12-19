@@ -155,10 +155,10 @@ function portalGuardWriteRequest(callable $authorize, bool $checkCsrfOnPost = tr
         parse_str((string)file_get_contents('php://input'), $_POST);
     }
     $authorize();
-    if ($method !== 'POST' || $checkCsrfOnPost) {
-        return validateCSRFToken($method === 'POST');
+    if ($method === 'POST' && !$checkCsrfOnPost) {
+        return true;
     }
-    return true;
+    return validateCSRFToken($method === 'POST');
 }
 
 /**

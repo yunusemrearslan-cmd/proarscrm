@@ -19,15 +19,14 @@ $canOrdersView = portalCan('orders', 'view');
 $canTicketsView = portalCan('tickets', 'view');
 $canTicketsCreate = portalCan('tickets', 'create');
 
-$writeGateOk = portalGuardWriteRequest(static function (): void {
+if (!portalGuardWriteRequest(static function (): void {
     // Yetki kontrolü CSRF'den önce gelir: yetkisiz işlem her durumda 403 döner
     if (isset($_POST['ticket_action'])) {
         portalRequireAccess('tickets', 'create');
     } else {
         portalRequireAccess('profile', 'update');
     }
-});
-if (!$writeGateOk) {
+})) {
     setFlashMessage('Güvenlik doğrulaması başarısız. Sayfayı yenileyip tekrar deneyin.', 'danger');
     redirect('profile.php');
 }
