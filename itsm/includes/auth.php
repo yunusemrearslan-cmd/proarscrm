@@ -6,6 +6,50 @@
  */
 require_once dirname(__DIR__) . '/config/bootstrap.php';
 
+// Sayfaya özel yardımcılar. probe: dosyanın tanımladığı ilk fonksiyon.
+$itsmHelpers = [
+    'module_helpers.php' => [
+        'probe' => 'itsmTicketTypeLabels',
+        'pages' => [
+            'problems.php', 'problem_form.php', 'problem_view.php',
+            'changes.php', 'change_form.php', 'change_view.php',
+            'cmdb.php', 'cmdb_form.php', 'cmdb_view.php',
+            'kb.php', 'kb_form.php', 'kb_view.php',
+        ],
+    ],
+    'sla_engine.php' => [
+        'probe' => 'itsmMatrixImpactLabels',
+        'pages' => [
+            'index.php', 'tickets.php', 'ticket.php', 'ticket_new.php',
+            'problems.php', 'problem_form.php', 'problem_view.php',
+            'change_form.php', 'change_view.php', 'cmdb_view.php',
+            'device.php', 'settings.php', 'mail_accounts.php', 'mail_fetch.php', 'sla_worker.php',
+        ],
+    ],
+    // ai_service.php ihtiyaç duyduğunda ai_client.php dosyasını kendisi yükler.
+    'ai_client.php' => [
+        'probe' => 'itsmAiSettings',
+        'pages' => ['settings.php'],
+    ],
+];
+
+$itsmCurrentScript = basename((string)($_SERVER['SCRIPT_NAME'] ?? ''));
+foreach ($itsmHelpers as $file => $helper) {
+    if (!in_array($itsmCurrentScript, $helper['pages'], true) || function_exists($helper['probe'])) {
+        continue;
+    }
+    $path = __DIR__ . '/' . $file;
+    if (!is_file($path)) {
+        error_log('IT SM helper bulunamadı: ' . $file);
+        continue;
+    }
+    try {
+        require_once $path;
+    } catch (Throwable $e) {
+        error_log('IT SM helper yüklenemedi (' . $file . '): ' . $e->getMessage());
+    }
+}
+
 startSecureSession();
 
 if (!isLoggedIn()) {

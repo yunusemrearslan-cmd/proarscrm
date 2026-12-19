@@ -33,6 +33,8 @@ try {
     <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
     <link href="<?= ASSETS_URL ?>css/style.css?v=<?= APP_VERSION ?>" rel="stylesheet">
+    <link href="<?= ASSETS_URL ?>css/dash-and-fixes.css?v=<?= APP_VERSION ?>" rel="stylesheet">
+    <link href="<?= ITSM_URL ?>assets/itsm-v2.css?v=<?= APP_VERSION ?>" rel="stylesheet">
     <style>
         :root {
             --app-primary: <?= e($primaryColor) ?>;

@@ -52,7 +52,7 @@ require_once __DIR__ . '/includes/header.php';
 
 <div class="page-header">
     <div>
-        <h1><i class="bi bi-alert-measure me-2"></i>Garanti Yakında Bitecek Cihazlar</h1>
+        <h1><i class="bi bi-exclamation-triangle me-2"></i>Garanti Yakında Bitecek Cihazlar</h1>
         <p class="text-muted mb-0">
             <?= formatDate($from) ?> – <?= formatDate($to) ?> ·
             <?= count($warranty30) ?> cihaz 30 gün, <?= count($warranty60) ?> cihaz 60 gün içinde bitiyor
