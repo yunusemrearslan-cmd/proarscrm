@@ -107,6 +107,33 @@ FULL_PAGE=1 npm run check
 2. `npm run check` çalıştırın. Yeni ekranın baz görüntüsü yoksa otomatik oluşturulur; mevcut bazlar karşılaştırılmaya devam eder.
 3. Yeni baz görüntüsünü gözden geçirip `baselines/` altına ekleyin.
 
+## Portal Playwright tarayıcı testi
+
+Portal girişi, profil güncelleme, ticket listesi/detayı/not ekleme, CRM'den portal rolü kaydetme ve rol geçmişini geri alma akışını gerçek tarayıcıda test eder. Test kendi geçici CRM yöneticisini, müşterisini, portal kullanıcısını ve ticket kaydını oluşturur ve sonunda siler.
+
+Sunucu repo kökünden açılmalıdır (`-t .`), böylece aynı sunucuda hem `/crm/` hem `/portal/` çalışır:
+
+```bash
+CRM_DB_HOST=127.0.0.1 CRM_DB_PORT=3307 CRM_DB_NAME=proars_crm_test \
+CRM_DB_USER=qa_user CRM_DB_PASS="QaPass123" \
+php -S 127.0.0.1:8095 -t .
+```
+
+Başka bir terminalde:
+
+```bash
+cd tools/visual-regression
+npm ci
+CRM_BASE_URL="http://127.0.0.1:8095/crm/" \
+CRM_DB_HOST=127.0.0.1 CRM_DB_PORT=3307 CRM_DB_NAME=proars_crm_test \
+CRM_DB_USER=qa_user CRM_DB_PASS="QaPass123" \
+npm run check:portal
+```
+
+- `CRM_BASE_URL`: CRM kökü (`/crm/` ile bitmeli). Portal adresi `/crm/` -> `/portal/` olarak türetilir; farklıysa `PORTAL_BASE_URL` verin.
+- `CRM_DB_*`: Fixture oluşturma ve temizlik için test veritabanı bilgileri.
+- Test yalnızca test/QA veritabanına karşı çalıştırılmalıdır.
+
 ## Ortam değişkenleri
 
 | Değişken | Varsayılan | Açıklama |

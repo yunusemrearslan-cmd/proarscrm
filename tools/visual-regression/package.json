@@ -3,7 +3,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "check": "node visual-regression.mjs"
+    "check": "node visual-regression.mjs",
+    "check:portal": "node test-portal-playwright.mjs"
   },
   "dependencies": {
     "pixelmatch": "^7.1.0",
