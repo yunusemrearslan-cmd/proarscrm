@@ -134,6 +134,22 @@ npm run check:portal
 - `CRM_DB_*`: Fixture oluşturma ve temizlik için test veritabanı bilgileri.
 - Test yalnızca test/QA veritabanına karşı çalıştırılmalıdır.
 
+## E-posta bildirim dedupe Playwright testi
+
+İki e-posta sekmesi açar, iki sekmede aynı anda yeni mail bildirimi tetikler ve iki sekme genelinde yalnızca bir tarayıcı bildirimi ile bir uygulama içi toast gösterildiğini doğrular. Test geçici bir kullanıcı ve mail kaydı oluşturur, sonunda siler.
+
+```bash
+cd tools/visual-regression
+CRM_BASE_URL="http://127.0.0.1:8080/crm/" \
+PHP_BIN="C:/xampp/php/php.exe" \
+npm run check:notifications
+```
+
+- `CRM_BASE_URL`: CRM kökü (`/crm/` ile bitmeli). Tarayıcı bildirim izni bu adresin origin'i için verilir.
+- `PHP_BIN`: Fixture betiğini çalıştıracak PHP (varsayılan `php`).
+- `CRM_DB_*`: Fixture veritabanı bilgileri. Verilmezse `crm/config/local.php` değerleri kullanılır.
+- Test yalnızca test/QA veritabanına karşı çalıştırılmalıdır.
+
 ## Ortam değişkenleri
 
 | Değişken | Varsayılan | Açıklama |

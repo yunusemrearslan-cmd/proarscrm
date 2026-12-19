@@ -4,7 +4,9 @@
   "type": "module",
   "scripts": {
     "check": "node visual-regression.mjs",
-    "check:portal": "node test-portal-playwright.mjs"
+    "check:portal": "node test-portal-playwright.mjs",
+    "check:portal-menu": "node test-portal-menu.mjs",
+    "check:notifications": "node test-mail-notifications.mjs"
   },
   "dependencies": {
     "pixelmatch": "^7.1.0",

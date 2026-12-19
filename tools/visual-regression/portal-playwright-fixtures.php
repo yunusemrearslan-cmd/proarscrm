@@ -27,45 +27,41 @@ if ($action === 'setup') {
             ->execute([$adminUsername, "{$adminUsername}@example.invalid", password_hash($adminPassword, PASSWORD_DEFAULT), $adminFullName]);
         $adminId = (int)$pdo->lastInsertId();
 
-        $customerName = "QA PW Customer {$suffix}";
-        $customerEmail = "qa_pw_customer_{$suffix}@example.test";
-        $pdo->prepare("INSERT INTO customers (customer_type, company_name, email, is_active, created_at, updated_at)
-                       VALUES ('corporate', ?, ?, 1, NOW(), NOW())")
-            ->execute([$customerName, $customerEmail]);
-        $customerId = (int)$pdo->lastInsertId();
+        $portalRoles = ['admin', 'editor', 'viewer'];
+        $portalUsers = [];
+        $customerIds = [];
+        foreach ($portalRoles as $role) {
+            $customerName = "QA PW Customer {$role} {$suffix}";
+            $customerEmail = "qa_pw_customer_{$role}_{$suffix}@example.test";
+            $pdo->prepare("INSERT INTO customers (customer_type, company_name, email, is_active, created_at, updated_at)
+                           VALUES ('corporate', ?, ?, 1, NOW(), NOW())")
+                ->execute([$customerName, $customerEmail]);
+            $cid = (int)$pdo->lastInsertId();
+            $customerIds[] = $cid;
 
-        $portalEmail = "qa_pw_portal_{$suffix}@example.test";
-        $portalPassword = 'PortalQa!' . bin2hex(random_bytes(5));
-        $portalFullName = "QA PW User {$suffix}";
-        $pdo->prepare("INSERT INTO portal_users (customer_id, email, password_hash, full_name, role, is_active)
-                       VALUES (?, ?, ?, ?, 'editor', 1)")
-            ->execute([$customerId, $portalEmail, password_hash($portalPassword, PASSWORD_DEFAULT), $portalFullName]);
-        $portalUserId = (int)$pdo->lastInsertId();
-
-        $ticketNo = "QA-PW-{$suffix}";
-        $ticketSubject = "QA PW Ticket {$suffix}";
-        $pdo->prepare("INSERT INTO tickets (ticket_no, customer_id, subject, description, channel, priority, status, created_by)
-                       VALUES (?, ?, ?, 'Playwright portal fixture ticket', 'portal', 'normal', 'new', ?)")
-            ->execute([$ticketNo, $customerId, $ticketSubject, $portalUserId]);
-        $ticketId = (int)$pdo->lastInsertId();
-
+            $portalEmail = "qa_pw_portal_{$role}_{$suffix}@example.test";
+            $portalPassword = 'PortalQa!' . bin2hex(random_bytes(5));
+            $portalFullName = "QA PW User {$role} {$suffix}";
+            $pdo->prepare("INSERT INTO portal_users (customer_id, email, password_hash, full_name, role, is_active)
+                           VALUES (?, ?, ?, ?, ?, 1)")
+                ->execute([$cid, $portalEmail, password_hash($portalPassword, PASSWORD_DEFAULT), $portalFullName, $role]);
+            $portalUsers[] = [
+                'role' => $role,
+                'email' => $portalEmail,
+                'password' => $portalPassword,
+                'fullName' => $portalFullName,
+                'id' => (int)$pdo->lastInsertId(),
+                'customerId' => $cid,
+            ];
+        }
         $pdo->commit();
         echo json_encode([
             'suffix' => $suffix,
             'adminId' => $adminId,
             'adminUsername' => $adminUsername,
             'adminPassword' => $adminPassword,
-            'adminFullName' => $adminFullName,
-            'customerId' => $customerId,
-            'customerName' => $customerName,
-            'customerEmail' => $customerEmail,
-            'portalUserId' => $portalUserId,
-            'portalEmail' => $portalEmail,
-            'portalPassword' => $portalPassword,
-            'portalFullName' => $portalFullName,
-            'ticketId' => $ticketId,
-            'ticketNo' => $ticketNo,
-            'ticketSubject' => $ticketSubject,
+            'portalUsers' => $portalUsers,
+            'customerIds' => $customerIds,
         ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
         exit(0);
     } catch (Throwable $e) {
@@ -91,25 +87,29 @@ if ($action === 'cleanup') {
         $portalUserId = (int)($payload['portalUserId'] ?? 0);
         $adminId = (int)($payload['adminId'] ?? 0);
         $adminUsername = (string)($payload['adminUsername'] ?? '');
+        $customerIds = (array)($payload['customerIds'] ?? []);
+        if (!$customerIds && $customerId > 0) {
+            $customerIds = [$customerId];
+        }
 
-        if ($customerId > 0) {
+        foreach ($customerIds as $cid) {
+            $cid = (int)$cid;
+            if ($cid <= 0) continue;
             $ticketStmt = $pdo->prepare('SELECT id FROM tickets WHERE customer_id = ?');
-            $ticketStmt->execute([$customerId]);
+            $ticketStmt->execute([$cid]);
             $ticketIds = array_map('intval', $ticketStmt->fetchAll(PDO::FETCH_COLUMN));
             if ($ticketIds) {
                 $inT = implode(',', array_fill(0, count($ticketIds), '?'));
                 $pdo->prepare("DELETE FROM ticket_events WHERE ticket_id IN ($inT)")->execute($ticketIds);
             }
-            $pdo->prepare('DELETE FROM tickets WHERE customer_id = ?')->execute([$customerId]);
+            $pdo->prepare('DELETE FROM tickets WHERE customer_id = ?')->execute([$cid]);
+            $pdo->prepare('DELETE FROM portal_rbac_history WHERE customer_id = ?')->execute([$cid]);
+            $pdo->prepare('DELETE FROM portal_users WHERE customer_id = ?')->execute([$cid]);
+            $pdo->prepare('DELETE FROM customers WHERE id = ?')->execute([$cid]);
         }
 
         if ($portalUserId > 0) {
             $pdo->prepare('DELETE FROM portal_rbac_history WHERE portal_user_id = ?')->execute([$portalUserId]);
-        }
-        if ($customerId > 0) {
-            $pdo->prepare('DELETE FROM portal_rbac_history WHERE customer_id = ?')->execute([$customerId]);
-            $pdo->prepare('DELETE FROM portal_users WHERE customer_id = ?')->execute([$customerId]);
-            $pdo->prepare('DELETE FROM customers WHERE id = ?')->execute([$customerId]);
         }
         if ($adminUsername !== '') {
             $pdo->prepare('DELETE FROM login_attempts WHERE username = ?')->execute([$adminUsername]);
