@@ -79,6 +79,11 @@ $tests = [
         'script' => dirname(__DIR__) . DIRECTORY_SEPARATOR . 'tools' . DIRECTORY_SEPARATOR . 'check_portal_role_seed_defaults.php',
         'http'   => false,
     ],
+    'portal_seed_defaults' => [
+        'label'  => 'Portal tohum varsayılanları: PHP ile migrate_116 karşılaştırması',
+        'script' => __DIR__ . DIRECTORY_SEPARATOR . 'portal_seed_defaults_regression.php',
+        'http'   => false,
+    ],
     'portal_health' => [
         'label'  => 'Admin sağlık sayfası portal rol tohum uyarısı',
         'script' => __DIR__ . DIRECTORY_SEPARATOR . 'portal_health_seed_warning_regression.php',
