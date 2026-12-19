@@ -22,6 +22,7 @@ function jobStatusDefinitions(): array
             'max_age_minutes' => 45,
             'script'      => 'crm/modules/activities/reminder.php',
             'args'        => [],
+            'timeout'     => 60,
         ],
         'sla_escalations' => [
             'name'        => 'IT SM SLA Eskalasyonları',
@@ -31,6 +32,7 @@ function jobStatusDefinitions(): array
             'max_age_minutes' => 45,
             'script'      => 'crm/tools/run_sla_escalations.php',
             'args'        => [],
+            'timeout'     => 60,
         ],
         'mail_fetch' => [
             'name'        => 'IT SM E-posta Çekimi',
@@ -40,6 +42,7 @@ function jobStatusDefinitions(): array
             'max_age_minutes' => 30,
             'script'      => 'itsm/mail_fetch.php',
             'args'        => ['--limit=25'],
+            'timeout'     => 120,
         ],
         'email_sync' => [
             'name'        => 'E-posta Otomatik Senkronizasyonu',
@@ -49,6 +52,7 @@ function jobStatusDefinitions(): array
             'max_age_minutes' => 15,
             'script'      => 'crm/tools/email_sync_cron.php',
             'args'        => [],
+            'timeout'     => 180,
         ],
         'three_way_match' => [
             'name'        => 'Üç Yönlü Mutabakat',
@@ -58,6 +62,7 @@ function jobStatusDefinitions(): array
             'max_age_minutes' => 90,
             'script'      => 'crm/tools/run_three_way_match.php',
             'args'        => [],
+            'timeout'     => 120,
         ],
         'duplicate_invoice_check' => [
             'name'        => 'Mükerrer Fatura Kontrolü',
@@ -67,6 +72,7 @@ function jobStatusDefinitions(): array
             'max_age_minutes' => 1560,
             'script'      => 'crm/tools/run_duplicate_invoice_check.php',
             'args'        => [],
+            'timeout'     => 60,
         ],
         'daily_backup' => [
             'name'        => 'Günlük Veritabanı Yedeği',
@@ -76,6 +82,7 @@ function jobStatusDefinitions(): array
             'max_age_minutes' => 1560,
             'script'      => 'bin/daily_backup.php',
             'args'        => [],
+            'timeout'     => 300,
         ],
     ];
 }

@@ -61,82 +61,89 @@ jobStatusRecord($jobKey, [
     'message' => 'Çalışıyor...',
 ]);
 
-$outFile = tempnam(sys_get_temp_dir(), 'proars_job_out_');
-$errFile = tempnam(sys_get_temp_dir(), 'proars_job_err_');
-$exitCode = 1;
-$output = '';
-$stderr = '';
-$launchError = '';
+$timeoutSeconds = (int)($def['timeout'] ?? 120);
+set_time_limit($timeoutSeconds);
 
-try {
-    $command = array_merge([PHP_BINARY, $scriptPath], array_map('strval', $def['args'] ?? []));
-    $descriptors = [
-        0 => ['pipe', 'r'],
-        1 => ['file', $outFile, 'w'],
-        2 => ['file', $errFile, 'w'],
-    ];
-    $proc = proc_open($command, $descriptors, $pipes, $projectRoot);
-    if (!is_resource($proc)) {
-        $launchError = 'Görev başlatılamadı.';
-    } else {
-        if (isset($pipes[0]) && is_resource($pipes[0])) {
-            fclose($pipes[0]);
-        }
-        $exitCode = proc_close($proc);
+// Output capture
+$output = '';
+$launchError = '';
+$scriptExitCode = 0;
+
+// Register shutdown function BEFORE including the script
+// This captures status even if exit() is called in the script
+$shutdownCalled = false;
+register_shutdown_function(function () use ($jobKey, $startedAt, $startTime, &$output, &$launchError, &$scriptExitCode, &$shutdownCalled) {
+    if ($shutdownCalled) {
+        return;
     }
+    $shutdownCalled = true;
+
+    if (ob_get_level() > 0) {
+        $output = trim(ob_get_clean());
+    }
+    $combined = trim($output . ($launchError !== '' ? "\n" . $launchError : ''));
+    $lines = preg_split('/\r?\n/', $combined) ?: [];
+    $lines = array_values(array_filter(array_map('trim', $lines), static fn($line) => $line !== ''));
+
+    if ($launchError !== '') {
+        $status = 'error';
+        $message = $launchError;
+        $error = $launchError;
+    } elseif ($scriptExitCode !== 0) {
+        $status = 'error';
+        $message = 'Görev hata kodu ile bitti: ' . $scriptExitCode;
+        $error = $combined !== '' ? $combined : $message;
+    } elseif ($jobKey === 'duplicate_invoice_check' && strpos($combined, 'WARNING:') !== false) {
+        $status = 'warning';
+        $message = $lines ? (string)end($lines) : 'Mükerrer fatura uyarısı var.';
+        foreach ($lines as $line) {
+            if (strpos($line, 'WARNING:') === 0) {
+                $message = $line;
+                break;
+            }
+        }
+        $error = '';
+    } else {
+        $status = 'success';
+        $message = $lines ? (string)end($lines) : 'Görev başarıyla tamamlandı.';
+        $error = '';
+    }
+
+    $finishedAt = date('Y-m-d H:i:s');
+    $duration = round(microtime(true) - $startTime, 2);
+
+    jobStatusRecord($jobKey, [
+        'status' => $status,
+        'started_at' => $startedAt,
+        'finished_at' => $finishedAt,
+        'duration_s' => $duration,
+        'exit_code' => $scriptExitCode,
+        'message' => $message,
+        'error' => $error,
+        'output' => $combined,
+    ]);
+
+    if ($combined !== '') {
+        echo $combined . "\n";
+    }
+});
+
+// Run the job script directly (no proc_open, avoids S4U hang)
+ob_start();
+try {
+    $argv = array_merge([$scriptPath], array_map('strval', $def['args'] ?? []));
+    $argc = count($argv);
+    chdir($projectRoot);
+    // Suppress constant redefinition warnings when running scripts that include their own bootstrap
+    @include $scriptPath;
+    $scriptExitCode = 0;
 } catch (Throwable $e) {
     $launchError = $e->getMessage();
-}
-
-$output = (string)@file_get_contents($outFile);
-$stderr = (string)@file_get_contents($errFile);
-@unlink($outFile);
-@unlink($errFile);
-
-$combined = trim($output . ($stderr !== '' ? "\n" . $stderr : ''));
-$lines = preg_split('/\r?\n/', $combined) ?: [];
-$lines = array_values(array_filter(array_map('trim', $lines), static fn($line) => $line !== ''));
-
-if ($launchError !== '') {
-    $exitCode = 1;
-    $status = 'error';
-    $message = $launchError;
-    $error = $launchError;
-} elseif ($exitCode !== 0) {
-    $status = 'error';
-    $message = 'Görev hata kodu ile bitti: ' . $exitCode;
-    $error = $combined !== '' ? $combined : $message;
-} elseif ($jobKey === 'duplicate_invoice_check' && strpos($combined, 'WARNING:') !== false) {
-    $status = 'warning';
-    $message = $lines ? end($lines) : 'Mükerrer fatura uyarısı var.';
-    foreach ($lines as $line) {
-        if (strpos($line, 'WARNING:') === 0) {
-            $message = $line;
-            break;
-        }
+    $scriptExitCode = 1;
+    if (ob_get_level() > 0) {
+        $output = ob_get_clean();
     }
-    $error = '';
-} else {
-    $status = 'success';
-    $message = $lines ? (string)end($lines) : 'Görev başarıyla tamamlandı.';
-    $error = '';
+    if (ob_get_level() > 0) {
+        ob_end_clean();
+    }
 }
-
-$finishedAt = date('Y-m-d H:i:s');
-$duration = round(microtime(true) - $startTime, 2);
-
-jobStatusRecord($jobKey, [
-    'status' => $status,
-    'started_at' => $startedAt,
-    'finished_at' => $finishedAt,
-    'duration_s' => $duration,
-    'exit_code' => $exitCode,
-    'message' => $message,
-    'error' => $error,
-    'output' => $combined,
-]);
-
-if ($combined !== '') {
-    echo $combined . "\n";
-}
-exit($exitCode);

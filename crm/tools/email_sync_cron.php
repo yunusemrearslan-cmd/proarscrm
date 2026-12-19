@@ -24,7 +24,8 @@ if (!$results) {
 }
 $failed = 0;
 foreach ($results as $r) {
-    echo ($r['ok'] ? '[OK] ' : '[FAIL] ') . $r['name'] . ': ' . $r['status'] . "\n";
+    $retryInfo = !empty($r['retries']) ? ' (yeniden deneme: ' . (int)$r['retries'] . ')' : '';
+    echo ($r['ok'] ? '[OK] ' : '[FAIL] ') . $r['name'] . ': ' . $r['status'] . $retryInfo . "\n";
     if (!$r['ok']) $failed++;
 }
 exit($failed > 0 ? 1 : 0);
