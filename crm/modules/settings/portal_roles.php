@@ -37,22 +37,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $historyId,
             (string)($_SESSION['full_name'] ?? 'Yönetici')
         );
-        if ($revertResult['ok']) {
-            $entryStmt = $pdo->prepare('SELECT event_type, target_label, summary, before_data, after_data
-                                        FROM portal_rbac_history WHERE id = ? LIMIT 1');
-            $entryStmt->execute([$historyId]);
-            $entry = $entryStmt->fetch(PDO::FETCH_ASSOC) ?: [];
-            auditLog('portal.permissions', 'portal_rbac_history', $historyId, 'permission_change', [
-                'işlem' => 'history_revert',
-                'geçmiş_id' => $historyId,
-                'olay_türü' => $entry['event_type'] ?? null,
-                'hedef' => $entry['target_label'] ?? null,
-                'özet' => $entry['summary'] ?? null,
-                'önceki' => $entry['before_data'] ?? null,
-                'sonraki' => $entry['after_data'] ?? null,
-                'mesaj' => $revertResult['message'],
-            ]);
-        }
         setFlashMessage($revertResult['message'], $revertResult['ok'] ? 'success' : 'warning');
         redirect($portalRolesUrl);
     }

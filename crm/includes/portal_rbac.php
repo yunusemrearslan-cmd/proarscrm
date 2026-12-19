@@ -6,6 +6,13 @@
  * "İşlem Yapma" (manage) modüldeki diğer tüm işlemleri kapsar.
  */
 
+if (!function_exists('auditLog')) {
+    $auditPath = __DIR__ . '/audit.php';
+    if (is_file($auditPath)) {
+        require_once $auditPath;
+    }
+}
+
 if (!function_exists('portalModules')) {
 
     /** Portal modül kataloğu ve her modülde geçerli işlemler
@@ -480,6 +487,12 @@ if (!function_exists('portalModules')) {
             }
 
             $pdo->commit();
+            if (function_exists('auditLog')) {
+                auditLog('portal.permissions', 'portal_rbac_history', $historyId, 'permission_change', [
+                    'işlem' => 'history_revert',
+                    'geçmiş_id' => $historyId,
+                ]);
+            }
             return ['ok' => true, 'message' => 'Rol yetki matrisi önceki hâline döndürüldü.'];
         } catch (Throwable $e) {
             if ($pdo->inTransaction()) {
@@ -548,6 +561,12 @@ if (!function_exists('portalModules')) {
             }
 
             $pdo->commit();
+            if (function_exists('auditLog')) {
+                auditLog('portal.permissions', 'portal_rbac_history', $historyId, 'permission_change', [
+                    'işlem' => 'history_revert',
+                    'geçmiş_id' => $historyId,
+                ]);
+            }
             return ['ok' => true, 'message' => 'Kullanıcı rolü önceki hâline döndürüldü.'];
         } catch (Throwable $e) {
             if ($pdo->inTransaction()) {

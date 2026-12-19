@@ -162,6 +162,17 @@ try {
         && $revertedRow['reverted_by_name'] === 'QA Admin',
         'ok=' . ($revert['ok'] ? '1' : '0') . ' message=' . $revert['message']);
 
+    $auditStmt = $pdo->prepare("SELECT * FROM audit_log WHERE module_key = 'portal.permissions' AND table_name = 'portal_rbac_history' AND record_id = ? AND action = 'permission_change' ORDER BY id DESC LIMIT 1");
+    $auditStmt->execute([$permissionHistoryId]);
+    $auditRow = $auditStmt->fetch(PDO::FETCH_ASSOC);
+    $auditNew = $auditRow ? json_decode((string)$auditRow['new_values'], true) : null;
+    qa_rbac_revert_check('Yetki matrisi geri alma denetim kaydı yazılır',
+        $auditRow
+        && is_array($auditNew)
+        && ($auditNew['işlem'] ?? '') === 'history_revert'
+        && (int)($auditNew['geçmiş_id'] ?? 0) === $permissionHistoryId,
+        $auditRow ? 'audit_id=' . $auditRow['id'] : 'audit kaydı yok');
+
     $repeatPermissionRevert = portalRbacHistoryRevert($pdo, $permissionHistoryId, 'QA Admin');
     qa_rbac_revert_check('Aynı yetki matrisi kaydı ikinci kez geri alınamaz',
         $repeatPermissionRevert['ok'] === false
