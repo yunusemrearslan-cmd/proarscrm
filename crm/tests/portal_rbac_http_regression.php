@@ -551,30 +551,24 @@ foreach (['PUT', 'DELETE'] as $method) {
         $token = $client->csrfFrom($client->request('GET', 'profile.php')['body']);
         $before = $stateFor($pdo, $fx);
 
-        $new = $client->request($method, 'ticket_new.php', [
-            'csrf_token' => $token,
-            'subject' => "QA {$method} should not create ticket {$role}",
-            'description' => 'Method test ticket body',
-        ]);
-        $newStatus = $canCreateTicket ? 200 : 403;
-        $newBody = $canCreateTicket ? 'Yeni Ticket Oluştur' : 'Yetkisiz Erişim';
-        $newOk = $new['status'] === $newStatus && str_contains($new['body'], $newBody);
-
         $noteMsg = "QA {$method} note should not be added {$role}";
-        $responses = [
-            $client->request($method, 'tickets.php', ['csrf_token' => $token, 'action' => 'add_note', 'ticket_id' => $fx['fixture_ticket_id'], 'message' => $noteMsg]),
-            $client->request($method, 'ticket_detail.php?id=' . $fx['fixture_ticket_id'], ['csrf_token' => $token, 'action' => 'add_note', 'message' => $noteMsg]),
-            $client->request($method, 'profile.php', ['csrf_token' => $token, 'full_name' => "QA {$method} hacked {$role}", 'company_name' => 'QA Hacked Company', 'email' => $fx['customer_email']]),
-            $client->request($method, '2fa_setup.php', ['csrf_token' => $token, 'action' => 'disable', 'code' => '000000']),
+        $requests = [
+            ['ticket_new.php', ['csrf_token' => $token, 'subject' => "QA {$method} should not create ticket {$role}", 'description' => 'Method test ticket body'], $canCreateTicket ? 200 : 403, $canCreateTicket ? 'Yeni Ticket Oluştur' : 'Yetkisiz Erişim'],
+            ['tickets.php', ['csrf_token' => $token, 'action' => 'add_note', 'ticket_id' => $fx['fixture_ticket_id'], 'message' => $noteMsg], 200, ''],
+            ['ticket_detail.php?id=' . $fx['fixture_ticket_id'], ['csrf_token' => $token, 'action' => 'add_note', 'message' => $noteMsg], 200, ''],
+            ['profile.php', ['csrf_token' => $token, 'full_name' => "QA {$method} hacked {$role}", 'company_name' => 'QA Hacked Company', 'email' => $fx['customer_email']], 200, ''],
+            ['2fa_setup.php', ['csrf_token' => $token, 'action' => 'disable', 'code' => '000000'], 200, ''],
         ];
-        $pagesOk = true;
-        foreach ($responses as $response) {
-            $pagesOk = $pagesOk && $response['status'] === 200;
+        $responsesOk = true;
+        foreach ($requests as [$path, $payload, $expectedStatus, $expectedBody]) {
+            $response = $client->request($method, $path, $payload);
+            $responsesOk = $responsesOk
+                && $response['status'] === $expectedStatus
+                && ($expectedBody === '' || str_contains($response['body'], $expectedBody));
         }
         qa_portal_check(
             "[{$role}] {$method} + CSRF -> veri değişmedi",
-            $newOk && $pagesOk && $stateFor($pdo, $fx) === $before,
-            'new=' . $new['status']
+            $responsesOk && $stateFor($pdo, $fx) === $before
         );
     }
 }
