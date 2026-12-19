@@ -687,7 +687,6 @@
 .att-chip.is-img .att-ic { background: #dcfce7; color: #166534; }
 .att-chip .att-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 190px; min-width: 0; }
 .att-chip .att-size { font-size: 12px; font-weight: 500; color: #475569; flex: 0 0 auto; }
-.att-chip .att-open { color: #1e40af; font-size: 14px; margin-left: 0.1rem; }
 .att-chip .att-act {
     border: 0; background: transparent; color: #1e40af; font-size: 12px; font-weight: 700;
     padding: 0.15rem 0.35rem; border-radius: 6px; cursor: pointer;
@@ -704,6 +703,7 @@
 }
 .mail-body img, .mail-body video, .mail-body canvas { height: auto !important; }
 .mail-body table { border-collapse: collapse; }
+
 .mail-body pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 .mail-body p { margin: 0 0 0.75rem; }
 .mail-body .mail-quote {

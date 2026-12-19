@@ -575,15 +575,17 @@
     if (listEl) {
       listEl.innerHTML = '';
       atts.forEach(function (a) {
+        var kind = a.is_pdf ? 'pdf' : (a.is_image ? 'img' : '');
+        var icon = a.is_pdf ? 'bi-file-earmark-pdf' : (a.is_image ? 'bi-file-earmark-image' : 'bi-file-earmark');
         var wrap = document.createElement('span');
-        wrap.className = 'att-chip' + (a.is_pdf ? ' is-pdf' : (a.is_image ? ' is-img' : ''));
+        wrap.className = 'att-chip' + (kind ? ' is-' + kind : '');
         var open = document.createElement('a');
         open.className = 'att-chip-main';
         open.href = a.inline_url || a.download_url;
         open.target = '_blank';
         open.rel = 'noopener noreferrer';
         open.title = 'Aç / görüntüle';
-        open.innerHTML = '<span class="att-ic"><i class="bi ' + (a.is_pdf ? 'bi-file-earmark-pdf' : (a.is_image ? 'bi-file-earmark-image' : 'bi-file-earmark')) + '"></i></span>' +
+        open.innerHTML = '<span class="att-ic"><i class="bi ' + icon + '"></i></span>' +
           '<span class="att-name">' + esc(a.filename) + '</span><span class="att-size">' + esc(fmtSize(a.size_bytes)) + '</span>';
         wrap.appendChild(open);
         var dl = document.createElement('a');
