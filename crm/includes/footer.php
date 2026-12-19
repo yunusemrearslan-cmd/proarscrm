@@ -32,6 +32,7 @@
 <?php endif; ?>
 
 <?php if (!empty($canEmail) && !empty($_SESSION['user_id'])): ?>
+<script>try { localStorage.setItem('proars_mail_last_id_<?php echo (int)$_SESSION['user_id']; ?>', '0'); } catch (e) {}</script>
 <script type="application/json" id="mailNotifyConfig"><?= json_encode([
     'url' => BASE_URL . 'modules/email/notifications.php',
     'inboxUrl' => BASE_URL . 'modules/email/index.php',

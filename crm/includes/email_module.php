@@ -1255,34 +1255,61 @@ function emailSyncAccount(PDO $pdo, array $account, ?int $fallbackUserId = null)
     $accountId = (int)($account['id'] ?? 0);
     $imapClientFile = dirname(__DIR__, 2) . '/itsm/includes/imap_client.php';
     if ($accountId <= 0) {
-        return ['ok' => false, 'new' => 0, 'error' => 'Hesap bulunamadı.', 'status' => 'Hata: Hesap bulunamadı.', 'last_checked_at' => null];
+        return ['ok' => false, 'new' => 0, 'error' => 'Hesap bulunamadı.', 'status' => 'Hata: Hesap bulunamadı.', 'last_checked_at' => null, 'retries' => 0];
     }
     if (!is_file($imapClientFile)) {
         $pdo->prepare('UPDATE mail_accounts SET last_checked_at = NOW(), last_status = ?, updated_at = NOW() WHERE id = ?')
             ->execute(['Hata: IMAP istemcisi bulunamadı.', $accountId]);
-        return ['ok' => false, 'new' => 0, 'error' => 'IMAP istemcisi bulunamadı.', 'status' => 'Hata: IMAP istemcisi bulunamadı.', 'last_checked_at' => date('Y-m-d H:i:s')];
+        return ['ok' => false, 'new' => 0, 'error' => 'IMAP istemcisi bulunamadı.', 'status' => 'Hata: IMAP istemcisi bulunamadı.', 'last_checked_at' => date('Y-m-d H:i:s'), 'retries' => 0];
     }
     require_once $imapClientFile;
     $updated = null;
-    try {
-        $client = ImapMailbox::fromAccount($account);
-        $client->connect();
-        $uidvalidity = $client->selectFolder();
-        $lastUid = (int)($account['last_uid'] ?? 0);
-        $storedUidValidity = (int)($account['uidvalidity'] ?? 0);
-        if ($storedUidValidity > 0 && $uidvalidity > 0 && $storedUidValidity !== $uidvalidity) {
-            $lastUid = 0; // UIDVALIDITY değişti: Message-ID tekrar kontrolü korur
+    // Geçici IMAP hatalarında (ağ, zaman aşımı, bağlantı sıfırlama) üssel geri çekilme ile yeniden dene.
+    $maxRetries = 3;
+    $retryDelay = 1;
+    $transientPatterns = [
+        'timeout', 'timed out', 'connection reset', 'connection refused', 'connection closed',
+        'connection lost', 'network', 'temporary', 'try again', 'socket', 'broken pipe',
+        'unable to connect', 'connection timed out', 'no route to host', 'host is unreachable',
+        // Türkçe hata mesajları (IMAP istemcisi Türkçe mesaj üretir)
+        'bağlanılamadı', 'bağlantı', 'reddetti', 'reddedildi', 'zaman aşımı',
+        'zaman asimi', 'ağ', 'geçici', 'gecici', 'tekrar deneyin', 'soket',
+    ];
+    $isTransient = static function (Throwable $e) use ($transientPatterns): bool {
+        $msg = strtolower($e->getMessage());
+        foreach ($transientPatterns as $pattern) {
+            if (str_contains($msg, $pattern)) {
+                return true;
+            }
         }
-        $uids = $client->searchSince($lastUid);
-        sort($uids, SORT_NUMERIC);
-        $uids = array_slice($uids, 0, 25);
-        $raws = $uids ? $client->fetchRaw($uids) : [];
-        try { $client->logout(); } catch (Throwable $ignored) {}
+        return false;
+    };
+    $lastException = null;
+    $retryCount = 0;
+    for ($attempt = 0; $attempt <= $maxRetries; $attempt++) {
+        if ($attempt > 0) {
+            sleep($retryDelay);
+            $retryDelay *= 2;
+        }
+        try {
+            $client = ImapMailbox::fromAccount($account);
+            $client->connect();
+            $uidvalidity = $client->selectFolder();
+            $lastUid = (int)($account['last_uid'] ?? 0);
+            $storedUidValidity = (int)($account['uidvalidity'] ?? 0);
+            if ($storedUidValidity > 0 && $uidvalidity > 0 && $storedUidValidity !== $uidvalidity) {
+                $lastUid = 0; // UIDVALIDITY değişti: Message-ID tekrar kontrolü korur
+            }
+            $uids = $client->searchSince($lastUid);
+            sort($uids, SORT_NUMERIC);
+            $uids = array_slice($uids, 0, 25);
+            $raws = $uids ? $client->fetchRaw($uids) : [];
+            try { $client->logout(); } catch (Throwable $ignored) {}
 
-        $ownerId = (int)($account['user_id'] ?? 0) > 0 ? (int)$account['user_id'] : (int)($fallbackUserId ?? emailCurrentUserId());
-        $newCount = 0;
-        $maxUid = $lastUid;
-        foreach ($raws as $uid => $raw) {
+            $ownerId = (int)($account['user_id'] ?? 0) > 0 ? (int)$account['user_id'] : (int)($fallbackUserId ?? emailCurrentUserId());
+            $newCount = 0;
+            $maxUid = $lastUid;
+            foreach ($raws as $uid => $raw) {
             $uid = (int)$uid;
             $dup = $pdo->prepare('SELECT id FROM mail_messages WHERE account_id = ? AND imap_uid = ? LIMIT 1');
             $dup->execute([$accountId, $uid]);
@@ -1331,17 +1358,36 @@ function emailSyncAccount(PDO $pdo, array $account, ?int $fallbackUserId = null)
         $pdo->prepare('UPDATE mail_accounts SET last_uid = ?, uidvalidity = ?, last_checked_at = NOW(), last_status = ?, updated_at = NOW() WHERE id = ?')
             ->execute([$maxUid, (int)$uidvalidity, $status, $accountId]);
         $updated = date('Y-m-d H:i:s');
-        return ['ok' => true, 'new' => $newCount, 'error' => '', 'status' => $status, 'last_checked_at' => $updated];
+        return ['ok' => true, 'new' => $newCount, 'error' => '', 'status' => $status, 'last_checked_at' => $updated, 'retries' => $retryCount];
     } catch (Throwable $e) {
-        $plainAccount = emailAccountDecrypted($account);
-        $secrets = [(string)($plainAccount['password'] ?? ''), (string)($plainAccount['smtp_password'] ?? '')];
-        $err = secretScrub(mb_substr($e->getMessage(), 0, 180), $secrets);
-        try {
-            $pdo->prepare('UPDATE mail_accounts SET last_checked_at = NOW(), last_status = ?, updated_at = NOW() WHERE id = ?')
-                ->execute(['Hata: ' . $err, $accountId]);
-        } catch (Throwable $ignored) {}
-        return ['ok' => false, 'new' => 0, 'error' => $err, 'status' => 'Hata: ' . $err, 'last_checked_at' => date('Y-m-d H:i:s')];
+        $lastException = $e;
+        // Geçici hata değilse veya yeniden deneme hakkı bittiyse döngüden çık.
+        if (!$isTransient($e) || $attempt >= $maxRetries) {
+            $plainAccount = emailAccountDecrypted($account);
+            $secrets = [(string)($plainAccount['password'] ?? ''), (string)($plainAccount['smtp_password'] ?? '')];
+            $err = secretScrub(mb_substr($e->getMessage(), 0, 180), $secrets);
+            try {
+                $pdo->prepare('UPDATE mail_accounts SET last_checked_at = NOW(), last_status = ?, updated_at = NOW() WHERE id = ?')
+                    ->execute(['Hata: ' . $err, $accountId]);
+            } catch (Throwable $ignored) {}
+            return ['ok' => false, 'new' => 0, 'error' => $err, 'status' => 'Hata: ' . $err, 'last_checked_at' => date('Y-m-d H:i:s'), 'retries' => $retryCount];
+        }
+        // Geçici hata: döngü devam eder, üssel geri çekilme ile yeniden denenir.
+        $retryCount++;
+        error_log('[email/sync] geçici hata (deneme ' . ($attempt + 1) . '/' . ($maxRetries + 1) . '): ' . $e->getMessage());
+        continue;
     }
+    }
+    // Tüm yeniden denemeler tükendi (teorik olarak buraya ulaşılmamalı).
+    $e = $lastException ?? new RuntimeException('Bilinmeyen sync hatası');
+    $plainAccount = emailAccountDecrypted($account);
+    $secrets = [(string)($plainAccount['password'] ?? ''), (string)($plainAccount['smtp_password'] ?? '')];
+    $err = secretScrub(mb_substr($e->getMessage(), 0, 180), $secrets);
+    try {
+        $pdo->prepare('UPDATE mail_accounts SET last_checked_at = NOW(), last_status = ?, updated_at = NOW() WHERE id = ?')
+            ->execute(['Hata: ' . $err, $accountId]);
+    } catch (Throwable $ignored) {}
+    return ['ok' => false, 'new' => 0, 'error' => $err, 'status' => 'Hata: ' . $err, 'last_checked_at' => date('Y-m-d H:i:s'), 'retries' => $retryCount];
 }
 
 /** Hesap, ayarlı aralığı dolduysa senkronize edilir. */
@@ -1384,6 +1430,7 @@ function emailSyncAccounts(PDO $pdo, array $accounts, bool $force, bool $onlyDue
             'error' => $res['error'],
             'status' => $res['status'],
             'last_checked_at' => $res['last_checked_at'],
+            'retries' => $res['retries'] ?? 0,
         ];
     }
     return $results;
@@ -1533,8 +1580,11 @@ function emailAttachAttachmentToEntity(PDO $pdo, string $entityType, int $entity
     if ($rules['extensions'] && !in_array($extension, $rules['extensions'], true)) {
         return ['ok' => false, 'error' => $rules['label'] . ' için bu dosya türü desteklenmiyor (' . strtoupper(implode(', ', $rules['extensions'])) . ').'];
     }
-    $finfo = new finfo(FILEINFO_MIME_TYPE);
-    $mimeType = (string)$finfo->buffer($content);
+    $mimeType = null;
+    if (in_array($rules['target'], ['contract_documents', 'product_images'], true) && extension_loaded('fileinfo')) {
+        $finfo = new finfo(FILEINFO_MIME_TYPE);
+        $mimeType = (string)@$finfo->buffer($content);
+    }
 
     if ($rules['target'] === 'contract_documents') {
         require_once dirname(__DIR__) . '/modules/contracts/document_helpers.php';

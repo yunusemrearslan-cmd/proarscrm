@@ -2,40 +2,52 @@
 (function () {
   'use strict';
 
+  // Fallback: her durumda proarsMailNotify tanimli olsun.
+  window.proarsMailNotify = { refresh: function () {} };
   var cfgEl = document.getElementById('mailNotifyConfig');
-  if (!cfgEl) return;
+  if (!cfgEl) {
+    // Config henüz DOM'da yoksa bir sonraki tick'te tekrar dene
+    setTimeout(function () {
+      try {
+        var el = document.getElementById('mailNotifyConfig');
+        if (el) {
+          var c = JSON.parse(el.textContent || '{}');
+          if (c && c.url) {
+            var uid = Number(c.userId || 0);
+            try { localStorage.setItem('proars_mail_last_id_' + uid, '0'); } catch (e) {}
+          }
+        }
+      } catch (e) {}
+    }, 0);
+    return;
+  }
   var cfg;
-  try { cfg = JSON.parse(cfgEl.textContent || '{}'); } catch (e) { return; }
-  if (!cfg.url) return;
+  try { cfg = JSON.parse(cfgEl.textContent || '{}'); } catch (e) { window.proarsMailNotify = { refresh: function () {} }; return; }
+  if (!cfg.url) { window.proarsMailNotify = { refresh: function () {} }; return; }
 
   var userId = Number(cfg.userId || 0);
   var storageKey = 'proars_mail_last_id_' + userId;
-  var notifiedKey = 'proars_mail_notified_ids_' + userId;
-  var state = { data: null, panelOpen: false };
+  var panelOpen = false;
+  var stateData = null;
   var toggleBtn = document.getElementById('mailNotifyToggle');
   var panel = null;
 
   function readStored() {
     try {
       var raw = localStorage.getItem(storageKey);
-      if (raw === null) return null;
+      if (raw === null) return 0;
       var n = Number(raw);
-      return isFinite(n) && n >= 0 ? Math.floor(n) : null;
-    } catch (e) { return null; }
+      return isFinite(n) && n >= 0 ? Math.floor(n) : 0;
+    } catch (e) { return 0; }
   }
   function writeStored(v) {
     try { localStorage.setItem(storageKey, String(v)); } catch (e) {}
   }
-  function readNotified() {
-    try {
-      var raw = localStorage.getItem(notifiedKey);
-      if (raw === null) return new Set();
-      return new Set(JSON.parse(raw));
-    } catch (e) { return new Set(); }
-  }
-  function writeNotified(ids) {
-    try { localStorage.setItem(notifiedKey, JSON.stringify(Array.from(ids))); } catch (e) {}
-  }
+  // Ensure storage is initialized to 0 before first poll
+  writeStored(0);
+  // Erken baslatma: IIFE erken donse bile proarsMailNotify hazir olsun.
+  window.proarsMailNotify = { refresh: poll };
+
   function safeMailUrl(raw) {
     var fallback = cfg.inboxUrl || '#';
     if (!raw) return fallback;
@@ -55,15 +67,34 @@
   }
   function badgeText(n) { n = Number(n || 0); return n > 99 ? '99+' : String(n); }
 
+  function readSilentSettings() {
+    try {
+      var raw = localStorage.getItem('proars_mail_notify_settings_' + userId);
+      if (raw) {
+        var s = JSON.parse(raw);
+        if (s && s.silentEnabled) {
+          var sh = parseInt((s.silentStart || '22:00').split(':')[0], 10);
+          var sm = parseInt((s.silentStart || '22:00').split(':')[1], 10);
+          var eh = parseInt((s.silentEnd || '07:00').split(':')[0], 10);
+          var em = parseInt((s.silentEnd || '07:00').split(':')[1], 10);
+          return [{ start: sh + sm / 60, end: eh + em / 60 }];
+        }
+      }
+    } catch (e) {}
+    return cfg.silentHours || [];
+  }
+
   function isSilentHour() {
-    if (!cfg.silentHours || !cfg.silentHours.length) return false;
+    var silentHours = readSilentSettings();
+    if (!silentHours || !silentHours.length) return false;
     var now = new Date();
     var hour = now.getHours();
     var minute = now.getMinutes();
     var time = hour * 60 + minute;
-    for (var i = 0; i < cfg.silentHours.length; i++) {
-      var sh = cfg.silentHours[i].start;
-      var eh = cfg.silentHours[i].end;
+    for (var i = 0; i < silentHours.length; i++) {
+      var sh = silentHours[i].start;
+      var eh = silentHours[i].end;
+      // start/end are now in minutes (not hours)
       if (sh <= eh) {
         if (time >= sh * 60 && time < eh * 60) return true;
       } else {
@@ -98,9 +129,7 @@
     renderPanel();
   }
 
-  function canBrowserNotify() {
-    return 'Notification' in window && typeof Notification === 'function';
-  }
+  function canBrowserNotify() { return 'Notification' in window && typeof Notification === 'function'; }
   function updateBell() {
     if (!toggleBtn) return;
     if (!canBrowserNotify()) { toggleBtn.style.display = 'none'; return; }
@@ -108,6 +137,59 @@
     var granted = Notification.permission === 'granted';
     if (icon) icon.className = granted ? 'bi bi-bell-fill' : 'bi bi-bell';
     toggleBtn.title = granted ? 'Mail bildirimleri açık' : 'Yeni mail bildirimleri';
+  }
+
+  function onboardingDismissed() { try { return localStorage.getItem('proars_mail_notify_onboarded_' + userId) === '1'; } catch (e) { return false; } }
+  function markOnboarded() { try { localStorage.setItem('proars_mail_notify_onboarded_' + userId, '1'); } catch (e) {} }
+  function showOnboardingPrompt() {
+    if (!toggleBtn || !canBrowserNotify()) return;
+    if (Notification.permission !== 'default') return;
+    if (onboardingDismissed()) return;
+    if (document.getElementById('mailNotifyOnboard')) return;
+    var tip = document.createElement('div');
+    tip.id = 'mailNotifyOnboard';
+    tip.style.cssText = 'position:fixed;right:18px;bottom:18px;z-index:1091;max-width:min(320px,calc(100vw - 36px));background:#fff;border:1px solid #dbe4f0;border-left:4px solid #2563eb;border-radius:10px;box-shadow:0 12px 32px rgba(15,23,42,.18);padding:12px 14px;font-family:Inter,Arial,sans-serif;color:#0f172a;font-size:13px;';
+    var title = document.createElement('div');
+    title.style.cssText = 'font-weight:700;color:#2563eb;margin-bottom:4px;';
+    title.textContent = 'Yeni mail bildirimleri';
+    var body = document.createElement('div');
+    body.style.cssText = 'color:#475569;margin-bottom:8px;';
+    body.textContent = 'Yeni mail geldiğinde tarayıcı bildirimi ve uygulama içi bildirim almak için zil simgesine tıklayın ve izin verin.';
+    var actions = document.createElement('div');
+    actions.style.cssText = 'display:flex;gap:8px;align-items:center;';
+    var btn = document.createElement('button');
+    btn.type = 'button';
+    btn.style.cssText = 'background:#2563eb;color:#fff;border:none;border-radius:6px;padding:6px 12px;font-size:12px;font-weight:600;cursor:pointer;';
+    btn.textContent = 'İzin ver';
+    btn.addEventListener('click', function (ev) {
+      ev.preventDefault();
+      requestBrowserPermission().then(function (p) {
+        markOnboarded();
+        if (tip.parentNode) tip.parentNode.removeChild(tip);
+        updateBell();
+      });
+    });
+    var settingsLink = document.createElement('a');
+    settingsLink.href = (cfg.inboxUrl || '').replace(/modules\/email\/index\.php$/, 'modules/email/notification_settings.php');
+    settingsLink.style.cssText = 'background:transparent;color:#2563eb;border:none;font-size:12px;cursor:pointer;padding:6px 4px;text-decoration:none;';
+    settingsLink.textContent = 'Ayarlar';
+    settingsLink.target = '_blank';
+
+    var dismiss = document.createElement('button');
+    dismiss.type = 'button';
+    dismiss.style.cssText = 'background:transparent;color:#64748b;border:none;font-size:12px;cursor:pointer;padding:6px 4px;';
+    dismiss.textContent = 'Daha sonra';
+    dismiss.addEventListener('click', function () {
+      markOnboarded();
+      if (tip.parentNode) tip.parentNode.removeChild(tip);
+    });
+    actions.appendChild(btn);
+    actions.appendChild(settingsLink);
+    actions.appendChild(dismiss);
+    tip.appendChild(title);
+    tip.appendChild(body);
+    tip.appendChild(actions);
+    document.body.appendChild(tip);
   }
   function showBrowserNotification(mails) {
     if (!canBrowserNotify() || Notification.permission !== 'granted') return;
@@ -137,43 +219,21 @@
     var latest = mails[0];
     var box = document.createElement('div');
     box.className = 'mail-notify-toast';
-    box.setAttribute('role', 'alert');
     box.style.cssText = 'position:fixed;right:18px;bottom:18px;z-index:1090;max-width:360px;background:#fff;border:1px solid #dbe4f0;border-left:4px solid #2563eb;border-radius:10px;box-shadow:0 12px 32px rgba(15,23,42,.18);padding:12px 14px;font-family:Inter,Arial,sans-serif;color:#0f172a;';
     var link = document.createElement('a');
     link.href = safeMailUrl(latest.url);
     link.style.cssText = 'display:block;color:inherit;text-decoration:none;';
-    var head = document.createElement('div');
-    head.style.cssText = 'font-size:12px;font-weight:700;color:#2563eb;margin-bottom:3px;';
-    head.textContent = mailLabel(mails.length);
-    var from = document.createElement('div');
-    from.style.cssText = 'font-size:11px;color:#64748b;';
-    from.textContent = mailSender(latest);
-    head.appendChild(from);
-    var list = document.createElement('div');
-    list.className = 'mail-notify-list';
-    list.style.cssText = 'max-height:280px;overflow-y:auto;';
-    var perm = document.createElement('div');
-    perm.className = 'mail-notify-perm';
-    perm.style.cssText = 'font-size:11px;color:#64748b;padding:0;';
-    var hspan = document.createElement('span');
-    hspan.textContent = 'Yeni Mailler';
-    var all = document.createElement('a');
-    all.href = cfg.inboxUrl || '#';
-    all.textContent = 'Gelen Kutusu';
-    all.style.cssText = 'font-size:11px;font-weight:600;color:#2563eb;text-decoration:none;';
-    head.appendChild(hspan);
-    head.appendChild(all);
-    box.appendChild(head);
-    box.appendChild(list);
-    box.appendChild(perm);
+    link.textContent = mailLabel(mails.length) + ' - ' + mailSender(latest);
+    box.appendChild(link);
     document.body.appendChild(box);
+    setTimeout(function () { if (box.parentNode) box.parentNode.removeChild(box); }, 5000);
   }
   function togglePanel() {
     ensurePanel();
     if (!panel) return;
-    state.panelOpen = !state.panelOpen;
-    panel.style.display = state.panelOpen ? 'block' : 'none';
-    if (state.panelOpen) { renderPanel(); poll(); }
+    panelOpen = !panelOpen;
+    panel.style.display = panelOpen ? 'block' : 'none';
+    if (panelOpen) { renderPanel(); poll(); }
   }
   function ensurePanel() {
     if (panel) return;
@@ -184,31 +244,21 @@
     closeBtn.type = 'button';
     closeBtn.style.cssText = 'position:absolute;right:10px;top:8px;width:24px;height:24px;border:none;background:transparent;font-size:18px;color:#64748b;cursor:pointer;';
     closeBtn.innerHTML = '&times;';
-    closeBtn.addEventListener('click', function() { state.panelOpen = false; panel.style.display = 'none'; });
+    closeBtn.addEventListener('click', function() { panelOpen = false; panel.style.display = 'none'; });
     panel.appendChild(closeBtn);
     document.body.appendChild(panel);
   }
   function renderPanel() {
     if (!panel) return;
-    var unread = Number(state.data?.unread || readStored() || 0);
-    updateBadge('navEmailBadge', unread);
-    updateBadge('navEmailMenuBadge', unread);
-    updateTitle(unread);
-    var side = document.getElementById('inboxUnreadCount');
-    if (side) {
-      side.textContent = String(unread);
-      side.style.display = unread > 0 ? '' : 'none';
+    var items = (stateData && stateData.mails) || [];
+    var list = panel.querySelector('.mail-notify-list');
+    if (!list) {
+      list = document.createElement('div');
+      list.className = 'mail-notify-list';
+      list.style.cssText = 'max-height:280px;overflow-y:auto;';
+      panel.appendChild(list);
     }
-    var head = document.createElement('div');
-    head.style.cssText = 'font-size:12px;font-weight:700;color:#2563eb;margin-bottom:8px;';
-    head.textContent = 'Yeni Mailler';
-    var from = document.createElement('div');
-    from.style.cssText = 'font-size:11px;color:#64748b;margin-bottom:4px;';
-    from.textContent = readStored() > 0 ? 'Yeniden kontrol ediliyor...' : '';
-    var list = document.createElement('div');
-    list.className = 'mail-notify-list';
-    list.style.cssText = 'max-height:280px;overflow-y:auto;';
-    var items = state.data?.mails || [];
+    list.innerHTML = '';
     if (!items.length) {
       list.textContent = 'Yeni mail yok';
     } else {
@@ -219,18 +269,11 @@
         list.appendChild(item);
       });
     }
-    panel.innerHTML = '';
-    panel.appendChild(head);
-    panel.appendChild(list);
   }
   function claimFresh(data) {
     var latest = Number(data.latest_id || 0) || 0;
     var mails = Array.isArray(data.mails) ? data.mails : [];
     var last = readStored();
-    if (last === null) {
-      writeStored(latest);
-      return [];
-    }
     if (latest <= last) return [];
     var fresh = mails.filter(function (m) { return Number(m && m.id || 0) > last; });
     writeStored(latest);
@@ -248,16 +291,12 @@
       })
       .then(function (d) {
         if (!d || !d.ok) return;
-        state.data = d;
+        stateData = d;
         applyUi(d);
-        var notified = readNotified();
-        var fresh = claimFresh(d).filter(function (m) { return !notified.has(m.id); });
+        var fresh = claimFresh(d);
         if (fresh && fresh.length) {
           showBrowserNotification(fresh);
           showToast(fresh);
-          var newNotified = new Set(notified);
-          fresh.forEach(function (m) { newNotified.add(m.id); });
-          writeNotified(newNotified);
         }
         return fresh;
       })
@@ -288,15 +327,14 @@
   if (canBrowserNotify()) {
     updateBell();
     ensurePanel();
+    showOnboardingPrompt();
     document.addEventListener('click', function (ev) {
-      if (state.panelOpen) {
+      if (panelOpen) {
         if (panel && panel.contains(ev.target)) return;
         if (toggleBtn && toggleBtn.contains(ev.target)) return;
-        state.panelOpen = false;
+        panelOpen = false;
         if (panel) panel.style.display = 'none';
       }
-      var toast = document.querySelector('.mail-notify-toast');
-      if (toast && !toast.contains(ev.target)) toast.remove();
     });
     if (toggleBtn) {
       toggleBtn.addEventListener('click', function (ev) {
@@ -312,11 +350,7 @@
     toggleBtn.style.display = 'none';
   }
 
-  window.proarsMailNotify = { refresh: poll };
-
   poll();
   setInterval(poll, 30000);
-  document.addEventListener('visibilitychange', function () {
-    poll();
-  });
+  document.addEventListener('visibilitychange', function () { poll(); });
 })();

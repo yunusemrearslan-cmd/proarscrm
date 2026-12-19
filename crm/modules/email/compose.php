@@ -148,9 +148,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
     if ($fromEmail === '') $fromEmail = $sessionEmail;
 
+    $uploaded = $readUploads();
+    $flashError = $uploaded['error'];
+
     if ($isAutosave) {
-        $uploaded = $readUploads();
-        $flashError = $uploaded['error'];
         $htmlBodyAuto = $bodyToHtml($bodyText);
         $snippetAuto = emailSnippet($bodyText);
         if ($draftMsg) {
@@ -178,9 +179,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         echo json_encode(['ok' => true, 'draft_id' => $savedId, 'saved_at' => date('H:i')], JSON_UNESCAPED_UNICODE);
         exit;
     }
-
-    $uploaded = $readUploads();
-    $flashError = $uploaded['error'];
 
     if ($action === 'draft') {
         $payload = [

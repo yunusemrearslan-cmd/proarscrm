@@ -85,6 +85,7 @@ $roleLabels = ['admin' => 'Yönetici', 'manager' => 'İşletme Yöneticisi', 'us
     <link href="https://cdn.jsdelivr.net/npm/select2-bootstrap-5-theme@1.3.0/dist/select2-bootstrap-5-theme.min.css" rel="stylesheet">
     <!-- Uygulama Stilleri -->
     <link href="<?= ASSETS_URL ?>css/style.css?v=<?= APP_VERSION ?>" rel="stylesheet">
+    <link href="<?= ASSETS_URL ?>css/dash-and-fixes.css?v=<?= APP_VERSION ?>" rel="stylesheet">
 
     <!-- Dinamik Tema Renkleri -->
     <style>
@@ -336,6 +337,11 @@ $roleLabels = ['admin' => 'Yönetici', 'manager' => 'İşletme Yöneticisi', 'us
                     <button type="button" class="nav-link p-0" id="mailNotifyToggle" title="Yeni mail bildirimleri" aria-label="Yeni mail bildirimleri" style="border:0;background:transparent;color:inherit;">
                         <i class="bi bi-bell" id="mailNotifyIcon"></i>
                     </button>
+                </li>
+                <li class="nav-item">
+                    <a href="<?= BASE_URL ?>modules/email/notification_settings.php" class="nav-link p-0" title="Bildirim ayarları" aria-label="Bildirim ayarları" style="border:0;background:transparent;color:inherit;">
+                        <i class="bi bi-gear"></i>
+                    </a>
                 </li>
                 <?php endif; ?>
                 <?php $logo = $appSettings['company_logo'] ?? '';

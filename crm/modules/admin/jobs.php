@@ -170,6 +170,9 @@ require_once INCLUDES_PATH . 'header.php';
                     <?php if (!empty($job['error'])): ?>
                         <pre class="text-danger small mb-0 mt-2 text-wrap" style="max-height: 100px; overflow:auto; white-space: pre-wrap;"><?= e(mb_substr((string)$job['error'], 0, 400)) ?></pre>
                     <?php endif; ?>
+                    <?php if (!empty($job['output'])): ?>
+                        <pre class="text-secondary small mb-0 mt-2 text-wrap" style="max-height: 120px; overflow:auto; white-space: pre-wrap;"><?= e(mb_substr((string)$job['output'], 0, 1200)) ?></pre>
+                    <?php endif; ?>
                 </div>
             </div>
         </div>
@@ -239,6 +242,9 @@ require_once INCLUDES_PATH . 'header.php';
                         <?php endif; ?>
                         <?php if (!empty($job['error'])): ?>
                             <pre class="text-danger small mb-0 mt-1 text-wrap" style="max-height: 120px; overflow:auto; white-space: pre-wrap;"><?= e(mb_substr((string)$job['error'], 0, 800)) ?></pre>
+                        <?php endif; ?>
+                        <?php if (!empty($job['output'])): ?>
+                            <pre class="text-secondary small mb-0 mt-1 text-wrap" style="max-height: 80px; overflow:auto; white-space: pre-wrap;"><?= e(mb_substr((string)$job['output'], 0, 600)) ?></pre>
                         <?php endif; ?>
                     </td>
                 </tr>

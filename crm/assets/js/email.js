@@ -1102,7 +1102,7 @@
   var savedList = document.getElementById('savedSearchList');
   var advQEl = document.getElementById('advQ');
   var searchBoxEl = document.getElementById('mailSearch');
-  var advParamIds = { from: 'advFrom', date_from: 'advDateFrom', date_to: 'advDateTo', att: 'advAtt', linked: 'advLinked', read: 'advRead' };
+  var advParamIds = { from: 'advFrom', date_from: 'advDateFrom', date_to: 'advDateTo', att: 'advAtt', att_filename: 'advAttFile', linked: 'advLinked', read: 'advRead' };
   var advValue = function (id) {
     var el = document.getElementById(id);
     return el ? (el.value || '').trim() : '';
@@ -1114,13 +1114,14 @@
       date_from: advValue('advDateFrom'),
       date_to: advValue('advDateTo'),
       att: advValue('advAtt'),
+      att_filename: advValue('advAttFile'),
       linked: advValue('advLinked'),
       read: advValue('advRead')
     };
   };
   var advFilterCount = function () {
     var f = advFilters();
-    return ['q', 'from', 'date_from', 'date_to', 'att', 'linked', 'read'].filter(function (k) { return f[k] !== ''; }).length;
+    return ['q', 'from', 'date_from', 'date_to', 'att', 'att_filename', 'linked', 'read'].filter(function (k) { return f[k] !== ''; }).length;
   };
   var updateAdvCount = function () {
     var n = advFilterCount();
@@ -1137,7 +1138,7 @@
     p.set('folder', cfg.folder || 'inbox');
     if (cfg.cf) p.set('cf', cfg.cf);
     if (cfg.accountId > 0) p.set('account', String(cfg.accountId));
-    ['q', 'from', 'date_from', 'date_to', 'att', 'linked', 'read'].forEach(function (k) {
+    ['q', 'from', 'date_from', 'date_to', 'att', 'att_filename', 'linked', 'read'].forEach(function (k) {
       if (f[k]) p.set(k, f[k]);
     });
     return cfg.urls.index + '?' + p.toString();

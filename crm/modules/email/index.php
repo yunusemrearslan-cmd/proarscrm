@@ -38,6 +38,7 @@ $from = trim((string)($_GET['from'] ?? ''));
 $read = (string)($_GET['read'] ?? '');
 $linked = (string)($_GET['linked'] ?? '');
 $att = (string)($_GET['att'] ?? '');
+$attFilename = trim((string)($_GET['att_filename'] ?? ''));
 $dateFrom = trim((string)($_GET['date_from'] ?? ''));
 $dateTo = trim((string)($_GET['date_to'] ?? ''));
 $page = max(1, (int)($_GET['page'] ?? 1));
@@ -47,7 +48,6 @@ $openId = (int)($_GET['open'] ?? 0);
 $linkableEntityTypes = array_filter(emailEntityTypes(), static fn($k) => emailCanAccessEntity((string)$k), ARRAY_FILTER_USE_KEY);
 if ($linked !== '' && !isset($linkableEntityTypes[$linked])) $linked = '';
 if (!in_array($read, ['', 'read', 'unread'], true)) $read = '';
-if (!in_array($att, ['', '1', '0'], true)) $att = '';
 $validDate = static function (string $d): bool {
     $dt = DateTime::createFromFormat('Y-m-d', $d);
     return $dt && $dt->format('Y-m-d') === $d;
@@ -71,10 +71,8 @@ if ($cf !== '') {
     $params[] = $cf;
 } else {
     $folder = (string)($_GET['folder'] ?? 'inbox');
-    if ($folder !== 'all') {
-      $where[] = 'm.folder = ?';
-      $params[] = $folder;
-    }
+    $where[] = 'm.folder = ?';
+    $params[] = $folder;
     $where[] = "(m.custom_folder IS NULL OR m.custom_folder = '')";
 }
 if ($accountId > 0) {
@@ -96,20 +94,19 @@ if ($read === 'read') {
 } elseif ($read === 'unread') {
     $where[] = 'm.is_read = 0';
 }
-// Attachment filename search
-if ($att !== '') {
-    $attLike = '%' . str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $att) . '%';
-    $where[] = "m.body_html LIKE ?";
-    array_push($params, $attLike);
-}
-if ($linked !== '') {
-    $where[] = 'EXISTS (SELECT 1 FROM mail_links l WHERE l.message_id = m.id AND l.entity_type = ?)';
-    $params[] = $linked;
-}
+// Attachment search: att='1' has attachments, att='0' no attachments, att_filename=filename search
 if ($att === '1') {
     $where[] = 'EXISTS (SELECT 1 FROM mail_attachments a WHERE a.message_id = m.id)';
 } elseif ($att === '0') {
     $where[] = 'NOT EXISTS (SELECT 1 FROM mail_attachments a WHERE a.message_id = m.id)';
+} elseif ($attFilename !== '') {
+    $attLike = '%' . str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $attFilename) . '%';
+    $where[] = 'EXISTS (SELECT 1 FROM mail_attachments a WHERE a.message_id = m.id AND a.filename LIKE ?)';
+    $params[] = $attLike;
+}
+if ($linked !== '') {
+    $where[] = 'EXISTS (SELECT 1 FROM mail_links l WHERE l.message_id = m.id AND l.entity_type = ?)';
+    $params[] = $linked;
 }
 $dateCol = "COALESCE(m.received_at, m.sent_at, m.created_at)";
 if ($dateFrom !== '') {
@@ -195,7 +192,7 @@ if ($accountId > 0 && isset($accountMap[$accountId])) {
 $csrfToken = generateCSRFToken();
 $folderLabel = $cf !== '' ? $cf : $folders[$folder]['label'];
 
-$baseQuery = array_intersect_key($_GET, array_flip(['folder', 'cf', 'account', 'q', 'from', 'read', 'linked', 'date_from', 'date_to', 'att']));
+$baseQuery = array_intersect_key($_GET, array_flip(['folder', 'cf', 'account', 'q', 'from', 'read', 'linked', 'date_from', 'date_to', 'att', 'att_filename']));
 $buildUrl = static function (array $changes = []) use ($baseQuery, $folder, $cf): string {
     $qq = array_merge($baseQuery, ['folder' => $folder, 'cf' => $cf], $changes);
     foreach ($qq as $k => $v) {
@@ -204,7 +201,7 @@ $buildUrl = static function (array $changes = []) use ($baseQuery, $folder, $cf)
     return BASE_URL . 'modules/email/index.php?' . http_build_query($qq);
 };
 
-$activeFilters = ['q' => $q, 'from' => $from, 'date_from' => $dateFrom, 'date_to' => $dateTo, 'att' => $att, 'linked' => $linked, 'read' => $read];
+$activeFilters = ['q' => $q, 'from' => $from, 'date_from' => $dateFrom, 'date_to' => $dateTo, 'att' => $att, 'att_filename' => $attFilename, 'linked' => $linked, 'read' => $read];
 $activeFilterCount = count(array_filter($activeFilters, static fn($v) => $v !== ''));
 
 $savedSearches = [];
@@ -316,6 +313,10 @@ $emailJsVersion = APP_VERSION . '.' . (int)@filemtime(ASSETS_PATH . 'js/email.js
                     </select>
                 </div>
                 <div class="adv-field">
+                    <label for="advAttFile">Ek dosya adı</label>
+                    <input type="text" id="advAttFile" name="att_filename" value="<?= e($attFilename) ?>" placeholder="Dosya adı ara...">
+                </div>
+                <div class="adv-field">
                     <label for="advLinked">Bağlı kayıt türü</label>
                     <select id="advLinked" name="linked">
                         <option value="">Tümü</option>
@@ -352,7 +353,7 @@ $emailJsVersion = APP_VERSION . '.' . (int)@filemtime(ASSETS_PATH . 'js/email.js
                 <?php foreach ($savedSearches as $ss):
                     $sf = $ss['filters'];
                     $applyChanges = ['page' => null];
-                    foreach (['q', 'from', 'read', 'linked', 'date_from', 'date_to', 'att'] as $fk) {
+                    foreach (['q', 'from', 'read', 'linked', 'date_from', 'date_to', 'att', 'att_filename'] as $fk) {
                         $applyChanges[$fk] = $sf[$fk] ?? null;
                     }
                     $applyUrl = $buildUrl($applyChanges);
@@ -360,7 +361,7 @@ $emailJsVersion = APP_VERSION . '.' . (int)@filemtime(ASSETS_PATH . 'js/email.js
                     if ((string)($sf['q'] ?? '') !== '') $summaryParts[] = 'Kelime: ' . $sf['q'];
                     if ((string)($sf['from'] ?? '') !== '') $summaryParts[] = 'Gönderen: ' . $sf['from'];
                     if ((string)($sf['date_from'] ?? '') !== '' || (string)($sf['date_to'] ?? '') !== '') $summaryParts[] = 'Tarih: ' . (($sf['date_from'] ?? '') ?: '…') . ' – ' . (($sf['date_to'] ?? '') ?: '…');
-                    if (($sf['att'] ?? '') === '1') $summaryParts[] = 'Ekli'; elseif (($sf['att'] ?? '') === '0') $summaryParts[] = 'Eksiz';
+                    if (($sf['att'] ?? '') === '1') $summaryParts[] = 'Ekli'; elseif (($sf['att'] ?? '') === '0') $summaryParts[] = 'Eksiz'; elseif (($sf['att_filename'] ?? '') !== '') $summaryParts[] = 'Ek dosyası: ' . $sf['att_filename'];
                     $lt = (string)($sf['linked'] ?? '');
                     if ($lt !== '' && isset($linkableEntityTypes[$lt])) $summaryParts[] = 'Bağlı: ' . $linkableEntityTypes[$lt]['short'];
                     if (($sf['read'] ?? '') === 'read') $summaryParts[] = 'Okunmuş'; elseif (($sf['read'] ?? '') === 'unread') $summaryParts[] = 'Okunmamış';
