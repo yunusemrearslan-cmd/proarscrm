@@ -10,6 +10,7 @@ require_once __DIR__ . '/../../config/app.php';
 startSecureSession();
 require_once INCLUDES_PATH . 'auth_check.php';
 requireModuleAccess('crm.customers', 'manage');
+require_once INCLUDES_PATH . 'portal_rbac.php';
 
 $pdo = getDBConnection();
 $customerId = intval($_GET['customer_id'] ?? $_POST['customer_id'] ?? 0);
@@ -24,6 +25,7 @@ if (!$customer) {
 }
 
 $backUrl = BASE_URL . 'modules/customers/portal.php?customer_id=' . $customerId;
+$roleCatalog = portalRoleCatalog();
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (!validateCSRFToken()) {
@@ -50,6 +52,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $email = mb_strtolower(trim((string)($_POST['email'] ?? '')));
     $fullName = trim((string)($_POST['full_name'] ?? ''));
     $password = (string)($_POST['password'] ?? '');
+    $role = trim((string)($_POST['role'] ?? 'viewer'));
+
+    if (!isset($roleCatalog[$role])) {
+        setFlashMessage('Geçersiz portal rolü seçildi.', 'danger');
+        redirect($backUrl);
+    }
 
     if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
         setFlashMessage('Geçerli bir e-posta adresi girin.', 'danger');
@@ -63,23 +71,40 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         redirect($backUrl);
     }
 
-    $stmt = $pdo->prepare('SELECT id FROM portal_users WHERE customer_id = ?');
+    $stmt = $pdo->prepare('SELECT id, role FROM portal_users WHERE customer_id = ?');
     $stmt->execute([$customerId]);
-    $existingId = (int)$stmt->fetchColumn();
+    $existing = $stmt->fetch(PDO::FETCH_ASSOC) ?: null;
+    $existingId = (int)($existing['id'] ?? 0);
+    $existingRole = (string)($existing['role'] ?? 'viewer');
 
     if ($existingId > 0) {
+        $sql = 'UPDATE portal_users SET email = ?, full_name = ?, role = ?';
+        $params = [$email, $fullName, $role];
         if ($password !== '') {
             if (mb_strlen($password) < 8) {
                 setFlashMessage('Parola en az 8 karakter olmalıdır.', 'danger');
                 redirect($backUrl);
             }
-            $pdo->prepare('UPDATE portal_users SET email = ?, full_name = ?, password_hash = ?, updated_at = NOW() WHERE id = ?')
-                ->execute([$email, $fullName, password_hash($password, PASSWORD_DEFAULT), $existingId]);
-            setFlashMessage('Portal hesabı güncellendi ve parola yenilendi.', 'success');
-        } else {
-            $pdo->prepare('UPDATE portal_users SET email = ?, full_name = ?, updated_at = NOW() WHERE id = ?')
-                ->execute([$email, $fullName, $existingId]);
-            setFlashMessage('Portal hesabı güncellendi.', 'success');
+            $sql .= ', password_hash = ?';
+            $params[] = password_hash($password, PASSWORD_DEFAULT);
+        }
+        $sql .= ', updated_at = NOW() WHERE id = ?';
+        $params[] = $existingId;
+        $pdo->prepare($sql)->execute($params);
+        setFlashMessage($password !== '' ? 'Portal hesabı güncellendi ve parola yenilendi.' : 'Portal hesabı güncellendi.', 'success');
+
+        if ($existingRole !== $role) {
+            portalRbacHistoryLog($pdo, 'user_role', [
+                'role_key'        => $role,
+                'portal_user_id'  => $existingId,
+                'customer_id'     => $customerId,
+                'target_label'    => ($fullName !== '' ? $fullName : $email) . ' (' . $email . ')',
+                'summary'         => portalRoleLabel($existingRole) . ' → ' . portalRoleLabel($role),
+                'before_data'     => ['role' => $existingRole],
+                'after_data'      => ['role' => $role],
+                'changed_by'      => (int)($_SESSION['user_id'] ?? 0),
+                'changed_by_name' => (string)($_SESSION['full_name'] ?? $_SESSION['username'] ?? ''),
+            ]);
         }
     } else {
         if (mb_strlen($password) < 8) {
@@ -87,8 +112,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             redirect($backUrl);
         }
         $pdo->prepare('INSERT INTO portal_users (customer_id, email, password_hash, full_name, role, is_active, created_at)
-                       VALUES (?, ?, ?, ?, \'viewer\', 1, NOW())')
-            ->execute([$customerId, $email, password_hash($password, PASSWORD_DEFAULT), $fullName]);
+                       VALUES (?, ?, ?, ?, ?, 1, NOW())')
+            ->execute([$customerId, $email, password_hash($password, PASSWORD_DEFAULT), $fullName, $role]);
         setFlashMessage('Portal hesabı oluşturuldu. Giriş bilgilerini müşteriye iletebilirsiniz.', 'success');
     }
 
@@ -140,6 +165,18 @@ require_once INCLUDES_PATH . 'header.php';
                                value="<?= e($portalUser['full_name'] ?? $customer['contact_person'] ?? '') ?>">
                     </div>
                     <div class="mb-3">
+                        <label class="form-label">Portal rolü</label>
+                        <select class="form-select" name="role">
+                            <?php $selectedRole = (string)($portalUser['role'] ?? 'viewer'); ?>
+                            <?php foreach ($roleCatalog as $roleKey => $roleInfo): ?>
+                                <option value="<?= e($roleKey) ?>" <?= $selectedRole === $roleKey ? 'selected' : '' ?>>
+                                    <?= e($roleInfo['label']) ?> — <?= e($roleInfo['description'] ?? '') ?>
+                                </option>
+                            <?php endforeach; ?>
+                        </select>
+                        <div class="form-text">Rol değişikliği yetki geçmişine kaydedilir ve Portal Rolleri sayfasından geri alınabilir.</div>
+                    </div>
+                    <div class="mb-3">
                         <label class="form-label">Parola <?= $portalUser ? '' : '<span class="text-danger">*</span>' ?></label>
                         <input type="password" class="form-control" name="password" <?= $portalUser ? '' : 'required' ?> minlength="8">
                         <div class="form-text">
@@ -170,6 +207,10 @@ require_once INCLUDES_PATH . 'header.php';
                     <div class="d-flex justify-content-between mb-2">
                         <span class="text-muted">E-posta</span>
                         <span><?= e($portalUser['email']) ?></span>
+                    </div>
+                    <div class="d-flex justify-content-between mb-2">
+                        <span class="text-muted">Rol</span>
+                        <span><?= e(portalRoleLabel((string)($portalUser['role'] ?? 'viewer'))) ?></span>
                     </div>
                     <div class="d-flex justify-content-between mb-3">
                         <span class="text-muted">Son giriş</span>

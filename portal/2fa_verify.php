@@ -66,7 +66,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['2fa_verify'])) {
 }
 
 // Show verification form
-portalHeader('2FA Doğrulama', 'profile');
+portalHeader('2FA Doğrulama', '2fa');
 ?>
 
 <div class="container pb-4">

@@ -53,10 +53,10 @@ if (!function_exists('portalModules')) {
         ];
     }
 
-    /** Rol kataloğu (portal_roles tablosundan, tablo yoksa kod varsayılanı)
+    /** Rol kataloğu
      * @return array<string, array{label: string, description: string, sort_order: int, is_system: bool}>
      */
-    function portalRoleCatalog(?PDO $pdo = null): array
+    function portalRoleCatalog(): array
     {
         return [
             'admin'   => ['label' => 'Yönetici', 'description' => 'Sistem yöneticisi', 'sort_order' => 1, 'is_system' => true],
@@ -67,17 +67,14 @@ if (!function_exists('portalModules')) {
 
     /** Rol etiketini döner
      * @param string $roleKey
-     * @param PDO|null $pdo
      * @return string
      */
-    function portalRoleLabel(string $roleKey, ?PDO $pdo = null): string
+    function portalRoleLabel(string $roleKey): string
     {
-        $catalog = portalRoleCatalog($pdo);
-        return $catalog[$roleKey]['label'] ?? $roleKey;
+        return portalRoleCatalog()[$roleKey]['label'] ?? $roleKey;
     }
 
     /** Varsayılan rol izinleri (tüm yetkiler kapalı)
-     * @param PDO $pdo
      * @return array<string, array<string, bool>>
      */
     function portalDefaultRolePermissions(): array
@@ -200,7 +197,7 @@ if (!function_exists('portalModules')) {
         }
 
         $matrix = [];
-        foreach (array_keys(portalRoleCatalog($pdo)) as $roleKey) {
+        foreach (array_keys(portalRoleCatalog()) as $roleKey) {
             $matrix[$roleKey] = portalRolePermissions($pdo, (string)$roleKey);
         }
 
@@ -214,7 +211,7 @@ if (!function_exists('portalModules')) {
      */
     function portalApplyRolePermissionMatrix(PDO $pdo, array $matrix): int
     {
-        $roles = portalRoleCatalog($pdo);
+        $roles = portalRoleCatalog();
         $modules = portalModules();
 
         try {
@@ -245,10 +242,8 @@ if (!function_exists('portalModules')) {
             foreach (array_keys($roles) as $roleKey) {
                 foreach ($modules as $moduleKey => $module) {
                     foreach ($module['capabilities'] as $capability) {
-                        $allowed = !empty($matrix[$roleKey][$moduleKey][$capability]) ? 1 : 0;
-                        if ($moduleKey === 'dashboard' && $capability === 'view') {
-                            $allowed = 1;
-                        }
+                        $allowed = ($moduleKey === 'dashboard' && $capability === 'view')
+                            || !empty($matrix[$roleKey][$moduleKey][$capability]) ? 1 : 0;
                         $stmt->execute([$roleKey, $moduleKey, $capability, $allowed]);
                         $saved++;
                     }
@@ -256,17 +251,17 @@ if (!function_exists('portalModules')) {
             }
 
             $pdo->commit();
-            unset($GLOBALS['__portal_role_permission_cache']);
 
             return $saved;
         } catch (Throwable $e) {
             if ($pdo->inTransaction()) {
                 $pdo->rollBack();
             }
-            unset($GLOBALS['__portal_role_permission_cache']);
             error_log('portal_role_capabilities kaydedilemedi: ' . $e->getMessage());
 
             return 0;
+        } finally {
+            unset($GLOBALS['__portal_role_permission_cache']);
         }
     }
 
@@ -321,9 +316,6 @@ if (!function_exists('portalModules')) {
     function portalRbacHistoryLog(PDO $pdo, string $eventType, array $data): void
     {
         try {
-            $before = $data['before_data'] ?? null;
-            $after = $data['after_data'] ?? null;
-
             $stmt = $pdo->prepare(
                 "INSERT INTO portal_rbac_history
                  (event_type, role_key, portal_user_id, customer_id, target_label, summary,
@@ -337,8 +329,8 @@ if (!function_exists('portalModules')) {
                 !empty($data['customer_id']) ? (int)$data['customer_id'] : null,
                 isset($data['target_label']) ? mb_substr((string)$data['target_label'], 0, 255) : null,
                 isset($data['summary']) ? mb_substr((string)$data['summary'], 0, 500) : null,
-                is_array($before) ? json_encode($before, JSON_UNESCAPED_UNICODE) : $before,
-                is_array($after) ? json_encode($after, JSON_UNESCAPED_UNICODE) : $after,
+                isset($data['before_data']) ? json_encode($data['before_data'], JSON_UNESCAPED_UNICODE) : null,
+                isset($data['after_data']) ? json_encode($data['after_data'], JSON_UNESCAPED_UNICODE) : null,
                 !empty($data['changed_by']) ? (int)$data['changed_by'] : null,
                 isset($data['changed_by_name']) ? mb_substr((string)$data['changed_by_name'], 0, 100) : null,
             ]);
@@ -370,10 +362,9 @@ if (!function_exists('portalModules')) {
      * @param PDO $pdo
      * @param int $historyId
      * @param string $changedByName
-     * @param int|null $changedBy
      * @return array{ok: bool, message: string}
      */
-    function portalRbacHistoryRevert(PDO $pdo, int $historyId, string $changedByName, ?int $changedBy = null): array
+    function portalRbacHistoryRevert(PDO $pdo, int $historyId, string $changedByName): array
     {
         $stmt = $pdo->prepare('SELECT * FROM portal_rbac_history WHERE id = ? LIMIT 1');
         $stmt->execute([$historyId]);
@@ -393,14 +384,21 @@ if (!function_exists('portalModules')) {
             if (!is_array($before) || empty($before)) {
                 return ['ok' => false, 'message' => 'Geri alınacak önceki yetki verisi yok.'];
             }
-            portalApplyRolePermissionMatrix($pdo, $before);
+            if (portalApplyRolePermissionMatrix($pdo, $before) === 0) {
+                return ['ok' => false, 'message' => 'Rol yetki matrisi geri alınamadı.'];
+            }
             $message = 'Rol yetki matrisi önceki hâline döndürüldü.';
         } elseif ($eventType === 'user_role') {
             $portalUserId = (int)($entry['portal_user_id'] ?? 0);
             $previousRole = is_array($before) ? (string)($before['role'] ?? '') : '';
-            $catalog = portalRoleCatalog($pdo);
+            $catalog = portalRoleCatalog();
             if ($portalUserId <= 0 || $previousRole === '' || !isset($catalog[$previousRole])) {
                 return ['ok' => false, 'message' => 'Geri alınacak önceki rol bilgisi geçersiz.'];
+            }
+            $exists = $pdo->prepare('SELECT id FROM portal_users WHERE id = ? LIMIT 1');
+            $exists->execute([$portalUserId]);
+            if (!$exists->fetchColumn()) {
+                return ['ok' => false, 'message' => 'Geri alınacak portal kullanıcısı bulunamadı.'];
             }
             $pdo->prepare('UPDATE portal_users SET role = ?, updated_at = NOW() WHERE id = ?')
                 ->execute([$previousRole, $portalUserId]);

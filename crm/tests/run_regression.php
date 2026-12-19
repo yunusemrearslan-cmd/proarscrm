@@ -42,7 +42,7 @@ $tests = [
         'http'   => false,
     ],
     'portal' => [
-        'label'  => 'Müşteri portalı RBAC: admin/editor/viewer GET ve CSRF jetonlu POST erişimleri',
+        'label'  => 'Müşteri portalı RBAC: admin/editor/viewer GET ve CSRF jetonlu POST/PUT/DELETE erişimleri',
         'script' => __DIR__ . DIRECTORY_SEPARATOR . 'portal_rbac_http_regression.php',
         'http'   => true,
     ],

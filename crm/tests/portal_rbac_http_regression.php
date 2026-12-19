@@ -3,8 +3,8 @@
  * Proars CRM - Müşteri Portalı RBAC HTTP regresyon testi
  *
  * Portal kullanıcılarıyla (admin, editor, viewer) gerçek oturum açar;
- * portalRequireAccess() kontrollerini GET ve CSRF jetonlu POST işlemlerinde
- * doğrular. Test kendi geçici müşteri, portal kullanıcısı ve ticket kayıtlarını
+ * portalRequireAccess() kontrollerini GET ve CSRF jetonlu POST, PUT, DELETE
+ * işlemlerinde doğrular. Test kendi geçici müşteri, portal kullanıcısı ve ticket kayıtlarını
  * oluşturur ve sonunda siler.
  *
  * Kullanım:
@@ -137,11 +137,12 @@ final class PortalHttp
             CURLOPT_CONNECTTIMEOUT => 5,
             CURLOPT_USERAGENT => 'ProarsCRM-QA-PortalRBAC/1.0',
         ];
-        if ($method === 'POST') {
-            $opts[CURLOPT_POST] = true;
-            $opts[CURLOPT_POSTFIELDS] = http_build_query($post);
-        } else {
+        $method = strtoupper($method);
+        if ($method === 'GET') {
             $opts[CURLOPT_HTTPGET] = true;
+        } else {
+            $opts[CURLOPT_CUSTOMREQUEST] = $method;
+            $opts[CURLOPT_POSTFIELDS] = http_build_query($post);
         }
         curl_setopt_array($ch, $opts);
         $raw = curl_exec($ch);
@@ -255,6 +256,10 @@ $newClient = static function () use ($portalBaseUrl, &$cookieFiles): PortalHttp 
 $anon = $newClient();
 $res = $anon->request('GET', 'tickets.php');
 qa_portal_check('oturumsuz tickets.php 302 -> index.php', $res['status'] === 302 && str_ends_with((string)(parse_url($res['location'], PHP_URL_PATH) ?: ''), 'index.php'), 'status=' . $res['status'] . ' loc=' . $res['location']);
+foreach (['PUT', 'DELETE'] as $method) {
+    $res = $anon->request($method, 'tickets.php', ['csrf_token' => 'dummy']);
+    qa_portal_check("oturumsuz {$method} tickets.php -> 302 index.php", $res['status'] === 302 && str_ends_with((string)(parse_url($res['location'], PHP_URL_PATH) ?: ''), 'index.php'), 'status=' . $res['status'] . ' loc=' . $res['location']);
+}
 
 $clients = [];
 foreach ($roles as $role) {
@@ -262,6 +267,10 @@ foreach ($roles as $role) {
     $client = $newClient();
     $res = $client->login($fx['email'], $password);
     qa_portal_check("[{$role}] portal girişi ve dashboard 200", $res['status'] === 200 && str_contains($res['body'], 'Hoş geldiniz'), 'status=' . $res['status']);
+    $menuOk = str_contains($res['body'], 'href="tickets.php"')
+        && str_contains($res['body'], 'href="profile.php"')
+        && str_contains($res['body'], 'href="2fa_setup.php"');
+    qa_portal_check("[{$role}] portal menüsünde Ticketlar, Profil ve 2FA bağlantıları var", $menuOk);
     $clients[$role] = $client;
 }
 
@@ -488,6 +497,93 @@ foreach (['admin', 'editor'] as $role) {
         'code' => '000000',
     ]);
     qa_portal_check("[{$role}] POST 2fa_setup.php disable + CSRF -> 200 doğrulama hatası (403 değil)", $res['status'] === 200 && str_contains($res['body'], 'Doğrulama kodu hatalı.'), 'status=' . $res['status']);
+}
+
+/* ------------------------------------------------------------------ */
+/* PUT / DELETE: CSRF jetonlu, veri değiştirmemeli                    */
+/* ------------------------------------------------------------------ */
+
+$ticketCountFor = static function (PDO $pdo, int $customerId): int {
+    return (int)$pdo->query('SELECT COUNT(*) FROM tickets WHERE customer_id = ' . $customerId)->fetchColumn();
+};
+$noteCountFor = static function (PDO $pdo, int $customerId): int {
+    return (int)$pdo->query("SELECT COUNT(*) FROM ticket_events te JOIN tickets t ON t.id = te.ticket_id WHERE t.customer_id = {$customerId} AND te.type = 'note'")->fetchColumn();
+};
+
+foreach (['PUT', 'DELETE'] as $method) {
+    foreach ($roles as $role) {
+        $fx = $fixtures[$role];
+        $client = $clients[$role];
+        $customerId = (int)$fx['customer_id'];
+        $portalUserId = (int)$fx['portal_user_id'];
+        $canCreate = in_array($role, ['admin', 'editor'], true);
+
+        $profilePage = $client->request('GET', 'profile.php');
+        $token = $client->csrfFrom($profilePage['body']);
+        $before = [
+            'tickets' => $ticketCountFor($pdo, $customerId),
+            'notes' => $noteCountFor($pdo, $customerId),
+            'name' => (string)$pdo->query('SELECT full_name FROM portal_users WHERE id = ' . $portalUserId)->fetchColumn(),
+            'company' => (string)$pdo->query('SELECT company_name FROM customers WHERE id = ' . $customerId)->fetchColumn(),
+            'email' => (string)$pdo->query('SELECT email FROM portal_users WHERE id = ' . $portalUserId)->fetchColumn(),
+            'totp' => (string)($pdo->query('SELECT totp_secret FROM portal_users WHERE id = ' . $portalUserId)->fetchColumn() ?: ''),
+        ];
+
+        $res = $client->request($method, 'ticket_new.php', [
+            'csrf_token' => $token,
+            'subject' => "QA {$method} should not create ticket {$role}",
+            'description' => 'Method test ticket body',
+        ]);
+        $newTicketOk = $canCreate
+            ? ($res['status'] === 200 && str_contains($res['body'], 'Yeni Ticket Oluştur'))
+            : ($res['status'] === 403 && str_contains($res['body'], 'Yetkisiz Erişim'));
+        qa_portal_check("[{$role}] {$method} ticket_new.php + CSRF -> " . ($canCreate ? '200 sayfa' : '403') . ', ticket oluşmadı', $newTicketOk && $ticketCountFor($pdo, $customerId) === $before['tickets'], 'status=' . $res['status']);
+
+        $noteMsg = "QA {$method} note should not be added {$role}";
+        $res = $client->request($method, 'tickets.php', [
+            'csrf_token' => $token,
+            'action' => 'add_note',
+            'ticket_id' => $fx['fixture_ticket_id'],
+            'message' => $noteMsg,
+        ]);
+        qa_portal_check("[{$role}] {$method} tickets.php add_note + CSRF -> 200 sayfa, not eklenmedi", $res['status'] === 200 && $noteCountFor($pdo, $customerId) === $before['notes'], 'status=' . $res['status']);
+
+        $res = $client->request($method, 'ticket_detail.php?id=' . $fx['fixture_ticket_id'], [
+            'csrf_token' => $token,
+            'action' => 'add_note',
+            'message' => $noteMsg,
+        ]);
+        qa_portal_check("[{$role}] {$method} ticket_detail.php add_note + CSRF -> 200 sayfa, not eklenmedi", $res['status'] === 200 && $noteCountFor($pdo, $customerId) === $before['notes'], 'status=' . $res['status']);
+
+        $hackedName = "QA {$method} hacked {$role}";
+        $res = $client->request($method, 'profile.php', [
+            'csrf_token' => $token,
+            'full_name' => $hackedName,
+            'company_name' => 'QA Hacked Company',
+            'email' => $fx['customer_email'],
+            'ticket_action' => 'create',
+            'subject' => "QA {$method} profile ticket {$role}",
+            'description' => 'Should not be created',
+        ]);
+        $afterProfile = $client->request('GET', 'profile.php');
+        $profileUnchanged = $res['status'] === 200
+            && !str_contains($res['body'], $hackedName)
+            && !str_contains($afterProfile['body'], $hackedName)
+            && str_contains($afterProfile['body'], $before['name']);
+        $profileSame = (string)$pdo->query('SELECT full_name FROM portal_users WHERE id = ' . $portalUserId)->fetchColumn() === $before['name']
+            && (string)$pdo->query('SELECT company_name FROM customers WHERE id = ' . $customerId)->fetchColumn() === $before['company']
+            && (string)$pdo->query('SELECT email FROM portal_users WHERE id = ' . $portalUserId)->fetchColumn() === $before['email']
+            && $ticketCountFor($pdo, $customerId) === $before['tickets'];
+        qa_portal_check("[{$role}] {$method} profile.php + CSRF -> 200, profil ve ticket değişmedi", $profileUnchanged && $profileSame, 'status=' . $res['status']);
+
+        $res = $client->request($method, '2fa_setup.php', [
+            'csrf_token' => $token,
+            'action' => 'verify',
+            'code' => '000000',
+        ]);
+        $totpAfter = (string)($pdo->query('SELECT totp_secret FROM portal_users WHERE id = ' . $portalUserId)->fetchColumn() ?: '');
+        qa_portal_check("[{$role}] {$method} 2fa_setup.php + CSRF -> 200, 2FA değişmedi", $res['status'] === 200 && $totpAfter === $before['totp'], 'status=' . $res['status']);
+    }
 }
 
 /* ------------------------------------------------------------------ */

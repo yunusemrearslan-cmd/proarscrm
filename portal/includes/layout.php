@@ -37,12 +37,22 @@ function portalHeader(string $title, string $active = ''): void
     $primary = (string)getSetting('theme_primary_color', '#2563eb');
     $user = portalUser();
     $flash = portalFlash();
-    $nav = [
-        'dashboard' => ['Panel', 'dashboard.php'],
-        'quotes'    => ['Teklifler', 'quotes.php'],
-        'orders'    => ['Siparişler', 'orders.php'],
-        'contracts' => ['Sözleşmeler', 'contracts.php'],
+    // Her menü öğesi ilgili modülün görüntüleme yetkisine bağlıdır.
+    $menu = [
+        'dashboard' => ['Panel', 'dashboard.php', 'dashboard', 'view'],
+        'quotes'    => ['Teklifler', 'quotes.php', 'quotes', 'view'],
+        'orders'    => ['Siparişler', 'orders.php', 'orders', 'view'],
+        'contracts' => ['Sözleşmeler', 'contracts.php', 'contracts', 'view'],
+        'tickets'   => ['Ticketlar', 'tickets.php', 'tickets', 'view'],
+        'profile'   => ['Profil', 'profile.php', 'profile', 'view'],
+        '2fa'       => ['2FA', '2fa_setup.php', 'profile', 'view'],
     ];
+    $nav = [];
+    foreach ($menu as $key => [$label, $href, $module, $capability]) {
+        if (portalCan($module, $capability)) {
+            $nav[$key] = [$label, $href];
+        }
+    }
     ?>
 <!DOCTYPE html>
 <html lang="tr">

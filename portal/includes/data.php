@@ -176,9 +176,7 @@ function portalQuoteStatus(string $status): array
 function portalRolePermissions(PDO $pdo, string $roleKey): array
 {
     $cache = &$GLOBALS['__portal_role_permission_cache'];
-    if (!is_array($cache)) {
-        $cache = [];
-    }
+    $cache = is_array($cache) ? $cache : [];
     $cacheKey = spl_object_id($pdo) . ':' . $roleKey;
     if (isset($cache[$cacheKey])) {
         return $cache[$cacheKey];

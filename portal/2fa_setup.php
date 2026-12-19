@@ -77,7 +77,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'verif
     }
 }
 
-portalHeader('2FA Ayarları', 'profile');
+portalHeader('2FA Ayarları', '2fa');
 ?>
 
 <div class="container pb-4">

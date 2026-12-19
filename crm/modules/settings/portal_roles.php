@@ -19,7 +19,7 @@ if (($_SESSION['user_role'] ?? '') !== 'admin') {
 }
 
 $pdo = getDBConnection();
-$roles = portalRoleCatalog($pdo);
+$roles = portalRoleCatalog();
 $modules = portalModules();
 $capabilities = portalCapabilities();
 
@@ -34,8 +34,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $revertResult = portalRbacHistoryRevert(
             $pdo,
             $historyId,
-            (string)($_SESSION['full_name'] ?? 'Yönetici'),
-            (int)($_SESSION['user_id'] ?? 0) ?: null
+            (string)($_SESSION['full_name'] ?? 'Yönetici')
         );
         setFlashMessage($revertResult['message'], $revertResult['ok'] ? 'success' : 'warning');
         redirect(BASE_URL . 'modules/settings/portal_roles.php');
