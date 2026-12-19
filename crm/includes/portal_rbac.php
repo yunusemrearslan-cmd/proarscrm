@@ -66,9 +66,9 @@ if (!function_exists('portalModules')) {
     function portalRoleCatalog(): array
     {
         return [
-            'admin'   => ['label' => 'Yönetici', 'description' => 'Sistem yöneticisi', 'sort_order' => 1, 'is_system' => true],
-            'editor'  => ['label' => 'Yetkili Kullanıcı', 'description' => 'Modüllerde düzenleme yetkisi', 'sort_order' => 2, 'is_system' => false],
-            'viewer'  => ['label' => 'Görüntüleyici', 'description' => 'Sadece görüntüleme yetkisi', 'sort_order' => 3, 'is_system' => false],
+            'admin'   => ['label' => 'Yönetici',         'description' => 'Tüm portal bölümlerini ve işlemlerini yönetebilir.',          'sort_order' => 10, 'is_system' => true],
+            'editor'  => ['label' => 'Yetkili Kullanıcı', 'description' => 'Bölümleri görüntüler; destek taleplerini ve profilini yönetir.', 'sort_order' => 20, 'is_system' => false],
+            'viewer'  => ['label' => 'Görüntüleme',      'description' => 'Bölümleri yalnızca görüntüler, değişiklik yapamaz.',           'sort_order' => 30, 'is_system' => false],
         ];
     }
 
@@ -272,9 +272,8 @@ if (!function_exists('portalModules')) {
             }
 
             $roleStmt = $pdo->prepare(
-                "INSERT INTO portal_roles (role_key, label, description, sort_order, is_system)
-                 VALUES (?, ?, ?, ?, ?)
-                 ON DUPLICATE KEY UPDATE label = VALUES(label), description = VALUES(description), sort_order = VALUES(sort_order)"
+                "INSERT IGNORE INTO portal_roles (role_key, label, description, sort_order, is_system)
+                 VALUES (?, ?, ?, ?, ?)"
             );
             foreach ($roles as $roleKey => $role) {
                 $roleStmt->execute([
