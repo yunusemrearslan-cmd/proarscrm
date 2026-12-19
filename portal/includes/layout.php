@@ -62,6 +62,10 @@ function portalHeader(string $title, string $active = ''): void
         .portal-nav { background: #fff; border-bottom: 1px solid #e5eaf3; }
         .portal-nav .nav-link { color: #475569; font-weight: 500; }
         .portal-nav .nav-link.active { color: <?= e($primary) ?>; border-bottom: 2px solid <?= e($primary) ?>; }
+        @media (max-width: 576px) {
+            .portal-nav .nav { flex-wrap: nowrap; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+            .portal-nav .nav-link { padding: .25rem .5rem; font-size: .85rem; white-space: nowrap; }
+        }
         .card { border: 1px solid #e5eaf3; box-shadow: 0 1px 2px rgba(15, 23, 42, .04); }
         .kpi-value { font-size: 1.85rem; font-weight: 700; line-height: 1.1; }
         .portal-footer { color: #64748b; font-size: .82rem; }

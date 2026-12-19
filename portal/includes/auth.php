@@ -93,7 +93,7 @@ function portalLogin(string $email, string $password): array
     $email = mb_strtolower(trim($email));
     $pdo = getDBConnection();
 
-    $stmt = $pdo->prepare('SELECT id, customer_id, password_hash, is_active, full_name FROM portal_users WHERE email = ? LIMIT 1');
+    $stmt = $pdo->prepare('SELECT id, customer_id, password_hash, is_active, full_name, totp_secret, backup_codes FROM portal_users WHERE email = ? LIMIT 1');
     $stmt->execute([$email]);
     $user = $stmt->fetch(PDO::FETCH_ASSOC);
 
@@ -114,6 +114,19 @@ function portalLogin(string $email, string $password): array
         session_regenerate_id(true);
     }
     unset($_SESSION['portal_login_fails'], $_SESSION['portal_lock_until']);
+
+    // 2FA etkinse şifre doğrulandı ama oturum henüz açılmaz; doğrulama sayfasına yönlendirilir.
+    $totpSecret = (string)($user['totp_secret'] ?? '');
+    if ($totpSecret !== '') {
+        $_SESSION['2fa_pending_user_id'] = (int)$user['id'];
+        $_SESSION['2fa_pending_customer_id'] = (int)$user['customer_id'];
+        $_SESSION['2fa_challenge_secret'] = $totpSecret;
+        $backupCodes = json_decode((string)($user['backup_codes'] ?? ''), true);
+        $_SESSION['2fa_challenge_backup_codes'] = is_array($backupCodes) ? $backupCodes : [];
+        unset($GLOBALS['__portal_user_cache']);
+
+        return ['ok' => true, 'two_factor' => true];
+    }
 
     $_SESSION['portal_user_id'] = (int)$user['id'];
     $_SESSION['portal_customer_id'] = (int)$user['customer_id'];
