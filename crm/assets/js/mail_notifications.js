@@ -10,18 +10,89 @@
 
   var userId = Number(cfg.userId || 0);
   var storageKey = 'proars_mail_last_id_' + userId;
-  var state = { data: null, stored: null, panelOpen: false, lastNotifyAt: 0 };
+  var lockKey = 'proars_mail_notify_lock_' + userId;
+  var lockName = 'proars-mail-notify-' + userId;
+  var state = { data: null, panelOpen: false };
   var toggleBtn = document.getElementById('mailNotifyToggle');
   var panel = null;
 
   function readStored() {
     try {
-      var v = localStorage.getItem(storageKey);
-      return v === null ? null : Number(v) || 0;
+      var raw = localStorage.getItem(storageKey);
+      if (raw === null) return null;
+      var n = Number(raw);
+      return isFinite(n) && n >= 0 ? Math.floor(n) : null;
     } catch (e) { return null; }
   }
   function writeStored(v) {
     try { localStorage.setItem(storageKey, String(v)); } catch (e) {}
+  }
+  function readLock() {
+    try { return JSON.parse(localStorage.getItem(lockKey) || 'null'); } catch (e) { return null; }
+  }
+  function withLocalStorageLock(fn) {
+    var token = Date.now().toString(36) + '-' + Math.random().toString(36).slice(2);
+    var deadline = Date.now() + 1200;
+    function release() {
+      var cur = readLock();
+      if (cur && cur.token === token) {
+        try { localStorage.removeItem(lockKey); } catch (e) {}
+      }
+    }
+    return new Promise(function (resolve) {
+      function attempt() {
+        var now = Date.now();
+        var cur = readLock();
+        if (!cur || !cur.until || cur.until <= now) {
+          try {
+            localStorage.setItem(lockKey, JSON.stringify({ token: token, until: now + 1500 }));
+          } catch (e) { resolve(null); return; }
+          setTimeout(function () {
+            var check = readLock();
+            if (!check || check.token !== token) {
+              if (Date.now() >= deadline) { resolve(null); return; }
+              setTimeout(attempt, 30);
+              return;
+            }
+            var result = null;
+            try { result = fn(); } catch (e) {} finally { release(); }
+            resolve(result);
+          }, 25);
+        } else if (now >= deadline) {
+          resolve(null);
+        } else {
+          setTimeout(attempt, 30);
+        }
+      }
+      attempt();
+    });
+  }
+  function withNotifyLock(fn) {
+    if (window.isSecureContext && navigator.locks && typeof navigator.locks.request === 'function') {
+      try {
+        return navigator.locks.request(lockName, function () { return fn(); }).catch(function () {
+          return withLocalStorageLock(fn);
+        });
+      } catch (e) {}
+    }
+    return withLocalStorageLock(fn);
+  }
+  function safeMailUrl(raw) {
+    var fallback = cfg.inboxUrl || '#';
+    if (!raw) return fallback;
+    var probe = document.createElement('a');
+    probe.href = String(raw);
+    if (probe.protocol !== location.protocol || probe.host !== location.host) return fallback;
+    return probe.href;
+  }
+  function mailLabel(count) {
+    return count > 1 ? count + ' yeni mail' : 'Yeni mail';
+  }
+  function mailSender(mail) {
+    return mail.from_name || mail.from_email || '';
+  }
+  function mailSubject(mail) {
+    return mail.subject || '(konu yok)';
   }
   function badgeText(n) { n = Number(n || 0); return n > 99 ? '99+' : String(n); }
 
@@ -51,7 +122,7 @@
   }
 
   function canBrowserNotify() {
-    return 'Notification' in window;
+    return 'Notification' in window && typeof Notification === 'function';
   }
   function updateBell() {
     if (!toggleBtn) return;
@@ -66,20 +137,17 @@
     if (!canBrowserNotify() || Notification.permission !== 'granted') return;
     var latest = mails[0] || null;
     if (!latest) return;
-    var count = Math.max(1, mails.length);
-    var title = count > 1 ? count + ' yeni mail' : 'Yeni mail';
-    var from = latest.from_name || latest.from_email || '';
-    var body = (from ? from + ' — ' : '') + latest.subject;
+    var from = mailSender(latest);
+    var body = (from ? from + ' — ' : '') + mailSubject(latest);
     try {
-      var n = new Notification(title, {
+      var n = new Notification(mailLabel(mails.length), {
         body: body,
         icon: cfg.icon || undefined,
-        tag: 'proars-mail-' + latest.id,
-        data: { url: latest.url }
+        tag: 'proars-mail-' + latest.id
       });
       n.onclick = function () {
         try { window.focus(); } catch (e) {}
-        if (latest.url) window.location.href = latest.url;
+        window.location.href = safeMailUrl(latest.url);
         n.close();
       };
     } catch (e) {}
@@ -90,23 +158,22 @@
     var old = document.querySelector('.mail-notify-toast');
     if (old) old.remove();
     var latest = mails[0];
-    var count = Math.max(1, mails.length);
     var box = document.createElement('div');
     box.className = 'mail-notify-toast';
     box.setAttribute('role', 'alert');
     box.style.cssText = 'position:fixed;right:18px;bottom:18px;z-index:1090;max-width:360px;background:#fff;border:1px solid #dbe4f0;border-left:4px solid #2563eb;border-radius:10px;box-shadow:0 12px 32px rgba(15,23,42,.18);padding:12px 14px;font-family:Inter,Arial,sans-serif;color:#0f172a;';
     var link = document.createElement('a');
-    link.href = latest.url || cfg.inboxUrl || '#';
+    link.href = safeMailUrl(latest.url);
     link.style.cssText = 'display:block;color:inherit;text-decoration:none;';
     var head = document.createElement('div');
     head.style.cssText = 'font-size:12px;font-weight:700;color:#2563eb;margin-bottom:3px;';
-    head.textContent = count > 1 ? count + ' yeni mail' : 'Yeni mail';
+    head.textContent = mailLabel(mails.length);
     var from = document.createElement('div');
     from.style.cssText = 'font-size:12px;color:#475569;margin-bottom:2px;';
-    from.textContent = latest.from_name || latest.from_email || '';
+    from.textContent = mailSender(latest);
     var subj = document.createElement('div');
     subj.style.cssText = 'font-size:13px;font-weight:600;line-height:1.35;';
-    subj.textContent = latest.subject || '(konu yok)';
+    subj.textContent = mailSubject(latest);
     link.appendChild(head);
     if (from.textContent) link.appendChild(from);
     link.appendChild(subj);
@@ -125,7 +192,22 @@
   function requestBrowserPermission() {
     if (!canBrowserNotify()) return Promise.resolve('unsupported');
     if (Notification.permission !== 'default') return Promise.resolve(Notification.permission);
-    return Notification.requestPermission().then(function (p) { updateBell(); renderPanel(); return p; }).catch(function () { return 'denied'; });
+    return new Promise(function (resolve) {
+      var settled = false;
+      function done(p) {
+        if (settled) return;
+        settled = true;
+        updateBell();
+        renderPanel();
+        resolve(p || 'denied');
+      }
+      try {
+        var result = Notification.requestPermission(done);
+        if (result && typeof result.then === 'function') {
+          result.then(done, function () { done('denied'); });
+        }
+      } catch (e) { done('denied'); }
+    });
   }
 
   function renderPanel() {
@@ -133,7 +215,7 @@
     var mails = (state.data && state.data.mails) ? state.data.mails : [];
     var list = panel.querySelector('.mail-notify-list');
     if (!list) return;
-    list.innerHTML = '';
+    list.textContent = '';
     if (!mails.length) {
       var empty = document.createElement('div');
       empty.style.cssText = 'padding:8px 10px;font-size:12px;color:#64748b;';
@@ -142,14 +224,14 @@
     } else {
       mails.forEach(function (m) {
         var a = document.createElement('a');
-        a.href = m.url || cfg.inboxUrl || '#';
+        a.href = safeMailUrl(m.url);
         a.style.cssText = 'display:block;padding:8px 10px;border-top:1px solid #eef2f7;text-decoration:none;color:#0f172a;';
         var s = document.createElement('div');
         s.style.cssText = 'font-size:12px;font-weight:600;line-height:1.35;';
-        s.textContent = m.subject || '(konu yok)';
+        s.textContent = mailSubject(m);
         var f = document.createElement('div');
         f.style.cssText = 'font-size:11px;color:#64748b;margin-top:2px;';
-        f.textContent = m.from_name || m.from_email || '';
+        f.textContent = mailSender(m);
         a.appendChild(s);
         if (f.textContent) a.appendChild(f);
         list.appendChild(a);
@@ -167,17 +249,14 @@
         perm.textContent = 'Tarayıcı bildirimleri engellendi. Tarayıcı ayarlarından izin verin.';
         perm.style.display = '';
       } else {
-        perm.innerHTML = '';
+        perm.textContent = '';
         var b = document.createElement('button');
         b.type = 'button';
         b.style.cssText = 'width:100%;border:0;border-top:1px solid #eef2f7;background:#f8fafc;padding:8px 10px;font-size:12px;font-weight:600;color:#2563eb;cursor:pointer;text-align:left;';
         b.textContent = 'Tarayıcı bildirimlerini aç';
         b.addEventListener('click', function (ev) {
           ev.preventDefault();
-          requestBrowserPermission().then(function (p) {
-            if (p === 'granted') showToast([{ id: 0, subject: 'Yeni mailler için bildirimler açık.', from_name: '', url: cfg.inboxUrl || '#' }]);
-            renderPanel();
-          });
+          requestBrowserPermission();
         });
         perm.appendChild(b);
         perm.style.display = '';
@@ -226,39 +305,45 @@
     if (!panel) return;
     state.panelOpen = !state.panelOpen;
     panel.style.display = state.panelOpen ? 'block' : 'none';
-    if (state.panelOpen) { renderPanel(); poll({ notify: false }); }
+    if (state.panelOpen) { renderPanel(); poll(); }
   }
 
   function notify(mails) {
     if (!mails || !mails.length) return;
-    var now = Date.now();
-    if (now - state.lastNotifyAt < 2500) return;
-    state.lastNotifyAt = now;
     showBrowserNotification(mails);
     showToast(mails);
   }
 
-  function poll(opts) {
-    opts = opts || {};
+  function claimFresh(data) {
+    var latest = Number(data.latest_id || 0) || 0;
+    var mails = Array.isArray(data.mails) ? data.mails : [];
+    return withNotifyLock(function () {
+      var last = readStored();
+      if (last === null) {
+        writeStored(latest);
+        return [];
+      }
+      if (latest <= last) return [];
+      var fresh = mails.filter(function (m) { return Number(m && m.id || 0) > last; });
+      writeStored(latest);
+      return fresh;
+    }).then(function (fresh) {
+      if (fresh && fresh.length) notify(fresh);
+      return fresh;
+    });
+  }
+
+  function poll() {
     return fetch(cfg.url, { credentials: 'same-origin', headers: { 'Accept': 'application/json' }, cache: 'no-store' })
-      .then(function (r) { return r.json(); })
+      .then(function (r) {
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        return r.json();
+      })
       .then(function (d) {
         if (!d || !d.ok) return;
-        var currentLatest = Number(d.latest_id || 0);
-        var stored = readStored();
-        var initial = stored === null;
-        if (initial) {
-          stored = opts.forceNotify ? 0 : currentLatest;
-          writeStored(currentLatest);
-        }
-        if (currentLatest > stored) {
-          var fresh = (d.mails || []).filter(function (m) { return Number(m.id) > stored; });
-          if (!fresh.length && d.mails && d.mails.length) fresh = [d.mails[0]];
-          if (!initial || opts.forceNotify) notify(fresh);
-          writeStored(Math.max(stored, currentLatest));
-        }
         state.data = d;
         applyUi(d);
+        return claimFresh(d);
       })
       .catch(function () {});
   }
@@ -280,14 +365,11 @@
     toggleBtn.style.display = 'none';
   }
 
-  window.proarsMailNotify = {
-    refresh: function () { return poll({ notify: true }); },
-    notifySync: function () { return poll({ notify: true, forceNotify: true }); }
-  };
+  window.proarsMailNotify = { refresh: poll };
 
-  poll({ notify: false });
-  setInterval(function () { poll({ notify: true }); }, 30000);
+  poll();
+  setInterval(poll, 30000);
   document.addEventListener('visibilitychange', function () {
-    if (!document.hidden) poll({ notify: true });
+    if (!document.hidden) poll();
   });
 })();

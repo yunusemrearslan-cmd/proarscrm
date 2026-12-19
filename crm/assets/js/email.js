@@ -963,7 +963,7 @@
       var added = Number((d && d.new) || 0);
       if (added > 0) {
         showToast(added + ' yeni mail alındı.', 'success');
-        if (window.proarsMailNotify) window.proarsMailNotify.notifySync();
+        if (window.proarsMailNotify) window.proarsMailNotify.refresh();
         setTimeout(function () { location.reload(); }, 1200);
       } else if (!auto) {
         showToast('Senkronizasyon tamamlandı. Yeni mail yok.', 'info');
