@@ -12,13 +12,17 @@ $pdo = getDBConnection();
 $customerId = (int)$user['customer_id'];
 $canCreateTicket = portalCan('tickets', 'create');
 
-// Handle note creation
-if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ticket_id']) && isset($_POST['action']) && $_POST['action'] === 'add_note') {
+// POST, PUT, DELETE: tek yetki kapısı; not yalnız POST ile eklenir
+if (in_array($_SERVER['REQUEST_METHOD'], ['POST', 'PUT', 'DELETE'], true)) {
     portalRequireAccess('tickets', 'update');
-    if (!validateCSRFToken()) {
+    if ($_SERVER['REQUEST_METHOD'] === 'POST' && !validateCSRFToken()) {
         setFlashMessage('Güvenlik doğrulaması başarısız. Sayfayı yenileyip tekrar deneyin.', 'danger');
         redirect('tickets.php');
     }
+}
+
+// Handle note creation
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ticket_id']) && isset($_POST['action']) && $_POST['action'] === 'add_note') {
     $ticketId = (int)$_POST['ticket_id'];
     $own = $pdo->prepare('SELECT id FROM tickets WHERE id = ? AND customer_id = ? LIMIT 1');
     $own->execute([$ticketId, $customerId]);

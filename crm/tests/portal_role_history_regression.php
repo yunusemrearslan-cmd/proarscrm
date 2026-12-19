@@ -289,7 +289,7 @@ try {
         && str_contains((string)$history['target_label'], $portalEmail)
         && $historyBefore === ['role' => 'viewer']
         && $historyAfter === ['role' => 'editor']
-        && str_contains((string)$history['summary'], 'Görüntüleyici → Yetkili Kullanıcı');
+        && str_contains((string)$history['summary'], 'Görüntüleme → Yetkili Kullanıcı');
     qa_prh_check('Portal rolü editor olarak kaydedilir, parola korunur ve user_role geçmişi yazılır', $saveOk,
         'status=' . $save['status'] . ' role=' . $roleAfterSave . ' history=' . ($history ? 'var' : 'yok'));
 
@@ -323,7 +323,7 @@ try {
         && str_contains($rolesPage['body'], 'Yetki ve Rol Geçmişi')
         && str_contains($rolesPage['body'], 'Kullanıcı rolü')
         && str_contains($rolesPage['body'], $portalEmail)
-        && str_contains($rolesPage['body'], 'Görüntüleyici → Yetkili Kullanıcı')
+        && str_contains($rolesPage['body'], 'Görüntüleme → Yetkili Kullanıcı')
         && str_contains($rolesPage['body'], 'name="history_id" value="' . $historyId . '"')
         && str_contains($rolesPage['body'], 'name="action" value="revert"');
     qa_prh_check('Portal Rolleri sayfası user_role kaydını ve Geri al formunu gösterir', $historyVisible,

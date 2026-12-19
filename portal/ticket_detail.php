@@ -23,13 +23,17 @@ if (!$ticket) {
     redirect('tickets.php');
 }
 
-// Handle note addition
-if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['action'] === 'add_note') {
+// POST, PUT, DELETE: tek yetki kapısı; not yalnız POST ile eklenir
+if (in_array($_SERVER['REQUEST_METHOD'], ['POST', 'PUT', 'DELETE'], true)) {
     portalRequireAccess('tickets', 'update');
-    if (!validateCSRFToken()) {
+    if ($_SERVER['REQUEST_METHOD'] === 'POST' && !validateCSRFToken()) {
         setFlashMessage('Güvenlik doğrulaması başarısız. Sayfayı yenileyip tekrar deneyin.', 'danger');
         redirect('ticket_detail.php?id=' . $ticketId);
     }
+}
+
+// Handle note addition
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['action'] === 'add_note') {
     $message = trim($_POST['message'] ?? '');
 
     if ($message === '') {

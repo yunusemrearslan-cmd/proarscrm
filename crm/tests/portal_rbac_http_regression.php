@@ -561,17 +561,17 @@ foreach (['PUT', 'DELETE'] as $method) {
     foreach ($roles as $role) {
         $fx = $fixtures[$role];
         $client = $clients[$role];
-        $canCreateTicket = in_array($role, ['admin', 'editor'], true);
+        $canWrite = in_array($role, ['admin', 'editor'], true);
         $token = $client->csrfFrom($client->request('GET', 'profile.php')['body']);
         $before = $stateFor($pdo, $fx);
 
         $noteMsg = "QA {$method} note should not be added {$role}";
         $requests = [
-            ['ticket_new.php', ['csrf_token' => $token, 'subject' => "QA {$method} should not create ticket {$role}", 'description' => 'Method test ticket body'], $canCreateTicket ? 200 : 403, $canCreateTicket ? 'Yeni Ticket Oluştur' : 'Yetkisiz Erişim'],
-            ['tickets.php', ['csrf_token' => $token, 'action' => 'add_note', 'ticket_id' => $fx['fixture_ticket_id'], 'message' => $noteMsg], 200, ''],
-            ['ticket_detail.php?id=' . $fx['fixture_ticket_id'], ['csrf_token' => $token, 'action' => 'add_note', 'message' => $noteMsg], 200, ''],
-            ['profile.php', ['csrf_token' => $token, 'full_name' => "QA {$method} hacked {$role}", 'company_name' => 'QA Hacked Company', 'email' => $fx['customer_email']], 200, ''],
-            ['2fa_setup.php', ['csrf_token' => $token, 'action' => 'disable', 'code' => '000000'], 200, ''],
+            ['ticket_new.php', ['csrf_token' => $token, 'subject' => "QA {$method} should not create ticket {$role}", 'description' => 'Method test ticket body'], $canWrite ? 200 : 403, $canWrite ? 'Yeni Ticket Oluştur' : 'Yetkisiz Erişim'],
+            ['tickets.php', ['csrf_token' => $token, 'action' => 'add_note', 'ticket_id' => $fx['fixture_ticket_id'], 'message' => $noteMsg], $canWrite ? 200 : 403, $canWrite ? '' : 'Yetkisiz Erişim'],
+            ['ticket_detail.php?id=' . $fx['fixture_ticket_id'], ['csrf_token' => $token, 'action' => 'add_note', 'message' => $noteMsg], $canWrite ? 200 : 403, $canWrite ? '' : 'Yetkisiz Erişim'],
+            ['profile.php', ['csrf_token' => $token, 'full_name' => "QA {$method} hacked {$role}", 'company_name' => 'QA Hacked Company', 'email' => $fx['customer_email']], $canWrite ? 200 : 403, $canWrite ? '' : 'Yetkisiz Erişim'],
+            ['2fa_setup.php', ['csrf_token' => $token, 'action' => 'disable', 'code' => '000000'], $canWrite ? 200 : 403, $canWrite ? '' : 'Yetkisiz Erişim'],
         ];
         $responsesOk = true;
         foreach ($requests as [$path, $payload, $expectedStatus, $expectedBody]) {

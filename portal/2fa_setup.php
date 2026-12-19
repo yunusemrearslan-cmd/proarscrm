@@ -9,9 +9,6 @@ require_once __DIR__ . '/includes/bootstrap.php';
 $user = portalRequireAccess('profile', 'view');
 $pdo = getDBConnection();
 $canManageProfile = portalCan('profile', 'update');
-if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    portalRequireAccess('profile', 'update');
-}
 $userId = (int)$user['id'];
 
 require_once INCLUDES_PATH . 'totp.php';
@@ -22,6 +19,11 @@ $qrUrl = '';
 $backupCodes = [];
 $error = '';
 $success = '';
+
+// POST, PUT, DELETE: tek yetki kapısı; 2FA yalnız POST ile değişir
+if (in_array($_SERVER['REQUEST_METHOD'], ['POST', 'PUT', 'DELETE'], true)) {
+    portalRequireAccess('profile', 'update');
+}
 
 // Check if 2FA already enabled
 $isEnabled = totpIsEnabled($pdo, $userId);
