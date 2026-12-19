@@ -3,7 +3,7 @@
  * Modüller portal ekranlarıyla birebir eşleşir. Her modül için geçerli
  * işlemler (görüntüleme, onaylama, talep oluşturma, değiştirme, işlem yapma)
  * portal_role_capabilities tablosunda rol bazında tutulur.
- * "İşlem Yapma" (manage) modündeki diğer tüm işlemleri kapsar.
+ * "İşlem Yapma" (manage) modüldeki diğer tüm işlemleri kapsar.
  */
 
 if (!function_exists('portalModules')) {
@@ -129,7 +129,16 @@ if (!function_exists('portalModules')) {
             return false;
         }
         $perms = portalRolePermissions($pdo, (string)($user['role'] ?? ''));
-        return $perms[$moduleKey][$capabilityKey] ?? false;
+        if (!empty($perms[$moduleKey][$capabilityKey])) {
+            return true;
+        }
+        // "İşlem Yapma" (manage) modüldeki diğer tüm işlemleri kapsar.
+        $module = portalModules()[$moduleKey] ?? null;
+        if ($capabilityKey !== 'manage' && $module && in_array('manage', $module['capabilities'], true)) {
+            return !empty($perms[$moduleKey]['manage']);
+        }
+
+        return false;
     }
 
     /** Kullanıcı yetkisiz ise 403 döner ve çıkış yapar
@@ -160,7 +169,7 @@ if (!function_exists('portalModules')) {
                 . '<div class="container">'
                 . '<h1><i class="bi bi-shield-lock me-2"></i>Yetkisiz Erişim</h1>'
                 . '<p>Bu işlem için yetkiniz bulunmuyor.</p>'
-                . '<a class="btn btn-primary" href="' . http_base() . 'dashboard.php">Panele Dön</a>'
+                . '<a class="btn btn-primary" href="dashboard.php">Panele Dön</a>'
                 . '</div></body></html>';
             exit;
         }
@@ -411,16 +420,5 @@ if (!function_exists('portalModules')) {
             ->execute([mb_substr($changedByName, 0, 100), $historyId]);
 
         return ['ok' => true, 'message' => $message];
-    }
-
-    /** Oturum başlatma yardımcı function
-     * @return string
-     */
-    function http_base(): string
-    {
-        $scheme = !empty($_SERVER['HTTPS']) && strtolower((string)$_SERVER['HTTPS']) === 'on' ? 'https' : 'http';
-        $host = htmlspecialchars((string)($_SERVER['HTTP_HOST'] ?? 'localhost'), ENT_QUOTES, 'UTF-8');
-
-        return $scheme . '://' . $host;
     }
 }

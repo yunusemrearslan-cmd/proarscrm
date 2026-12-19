@@ -41,8 +41,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
         // Routing and notifications (routing failure must not block ticket creation)
         try {
-            require_once __DIR__ . '/../crm/includes/ticket_routing.php';
-            onTicketCreated($ticketId, $pdo);
+            $routingFile = INCLUDES_PATH . 'ticket_routing.php';
+            if (is_file($routingFile)) {
+                require_once $routingFile;
+                if (function_exists('onTicketCreated')) {
+                    onTicketCreated($ticketId, $pdo);
+                }
+            }
         } catch (Throwable $e) {
             error_log('[portal-ticket-create] ' . $e->getMessage());
         }
