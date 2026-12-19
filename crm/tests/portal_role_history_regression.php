@@ -410,6 +410,56 @@ try {
         && !empty($permRevertedRow['reverted_at'])
         && $permRevertedRow['reverted_by_name'] === $adminFullName,
         'status=' . $revertPermissions['status'] . ' history_id=' . $permissionHistoryId);
+
+    /* Eski permissions kaydının geri alınması reddedilir */
+    $staleMatrix = $originalPermissionMatrix;
+    $staleMatrix['viewer']['tickets']['create'] = empty($staleMatrix['viewer']['tickets']['create']);
+    if ($staleMatrix === $originalPermissionMatrix) {
+        $staleMatrix['editor']['quotes']['approve'] = empty($staleMatrix['editor']['quotes']['approve']);
+    }
+    $rolesPage = $client->request('GET', 'modules/settings/portal_roles.php');
+    $csrf = $client->csrfFrom($rolesPage['body']);
+    $client->request('POST', 'modules/settings/portal_roles.php', [
+        'csrf_token' => $csrf,
+        'action' => 'save',
+        'perm' => $staleMatrix,
+    ], true);
+    $staleHistoryId = (int)$pdo->query("SELECT id FROM portal_rbac_history WHERE event_type = 'permissions' AND changed_by = " . (int)$adminId . " ORDER BY id DESC LIMIT 1")->fetchColumn();
+
+    $newerMatrix = $staleMatrix;
+    $newerMatrix['viewer']['tickets']['view'] = empty($newerMatrix['viewer']['tickets']['view']);
+    if ($newerMatrix === $staleMatrix) {
+        $newerMatrix['editor']['quotes']['view'] = empty($newerMatrix['editor']['quotes']['view']);
+    }
+    $rolesPage = $client->request('GET', 'modules/settings/portal_roles.php');
+    $csrf = $client->csrfFrom($rolesPage['body']);
+    $client->request('POST', 'modules/settings/portal_roles.php', [
+        'csrf_token' => $csrf,
+        'action' => 'save',
+        'perm' => $newerMatrix,
+    ], true);
+
+    $rolesPage = $client->request('GET', 'modules/settings/portal_roles.php');
+    $csrf = $client->csrfFrom($rolesPage['body']);
+    $staleRevert = $client->request('POST', 'modules/settings/portal_roles.php', [
+        'csrf_token' => $csrf,
+        'action' => 'revert',
+        'history_id' => $staleHistoryId,
+    ], true);
+    qa_prh_check('Eski permissions kaydı geri alma reddedilir',
+        $staleRevert['status'] === 200
+        && str_contains($staleRevert['body'], 'Rol yetki matrisi bu kayıttan sonra değişti.'),
+        'status=' . $staleRevert['status']);
+
+    // restore original matrix
+    $latestHistoryId = (int)$pdo->query("SELECT id FROM portal_rbac_history WHERE event_type = 'permissions' AND changed_by = " . (int)$adminId . " ORDER BY id DESC LIMIT 1")->fetchColumn();
+    $rolesPage = $client->request('GET', 'modules/settings/portal_roles.php');
+    $csrf = $client->csrfFrom($rolesPage['body']);
+    $client->request('POST', 'modules/settings/portal_roles.php', [
+        'csrf_token' => $csrf,
+        'action' => 'revert',
+        'history_id' => $latestHistoryId,
+    ], true);
 } catch (Throwable $e) {
     qa_prh_check('Test çalıştırma hatası', false, $e->getMessage());
 }
