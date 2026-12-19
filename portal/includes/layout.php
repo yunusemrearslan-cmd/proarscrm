@@ -39,20 +39,14 @@ function portalHeader(string $title, string $active = ''): void
     $flash = portalFlash();
     // Her menü öğesi ilgili modülün görüntüleme yetkisine bağlıdır.
     $menu = [
-        'dashboard' => ['Panel', 'dashboard.php', 'dashboard', 'view'],
-        'quotes'    => ['Teklifler', 'quotes.php', 'quotes', 'view'],
-        'orders'    => ['Siparişler', 'orders.php', 'orders', 'view'],
-        'contracts' => ['Sözleşmeler', 'contracts.php', 'contracts', 'view'],
-        'tickets'   => ['Ticketlar', 'tickets.php', 'tickets', 'view'],
-        'profile'   => ['Profil', 'profile.php', 'profile', 'view'],
-        '2fa'       => ['2FA', '2fa_setup.php', 'profile', 'view'],
+        'dashboard' => ['Panel', 'dashboard.php', 'dashboard'],
+        'quotes'    => ['Teklifler', 'quotes.php', 'quotes'],
+        'orders'    => ['Siparişler', 'orders.php', 'orders'],
+        'contracts' => ['Sözleşmeler', 'contracts.php', 'contracts'],
+        'tickets'   => ['Ticketlar', 'tickets.php', 'tickets'],
+        'profile'   => ['Profil', 'profile.php', 'profile'],
+        '2fa'       => ['2FA', '2fa_setup.php', 'profile'],
     ];
-    $nav = [];
-    foreach ($menu as $key => [$label, $href, $module, $capability]) {
-        if (portalCan($module, $capability)) {
-            $nav[$key] = [$label, $href];
-        }
-    }
     ?>
 <!DOCTYPE html>
 <html lang="tr">
@@ -88,7 +82,8 @@ function portalHeader(string $title, string $active = ''): void
             </div>
         </div>
         <ul class="nav nav-underline">
-            <?php foreach ($nav as $key => [$label, $href]): ?>
+            <?php foreach ($menu as $key => [$label, $href, $module]): ?>
+                <?php if (!portalCan($module, 'view')) { continue; } ?>
                 <li class="nav-item">
                     <a class="nav-link <?= $active === $key ? 'active' : '' ?>" href="<?= e($href) ?>"><?= e($label) ?></a>
                 </li>

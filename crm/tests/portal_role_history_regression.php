@@ -4,8 +4,10 @@
  *
  * CRM yöneticisi ile müşteri portal hesabı sayfasından rol seçimini kaydeder,
  * user_role geçmişi kaydını doğrular ve Portal Rolleri sayfasından geri alır.
- * Kendi geçici yönetici, müşteri, portal kullanıcısı ve geçmiş kayıtlarını
- * oluşturur ve sonunda siler.
+ * Ayrıca portal_roles.php üzerinden CSRF jetonuyla izin matrisini kaydeder
+ * ve permissions geçmiş kaydını geri alır. Kendi geçici yönetici, müşteri,
+ * portal kullanıcısı ve geçmiş kayıtlarını oluşturur, izin matrisini eski
+ * hâline döndürür ve sonunda temizler.
  *
  * Kullanım:
  *   CRM_TEST_BASE_URL=http://127.0.0.1:8095/crm/ php crm/tests/portal_role_history_regression.php
@@ -14,6 +16,7 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/../config/app.php';
+require_once INCLUDES_PATH . 'portal_rbac.php';
 
 $baseUrl = rtrim((string)(getenv('CRM_TEST_BASE_URL') ?: 'http://localhost:8080/crm/'), '/') . '/';
 
@@ -30,6 +33,11 @@ $createdPortalUserIds = [];
 $cookieFiles = [];
 $results = ['pass' => 0, 'fail' => 0, 'failures' => []];
 $cleanedUp = false;
+$originalPermissionMatrix = portalRolePermissionMatrix($pdo);
+$freshPermissionMatrix = static function (PDO $pdo): array {
+    unset($GLOBALS['__portal_role_permission_cache']);
+    return portalRolePermissionMatrix($pdo);
+};
 
 function qa_prh_check(string $name, bool $condition, string $detail = ''): void
 {
@@ -46,13 +54,16 @@ function qa_prh_check(string $name, bool $condition, string $detail = ''): void
 
 function qa_prh_cleanup(PDO $pdo): void
 {
-    global $createdUserIds, $createdCustomerIds, $createdPortalUserIds, $cookieFiles, $cleanedUp;
+    global $createdUserIds, $createdCustomerIds, $createdPortalUserIds, $cookieFiles, $cleanedUp, $originalPermissionMatrix;
     if ($cleanedUp) {
         return;
     }
     $cleanedUp = true;
 
     try {
+        if (is_array($originalPermissionMatrix) && $originalPermissionMatrix) {
+            portalApplyRolePermissionMatrix($pdo, $originalPermissionMatrix);
+        }
         $portalUserIds = array_values(array_filter(array_map('intval', $createdPortalUserIds)));
         $customerIds = array_values(array_filter(array_map('intval', $createdCustomerIds)));
         $userIds = array_values(array_filter(array_map('intval', $createdUserIds)));
@@ -74,6 +85,7 @@ function qa_prh_cleanup(PDO $pdo): void
         }
         if ($userIds) {
             $in = implode(',', array_fill(0, count($userIds), '?'));
+            $pdo->prepare("DELETE FROM portal_rbac_history WHERE changed_by IN ($in)")->execute($userIds);
             $pdo->prepare("DELETE FROM login_attempts WHERE username IN (SELECT username FROM users WHERE id IN ($in))")->execute($userIds);
             $pdo->prepare("DELETE FROM audit_log WHERE user_id IN ($in)")->execute($userIds);
             $pdo->prepare("DELETE FROM users WHERE id IN ($in)")->execute($userIds);
@@ -449,6 +461,64 @@ try {
         && $roleAfterStale === 'viewer'
         && empty($oldHistoryRevertedAt),
         'status=' . $staleRevert['status'] . ' role=' . $roleAfterStale . ' history_id=' . $oldHistoryId);
+
+    /* Yetki matrisi kaydetme ve permissions geçmişinden geri alma */
+    $modifiedMatrix = $originalPermissionMatrix;
+    $modifiedMatrix['viewer']['tickets']['create'] = empty($modifiedMatrix['viewer']['tickets']['create']);
+    if ($modifiedMatrix === $originalPermissionMatrix) {
+        $modifiedMatrix['editor']['quotes']['approve'] = empty($modifiedMatrix['editor']['quotes']['approve']);
+    }
+
+    $rolesPage = $client->request('GET', 'modules/settings/portal_roles.php');
+    $csrf = $client->csrfFrom($rolesPage['body']);
+    $savePermissions = $client->request('POST', 'modules/settings/portal_roles.php', [
+        'csrf_token' => $csrf,
+        'action' => 'save',
+        'perm' => $modifiedMatrix,
+    ], true);
+    $savedMatrix = $freshPermissionMatrix($pdo);
+    $permHistoryStmt = $pdo->prepare("SELECT * FROM portal_rbac_history WHERE event_type = 'permissions' AND changed_by = ? ORDER BY id DESC LIMIT 1");
+    $permHistoryStmt->execute([$adminId]);
+    $permHistory = $permHistoryStmt->fetch(PDO::FETCH_ASSOC);
+    $permHistoryBefore = $permHistory ? json_decode((string)$permHistory['before_data'], true) : null;
+    $permHistoryAfter = $permHistory ? json_decode((string)$permHistory['after_data'], true) : null;
+    $permissionSaveOk = $savePermissions['status'] === 200
+        && str_contains($savePermissions['body'], 'Portal rol yetkileri kaydedildi')
+        && $savedMatrix === $modifiedMatrix
+        && $permHistory
+        && $permHistory['target_label'] === 'Rol yetki matrisi'
+        && (int)$permHistory['changed_by'] === $adminId
+        && $permHistory['changed_by_name'] === $adminFullName
+        && $permHistoryBefore === $originalPermissionMatrix
+        && $permHistoryAfter === $modifiedMatrix;
+    qa_prh_check('Portal rol yetkisi CSRF jetonuyla kaydedilir ve permissions geçmişi yazılır', $permissionSaveOk,
+        'status=' . $savePermissions['status'] . ' history=' . ($permHistory ? 'var' : 'yok'));
+
+    $permissionHistoryId = (int)($permHistory['id'] ?? 0);
+    $rolesPage = $client->request('GET', 'modules/settings/portal_roles.php');
+    $permissionHistoryVisible = $rolesPage['status'] === 200
+        && str_contains($rolesPage['body'], 'Rol yetki matrisi')
+        && str_contains($rolesPage['body'], 'name="history_id" value="' . $permissionHistoryId . '"')
+        && str_contains($rolesPage['body'], 'name="action" value="revert"');
+    qa_prh_check('Portal Rolleri sayfası permissions geçmiş kaydını ve Geri al formunu gösterir', $permissionHistoryVisible,
+        'status=' . $rolesPage['status'] . ' history_id=' . $permissionHistoryId);
+
+    $csrf = $client->csrfFrom($rolesPage['body']);
+    $revertPermissions = $client->request('POST', 'modules/settings/portal_roles.php', [
+        'csrf_token' => $csrf,
+        'action' => 'revert',
+        'history_id' => $permissionHistoryId,
+    ], true);
+    $revertedMatrix = $freshPermissionMatrix($pdo);
+    $permRevertedRow = $pdo->query('SELECT reverted_at, reverted_by_name FROM portal_rbac_history WHERE id = ' . $permissionHistoryId)->fetch(PDO::FETCH_ASSOC);
+    qa_prh_check('permissions geçmişi geri alınınca izin matrisi önceki hâline döner',
+        $revertPermissions['status'] === 200
+        && str_contains($revertPermissions['body'], 'Rol yetki matrisi önceki hâline döndürüldü.')
+        && $revertedMatrix === $originalPermissionMatrix
+        && $permRevertedRow
+        && !empty($permRevertedRow['reverted_at'])
+        && $permRevertedRow['reverted_by_name'] === $adminFullName,
+        'status=' . $revertPermissions['status'] . ' history_id=' . $permissionHistoryId);
 } catch (Throwable $e) {
     qa_prh_check('Test çalıştırma hatası', false, $e->getMessage());
 }
