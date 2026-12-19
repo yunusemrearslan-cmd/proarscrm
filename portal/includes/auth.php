@@ -139,6 +139,29 @@ function portalLogin(string $email, string $password): array
 }
 
 /**
+ * POST, PUT, DELETE istekleri için tek yetki ve CSRF kapısı.
+ * PUT/DELETE gövdesi $_POST'a taşınır; CSRF jetonu yalnız POST'ta tüketilir.
+ * @param callable $authorize portalRequireAccess çağıran yetki kontrolü
+ * @param bool $checkCsrfOnPost POST için CSRF'yi burada doğrula
+ * @return bool Kapı geçildiyse true
+ */
+function portalGuardWriteRequest(callable $authorize, bool $checkCsrfOnPost = true): bool
+{
+    $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
+    if (!in_array($method, ['POST', 'PUT', 'DELETE'], true)) {
+        return true;
+    }
+    if ($method !== 'POST') {
+        parse_str((string)file_get_contents('php://input'), $_POST);
+    }
+    $authorize();
+    if ($method !== 'POST' || $checkCsrfOnPost) {
+        return validateCSRFToken($method === 'POST');
+    }
+    return true;
+}
+
+/**
  * Portal oturumunu kapatır
  */
 function portalLogout(): void

@@ -20,15 +20,11 @@ $backupCodes = [];
 $error = '';
 $success = '';
 
-// POST, PUT, DELETE: tek yetki kapısı; 2FA yalnız POST ile değişir
-if (in_array($_SERVER['REQUEST_METHOD'], ['POST', 'PUT', 'DELETE'], true)) {
+// POST, PUT, DELETE: tek yetki kapısı; POST CSRF'si işleyicilerde, 2FA yalnız POST ile değişir
+if (!portalGuardWriteRequest(static function (): void {
     portalRequireAccess('profile', 'update');
-    if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
-        parse_str((string)file_get_contents('php://input'), $_POST);
-        if (!validateCSRFToken(false)) {
-            $error = 'Güvenlik doğrulaması başarısız. Lütfen tekrar deneyin.';
-        }
-    }
+}, false)) {
+    $error = 'Güvenlik doğrulaması başarısız. Lütfen tekrar deneyin.';
 }
 
 // Check if 2FA already enabled
