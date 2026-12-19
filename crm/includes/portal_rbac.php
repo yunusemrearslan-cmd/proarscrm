@@ -577,6 +577,54 @@ if (!function_exists('portalModules')) {
     }
 }
 
+if (!function_exists('portalRoleSeedDefaults')) {
+    /** migrate_116 varsayılan portal rol yetkileri.
+     * Anahtar: rol.modül.yetki, değer: allowed (0/1).
+     * @return array<string, int>
+     */
+    function portalRoleSeedDefaults(): array
+    {
+        return [
+            'admin.dashboard.view' => 1,
+            'admin.quotes.view' => 1,
+            'admin.quotes.approve' => 1,
+            'admin.quotes.manage' => 1,
+            'admin.orders.view' => 1,
+            'admin.tickets.view' => 1,
+            'admin.tickets.create' => 1,
+            'admin.tickets.update' => 1,
+            'admin.tickets.manage' => 1,
+            'admin.contracts.view' => 1,
+            'admin.profile.view' => 1,
+            'admin.profile.update' => 1,
+            'editor.dashboard.view' => 1,
+            'editor.quotes.view' => 1,
+            'editor.quotes.approve' => 0,
+            'editor.quotes.manage' => 0,
+            'editor.orders.view' => 1,
+            'editor.tickets.view' => 1,
+            'editor.tickets.create' => 1,
+            'editor.tickets.update' => 1,
+            'editor.tickets.manage' => 0,
+            'editor.contracts.view' => 1,
+            'editor.profile.view' => 1,
+            'editor.profile.update' => 1,
+            'viewer.dashboard.view' => 1,
+            'viewer.quotes.view' => 1,
+            'viewer.quotes.approve' => 0,
+            'viewer.quotes.manage' => 0,
+            'viewer.orders.view' => 1,
+            'viewer.tickets.view' => 1,
+            'viewer.tickets.create' => 0,
+            'viewer.tickets.update' => 0,
+            'viewer.tickets.manage' => 0,
+            'viewer.contracts.view' => 1,
+            'viewer.profile.view' => 1,
+            'viewer.profile.update' => 0,
+        ];
+    }
+}
+
 if (!function_exists('portalRoleSeedMismatches')) {
     /** Bilinen bayat portal rol yetkilerini migrate_116 tohumu ile karşılaştırır.
      * Diğer farklar yönetici özelleştirmesi olabilir; onları işaretlemez.
@@ -585,20 +633,7 @@ if (!function_exists('portalRoleSeedMismatches')) {
     function portalRoleSeedMismatches(PDO $pdo): array
     {
         $knownStale = ['viewer.tickets.create'];
-        $sql = @file_get_contents(dirname(__DIR__) . '/sql/migrate_116_portal_module_rbac.sql');
-        if (!is_string($sql)) {
-            return [];
-        }
-        $seed = [];
-        if (preg_match('/INSERT IGNORE INTO `portal_role_capabilities`.*?VALUES(.*?);/s', $sql, $block)) {
-            preg_match_all("/\\('([a-z_]+)',\\s*'([a-z_]+)',\\s*'([a-z_]+)',\\s*([01])\\)/", $block[1], $rows, PREG_SET_ORDER);
-            foreach ($rows as $row) {
-                $seed["{$row[1]}.{$row[2]}.{$row[3]}"] = (int)$row[4];
-            }
-        }
-        if (!$seed) {
-            return [];
-        }
+        $seed = portalRoleSeedDefaults();
         $actual = [];
         foreach ($pdo->query('SELECT role_key, module_key, capability_key, allowed FROM portal_role_capabilities') as $row) {
             $actual["{$row['role_key']}.{$row['module_key']}.{$row['capability_key']}"] = (int)$row['allowed'];
