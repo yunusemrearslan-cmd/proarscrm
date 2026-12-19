@@ -70,9 +70,12 @@ if ($cf !== '') {
     $where[] = 'm.custom_folder = ?';
     $params[] = $cf;
 } else {
-    $where[] = 'm.folder = ?';
+    $folder = (string)($_GET['folder'] ?? 'inbox');
+    if ($folder !== 'all') {
+      $where[] = 'm.folder = ?';
+      $params[] = $folder;
+    }
     $where[] = "(m.custom_folder IS NULL OR m.custom_folder = '')";
-    $params[] = $folder;
 }
 if ($accountId > 0) {
     $where[] = 'm.account_id = ?';
@@ -92,6 +95,12 @@ if ($read === 'read') {
     $where[] = 'm.is_read = 1';
 } elseif ($read === 'unread') {
     $where[] = 'm.is_read = 0';
+}
+// Attachment filename search
+if ($att !== '') {
+    $attLike = '%' . str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $att) . '%';
+    $where[] = "m.body_html LIKE ?";
+    array_push($params, $attLike);
 }
 if ($linked !== '') {
     $where[] = 'EXISTS (SELECT 1 FROM mail_links l WHERE l.message_id = m.id AND l.entity_type = ?)';
