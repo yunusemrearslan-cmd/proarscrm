@@ -52,6 +52,18 @@ Ensure these module directories exist under `crm/modules/`:
 
 Missing directories will cause `requireModuleAccess()` to fail.
 
+### Background Job Wrapper (`bin/run_job.php`)
+
+The shared job wrapper is kept in this repository at `bin/run_job.php` and is not deploy-only. Copy it to the deploy root's `bin/` folder, next to `crm/`:
+
+```bash
+mkdir -p /c/xampp/htdocs/crm/bin
+cp bin/run_job.php /c/xampp/htdocs/crm/bin/run_job.php
+cmp -s bin/run_job.php /c/xampp/htdocs/crm/bin/run_job.php && echo "run_job.php in sync"
+```
+
+On the local XAMPP deploy the target is `C:\xampp\htdocs\crm\bin\run_job.php`. The wrapper resolves `../crm/config/app.php` and `../crm/includes/job_status.php`, so `bin/` and `crm/` must stay siblings. See [docs/BACKGROUND_JOBS.md](docs/BACKGROUND_JOBS.md) for the full layout, job keys, log location, and the `Proars CRM Email Sync` Task Scheduler example.
+
 ---
 
 ## 5. IT SM Specific Setup

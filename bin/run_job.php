@@ -7,6 +7,10 @@
  *
  * Runs the job's CLI script, captures output/errors and records the last run
  * in crm/storage/job_status/<job_key>.json for the status page.
+ *
+ * Repository copy (source of truth): bin/run_job.php
+ * Deploy copy: <deploy_root>/bin/run_job.php, next to <deploy_root>/crm/
+ * See docs/BACKGROUND_JOBS.md for deployment and Task Scheduler setup.
  */
 
 if (PHP_SAPI !== 'cli') {

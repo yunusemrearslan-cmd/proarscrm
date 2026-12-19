@@ -1,0 +1,88 @@
+@echo off
+setlocal EnableExtensions
+
+:: Proars CRM - Windows Task Scheduler setup for automatic mail sync
+:: Creates or updates the "Proars CRM Email Sync" task using the local XAMPP
+:: PHP and deploy paths. Run from an elevated Command Prompt.
+::
+:: Optional overrides (environment variables):
+::   CRM_PHP, CRM_DEPLOY_ROOT, CRM_TASK_NAME, CRM_JOB_KEY, CRM_SCHEDULE_MINUTES
+::
+:: Dry run (checks paths and prints the command without changing the task):
+::   Windows_Scheduler_Setup.bat --dry-run
+::
+:: Details: docs\BACKGROUND_JOBS.md
+
+if not defined CRM_PHP set "CRM_PHP=C:\xampp\php\php.exe"
+if not defined CRM_DEPLOY_ROOT set "CRM_DEPLOY_ROOT=C:\xampp\htdocs\crm"
+if not defined CRM_TASK_NAME set "CRM_TASK_NAME=Proars CRM Email Sync"
+if not defined CRM_JOB_KEY set "CRM_JOB_KEY=email_sync"
+if not defined CRM_SCHEDULE_MINUTES set "CRM_SCHEDULE_MINUTES=5"
+
+set "CRM_WRAPPER=%CRM_DEPLOY_ROOT%\bin\run_job.php"
+set "CRM_APP=%CRM_DEPLOY_ROOT%\crm\config\app.php"
+set "CRM_STATUS=%CRM_DEPLOY_ROOT%\crm\storage\job_status\%CRM_JOB_KEY%.json"
+set "DRY_RUN=0"
+if /I "%~1"=="--dry-run" set "DRY_RUN=1"
+
+echo Proars CRM Email Sync - Windows Task Scheduler setup
+echo.
+echo Task:        %CRM_TASK_NAME%
+echo Schedule:    Every %CRM_SCHEDULE_MINUTES% minutes
+echo PHP:         %CRM_PHP%
+echo Deploy root: %CRM_DEPLOY_ROOT%
+echo Wrapper:     %CRM_WRAPPER%
+echo Job key:     %CRM_JOB_KEY%
+echo.
+
+if not exist "%CRM_PHP%" (
+    echo [ERROR] PHP not found: %CRM_PHP%
+    echo Set CRM_PHP to your PHP executable path.
+    exit /b 1
+)
+if not exist "%CRM_WRAPPER%" (
+    echo [ERROR] Job wrapper not found: %CRM_WRAPPER%
+    echo Copy bin\run_job.php from the repository to %CRM_DEPLOY_ROOT%\bin\run_job.php
+    exit /b 1
+)
+if not exist "%CRM_APP%" (
+    echo [ERROR] CRM config not found: %CRM_APP%
+    echo Set CRM_DEPLOY_ROOT to the deploy root that contains crm\ and bin\.
+    exit /b 1
+)
+
+:: Quotes inside /TR are escaped for schtasks.
+set "TASK_CMD=\"%CRM_PHP%\" \"%CRM_WRAPPER%\" %CRM_JOB_KEY%"
+
+echo Command:
+echo   "%CRM_PHP%" "%CRM_WRAPPER%" %CRM_JOB_KEY%
+echo.
+
+if "%DRY_RUN%"=="1" (
+    echo [DRY RUN] schtasks /Create /TN "%CRM_TASK_NAME%" /SC MINUTE /MO %CRM_SCHEDULE_MINUTES% /TR "%TASK_CMD%" /F
+    echo [DRY RUN] No scheduled task was changed.
+    exit /b 0
+)
+
+schtasks /Create /TN "%CRM_TASK_NAME%" /SC MINUTE /MO %CRM_SCHEDULE_MINUTES% /TR "%TASK_CMD%" /F
+if errorlevel 1 (
+    echo.
+    echo [ERROR] Task could not be created.
+    echo Run this script from an elevated Command Prompt or a shell that can create scheduled tasks.
+    exit /b 1
+)
+
+echo.
+echo Task created/updated: %CRM_TASK_NAME%
+echo.
+echo Manual run:
+echo   schtasks /Run /TN "%CRM_TASK_NAME%"
+echo Status file:
+echo   %CRM_STATUS%
+echo.
+echo Verify:
+echo   schtasks /Query /TN "%CRM_TASK_NAME%" /V /FO LIST
+echo   powershell -NoProfile -Command "Get-ScheduledTaskInfo -TaskName '%CRM_TASK_NAME%'"
+echo.
+echo See docs\BACKGROUND_JOBS.md for details.
+exit /b 0
