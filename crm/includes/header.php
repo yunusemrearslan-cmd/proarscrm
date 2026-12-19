@@ -198,7 +198,7 @@ $roleLabels = ['admin' => 'Yönetici', 'manager' => 'İşletme Yöneticisi', 'us
                 </li>
                 <?php endif; ?>
                 <li class="nav-item dropdown">
-                    <a class="nav-link dropdown-toggle <?= $currentDir === 'calendar' ? 'active' : '' ?>" href="#" role="button" data-bs-toggle="dropdown" aria-expanded="false">
+                    <a class="nav-link dropdown-toggle <?= in_array($currentDir, ['calendar', 'demo', 'documents', 'commission', 'kvkk'], true) ? 'active' : '' ?>" href="#" role="button" data-bs-toggle="dropdown" aria-expanded="false">
                         <i class="bi bi-grid-3x3-gap"></i> Diğer
                     </a>
                     <ul class="dropdown-menu">
@@ -207,35 +207,35 @@ $roleLabels = ['admin' => 'Yönetici', 'manager' => 'İşletme Yöneticisi', 'us
                                 <i class="bi bi-calendar3 me-2"></i> Takvim
                             </a>
                         </li>
+                        <li>
+                            <a class="dropdown-item" href="<?= BASE_URL ?>modules/demo/index.php">
+                                <i class="bi bi-box-arrow-up-right me-2"></i> Demo Takibi
+                                <?php if ($overdueDemoCount > 0): ?>
+                                    <span class="badge bg-danger ms-1"><?= $overdueDemoCount ?></span>
+                                <?php endif; ?>
+                            </a>
+                        </li>
+                        <li>
+                            <a class="dropdown-item" href="<?= BASE_URL ?>modules/documents/index.php">
+                                <i class="bi bi-folder2-open me-2"></i> Belgelerim
+                            </a>
+                        </li>
+                        <?php if (canAccessModule('crm.commission')): ?>
+                        <li>
+                            <a class="dropdown-item" href="<?= BASE_URL ?>modules/commission/index.php">
+                                <i class="bi bi-bullseye me-2"></i> Hedef &amp; Prim
+                            </a>
+                        </li>
+                        <?php endif; ?>
+                        <?php if (canAccessModule('crm.kvkk')): ?>
+                        <li>
+                            <a class="dropdown-item" href="<?= BASE_URL ?>modules/kvkk/index.php">
+                                <i class="bi bi-shield-check me-2"></i> KVKK &amp; Yedekleme
+                            </a>
+                        </li>
+                        <?php endif; ?>
                     </ul>
                 </li>
-                <li class="nav-item">
-                    <a class="nav-link <?= $currentDir === 'demo' ? 'active' : '' ?>" href="<?= BASE_URL ?>modules/demo/index.php">
-                        <i class="bi bi-box-arrow-up-right"></i> Demo Takibi
-                        <?php if ($overdueDemoCount > 0): ?>
-                            <span class="badge bg-danger"><?= $overdueDemoCount ?></span>
-                        <?php endif; ?>
-                    </a>
-                </li>
-                <li class="nav-item">
-                    <a class="nav-link <?= $currentDir === 'documents' ? 'active' : '' ?>" href="<?= BASE_URL ?>modules/documents/index.php">
-                        <i class="bi bi-folder2-open"></i> Belgelerim
-                    </a>
-                </li>
-                <?php if (canAccessModule('crm.commission')): ?>
-                <li class="nav-item">
-                    <a class="nav-link <?= $currentDir === 'commission' ? 'active' : '' ?>" href="<?= BASE_URL ?>modules/commission/index.php">
-                        <i class="bi bi-bullseye"></i> Hedef &amp; Prim
-                    </a>
-                </li>
-                <?php endif; ?>
-                <?php if (canAccessModule('crm.kvkk')): ?>
-                <li class="nav-item">
-                    <a class="nav-link <?= $currentDir === 'kvkk' ? 'active' : '' ?>" href="<?= BASE_URL ?>modules/kvkk/index.php">
-                        <i class="bi bi-shield-check"></i> KVKK &amp; Yedekleme
-                    </a>
-                </li>
-                <?php endif; ?>
                 <?php if ($canReports): ?>
                 <li class="nav-item">
                     <a class="nav-link <?= $currentPage === 'reports.php' ? 'active' : '' ?>" href="<?= BASE_URL ?>reports.php">
