@@ -36,7 +36,7 @@ if (!function_exists('portalModules')) {
                 'label'        => 'Destek Talepleri',
                 'icon'         => 'bi-headset',
                 'description'  => 'Ticket listesi, detayı, yeni talep ve not ekleme',
-                'capabilities' => ['view', 'create', 'update', 'manage'],
+                'capabilities' => ['view', 'create', 'update', 'approve', 'manage'],
             ],
             'contracts' => [
                 'label'        => 'Sözleşmeler',
