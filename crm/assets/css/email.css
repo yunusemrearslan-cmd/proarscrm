@@ -554,7 +554,7 @@
 .mail-list-empty i { display: block; font-size: 1.8rem; color: #cbd5e1; margin-bottom: 0.4rem; }
 
 /* ---------- Sağ kolon: okuma bölmesi ---------- */
-.mail-read-col { display: flex; flex-direction: column; min-height: 0; min-width: 0; background: #fff; }
+.mail-read-col { display: flex; flex-direction: column; min-height: 0; min-width: 0; max-width: 100%; overflow-x: hidden; background: #fff; }
 .mail-read-empty {
     flex: 1 1 auto; display: flex; flex-direction: column; align-items: center; justify-content: center;
     gap: 0.4rem; color: #475569; font-size: 13px; padding: 2rem; text-align: center;
@@ -642,7 +642,7 @@
     .rd-move-menu { left: auto; right: 0; }
 }
 
-.mail-read-scroll { overflow-y: auto; flex: 1 1 auto; min-height: 0; }
+.mail-read-scroll { overflow-y: auto; overflow-x: hidden; flex: 1 1 auto; min-height: 0; max-width: 100%; }
 .mail-sender {
     display: flex; align-items: flex-start; gap: 0.65rem; padding: 0.85rem 1rem 0.55rem;
 }
@@ -673,6 +673,11 @@
     max-width: 100%;
 }
 .att-chip:hover { border-color: #2563eb; background: #eff6ff; }
+.att-chip .att-chip-main {
+    display: inline-flex; align-items: center; gap: 0.45rem;
+    min-width: 0; max-width: 100%; color: inherit; text-decoration: none;
+}
+.att-chip .att-chip-main:hover { color: #1e40af; }
 .att-chip .att-ic {
     width: 28px; height: 28px; border-radius: 7px; flex: 0 0 auto;
     display: inline-flex; align-items: center; justify-content: center;
@@ -680,8 +685,8 @@
 }
 .att-chip.is-pdf .att-ic { background: #fee2e2; color: #991b1b; }
 .att-chip.is-img .att-ic { background: #dcfce7; color: #166534; }
-.att-chip .att-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 190px; }
-.att-chip .att-size { font-size: 12px; font-weight: 500; color: #475569; }
+.att-chip .att-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 190px; min-width: 0; }
+.att-chip .att-size { font-size: 12px; font-weight: 500; color: #475569; flex: 0 0 auto; }
 .att-chip .att-open { color: #1e40af; font-size: 14px; margin-left: 0.1rem; }
 .att-chip .att-act {
     border: 0; background: transparent; color: #1e40af; font-size: 12px; font-weight: 700;
@@ -691,8 +696,15 @@
 
 .mail-body {
     padding: 0.25rem 1rem 1rem; font-size: 14px; line-height: 1.6; color: #0f172a;
-    overflow-wrap: anywhere;
+    overflow-wrap: anywhere; max-width: 100%; min-width: 0; box-sizing: border-box;
+    overflow-x: auto;
 }
+.mail-body * {
+    max-width: 100% !important; min-width: 0 !important; box-sizing: border-box;
+}
+.mail-body img, .mail-body video, .mail-body canvas { height: auto !important; }
+.mail-body table { border-collapse: collapse; }
+.mail-body pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 .mail-body p { margin: 0 0 0.75rem; }
 .mail-body .mail-quote {
     border-left: 3px solid #cbd5e1; padding: 0.4rem 0.75rem; margin-top: 0.75rem;
@@ -914,6 +926,7 @@
     .mail-attachments-strip { margin: 0 0.75rem 0.65rem; }
     .att-chip { gap: 0.35rem; padding: 0.3rem 0.4rem; }
     .att-chip .att-name { max-width: 150px; }
+    .att-chip .att-chip-main { gap: 0.35rem; }
     .att-chip .att-act { min-width: 36px; min-height: 36px; display: inline-flex; align-items: center; justify-content: center; }
     .mail-body { padding: 0.25rem 0.75rem 0.85rem; }
     .read-sections { padding: 0 0.75rem 0.9rem; }
