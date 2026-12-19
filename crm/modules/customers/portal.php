@@ -49,9 +49,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 
     // Kaydet / güncelle
-    $email = mb_strtolower(trim((string)($_POST['email'] ?? '')));
-    $fullName = trim((string)($_POST['full_name'] ?? ''));
-    $password = (string)($_POST['password'] ?? '');
+    $email = is_string($_POST['email'] ?? null) ? mb_strtolower(trim($_POST['email'])) : '';
+    $fullName = is_string($_POST['full_name'] ?? null) ? trim($_POST['full_name']) : '';
+    $password = is_string($_POST['password'] ?? null) ? $_POST['password'] : '';
     $role = is_string($_POST['role'] ?? null) ? trim($_POST['role']) : '';
 
     if ($role === '' || !isset($roleCatalog[$role])) {
@@ -61,6 +61,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
         setFlashMessage('Geçerli bir e-posta adresi girin.', 'danger');
+        redirect($backUrl);
+    }
+    if (mb_strlen($email) > 150) {
+        setFlashMessage('E-posta en fazla 150 karakter olabilir.', 'danger');
+        redirect($backUrl);
+    }
+    if (mb_strlen($fullName) > 150) {
+        setFlashMessage('Ad Soyad en fazla 150 karakter olabilir.', 'danger');
         redirect($backUrl);
     }
 
@@ -75,7 +83,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $stmt->execute([$customerId]);
     $existing = $stmt->fetch(PDO::FETCH_ASSOC) ?: [];
     $existingId = (int)($existing['id'] ?? 0);
-    $existingRole = (string)($existing['role'] ?? 'viewer');
+    $storedRole = (string)($existing['role'] ?? 'viewer');
+    $existingRole = isset($roleCatalog[$storedRole]) ? $storedRole : 'viewer';
 
     if ($existingId > 0) {
         if ($password !== '' && mb_strlen($password) < 8) {
@@ -119,7 +128,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $pdo->rollBack();
             }
             error_log('Portal hesabı güncellenemedi: ' . $e->getMessage());
-            setFlashMessage('Portal hesabı güncellenemedi.', 'danger');
+            setFlashMessage(
+                $e instanceof PDOException && (string)$e->getCode() === '23000'
+                    ? 'Bu e-posta başka bir portal hesabında kullanılıyor.'
+                    : 'Portal hesabı güncellenemedi.',
+                'danger'
+            );
             redirect($backUrl);
         }
         setFlashMessage($password !== '' ? 'Portal hesabı güncellendi ve parola yenilendi.' : 'Portal hesabı güncellendi.', 'success');
@@ -128,9 +142,20 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             setFlashMessage('Yeni hesap için en az 8 karakterli bir parola girin.', 'danger');
             redirect($backUrl);
         }
-        $pdo->prepare('INSERT INTO portal_users (customer_id, email, password_hash, full_name, role, is_active, created_at)
-                       VALUES (?, ?, ?, ?, ?, 1, NOW())')
-            ->execute([$customerId, $email, password_hash($password, PASSWORD_DEFAULT), $fullName, $role]);
+        try {
+            $pdo->prepare('INSERT INTO portal_users (customer_id, email, password_hash, full_name, role, is_active, created_at)
+                           VALUES (?, ?, ?, ?, ?, 1, NOW())')
+                ->execute([$customerId, $email, password_hash($password, PASSWORD_DEFAULT), $fullName, $role]);
+        } catch (Throwable $e) {
+            error_log('Portal hesabı oluşturulamadı: ' . $e->getMessage());
+            setFlashMessage(
+                $e instanceof PDOException && (string)$e->getCode() === '23000'
+                    ? 'Bu e-posta başka bir portal hesabında kullanılıyor.'
+                    : 'Portal hesabı oluşturulamadı.',
+                'danger'
+            );
+            redirect($backUrl);
+        }
         setFlashMessage('Portal hesabı oluşturuldu. Giriş bilgilerini müşteriye iletebilirsiniz.', 'success');
     }
 
@@ -228,7 +253,8 @@ require_once INCLUDES_PATH . 'header.php';
                     </div>
                     <div class="d-flex justify-content-between mb-2">
                         <span class="text-muted">Rol</span>
-                        <span><?= e(portalRoleLabel((string)($portalUser['role'] ?? 'viewer'))) ?></span>
+                        <?php $displayRole = (string)($portalUser['role'] ?? 'viewer'); ?>
+                        <span><?= e(portalRoleLabel(isset($roleCatalog[$displayRole]) ? $displayRole : 'viewer')) ?></span>
                     </div>
                     <div class="d-flex justify-content-between mb-3">
                         <span class="text-muted">Son giriş</span>
@@ -263,8 +289,8 @@ require_once INCLUDES_PATH . 'header.php';
         <div class="card">
             <div class="card-header"><i class="bi bi-shield-check me-2"></i>Erişim kapsamı</div>
             <div class="card-body small text-muted">
-                Portal hesabı yalnızca bu müşterinin kendi tekliflerini, siparişlerini ve sözleşmelerini görüntüler;
-                başka müşteri kaydına erişemez ve hiçbir kaydı değiştiremez.
+                Portal hesabı yalnızca bu müşterinin kendi tekliflerini, siparişlerini, sözleşmelerini ve destek taleplerini görüntüler;
+                başka müşteri kaydına erişemez. İşlem yetkileri seçilen role göre belirlenir.
             </div>
         </div>
     </div>

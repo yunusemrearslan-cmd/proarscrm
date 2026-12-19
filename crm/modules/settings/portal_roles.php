@@ -43,7 +43,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (($_POST['action'] ?? '') === 'save') {
         $before = portalRolePermissionMatrix($pdo);
         $input = $_POST['perm'] ?? [];
-        $saved = portalSaveRolePermissions($pdo, is_array($input) ? $input : []);
+        $saved = portalApplyRolePermissionMatrix($pdo, is_array($input) ? $input : []);
         $after = portalRolePermissionMatrix($pdo);
 
         $changes = [];
@@ -115,7 +115,6 @@ require_once INCLUDES_PATH . 'header.php';
         <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
             <span><i class="bi bi-shield-lock me-2"></i><?= e($role['label']) ?></span>
             <span class="small text-muted fw-normal"><?= e($role['description']) ?></span>
-            <a href="<?= BASE_URL ?>modules/settings/portal_roles.php" class="btn btn-outline-secondary btn-sm"><i class="bi bi-arrow-left me-1"></i>Panele Dön</a>
         </div>
         <div class="card-body p-0">
             <div class="table-responsive">

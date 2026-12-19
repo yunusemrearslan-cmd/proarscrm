@@ -89,6 +89,41 @@ if (!function_exists('portalModules')) {
         return $defaults;
     }
 
+    /** Rol bazlı modül yetki matrisini döndürür
+     * @param PDO $pdo
+     * @param string $roleKey
+     * @return array<string, array<string, bool>>
+     */
+    function portalRolePermissions(PDO $pdo, string $roleKey): array
+    {
+        $cache = &$GLOBALS['__portal_role_permission_cache'];
+        $cache = is_array($cache) ? $cache : [];
+        $cacheKey = spl_object_id($pdo) . ':' . $roleKey;
+        if (isset($cache[$cacheKey])) {
+            return $cache[$cacheKey];
+        }
+
+        $perms = portalDefaultRolePermissions();
+        try {
+            $stmt = $pdo->prepare('SELECT module_key, capability_key, allowed FROM portal_role_capabilities WHERE role_key = ?');
+            $stmt->execute([$roleKey]);
+            foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
+                $moduleKey = (string)$row['module_key'];
+                $capability = (string)$row['capability_key'];
+                if (isset($perms[$moduleKey][$capability])) {
+                    $perms[$moduleKey][$capability] = (int)$row['allowed'] === 1;
+                }
+            }
+        } catch (Throwable $e) {
+            // Tablo yoksa varsayılanlarla devam et
+        }
+
+        // Panel görüntüleme her rolde zorunludur (giriş sonrası kilitlenmeyi önler)
+        $perms['dashboard']['view'] = true;
+
+        return $cache[$cacheKey] = $perms;
+    }
+
     /** Oturumdaki portal kullanıcısını ve rolünü portal_users tablosundan yükler
      * @param PDO $pdo
      * @param int $userId
@@ -204,10 +239,6 @@ if (!function_exists('portalModules')) {
      */
     function portalRolePermissionMatrix(PDO $pdo): array
     {
-        if (!function_exists('portalRolePermissions')) {
-            require_once __DIR__ . '/../../portal/includes/data.php';
-        }
-
         $matrix = [];
         foreach (array_keys(portalRoleCatalog()) as $roleKey) {
             $matrix[$roleKey] = portalRolePermissions($pdo, (string)$roleKey);
@@ -275,15 +306,6 @@ if (!function_exists('portalModules')) {
         } finally {
             unset($GLOBALS['__portal_role_permission_cache']);
         }
-    }
-
-    /** Formdan gelen yetki matrisini kaydeder
-     * @param array<string, mixed> $input perm[rol][modül][işlem] => '1'
-     * @return int Kaydedilen yetki hücresi sayısı
-     */
-    function portalSaveRolePermissions(PDO $pdo, array $input): int
-    {
-        return portalApplyRolePermissionMatrix($pdo, $input);
     }
 
     /** Yetki değişiklik özetini okunabilir metne çevirir
@@ -460,7 +482,7 @@ if (!function_exists('portalModules')) {
                 return ['ok' => false, 'message' => 'Geri alınacak portal kullanıcısı bulunamadı.'];
             }
             $afterRole = is_array($after) ? (string)($after['role'] ?? '') : '';
-            if ($afterRole !== '' && (string)$portalUser['role'] !== $afterRole) {
+            if ($afterRole === '' || (string)$portalUser['role'] !== $afterRole) {
                 $pdo->rollBack();
                 return ['ok' => false, 'message' => 'Portal kullanıcısının rolü bu kayıttan sonra değişti.'];
             }
