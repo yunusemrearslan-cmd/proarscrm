@@ -289,8 +289,8 @@ if (!function_exists('portalModules')) {
             foreach (array_keys($roles) as $roleKey) {
                 foreach ($modules as $moduleKey => $module) {
                     foreach ($module['capabilities'] as $capability) {
-                        $allowed = ($moduleKey === 'dashboard' && $capability === 'view')
-                            || !empty($matrix[$roleKey][$moduleKey][$capability]) ? 1 : 0;
+                        $allowed = (($moduleKey === 'dashboard' && $capability === 'view')
+                            || !empty($matrix[$roleKey][$moduleKey][$capability])) ? 1 : 0;
                         $stmt->execute([$roleKey, $moduleKey, $capability, $allowed]);
                         $saved++;
                     }
