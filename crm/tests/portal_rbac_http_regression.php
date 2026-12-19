@@ -622,9 +622,6 @@ qa_portal_check(
 );
 
 $res = $adminClient->request('GET', 'profile.php?ticket_status=assigned');
-file_put_contents('C:/xampp/htdocs/crm/ticket_debug.html', $res['body']);
-error_log('DEBUG tickets seeded open=' . $openTicketNo . ' closed=' . $closedTicketNo . ' customer=' . $adminCustomerId);
-$cnt=$pdo->prepare('SELECT COUNT(*) FROM tickets WHERE customer_id=?'); $cnt->execute([$adminCustomerId]); error_log('DEBUG ticket count for customer=' . $cnt->fetchColumn());
 qa_portal_check(
     '[admin] ticket_status=assigned yalnız eşleşen ticketi gösterir',
     str_contains($res['body'], $openTicketNo) && !str_contains($res['body'], $closedTicketNo),
