@@ -324,8 +324,9 @@ if (!function_exists('portalModules')) {
      * @param PDO $pdo
      * @param string $eventType 'permissions' | 'user_role'
      * @param array<string, mixed> $data
+     * @return bool Kayıt yazıldıysa true
      */
-    function portalRbacHistoryLog(PDO $pdo, string $eventType, array $data): void
+    function portalRbacHistoryLog(PDO $pdo, string $eventType, array $data): bool
     {
         try {
             $stmt = $pdo->prepare(
@@ -346,8 +347,10 @@ if (!function_exists('portalModules')) {
                 !empty($data['changed_by']) ? (int)$data['changed_by'] : null,
                 isset($data['changed_by_name']) ? mb_substr((string)$data['changed_by_name'], 0, 100) : null,
             ]);
+            return true;
         } catch (Throwable $e) {
             error_log('portal_rbac_history kaydı yazılamadı: ' . $e->getMessage());
+            return false;
         }
     }
 
@@ -385,43 +388,101 @@ if (!function_exists('portalModules')) {
         if (!$entry) {
             return ['ok' => false, 'message' => 'Geçmiş kaydı bulunamadı.'];
         }
+
+        $eventType = (string)($entry['event_type'] ?? '');
+        if ($eventType === 'user_role') {
+            return portalRbacHistoryRevertUserRole($pdo, $historyId, $changedByName);
+        }
         if (!empty($entry['reverted_at'])) {
             return ['ok' => false, 'message' => 'Bu kayıt zaten geri alındı.'];
         }
+        if ($eventType !== 'permissions') {
+            return ['ok' => false, 'message' => 'Bu kayıt türü geri alınamıyor.'];
+        }
 
-        $eventType = (string)($entry['event_type'] ?? '');
         $before = json_decode((string)($entry['before_data'] ?? ''), true);
+        if (!is_array($before) || empty($before)) {
+            return ['ok' => false, 'message' => 'Geri alınacak önceki yetki verisi yok.'];
+        }
+        if (portalApplyRolePermissionMatrix($pdo, $before) === 0) {
+            return ['ok' => false, 'message' => 'Rol yetki matrisi geri alınamadı.'];
+        }
+        $message = 'Rol yetki matrisi önceki hâline döndürüldü.';
 
-        if ($eventType === 'permissions') {
-            if (!is_array($before) || empty($before)) {
-                return ['ok' => false, 'message' => 'Geri alınacak önceki yetki verisi yok.'];
+        $mark = $pdo->prepare('UPDATE portal_rbac_history SET reverted_at = NOW(), reverted_by_name = ?
+                               WHERE id = ? AND reverted_at IS NULL');
+        $mark->execute([mb_substr($changedByName, 0, 100), $historyId]);
+        if ($mark->rowCount() !== 1) {
+            return ['ok' => false, 'message' => 'Bu kayıt zaten geri alındı.'];
+        }
+
+        return ['ok' => true, 'message' => $message];
+    }
+
+    /** Kullanıcı rolü geçmiş kaydını tek işlemde geri alır
+     * @param PDO $pdo
+     * @param int $historyId
+     * @param string $changedByName
+     * @return array{ok: bool, message: string}
+     */
+    function portalRbacHistoryRevertUserRole(PDO $pdo, int $historyId, string $changedByName): array
+    {
+        try {
+            $pdo->beginTransaction();
+
+            $stmt = $pdo->prepare('SELECT * FROM portal_rbac_history WHERE id = ? LIMIT 1 FOR UPDATE');
+            $stmt->execute([$historyId]);
+            $entry = $stmt->fetch(PDO::FETCH_ASSOC);
+            if (!$entry) {
+                $pdo->rollBack();
+                return ['ok' => false, 'message' => 'Geçmiş kaydı bulunamadı.'];
             }
-            if (portalApplyRolePermissionMatrix($pdo, $before) === 0) {
-                return ['ok' => false, 'message' => 'Rol yetki matrisi geri alınamadı.'];
+            if (!empty($entry['reverted_at'])) {
+                $pdo->rollBack();
+                return ['ok' => false, 'message' => 'Bu kayıt zaten geri alındı.'];
             }
-            $message = 'Rol yetki matrisi önceki hâline döndürüldü.';
-        } elseif ($eventType === 'user_role') {
+
+            $before = json_decode((string)($entry['before_data'] ?? ''), true);
+            $after = json_decode((string)($entry['after_data'] ?? ''), true);
             $portalUserId = (int)($entry['portal_user_id'] ?? 0);
             $previousRole = is_array($before) ? (string)($before['role'] ?? '') : '';
             $catalog = portalRoleCatalog();
             if ($portalUserId <= 0 || $previousRole === '' || !isset($catalog[$previousRole])) {
+                $pdo->rollBack();
                 return ['ok' => false, 'message' => 'Geri alınacak önceki rol bilgisi geçersiz.'];
             }
-            $exists = $pdo->prepare('SELECT id FROM portal_users WHERE id = ? LIMIT 1');
-            $exists->execute([$portalUserId]);
-            if (!$exists->fetchColumn()) {
+
+            $userStmt = $pdo->prepare('SELECT id, role FROM portal_users WHERE id = ? LIMIT 1 FOR UPDATE');
+            $userStmt->execute([$portalUserId]);
+            $portalUser = $userStmt->fetch(PDO::FETCH_ASSOC);
+            if (!$portalUser) {
+                $pdo->rollBack();
                 return ['ok' => false, 'message' => 'Geri alınacak portal kullanıcısı bulunamadı.'];
             }
+            $afterRole = is_array($after) ? (string)($after['role'] ?? '') : '';
+            if ($afterRole !== '' && (string)$portalUser['role'] !== $afterRole) {
+                $pdo->rollBack();
+                return ['ok' => false, 'message' => 'Portal kullanıcısının rolü bu kayıttan sonra değişti.'];
+            }
+
             $pdo->prepare('UPDATE portal_users SET role = ?, updated_at = NOW() WHERE id = ?')
                 ->execute([$previousRole, $portalUserId]);
-            $message = 'Kullanıcı rolü önceki hâline döndürüldü.';
-        } else {
-            return ['ok' => false, 'message' => 'Bu kayıt türü geri alınamıyor.'];
+            $mark = $pdo->prepare('UPDATE portal_rbac_history SET reverted_at = NOW(), reverted_by_name = ?
+                                   WHERE id = ? AND reverted_at IS NULL');
+            $mark->execute([mb_substr($changedByName, 0, 100), $historyId]);
+            if ($mark->rowCount() !== 1) {
+                $pdo->rollBack();
+                return ['ok' => false, 'message' => 'Bu kayıt zaten geri alındı.'];
+            }
+
+            $pdo->commit();
+            return ['ok' => true, 'message' => 'Kullanıcı rolü önceki hâline döndürüldü.'];
+        } catch (Throwable $e) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            error_log('portal_rbac_history geri alınamadı: ' . $e->getMessage());
+            return ['ok' => false, 'message' => 'Kullanıcı rolü geri alınamadı.'];
         }
-
-        $pdo->prepare('UPDATE portal_rbac_history SET reverted_at = NOW(), reverted_by_name = ? WHERE id = ?')
-            ->execute([mb_substr($changedByName, 0, 100), $historyId]);
-
-        return ['ok' => true, 'message' => $message];
     }
 }

@@ -119,7 +119,7 @@ require_once INCLUDES_PATH . 'header.php';
         </div>
         <div class="card-body p-0">
             <div class="table-responsive">
-                <table class="table align-middle mb-0 table-mobile-cards" style="min-width: 100%;"<?php if ($isViewer): ?> class="table-subtle"<?php endif; ?>
+                <table class="table align-middle mb-0 table-mobile-cards<?= $isViewer ? ' table-subtle' : '' ?>" style="min-width: 100%;">
                     <thead>
                         <tr>
                             <th style="min-width:220px;">Modül</th>
@@ -209,7 +209,7 @@ require_once INCLUDES_PATH . 'header.php';
                             $beforeData = json_decode((string)($entry['before_data'] ?? ''), true);
                             $hasBefore = is_array($beforeData) && !empty($beforeData);
                             $isReverted = !empty($entry['reverted_at']);
-                            $canRevert = !$isReverted && $hasBefore;
+                            $canRevert = !$isReverted && $hasBefore && in_array($entryType, ['permissions', 'user_role'], true);
                             ?>
                             <tr>
                                 <td class="small text-nowrap" data-label="Tarih">
@@ -224,7 +224,7 @@ require_once INCLUDES_PATH . 'header.php';
                                         <span class="badge bg-secondary"><?= e($entryType) ?></span>
                                     <?php endif; ?>
                                 </td>
-                                <td class="small" data-label="Hedef"<?php if ($isViewer): ?> class="text-muted"<?php endif; ?>><?= e((string)($entry['target_label'] ?? '-')) ?></td>
+                                <td class="small" data-label="Hedef"><?= e((string)($entry['target_label'] ?? '-')) ?></td>
                                 <td class="small" data-label="Değişiklik"><?= nl2br(e((string)($entry['summary'] ?? '-'))) ?></td>
                                 <td class="small text-nowrap" data-label="Yapan"><?= e((string)($entry['changed_by_name'] ?? '-')) ?></td>
                                 <td class="small" data-label="Durum">
@@ -260,7 +260,7 @@ require_once INCLUDES_PATH . 'header.php';
             </div>
         <?php endif; ?>
     </div>
-    <div class="card-footer small text-muted"<?php if ($isViewer): ?> style="background: #f8f9fa; border-top: 1px solid #e9ecef;"<?php endif; ?>
+    <div class="card-footer small text-muted">
         Yetki matrisi kayıtları tüm rolleri önceki hâline döndürür. Kullanıcı rolü kayıtları, ilgili portal hesabına önceki rolü yeniden atar.
         Son 50 kayıt gösterilir.
     </div>

@@ -52,9 +52,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $email = mb_strtolower(trim((string)($_POST['email'] ?? '')));
     $fullName = trim((string)($_POST['full_name'] ?? ''));
     $password = (string)($_POST['password'] ?? '');
-    $role = trim((string)($_POST['role'] ?? 'viewer'));
+    $role = is_string($_POST['role'] ?? null) ? trim($_POST['role']) : '';
 
-    if (!isset($roleCatalog[$role])) {
+    if ($role === '' || !isset($roleCatalog[$role])) {
         setFlashMessage('Geçersiz portal rolü seçildi.', 'danger');
         redirect($backUrl);
     }
@@ -73,39 +73,56 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     $stmt = $pdo->prepare('SELECT id, role FROM portal_users WHERE customer_id = ?');
     $stmt->execute([$customerId]);
-    $existing = $stmt->fetch(PDO::FETCH_ASSOC) ?: null;
+    $existing = $stmt->fetch(PDO::FETCH_ASSOC) ?: [];
     $existingId = (int)($existing['id'] ?? 0);
     $existingRole = (string)($existing['role'] ?? 'viewer');
 
     if ($existingId > 0) {
-        $sql = 'UPDATE portal_users SET email = ?, full_name = ?, role = ?';
-        $params = [$email, $fullName, $role];
-        if ($password !== '') {
-            if (mb_strlen($password) < 8) {
-                setFlashMessage('Parola en az 8 karakter olmalıdır.', 'danger');
-                redirect($backUrl);
-            }
-            $sql .= ', password_hash = ?';
-            $params[] = password_hash($password, PASSWORD_DEFAULT);
+        if ($password !== '' && mb_strlen($password) < 8) {
+            setFlashMessage('Parola en az 8 karakter olmalıdır.', 'danger');
+            redirect($backUrl);
         }
-        $sql .= ', updated_at = NOW() WHERE id = ?';
-        $params[] = $existingId;
-        $pdo->prepare($sql)->execute($params);
-        setFlashMessage($password !== '' ? 'Portal hesabı güncellendi ve parola yenilendi.' : 'Portal hesabı güncellendi.', 'success');
 
-        if ($existingRole !== $role) {
-            portalRbacHistoryLog($pdo, 'user_role', [
-                'role_key'        => $role,
-                'portal_user_id'  => $existingId,
-                'customer_id'     => $customerId,
-                'target_label'    => ($fullName !== '' ? $fullName : $email) . ' (' . $email . ')',
-                'summary'         => portalRoleLabel($existingRole) . ' → ' . portalRoleLabel($role),
-                'before_data'     => ['role' => $existingRole],
-                'after_data'      => ['role' => $role],
-                'changed_by'      => (int)($_SESSION['user_id'] ?? 0),
-                'changed_by_name' => (string)($_SESSION['full_name'] ?? $_SESSION['username'] ?? ''),
-            ]);
+        try {
+            $pdo->beginTransaction();
+            $sql = 'UPDATE portal_users SET email = ?, full_name = ?, role = ?';
+            $params = [$email, $fullName, $role];
+            if ($password !== '') {
+                $sql .= ', password_hash = ?';
+                $params[] = password_hash($password, PASSWORD_DEFAULT);
+            }
+            $sql .= ', updated_at = NOW() WHERE id = ?';
+            $params[] = $existingId;
+            $pdo->prepare($sql)->execute($params);
+
+            if ($existingRole !== $role) {
+                $logged = portalRbacHistoryLog($pdo, 'user_role', [
+                    'role_key'        => $role,
+                    'portal_user_id'  => $existingId,
+                    'customer_id'     => $customerId,
+                    'target_label'    => ($fullName !== '' ? $fullName : $email) . ' (' . $email . ')',
+                    'summary'         => portalRoleLabel($existingRole) . ' → ' . portalRoleLabel($role),
+                    'before_data'     => ['role' => $existingRole],
+                    'after_data'      => ['role' => $role],
+                    'changed_by'      => (int)($_SESSION['user_id'] ?? 0),
+                    'changed_by_name' => (string)($_SESSION['full_name'] ?? $_SESSION['username'] ?? ''),
+                ]);
+                if (!$logged) {
+                    $pdo->rollBack();
+                    setFlashMessage('Rol değişikliği geçmişe kaydedilemediği için hesap güncellenmedi.', 'danger');
+                    redirect($backUrl);
+                }
+            }
+            $pdo->commit();
+        } catch (Throwable $e) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            error_log('Portal hesabı güncellenemedi: ' . $e->getMessage());
+            setFlashMessage('Portal hesabı güncellenemedi.', 'danger');
+            redirect($backUrl);
         }
+        setFlashMessage($password !== '' ? 'Portal hesabı güncellendi ve parola yenilendi.' : 'Portal hesabı güncellendi.', 'success');
     } else {
         if (mb_strlen($password) < 8) {
             setFlashMessage('Yeni hesap için en az 8 karakterli bir parola girin.', 'danger');
@@ -167,7 +184,8 @@ require_once INCLUDES_PATH . 'header.php';
                     <div class="mb-3">
                         <label class="form-label">Portal rolü</label>
                         <select class="form-select" name="role">
-                            <?php $selectedRole = (string)($portalUser['role'] ?? 'viewer'); ?>
+                            <?php $storedRole = (string)($portalUser['role'] ?? 'viewer'); ?>
+                            <?php $selectedRole = isset($roleCatalog[$storedRole]) ? $storedRole : 'viewer'; ?>
                             <?php foreach ($roleCatalog as $roleKey => $roleInfo): ?>
                                 <option value="<?= e($roleKey) ?>" <?= $selectedRole === $roleKey ? 'selected' : '' ?>>
                                     <?= e($roleInfo['label']) ?> — <?= e($roleInfo['description'] ?? '') ?>

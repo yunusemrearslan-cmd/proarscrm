@@ -226,6 +226,16 @@ try {
         $page['status'] === 200 && str_contains($page['body'], 'Portal Erişimi') && $selectOk,
         'status=' . $page['status']);
 
+    $pdo->exec("UPDATE portal_users SET role = 'legacy_role' WHERE id = " . $portalUserId);
+    $legacyPage = $client->request('GET', $portalPath);
+    $legacySelectOk = preg_match('/<select\b[^>]*name="role"[^>]*>(.*?)<\/select>/is', $legacyPage['body'], $legacySel) === 1
+        && preg_match('/value="viewer"\s+selected/i', $legacySel[1]) === 1
+        && preg_match('/value="admin"\s+selected/i', $legacySel[1]) === 0;
+    qa_prh_check('Bilinmeyen kayıtlı rol, formda admin yerine viewer seçili gösterilir',
+        $legacyPage['status'] === 200 && $legacySelectOk, 'status=' . $legacyPage['status']);
+    $pdo->exec("UPDATE portal_users SET role = 'viewer' WHERE id = " . $portalUserId);
+
+    $page = $client->request('GET', $portalPath);
     $csrf = $client->csrfFrom($page['body']);
     $noCsrf = $client->request('POST', $portalPath, [
         'customer_id' => $customerId,
@@ -302,6 +312,26 @@ try {
         && $historyCountAfterInvalid === $historyCountAfterSave,
         'status=' . $invalid['status'] . ' role=' . $roleAfterInvalid);
 
+    $page = $client->request('GET', $portalPath);
+    $csrf = $client->csrfFrom($page['body']);
+    $missingRole = $client->request('POST', $portalPath, [
+        'csrf_token' => $csrf,
+        'customer_id' => $customerId,
+        'action' => 'save',
+        'email' => $portalEmail,
+        'full_name' => $portalFullName,
+        'password' => '',
+    ]);
+    $afterMissingRole = $client->request('GET', $portalPath);
+    $roleAfterMissing = (string)$pdo->query('SELECT role FROM portal_users WHERE id = ' . $portalUserId)->fetchColumn();
+    $historyCountAfterMissing = (int)$pdo->query('SELECT COUNT(*) FROM portal_rbac_history WHERE portal_user_id = ' . $portalUserId)->fetchColumn();
+    qa_prh_check('Eksik portal rolü reddedilir',
+        $missingRole['status'] === 302
+        && str_contains($afterMissingRole['body'], 'Geçersiz portal rolü seçildi.')
+        && $roleAfterMissing === 'editor'
+        && $historyCountAfterMissing === $historyCountAfterSave,
+        'status=' . $missingRole['status'] . ' role=' . $roleAfterMissing);
+
     $rolesPage = $client->request('GET', 'modules/settings/portal_roles.php');
     $historyVisible = $rolesPage['status'] === 200
         && str_contains($rolesPage['body'], 'Yetki ve Rol Geçmişi')
@@ -345,6 +375,46 @@ try {
         && str_contains($secondRevert['body'], 'Bu kayıt zaten geri alındı.')
         && $roleAfterSecond === 'viewer',
         'status=' . $secondRevert['status'] . ' location=' . $secondRevert['location'] . ' role=' . $roleAfterSecond);
+
+    // Daha yeni bir rol değişikliği varken eski kaydı geri almak rolü ezmemelidir.
+    $page = $client->request('GET', $portalPath);
+    $csrf = $client->csrfFrom($page['body']);
+    $client->request('POST', $portalPath, [
+        'csrf_token' => $csrf,
+        'customer_id' => $customerId,
+        'action' => 'save',
+        'email' => $portalEmail,
+        'full_name' => $portalFullName,
+        'role' => 'editor',
+        'password' => '',
+    ]);
+    $oldHistoryId = (int)$pdo->query("SELECT id FROM portal_rbac_history WHERE portal_user_id = " . $portalUserId . " AND event_type = 'user_role' ORDER BY id DESC LIMIT 1")->fetchColumn();
+    $page = $client->request('GET', $portalPath);
+    $csrf = $client->csrfFrom($page['body']);
+    $client->request('POST', $portalPath, [
+        'csrf_token' => $csrf,
+        'customer_id' => $customerId,
+        'action' => 'save',
+        'email' => $portalEmail,
+        'full_name' => $portalFullName,
+        'role' => 'viewer',
+        'password' => '',
+    ]);
+    $rolesPage = $client->request('GET', 'modules/settings/portal_roles.php');
+    $csrf = $client->csrfFrom($rolesPage['body']);
+    $staleRevert = $client->request('POST', 'modules/settings/portal_roles.php', [
+        'csrf_token' => $csrf,
+        'action' => 'revert',
+        'history_id' => $oldHistoryId,
+    ], true);
+    $roleAfterStale = (string)$pdo->query('SELECT role FROM portal_users WHERE id = ' . $portalUserId)->fetchColumn();
+    $oldHistoryRevertedAt = $pdo->query('SELECT reverted_at FROM portal_rbac_history WHERE id = ' . $oldHistoryId)->fetchColumn();
+    qa_prh_check('Daha yeni rol değişikliği varken eski user_role kaydı geri alınamaz',
+        $staleRevert['status'] === 200
+        && str_contains($staleRevert['body'], 'Portal kullanıcısının rolü bu kayıttan sonra değişti.')
+        && $roleAfterStale === 'viewer'
+        && empty($oldHistoryRevertedAt),
+        'status=' . $staleRevert['status'] . ' role=' . $roleAfterStale . ' history_id=' . $oldHistoryId);
 } catch (Throwable $e) {
     qa_prh_check('Test çalıştırma hatası', false, $e->getMessage());
 }
