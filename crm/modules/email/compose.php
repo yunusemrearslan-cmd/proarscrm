@@ -250,8 +250,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         foreach ($storedAtts as $sa) {
             $contentStmt->execute([(int)$sa['id']]);
             $bin = $contentStmt->fetchColumn();
-            if ($bin !== false && $bin !== null) {
-                $sendAttachments[] = ['name' => (string)$sa['filename'], 'data' => (string)$bin];
+            $binData = (string)$bin;
+            if ($bin !== false && $bin !== null && $binData !== '') {
+                $sendAttachments[] = ['name' => (string)$sa['filename'], 'data' => $binData];
             }
         }
     }

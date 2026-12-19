@@ -344,9 +344,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $pdo->prepare('INSERT INTO mail_folders (user_id, name, sort_order, created_at) VALUES (?, ?, ?, NOW())')
                         ->execute([$userId, $newName, (int)$maxStmt->fetchColumn()]);
                 }
-                [$visSql, $visParams] = emailVisibilitySql('m', $userId, emailIsAdmin());
-                $stmt = $pdo->prepare("UPDATE mail_messages m SET m.custom_folder = ?, m.updated_at = NOW() WHERE m.custom_folder = ? AND $visSql");
-                $stmt->execute(array_merge([$newName, $oldName], $visParams));
+                $stmt = $pdo->prepare("UPDATE mail_messages m SET m.custom_folder = ?, m.updated_at = NOW() WHERE m.user_id = ? AND m.custom_folder = ?");
+                $stmt->execute([$newName, $userId, $oldName]);
             }
             $pdo->commit();
         } catch (Throwable $e) {
@@ -375,9 +374,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         try {
             $pdo->beginTransaction();
             $pdo->prepare('DELETE FROM mail_folders WHERE user_id = ? AND name = ?')->execute([$userId, $name]);
-            [$visSql, $visParams] = emailVisibilitySql('m', $userId, emailIsAdmin());
-            $stmt = $pdo->prepare("UPDATE mail_messages m SET m.custom_folder = NULL, m.updated_at = NOW() WHERE m.custom_folder = ? AND $visSql");
-            $stmt->execute(array_merge([$name], $visParams));
+            $stmt = $pdo->prepare("UPDATE mail_messages m SET m.custom_folder = NULL, m.updated_at = NOW() WHERE m.user_id = ? AND m.custom_folder = ?");
+            $stmt->execute([$userId, $name]);
             $pdo->commit();
         } catch (Throwable $e) {
             if ($pdo->inTransaction()) $pdo->rollBack();

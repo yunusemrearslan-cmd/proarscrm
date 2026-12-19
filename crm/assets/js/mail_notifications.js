@@ -10,8 +10,7 @@
 
   var userId = Number(cfg.userId || 0);
   var storageKey = 'proars_mail_last_id_' + userId;
-  var folderKey = 'proars_mail_folder_' + userId;
-  var lockKey = 'proars_mail_notify_lock_' + userId;
+  var notifiedKey = 'proars_mail_notified_ids_' + userId;
   var state = { data: null, panelOpen: false };
   var toggleBtn = document.getElementById('mailNotifyToggle');
   var panel = null;
@@ -27,20 +26,15 @@
   function writeStored(v) {
     try { localStorage.setItem(storageKey, String(v)); } catch (e) {}
   }
-  function readFolder() {
-    try { return localStorage.getItem(folderKey) || 'INBOX'; } catch (e) { return 'INBOX'; }
+  function readNotified() {
+    try {
+      var raw = localStorage.getItem(notifiedKey);
+      if (raw === null) return new Set();
+      return new Set(JSON.parse(raw));
+    } catch (e) { return new Set(); }
   }
-  function writeFolder(f) {
-    try { localStorage.setItem(folderKey, String(f)); } catch (e) {}
-  }
-  function readLock() {
-    try { return JSON.parse(localStorage.getItem(lockKey) || 'null'); } catch (e) { return null; }
-  }
-  function writeLock() {
-    try { localStorage.setItem(lockKey, JSON.stringify({ token: Date.now().toString(36) })); } catch (e) {}
-  }
-  function clearLock() {
-    try { localStorage.removeItem(lockKey); } catch (e) {}
+  function writeNotified(ids) {
+    try { localStorage.setItem(notifiedKey, JSON.stringify(Array.from(ids))); } catch (e) {}
   }
   function safeMailUrl(raw) {
     var fallback = cfg.inboxUrl || '#';
@@ -173,12 +167,6 @@
     box.appendChild(list);
     box.appendChild(perm);
     document.body.appendChild(box);
-    document.addEventListener('click', function (ev) {
-      if (!state.panelOpen) return;
-      if (box.contains(ev.target) || toggleBtn.contains(ev.target)) return;
-      state.panelOpen = false;
-      box.style.display = 'none';
-    });
   }
   function togglePanel() {
     ensurePanel();
@@ -262,7 +250,16 @@
         if (!d || !d.ok) return;
         state.data = d;
         applyUi(d);
-        return claimFresh(d);
+        var notified = readNotified();
+        var fresh = claimFresh(d).filter(function (m) { return !notified.has(m.id); });
+        if (fresh && fresh.length) {
+          showBrowserNotification(fresh);
+          showToast(fresh);
+          var newNotified = new Set(notified);
+          fresh.forEach(function (m) { newNotified.add(m.id); });
+          writeNotified(newNotified);
+        }
+        return fresh;
       })
       .catch(function () {});
   }
@@ -291,6 +288,16 @@
   if (canBrowserNotify()) {
     updateBell();
     ensurePanel();
+    document.addEventListener('click', function (ev) {
+      if (state.panelOpen) {
+        if (panel && panel.contains(ev.target)) return;
+        if (toggleBtn && toggleBtn.contains(ev.target)) return;
+        state.panelOpen = false;
+        if (panel) panel.style.display = 'none';
+      }
+      var toast = document.querySelector('.mail-notify-toast');
+      if (toast && !toast.contains(ev.target)) toast.remove();
+    });
     if (toggleBtn) {
       toggleBtn.addEventListener('click', function (ev) {
         ev.preventDefault();
