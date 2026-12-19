@@ -84,6 +84,11 @@ $tests = [
         'script' => __DIR__ . DIRECTORY_SEPARATOR . 'portal_health_seed_warning_regression.php',
         'http'   => true,
     ],
+    'migration_123' => [
+        'label'  => 'Migration 123 portal rol varsayılan düzeltmesi',
+        'script' => __DIR__ . DIRECTORY_SEPARATOR . 'portal_migration_123_regression.php',
+        'http'   => false,
+    ],
 ];
 
 $args = array_slice($argv, 1);
