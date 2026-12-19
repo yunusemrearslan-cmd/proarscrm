@@ -22,11 +22,12 @@ $pdo = getDBConnection();
 $roles = portalRoleCatalog();
 $modules = portalModules();
 $capabilities = portalCapabilities();
+$portalRolesUrl = BASE_URL . 'modules/settings/portal_roles.php';
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (!validateCSRFToken()) {
         setFlashMessage('Güvenlik doğrulaması başarısız.', 'danger');
-        redirect(BASE_URL . 'modules/settings/portal_roles.php');
+        redirect($portalRolesUrl);
     }
 
     if (($_POST['action'] ?? '') === 'revert') {
@@ -37,44 +38,65 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             (string)($_SESSION['full_name'] ?? 'Yönetici')
         );
         setFlashMessage($revertResult['message'], $revertResult['ok'] ? 'success' : 'warning');
-        redirect(BASE_URL . 'modules/settings/portal_roles.php');
+        redirect($portalRolesUrl);
     }
 
     if (($_POST['action'] ?? '') === 'save') {
-        $before = portalRolePermissionMatrix($pdo);
         $input = $_POST['perm'] ?? [];
-        $saved = portalApplyRolePermissionMatrix($pdo, is_array($input) ? $input : []);
-        $after = portalRolePermissionMatrix($pdo);
+        try {
+            $pdo->beginTransaction();
+            $before = portalRolePermissionMatrix($pdo);
+            $saved = portalApplyRolePermissionMatrix($pdo, is_array($input) ? $input : []);
+            if ($saved === 0) {
+                $pdo->rollBack();
+                setFlashMessage('Portal rol yetkileri kaydedilemedi.', 'danger');
+                redirect($portalRolesUrl);
+            }
+            $after = portalRolePermissionMatrix($pdo);
 
-        $changes = [];
-        foreach ($after as $roleKey => $modulePerms) {
-            foreach ($modulePerms as $moduleKey => $caps) {
-                foreach ($caps as $capability => $allowed) {
-                    $previous = !empty($before[$roleKey][$moduleKey][$capability]);
-                    if ($previous !== (bool)$allowed) {
-                        $changes[$roleKey][$moduleKey][$capability] = [
-                            'önce'  => $previous ? 'var' : 'yok',
-                            'sonra' => $allowed ? 'var' : 'yok',
-                        ];
+            $changes = [];
+            foreach ($after as $roleKey => $modulePerms) {
+                foreach ($modulePerms as $moduleKey => $caps) {
+                    foreach ($caps as $capability => $allowed) {
+                        $previous = !empty($before[$roleKey][$moduleKey][$capability]);
+                        if ($previous !== (bool)$allowed) {
+                            $changes[$roleKey][$moduleKey][$capability] = [
+                                'önce'  => $previous ? 'var' : 'yok',
+                                'sonra' => $allowed ? 'var' : 'yok',
+                            ];
+                        }
                     }
                 }
             }
-        }
-        if ($changes) {
-            portalRbacHistoryLog($pdo, 'permissions', [
-                'target_label'    => 'Rol yetki matrisi',
-                'summary'         => portalPermissionChangeSummary($before, $after),
-                'before_data'     => $before,
-                'after_data'      => $after,
-                'changed_by'      => (int)($_SESSION['user_id'] ?? 0),
-                'changed_by_name' => (string)($_SESSION['full_name'] ?? ''),
-            ]);
-            auditLog('portal.permissions', 'portal_role_capabilities', 0, 'permission_change', ['değişiklikler' => $changes]);
+            if ($changes) {
+                $logged = portalRbacHistoryLog($pdo, 'permissions', [
+                    'target_label'    => 'Rol yetki matrisi',
+                    'summary'         => portalPermissionChangeSummary($before, $after),
+                    'before_data'     => $before,
+                    'after_data'      => $after,
+                    'changed_by'      => (int)($_SESSION['user_id'] ?? 0),
+                    'changed_by_name' => (string)($_SESSION['full_name'] ?? ''),
+                ]);
+                if (!$logged) {
+                    $pdo->rollBack();
+                    setFlashMessage('Rol yetki değişiklikleri geçmişe kaydedilemediği için kaydedilmedi.', 'danger');
+                    redirect($portalRolesUrl);
+                }
+                auditLog('portal.permissions', 'portal_role_capabilities', 0, 'permission_change', ['değişiklikler' => $changes]);
+            }
+            $pdo->commit();
+        } catch (Throwable $e) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            error_log('Portal rol yetkileri kaydedilemedi: ' . $e->getMessage());
+            setFlashMessage('Portal rol yetkileri kaydedilemedi.', 'danger');
+            redirect($portalRolesUrl);
         }
         setFlashMessage('Portal rol yetkileri kaydedildi (' . $saved . ' yetki hücresi).', 'success');
     }
 
-    redirect(BASE_URL . 'modules/settings/portal_roles.php');
+    redirect($portalRolesUrl);
 }
 
 $matrix = portalRolePermissionMatrix($pdo);
