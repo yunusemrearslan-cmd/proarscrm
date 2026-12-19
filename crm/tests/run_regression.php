@@ -8,6 +8,7 @@
  *   php crm/tests/run_regression.php secrets      # yalnız parola şifreleme/anahtar rotasyonu
  *   php crm/tests/run_regression.php jobs         # yalnız zamanlanmış iş sağlığı
  *   php crm/tests/run_regression.php portal       # yalnız müşteri portalı RBAC HTTP
+ *   php crm/tests/run_regression.php portal_roles # yalnız portal rol seçimi ve rol geçmişi
  *   php crm/tests/run_regression.php email secrets
  *   php crm/tests/run_regression.php --list
  *
@@ -46,11 +47,16 @@ $tests = [
         'script' => __DIR__ . DIRECTORY_SEPARATOR . 'portal_rbac_http_regression.php',
         'http'   => true,
     ],
+    'portal_roles' => [
+        'label'  => 'Müşteri portalı rol seçimi, user_role geçmişi ve geri alma',
+        'script' => __DIR__ . DIRECTORY_SEPARATOR . 'portal_role_history_regression.php',
+        'http'   => true,
+    ],
 ];
 
 $args = array_slice($argv, 1);
 if (in_array('--help', $args, true) || in_array('-h', $args, true)) {
-    echo "Kullanım: php crm/tests/run_regression.php [all|email|secrets|jobs|portal ...]\n";
+    echo "Kullanım: php crm/tests/run_regression.php [all|email|secrets|jobs|portal|portal_roles ...]\n";
     echo "  --list  Test adlarını gösterir\n";
     exit(0);
 }
