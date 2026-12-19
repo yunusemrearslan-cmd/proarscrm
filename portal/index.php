@@ -20,6 +20,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     } else {
         $result = portalLogin($email, $password);
         if ($result['ok']) {
+            if (!empty($result['two_factor'])) {
+                redirect('2fa_verify.php');
+            }
             redirect('dashboard.php');
         }
         $error = $result['error'] ?? 'Giriş yapılamadı.';

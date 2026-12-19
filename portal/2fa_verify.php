@@ -91,7 +91,7 @@ portalHeader('2FA Doğrulama', '2fa');
                         </div>
 
                         <div class="d-grid gap-2 mt-3">
-                            <button class="btn btn-primary w-100" type="submit">Doğrula</button>
+                            <button class="btn btn-primary w-100" type="submit" name="2fa_verify" value="1">Doğrula</button>
                         </div>
                     </form>
                 </div>

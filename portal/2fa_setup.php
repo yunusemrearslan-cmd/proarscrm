@@ -47,7 +47,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'disab
 }
 
 // Handle enable request - show QR code
-if ($step === 'enable' && !$isEnabled && $canManageProfile) {
+if ($step === 'enable' && !$isEnabled && $canManageProfile && $_SERVER['REQUEST_METHOD'] !== 'POST') {
     $secret = totpGenerateSecret();
     $_SESSION['2fa_setup_secret'] = $secret;
     $qrUrl = totpQrUrl($secret, 'Proars CRM', (string)$user['email']);
