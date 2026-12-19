@@ -41,6 +41,7 @@ $suffix = bin2hex(random_bytes(4));
 $createdCustomerIds = [];
 $createdPortalUserIds = [];
 $createdTicketIds = [];
+$tempRoleKeys = [];
 $cookieFiles = [];
 $results = ['pass' => 0, 'fail' => 0, 'failures' => []];
 $cleanedUp = false;
@@ -60,7 +61,7 @@ function qa_portal_check(string $name, bool $condition, string $detail = ''): vo
 
 function qa_portal_cleanup(PDO $pdo): void
 {
-    global $createdCustomerIds, $createdPortalUserIds, $createdTicketIds, $cookieFiles, $cleanedUp;
+    global $createdCustomerIds, $createdPortalUserIds, $createdTicketIds, $tempRoleKeys, $cookieFiles, $cleanedUp;
     if ($cleanedUp) {
         return;
     }
@@ -88,6 +89,11 @@ function qa_portal_cleanup(PDO $pdo): void
         if ($customerIds) {
             $inC = implode(',', array_fill(0, count($customerIds), '?'));
             $pdo->prepare("DELETE FROM customers WHERE id IN ($inC)")->execute($customerIds);
+        }
+        if ($tempRoleKeys) {
+            $inR = implode(',', array_fill(0, count($tempRoleKeys), '?'));
+            $pdo->prepare("DELETE FROM portal_role_capabilities WHERE role_key IN ($inR)")->execute($tempRoleKeys);
+            $pdo->prepare("DELETE FROM portal_roles WHERE role_key IN ($inR)")->execute($tempRoleKeys);
         }
     } catch (Throwable $e) {
         fwrite(STDERR, 'TEMİZLİK HATASI: ' . $e->getMessage() . "\n");
@@ -118,7 +124,7 @@ final class PortalHttp
     }
 
     /**
-     * @return array{status:int,headers:string,body:string,location:string,url:string}
+     * @return array{status:int,body:string,location:string}
      */
     public function request(string $method, string $pathOrUrl, array $post = []): array
     {
@@ -153,7 +159,6 @@ final class PortalHttp
         }
         $status = (int)curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
         $headerSize = (int)curl_getinfo($ch, CURLINFO_HEADER_SIZE);
-        $effectiveUrl = (string)curl_getinfo($ch, CURLINFO_EFFECTIVE_URL);
         curl_close($ch);
         $headers = substr($raw, 0, $headerSize);
         $body = substr($raw, $headerSize);
@@ -161,7 +166,7 @@ final class PortalHttp
         if (preg_match_all('/^Location:\s*(.+)$/mi', $headers, $lm)) {
             $location = trim((string)end($lm[1]));
         }
-        return ['status' => $status, 'headers' => $headers, 'body' => $body, 'location' => $location, 'url' => $effectiveUrl];
+        return ['status' => $status, 'body' => $body, 'location' => $location];
     }
 
     public function csrfFrom(string $html): string
@@ -177,13 +182,13 @@ final class PortalHttp
         return '';
     }
 
-    /** @return array{status:int,body:string,location:string,url:string} */
+    /** @return array{status:int,body:string,location:string} */
     public function login(string $email, string $password): array
     {
         $res = $this->request('POST', 'index.php', ['email' => $email, 'password' => $password]);
         $locPath = (string)(parse_url($res['location'], PHP_URL_PATH) ?: $res['location']);
         if ($res['status'] !== 302 || !str_ends_with($locPath, 'dashboard.php')) {
-            return ['status' => $res['status'], 'body' => $res['body'], 'location' => $res['location'], 'url' => $res['url']];
+            return $res;
         }
         return $this->request('GET', $res['location'] !== '' ? $res['location'] : 'dashboard.php');
     }
@@ -257,6 +262,25 @@ $anon = $newClient();
 $res = $anon->request('GET', 'tickets.php');
 qa_portal_check('oturumsuz tickets.php 302 -> index.php', $res['status'] === 302 && str_ends_with((string)(parse_url($res['location'], PHP_URL_PATH) ?: ''), 'index.php'), 'status=' . $res['status'] . ' loc=' . $res['location']);
 
+$limitedRole = 'qa_limited_' . $suffix;
+$tempRoleKeys[] = $limitedRole;
+$pdo->prepare('INSERT INTO portal_roles (role_key, label, description, sort_order, is_system) VALUES (?, ?, ?, 99, 0)')
+    ->execute([$limitedRole, 'QA Limited', 'QA temporary limited role']);
+$capStmt = $pdo->prepare('INSERT INTO portal_role_capabilities (role_key, module_key, capability_key, allowed) VALUES (?, ?, ?, ?)');
+foreach ([['dashboard', 'view', 1], ['tickets', 'view', 1], ['profile', 'view', 1]] as [$moduleKey, $capabilityKey, $allowed]) {
+    $capStmt->execute([$limitedRole, $moduleKey, $capabilityKey, $allowed]);
+}
+$limitedEmail = "qa_portal_rbac_limited_{$suffix}@example.test";
+$pdo->prepare("INSERT INTO customers (customer_type, company_name, email, is_active, created_at, updated_at)
+               VALUES ('corporate', ?, ?, 1, NOW(), NOW())")
+    ->execute(["QA Portal Limited {$suffix}", "qa_portal_rbac_limited_customer_{$suffix}@example.test"]);
+$limitedCustomerId = (int)$pdo->lastInsertId();
+$createdCustomerIds[] = $limitedCustomerId;
+$pdo->prepare("INSERT INTO portal_users (customer_id, email, password_hash, full_name, role, is_active)
+               VALUES (?, ?, ?, ?, ?, 1)")
+    ->execute([$limitedCustomerId, $limitedEmail, password_hash($password, PASSWORD_DEFAULT), "QA Portal Limited {$suffix}", $limitedRole]);
+$createdPortalUserIds[] = (int)$pdo->lastInsertId();
+
 $clients = [];
 foreach ($roles as $role) {
     $fx = $fixtures[$role];
@@ -264,6 +288,27 @@ foreach ($roles as $role) {
     $res = $client->login($fx['email'], $password);
     qa_portal_check("[{$role}] portal girişi ve dashboard 200", $res['status'] === 200 && str_contains($res['body'], 'Hoş geldiniz'), 'status=' . $res['status']);
     $clients[$role] = $client;
+}
+
+// Sınırlı rol: yalnız dashboard, tickets ve profile görüntüleme yetkisi
+$limitedClient = $newClient();
+$res = $limitedClient->login($limitedEmail, $password);
+$limitedMenuOk = $res['status'] === 200
+    && str_contains($res['body'], 'href="tickets.php"')
+    && str_contains($res['body'], 'href="profile.php"')
+    && str_contains($res['body'], 'href="2fa_setup.php"')
+    && !str_contains($res['body'], 'href="orders.php"')
+    && !str_contains($res['body'], 'href="quotes.php"')
+    && !str_contains($res['body'], 'href="contracts.php"')
+    && !str_contains($res['body'], 'Onay bekleyen teklif')
+    && !str_contains($res['body'], 'Son teklifler')
+    && !str_contains($res['body'], 'Yürürlükteki sözleşme');
+qa_portal_check('[limited] dashboard 200, menü ve özet yalnız izinli modülleri gösterir', $limitedMenuOk, 'status=' . $res['status']);
+$res = $limitedClient->request('GET', 'tickets.php');
+qa_portal_check('[limited] GET tickets.php 200 (tickets.view)', $res['status'] === 200 && str_contains($res['body'], 'Ticketlar'), 'status=' . $res['status']);
+foreach (['orders.php', 'quotes.php', 'quote.php?id=1', 'quote_pdf.php?id=1', 'contracts.php'] as $path) {
+    $res = $limitedClient->request('GET', $path);
+    qa_portal_check("[limited] GET {$path} 403 Yetkisiz Erişim", $res['status'] === 403 && str_contains($res['body'], 'Yetkisiz Erişim'), 'status=' . $res['status']);
 }
 
 /* ------------------------------------------------------------------ */
@@ -302,6 +347,12 @@ foreach ($roles as $role) {
         $detailOk = $detailOk && !str_contains($res['body'], 'Not Ekle');
     }
     qa_portal_check("[{$role}] GET ticket_detail.php 200 + not formu rolüne uygun (tickets.view/update)", $detailOk, 'status=' . $res['status']);
+
+    $modulePagesOk = true;
+    foreach (['orders.php', 'quotes.php', 'contracts.php'] as $path) {
+        $modulePagesOk = $modulePagesOk && $client->request('GET', $path)['status'] === 200;
+    }
+    qa_portal_check("[{$role}] GET orders/quotes/contracts 200 (view)", $modulePagesOk);
 
     $res = $client->request('GET', '2fa_setup.php');
     if ($canEdit) {
