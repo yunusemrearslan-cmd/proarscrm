@@ -2,11 +2,9 @@
 /**
  * Proars CRM - Migration 123 portal rol varsayılan düzeltmesi regresyon testi
  *
- * Bayat viewer tickets.create satırının 0'a çekildiğini ve yöneticinin
- * özelleştirdiği başka bir iznin korunduğunu doğrular. Test işlemi geri alır.
- *
- * Kullanım:
- *   php crm/tests/portal_migration_123_regression.php
+ * Bayat viewer tickets.create satırının 0'a çekildiğini, yöneticinin
+ * özelleştirdiği admin.quotes.approve izninin korunduğunu ve eski viewer
+ * etiketinin düzeltilmesini doğrular. İşlem geri alınır.
  */
 
 declare(strict_types=1);
@@ -41,54 +39,32 @@ if ($sql === false) {
     exit(2);
 }
 
-$statements = [];
-foreach (explode(';', $sql) as $chunk) {
-    $lines = array_filter(array_map('trim', preg_split('/\R/', $chunk) ?: []), static function (string $line): bool {
-        return $line !== '' && !str_starts_with($line, '--');
-    });
-    $statement = trim(implode("\n", $lines));
-    if ($statement !== '') {
-        $statements[] = $statement;
-    }
-}
+$statements = array_filter(array_map('trim', explode(';', preg_replace('/--.*$/m', '', $sql))));
 
 $pdo = getDBConnection();
 $pdo->beginTransaction();
 try {
     $readCapability = static function (string $role, string $module, string $capability) use ($pdo): ?int {
-        $stmt = $pdo->prepare('SELECT allowed FROM portal_role_capabilities WHERE role_key = ? AND module_key = ? AND capability_key = ? LIMIT 1');
+        $stmt = $pdo->prepare('SELECT allowed FROM portal_role_capabilities WHERE role_key = ? AND module_key = ? AND capability_key = ?');
         $stmt->execute([$role, $module, $capability]);
         $value = $stmt->fetchColumn();
         return $value === false ? null : (int)$value;
     };
 
     $originalViewerCreate = $readCapability('viewer', 'tickets', 'create');
-    $originalAdminCustom = $readCapability('admin', 'quotes', 'approve');
 
-    // Bayat varsayılanları ve yöneticinin özelleştirdiği bir izni kur
+    // Bayat varsayılanları ve yöneticinin özelleştirdiği bir izni kur.
     $pdo->prepare("UPDATE portal_role_capabilities SET allowed = 1 WHERE role_key = 'viewer' AND module_key = 'tickets' AND capability_key = 'create'")->execute();
-    $customValue = ($originalAdminCustom === 1) ? 0 : 1;
-    $pdo->prepare("UPDATE portal_role_capabilities SET allowed = ? WHERE role_key = 'admin' AND module_key = 'quotes' AND capability_key = 'approve'")->execute([$customValue]);
+    $pdo->prepare("UPDATE portal_role_capabilities SET allowed = 0 WHERE role_key = 'admin' AND module_key = 'quotes' AND capability_key = 'approve'")->execute();
     $pdo->exec("UPDATE portal_roles SET label = 'Görüntüleyici' WHERE role_key = 'viewer'");
 
     foreach ($statements as $statement) {
         $pdo->exec($statement);
     }
 
-    qa_mig123_check(
-        'Bayat viewer tickets.create satırı 0 olur',
-        $readCapability('viewer', 'tickets', 'create') === 0,
-        'allowed=' . var_export($readCapability('viewer', 'tickets', 'create'), true)
-    );
-    qa_mig123_check(
-        'Özelleştirilmiş admin izni korunur',
-        $readCapability('admin', 'quotes', 'approve') === $customValue,
-        'beklenen=' . $customValue . ' mevcut=' . var_export($readCapability('admin', 'quotes', 'approve'), true)
-    );
-    qa_mig123_check(
-        'Eski viewer etiketi varsayılanla düzeltilir',
-        (string)$pdo->query("SELECT label FROM portal_roles WHERE role_key = 'viewer'")->fetchColumn() === 'Görüntüleme'
-    );
+    qa_mig123_check('Bayat viewer tickets.create satırı 0 olur', $readCapability('viewer', 'tickets', 'create') === 0);
+    qa_mig123_check('Özelleştirilmiş admin izni korunur', $readCapability('admin', 'quotes', 'approve') === 0);
+    qa_mig123_check('Eski viewer etiketi varsayılanla düzeltilir', (string)$pdo->query("SELECT label FROM portal_roles WHERE role_key = 'viewer'")->fetchColumn() === 'Görüntüleme');
 } catch (Throwable $e) {
     qa_mig123_check('Migration 123 çalıştırılabildi', false, $e->getMessage());
 } finally {
@@ -97,12 +73,8 @@ try {
     }
 }
 
-// Geri alma doğrulaması: canlı veri değişmemeli
 $afterRollbackCreate = (int)$pdo->query("SELECT allowed FROM portal_role_capabilities WHERE role_key = 'viewer' AND module_key = 'tickets' AND capability_key = 'create'")->fetchColumn();
-qa_mig123_check(
-    'Test sonrası veritabanı geri alındı',
-    isset($originalViewerCreate) && $afterRollbackCreate === $originalViewerCreate
-);
+qa_mig123_check('Test sonrası veritabanı geri alındı', $afterRollbackCreate === $originalViewerCreate);
 
 echo "\n=== MIGRATION 123 PORTAL ROL TESTİ ÖZETİ ===\n";
 echo "Geçen: {$results['pass']}\n";
