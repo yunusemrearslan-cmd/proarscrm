@@ -11,70 +11,8 @@ $isAdmin = emailIsAdmin();
 $backUrl = BASE_URL . 'modules/email/accounts.php';
 
 $encryptions = ['ssl' => 'SSL/TLS (993 / 465)', 'tls' => 'STARTTLS (143 / 587)', 'none' => 'Şifresiz'];
-$imapClientFile = dirname(__DIR__, 3) . '/itsm/includes/imap_client.php';
-
-$syncAccount = static function (array $account) use ($pdo, $userId, $imapClientFile): array {
-    if (!is_file($imapClientFile)) {
-        return ['ok' => false, 'new' => 0, 'error' => 'IMAP istemcisi bulunamadı.'];
-    }
-    require_once $imapClientFile;
-    try {
-        $client = ImapMailbox::fromAccount($account);
-        $client->connect();
-        $uidvalidity = $client->selectFolder();
-        $uids = $client->searchSince((int)($account['last_uid'] ?? 0));
-        sort($uids, SORT_NUMERIC);
-        // İlk 25 UID'yi işle; last_uid yalnız işlenen en yüksek UID'ye ilerler.
-        $uids = array_slice($uids, 0, 25);
-        $raws = $uids ? $client->fetchRaw($uids) : [];
-        $client->logout();
-
-        $ownerId = (int)($account['user_id'] ?? 0) > 0 ? (int)$account['user_id'] : $userId;
-        $newCount = 0;
-        $maxUid = (int)($account['last_uid'] ?? 0);
-        foreach ($raws as $uid => $raw) {
-            $uid = (int)$uid;
-            if ($uid > $maxUid) $maxUid = $uid;
-            $dup = $pdo->prepare('SELECT id FROM mail_messages WHERE account_id = ? AND imap_uid = ? LIMIT 1');
-            $dup->execute([(int)$account['id'], $uid]);
-            if ($dup->fetchColumn()) continue;
-
-            $p = emailParseMime((string)$raw);
-            if ($p['message_id'] !== '') {
-                $dup2 = $pdo->prepare('SELECT id FROM mail_messages WHERE message_id = ? AND user_id = ? LIMIT 1');
-                $dup2->execute([$p['message_id'], $ownerId]);
-                if ($dup2->fetchColumn()) continue;
-            }
-            $stmt = $pdo->prepare("INSERT INTO mail_messages
-                (account_id, user_id, folder, direction, imap_uid, message_id, in_reply_to, refs, from_name, from_email,
-                 to_emails, cc_emails, subject, body_text, body_html, snippet, has_attachments, is_read, send_status,
-                 received_at, created_at, updated_at)
-                VALUES (?, ?, 'inbox', 'in', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 'none', ?, NOW(), NOW())");
-            $stmt->execute([
-                (int)$account['id'], $ownerId, $uid, $p['message_id'] ?: null, $p['in_reply_to'] ?: null, $p['refs'] ?: null,
-                $p['from_name'], $p['from_email'] ?: 'unknown@unknown', $p['to_emails'] ?: null, $p['cc_emails'] ?: null,
-                mb_substr($p['subject'], 0, 500), $p['body_text'], $p['body_html'], emailSnippet($p['body_text']),
-                count($p['attachments']) > 0 ? 1 : 0, $p['received_at'] ?: date('Y-m-d H:i:s'),
-            ]);
-            $msgId = (int)$pdo->lastInsertId();
-            foreach ($p['attachments'] as $att) {
-                emailAddAttachment($pdo, $msgId, $att['filename'], $att['content_type'], $att['data']);
-            }
-            $newCount++;
-        }
-        $pdo->prepare('UPDATE mail_accounts SET last_uid = ?, uidvalidity = ?, last_checked_at = NOW(), last_status = ?, updated_at = NOW() WHERE id = ?')
-            ->execute([$maxUid, (int)$uidvalidity, 'Senkronize edildi: ' . $newCount . ' yeni mail', (int)$account['id']]);
-        return ['ok' => true, 'new' => $newCount, 'error' => ''];
-    } catch (Throwable $e) {
-        $plainAccount = emailAccountDecrypted($account);
-        $secrets = [(string)($plainAccount['password'] ?? ''), (string)($plainAccount['smtp_password'] ?? '')];
-        $err = secretScrub(mb_substr($e->getMessage(), 0, 180), $secrets);
-        try {
-            $pdo->prepare('UPDATE mail_accounts SET last_checked_at = NOW(), last_status = ?, updated_at = NOW() WHERE id = ?')
-                ->execute(['Hata: ' . $err, (int)$account['id']]);
-        } catch (Throwable $ignored) {}
-        return ['ok' => false, 'new' => 0, 'error' => $err];
-    }
+$syncAccount = static function (array $account) use ($pdo, $userId): array {
+    return emailSyncAccount($pdo, $account, $userId);
 };
 
 /* ---------- POST işlemleri ---------- */
@@ -180,6 +118,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $smtpFrom = trim((string)($_POST['smtp_from_email'] ?? ''));
         $isActive = isset($_POST['is_active']) ? 1 : 0;
         $isDefault = isset($_POST['is_default']) ? 1 : 0;
+        $syncInterval = emailNormalizeSyncInterval($_POST['sync_interval_minutes'] ?? ($account['sync_interval_minutes'] ?? 5));
 
         if ($name === '' || $host === '' || $username === '') {
             setFlashMessage('Hesap adı, IMAP sunucusu ve kullanıcı adı zorunludur.', 'danger');
@@ -240,22 +179,22 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             if ($account) {
                 $pdo->prepare('UPDATE mail_accounts SET user_id = ?, name = ?, host = ?, port = ?, encryption = ?, username = ?, password = ?, folder = ?,
                         smtp_host = ?, smtp_port = ?, smtp_encryption = ?, smtp_username = ?, smtp_password = ?, smtp_from_email = ?,
-                        is_active = ?, is_default = ?, updated_at = NOW() WHERE id = ?')
+                        is_active = ?, is_default = ?, sync_interval_minutes = ?, updated_at = NOW() WHERE id = ?')
                     ->execute([$ownerId, $name, $host, $port, $encryption, $username, $password, $folder,
                         $smtpHost ?: null, $smtpHost !== '' ? $smtpPort : null, $smtpEncryption ?: null,
                         $smtpUsername ?: null, $smtpPassword !== '' ? $smtpPassword : null, $smtpFrom ?: null,
-                        $isActive, $isDefault, (int)$account['id']]);
+                        $isActive, $isDefault, $syncInterval, (int)$account['id']]);
                 $savedId = (int)$account['id'];
                 emailAccountSyncMessageOwnership($pdo, $savedId, $previousOwnerId, $ownerId);
             } else {
                 $pdo->prepare('INSERT INTO mail_accounts (user_id, name, host, port, encryption, username, password, folder,
                         smtp_host, smtp_port, smtp_encryption, smtp_username, smtp_password, smtp_from_email,
-                        is_active, is_default, created_at, updated_at)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW(), NOW())')
+                        is_active, is_default, sync_interval_minutes, created_at, updated_at)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW(), NOW())')
                     ->execute([$ownerId, $name, $host, $port, $encryption, $username, $password, $folder,
                         $smtpHost ?: null, $smtpHost !== '' ? $smtpPort : null, $smtpEncryption ?: null,
                         $smtpUsername ?: null, $smtpPassword !== '' ? $smtpPassword : null, $smtpFrom ?: null,
-                        $isActive, $isDefault]);
+                        $isActive, $isDefault, $syncInterval]);
                 $savedId = (int)$pdo->lastInsertId();
             }
             if ($isDefault) {
@@ -349,7 +288,7 @@ require_once INCLUDES_PATH . 'header.php';
                                 <span class="text-muted">Hesaba özel tanım yok — genel Mail Ayarları kullanılır</span>
                             <?php endif; ?>
                         </div>
-                        <div class="row-line mb-1" data-field="last-check"><span class="k">Son kontrol:</span> <?= !empty($acc['last_checked_at']) ? e(date('d.m.Y H:i', strtotime((string)$acc['last_checked_at']))) : '—' ?></div>
+                        <div class="row-line mb-1" data-field="last-check"><span class="k">Son senkron:</span> <?= !empty($acc['last_checked_at']) ? e(date('d.m.Y H:i', strtotime((string)$acc['last_checked_at']))) : '—' ?> · <span class="k">Aralık:</span> <?= (int)emailNormalizeSyncInterval($acc['sync_interval_minutes'] ?? 5) ?> dk</div>
                         <?php if (!empty($acc['last_status'])): ?>
                             <div class="row-line mb-1" data-field="status"><span class="k">Durum:</span> <span class="<?= str_starts_with((string)$acc['last_status'], 'Hata') ? 'text-danger' : 'text-muted' ?>"><?= e((string)$acc['last_status']) ?></span></div>
                         <?php endif; ?>
@@ -479,7 +418,16 @@ require_once INCLUDES_PATH . 'header.php';
                         <label class="form-label" for="accSmtpPass">SMTP parolası</label>
                         <input type="password" class="form-control" id="accSmtpPass" name="smtp_password" autocomplete="new-password" placeholder="<?= !empty($editAccount['smtp_password']) ? 'Mevcut parola korunur' : 'Parola' ?>">
                     </div>
-                    <div class="col-md-4 d-flex align-items-end">
+                    <div class="col-md-4">
+                        <label class="form-label" for="accSyncInterval">Otomatik senkron aralığı</label>
+                        <select class="form-select" id="accSyncInterval" name="sync_interval_minutes">
+                            <?php $accInterval = emailNormalizeSyncInterval($editAccount['sync_interval_minutes'] ?? 5); ?>
+                            <?php foreach (emailSyncIntervals() as $iv => $ivLabel): ?>
+                                <option value="<?= (int)$iv ?>" <?= $accInterval === (int)$iv ? 'selected' : '' ?>><?= e($ivLabel) ?></option>
+                            <?php endforeach; ?>
+                        </select>
+                    </div>
+                    <div class="col-md-8 d-flex align-items-end">
                         <div class="d-flex flex-wrap gap-3 pb-1">
                             <div class="form-check">
                                 <input class="form-check-input" type="checkbox" id="accActive" name="is_active" <?= (!$editAccount || (int)$editAccount['is_active'] === 1) ? 'checked' : '' ?>>

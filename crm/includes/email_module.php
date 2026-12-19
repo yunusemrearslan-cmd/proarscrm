@@ -174,7 +174,7 @@ function emailUnreadCount(PDO $pdo, ?int $userId = null, ?bool $isAdmin = null):
     $isAdmin = $isAdmin ?? emailIsAdmin();
     try {
         [$visSql, $visParams] = emailVisibilitySql('m', $userId, $isAdmin);
-        $stmt = $pdo->prepare("SELECT COUNT(*) FROM mail_messages m WHERE m.folder = 'inbox' AND m.is_read = 0 AND m.deleted_at IS NULL AND $visSql");
+        $stmt = $pdo->prepare("SELECT COUNT(*) FROM mail_messages m WHERE m.folder = 'inbox' AND (m.custom_folder IS NULL OR m.custom_folder = '') AND m.is_read = 0 AND m.deleted_at IS NULL AND $visSql");
         $stmt->execute($visParams);
         return (int)$stmt->fetchColumn();
     } catch (Throwable $e) {
@@ -617,11 +617,11 @@ function emailSanitizeHtml(string $html, bool $allowRemoteImages = false, array 
                         $src = trim($value);
                         if (stripos($src, 'cid:') === 0) {
                             $cid = trim(rawurldecode(substr($src, 4)), " \t<>");
-                            $removeAttrs[] = $attr->name;
-                            if ($allowRemoteImages && $cid !== '' && isset($cidMap[strtolower($cid)])) {
+                            if ($cid !== '' && isset($cidMap[strtolower($cid)])) {
                                 $child->setAttribute('src', (string)$cidMap[strtolower($cid)]);
                                 $allowedRemoteImg = true;
                             } else {
+                                $removeAttrs[] = $attr->name;
                                 $blockedImage = true;
                                 $blockedCid = $cid;
                                 if ($child->getAttribute('alt') === '') {
@@ -939,11 +939,21 @@ function emailAttachments(PDO $pdo, int $messageId): array
     }
 }
 
+/** Tek INSERT paketinin MySQL max_allowed_packet sınırını aşmaması için güvenli blob sınırı. */
+function emailDbBlobLimit(): int
+{
+    return 900000;
+}
+
 function emailAddAttachment(PDO $pdo, int $messageId, string $filename, string $contentType, string $data, ?string $contentId = null, int $isInline = 0): int
 {
     $filename = trim(basename(str_replace(['\\', "\0"], ['/', ''], $filename)));
     if ($filename === '') $filename = 'ek';
     $filename = mb_substr($filename, 0, 255, 'UTF-8');
+    if (strlen($data) > emailDbBlobLimit()) {
+        error_log('[email] Ek veritabanı sınırını aşıyor, atlandı: ' . $filename . ' (' . strlen($data) . ' bayt)');
+        return 0;
+    }
     try {
         $stmt = $pdo->prepare('INSERT INTO mail_attachments (message_id, filename, content_type, size_bytes, content_id, is_inline, content, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, NOW())');
         $stmt->execute([$messageId, $filename, mb_substr($contentType ?: 'application/octet-stream', 0, 150), strlen($data), $contentId !== null && $contentId !== '' ? mb_substr($contentId, 0, 255, 'UTF-8') : null, $isInline ? 1 : 0, $data]);
@@ -1126,18 +1136,42 @@ function emailRelatedMailsHtml(PDO $pdo, string $entityType, int $entityId): str
     try {
         $stmt = $pdo->prepare(
             "SELECT m.id, m.subject, m.direction, m.from_name, m.from_email, m.to_emails,
-                    m.received_at, m.sent_at, m.created_at, m.is_read
+                    m.received_at, m.sent_at, m.created_at, m.is_read, 0 AS is_copy, NULL AS copy_id
              FROM mail_links l
              JOIN mail_messages m ON m.id = l.message_id
              WHERE l.entity_type = ? AND l.entity_id = ? AND m.deleted_at IS NULL AND m.folder <> 'trash'
                AND $visSql
              ORDER BY COALESCE(m.received_at, m.sent_at, m.created_at) DESC, m.id DESC
-             LIMIT 50"
+             LIMIT 100"
         );
         $stmt->execute(array_merge([$entityType, $entityId], $visParams));
         $rows = $stmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
     } catch (Throwable $e) {
-        return '';
+        $rows = [];
+    }
+    try {
+        // Kopyalar da mail görünürlüğüyle aynı kurala uyar: yalnız kopyayı alan, mail sahibi veya admin görür.
+        $copySql = "SELECT id AS copy_id, subject, direction, from_name, from_email, to_emails,
+                    NULL AS received_at, NULL AS sent_at, message_date AS created_at, 1 AS is_read, 1 AS is_copy
+             FROM mail_copies
+             WHERE entity_type = ? AND entity_id = ? AND source_message_id IS NOT NULL";
+        $copyParams = [$entityType, $entityId];
+        if (!emailIsAdmin()) {
+            $copySql .= ' AND (copied_by = ? OR user_id = ?)';
+            $copyParams[] = emailCurrentUserId();
+            $copyParams[] = emailCurrentUserId();
+        }
+        $copySql .= ' ORDER BY message_date DESC, id DESC LIMIT 100';
+        $copyStmt = $pdo->prepare($copySql);
+        $copyStmt->execute($copyParams);
+        foreach ($copyStmt->fetchAll(PDO::FETCH_ASSOC) ?: [] as $copyRow) {
+            $rows[] = $copyRow;
+        }
+        usort($rows, static function ($a, $b) {
+            return strcmp((string)($b['created_at'] ?? ''), (string)($a['created_at'] ?? ''));
+        });
+    } catch (Throwable $e) {
+        // mail_copies tablosu yoksa yalnız bağlı mailler gösterilir
     }
 
     $html = '<link href="' . e(ASSETS_URL) . 'css/email.css?v=' . e(APP_VERSION) . '" rel="stylesheet">';
@@ -1154,16 +1188,587 @@ function emailRelatedMailsHtml(PDO $pdo, string $entityType, int $entityId): str
             $from = $row['direction'] === 'out'
                 ? ('Kime: ' . ($row['to_emails'] ?: '—'))
                 : (($row['from_name'] ? $row['from_name'] . ' · ' : '') . $row['from_email']);
-            $html .= '<a class="list-group-item list-group-item-action email-related-item" href="' . e(BASE_URL . 'modules/email/view.php?id=' . (int)$row['id']) . '">';
+            $isCopy = !empty($row['is_copy']);
+            $href = $isCopy
+                ? BASE_URL . 'modules/email/copy_view.php?id=' . (int)$row['copy_id']
+                : BASE_URL . 'modules/email/view.php?id=' . (int)$row['id'];
+            $html .= '<a class="list-group-item list-group-item-action email-related-item" href="' . e($href) . '">';
             $html .= '<div class="d-flex justify-content-between align-items-start gap-2 flex-wrap">';
-            $html .= '<div class="fw-semibold email-related-subject">' . ($row['is_read'] ? '' : '<span class="email-unread-dot" title="Okunmadı"></span>') . e((string)($row['subject'] ?: '(konu yok)')) . '</div>';
+            $html .= '<div class="fw-semibold email-related-subject">' . ($row['is_read'] ? '' : '<span class="email-unread-dot" title="Okunmadı"></span>') . e((string)($row['subject'] ?: '(konu yok)')) . ($isCopy ? ' <span class="email-badge is-warn" style="vertical-align:middle"><i class="bi bi-files"></i> Kopya</span>' : '') . '</div>';
             $html .= '<div class="text-muted email-related-date" style="font-size:12px;white-space:nowrap;">' . e($when ? date('d.m.Y H:i', strtotime((string)$when)) : '—') . '</div>';
             $html .= '</div>';
-            $html .= '<div class="text-muted email-related-from" style="font-size:12px;">' . e($from) . '</div>';
+            $html .= '<div class="text-muted email-related-from" style="font-size:12px;">' . e($from) . ($isCopy ? ' · Mail kutusundan silindi, kayda kopyalandı' : '') . '</div>';
             $html .= '</a>';
         }
         $html .= '</div>';
     }
+    $html .= emailEntityAttachmentsBlock($pdo, $entityType, $entityId);
     $html .= '</div>';
     return $html;
+}
+
+/** Bağlı kayda eklenmiş dosya ekleri bloğu (modül sayfalarında görünür). */
+function emailEntityAttachmentsBlock(PDO $pdo, string $entityType, int $entityId): string
+{
+    try {
+        $stmt = $pdo->prepare('SELECT id, filename, content_type, size_bytes, created_at FROM mail_entity_attachments WHERE entity_type = ? AND entity_id = ? ORDER BY id DESC');
+        $stmt->execute([$entityType, $entityId]);
+        $rows = $stmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
+    } catch (Throwable $e) {
+        return '';
+    }
+    if (!$rows) {
+        return '';
+    }
+    $html = '<div class="border-top px-3 py-2"><div class="form-label mb-2" style="font-size:13px;"><i class="bi bi-paperclip me-1"></i>Kayda Eklenen Dosyalar (' . count($rows) . ')</div><div class="email-attachments">';
+    foreach ($rows as $att) {
+        $url = BASE_URL . 'modules/email/entity_attachment.php?type=' . rawurlencode($entityType) . '&id=' . $entityId . '&att=' . (int)$att['id'];
+        $kb = number_format(((int)$att['size_bytes']) / 1024, 1, ',', '.');
+        $html .= '<a class="email-attachment-chip" href="' . e($url) . '"><i class="bi bi-paperclip"></i><span>' . e((string)$att['filename']) . '</span><span class="size">(' . e($kb) . ' KB)</span><i class="bi bi-download"></i></a>';
+    }
+    $html .= '</div></div>';
+    return $html;
+}
+
+/* ------------------------------------------------------------
+ * Outlook istemcisi: senkronizasyon, kopya, ek→modül, klasörler
+ * ------------------------------------------------------------ */
+function emailSyncIntervals(): array
+{
+    return [1 => 'Her 1 dakika', 5 => 'Her 5 dakika', 15 => 'Her 15 dakika'];
+}
+
+function emailNormalizeSyncInterval($value): int
+{
+    $v = (int)$value;
+    return array_key_exists($v, emailSyncIntervals()) ? $v : 5;
+}
+
+/**
+ * Hesabı IMAP üzerinden senkronize eder. Son senkron UID'sinden sonraki
+ * mailleri çeker; UID ve Message-ID ile tekrar kaydı engeller.
+ *
+ * @return array{ok:bool,new:int,error:string,status:string,last_checked_at:?string}
+ */
+function emailSyncAccount(PDO $pdo, array $account, ?int $fallbackUserId = null): array
+{
+    $accountId = (int)($account['id'] ?? 0);
+    $imapClientFile = dirname(__DIR__, 2) . '/itsm/includes/imap_client.php';
+    if ($accountId <= 0) {
+        return ['ok' => false, 'new' => 0, 'error' => 'Hesap bulunamadı.', 'status' => 'Hata: Hesap bulunamadı.', 'last_checked_at' => null];
+    }
+    if (!is_file($imapClientFile)) {
+        $pdo->prepare('UPDATE mail_accounts SET last_checked_at = NOW(), last_status = ?, updated_at = NOW() WHERE id = ?')
+            ->execute(['Hata: IMAP istemcisi bulunamadı.', $accountId]);
+        return ['ok' => false, 'new' => 0, 'error' => 'IMAP istemcisi bulunamadı.', 'status' => 'Hata: IMAP istemcisi bulunamadı.', 'last_checked_at' => date('Y-m-d H:i:s')];
+    }
+    require_once $imapClientFile;
+    $updated = null;
+    try {
+        $client = ImapMailbox::fromAccount($account);
+        $client->connect();
+        $uidvalidity = $client->selectFolder();
+        $lastUid = (int)($account['last_uid'] ?? 0);
+        $storedUidValidity = (int)($account['uidvalidity'] ?? 0);
+        if ($storedUidValidity > 0 && $uidvalidity > 0 && $storedUidValidity !== $uidvalidity) {
+            $lastUid = 0; // UIDVALIDITY değişti: Message-ID tekrar kontrolü korur
+        }
+        $uids = $client->searchSince($lastUid);
+        sort($uids, SORT_NUMERIC);
+        $uids = array_slice($uids, 0, 25);
+        $raws = $uids ? $client->fetchRaw($uids) : [];
+        try { $client->logout(); } catch (Throwable $ignored) {}
+
+        $ownerId = (int)($account['user_id'] ?? 0) > 0 ? (int)$account['user_id'] : (int)($fallbackUserId ?? emailCurrentUserId());
+        $newCount = 0;
+        $maxUid = $lastUid;
+        foreach ($raws as $uid => $raw) {
+            $uid = (int)$uid;
+            $dup = $pdo->prepare('SELECT id FROM mail_messages WHERE account_id = ? AND imap_uid = ? LIMIT 1');
+            $dup->execute([$accountId, $uid]);
+            if ($dup->fetchColumn()) { if ($uid > $maxUid) $maxUid = $uid; continue; }
+
+            $p = emailParseMime((string)$raw);
+            // Çok büyük gövde/ekler tek INSERT paketini aşıp MySQL bağlantısını koparmasın.
+            $bodyLimit = 400000;
+            if (strlen((string)$p['body_text']) > $bodyLimit) $p['body_text'] = mb_strcut((string)$p['body_text'], 0, $bodyLimit, 'UTF-8');
+            if (strlen((string)$p['body_html']) > $bodyLimit) $p['body_html'] = mb_strcut((string)$p['body_html'], 0, $bodyLimit, 'UTF-8');
+            $storableAttachments = array_values(array_filter($p['attachments'], static fn($att) => strlen((string)($att['data'] ?? '')) <= emailDbBlobLimit()));
+            if (count($storableAttachments) < count($p['attachments'])) {
+                error_log('[email/sync] ' . (count($p['attachments']) - count($storableAttachments)) . ' büyük ek atlandı, uid=' . $uid);
+            }
+            if ($p['message_id'] !== '') {
+                $dup2 = $pdo->prepare('SELECT id FROM mail_messages WHERE message_id = ? AND user_id = ? LIMIT 1');
+                $dup2->execute([$p['message_id'], $ownerId]);
+                if ($dup2->fetchColumn()) { if ($uid > $maxUid) $maxUid = $uid; continue; }
+            }
+            $pdo->beginTransaction();
+            try {
+                $stmt = $pdo->prepare("INSERT INTO mail_messages
+                    (account_id, user_id, folder, direction, imap_uid, message_id, in_reply_to, refs, from_name, from_email,
+                     to_emails, cc_emails, subject, body_text, body_html, snippet, has_attachments, is_read, send_status,
+                     received_at, created_at, updated_at)
+                    VALUES (?, ?, 'inbox', 'in', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 'none', ?, NOW(), NOW())");
+                $stmt->execute([
+                    $accountId, $ownerId, $uid, $p['message_id'] ?: null, $p['in_reply_to'] ?: null, $p['refs'] ?: null,
+                    $p['from_name'], $p['from_email'] ?: 'unknown@unknown', $p['to_emails'] ?: null, $p['cc_emails'] ?: null,
+                    mb_substr($p['subject'], 0, 500), $p['body_text'], $p['body_html'], emailSnippet($p['body_text']),
+                    count($storableAttachments) > 0 ? 1 : 0, $p['received_at'] ?: date('Y-m-d H:i:s'),
+                ]);
+                $msgId = (int)$pdo->lastInsertId();
+                foreach ($storableAttachments as $att) {
+                    emailAddAttachment($pdo, $msgId, $att['filename'], $att['content_type'], $att['data'], $att['content_id'] ?? null, (int)($att['is_inline'] ?? 0));
+                }
+                $pdo->commit();
+                $newCount++;
+                if ($uid > $maxUid) $maxUid = $uid;
+            } catch (Throwable $inner) {
+                if ($pdo->inTransaction()) $pdo->rollBack();
+                error_log('[email/sync] mesaj kaydedilemedi uid=' . $uid . ': ' . $inner->getMessage());
+            }
+        }
+        $status = 'Senkronize edildi: ' . $newCount . ' yeni mail';
+        $pdo->prepare('UPDATE mail_accounts SET last_uid = ?, uidvalidity = ?, last_checked_at = NOW(), last_status = ?, updated_at = NOW() WHERE id = ?')
+            ->execute([$maxUid, (int)$uidvalidity, $status, $accountId]);
+        $updated = date('Y-m-d H:i:s');
+        return ['ok' => true, 'new' => $newCount, 'error' => '', 'status' => $status, 'last_checked_at' => $updated];
+    } catch (Throwable $e) {
+        $plainAccount = emailAccountDecrypted($account);
+        $secrets = [(string)($plainAccount['password'] ?? ''), (string)($plainAccount['smtp_password'] ?? '')];
+        $err = secretScrub(mb_substr($e->getMessage(), 0, 180), $secrets);
+        try {
+            $pdo->prepare('UPDATE mail_accounts SET last_checked_at = NOW(), last_status = ?, updated_at = NOW() WHERE id = ?')
+                ->execute(['Hata: ' . $err, $accountId]);
+        } catch (Throwable $ignored) {}
+        return ['ok' => false, 'new' => 0, 'error' => $err, 'status' => 'Hata: ' . $err, 'last_checked_at' => date('Y-m-d H:i:s')];
+    }
+}
+
+/** Hesap, ayarlı aralığı dolduysa senkronize edilir. */
+function emailAccountSyncDue(array $account): bool
+{
+    if ((int)($account['is_active'] ?? 0) !== 1) {
+        return false;
+    }
+    $last = (string)($account['last_checked_at'] ?? '');
+    if ($last === '') {
+        return true;
+    }
+    $interval = emailNormalizeSyncInterval($account['sync_interval_minutes'] ?? 5);
+    $lastTs = strtotime($last);
+    return $lastTs === false || (time() - $lastTs) >= ($interval * 60);
+}
+
+/**
+ * @param array<int,array<string,mixed>> $accounts
+ * @return array<int,array<string,mixed>>
+ */
+function emailSyncAccounts(PDO $pdo, array $accounts, bool $force, bool $onlyDue = false): array
+{
+    $results = [];
+    foreach ($accounts as $acc) {
+        if ((int)($acc['is_active'] ?? 0) !== 1) {
+            continue;
+        }
+        if (!$force || $onlyDue) {
+            if (!emailAccountSyncDue($acc)) {
+                continue;
+            }
+        }
+        $res = emailSyncAccount($pdo, $acc, emailCurrentUserId());
+        $results[] = [
+            'account_id' => (int)$acc['id'],
+            'name' => (string)$acc['name'],
+            'ok' => $res['ok'],
+            'new' => $res['new'],
+            'error' => $res['error'],
+            'status' => $res['status'],
+            'last_checked_at' => $res['last_checked_at'],
+        ];
+    }
+    return $results;
+}
+
+/** Bağlı kayda yalnızca belgeleri değil, mailin kopyasını da sakla. */
+function emailCopyMessageToEntity(PDO $pdo, array $msg, string $entityType, int $entityId, int $userId): int
+{
+    $messageId = (int)($msg['id'] ?? 0);
+    $check = $pdo->prepare('SELECT id FROM mail_copies WHERE entity_type = ? AND entity_id = ? AND source_message_id = ? LIMIT 1');
+    $check->execute([$entityType, $entityId, $messageId]);
+    $existing = $check->fetchColumn();
+    if ($existing) {
+        return (int)$existing;
+    }
+    $when = $msg['received_at'] ?: ($msg['sent_at'] ?: $msg['created_at']);
+    $bodyLimit = 400000;
+    $bodyText = (string)($msg['body_text'] ?? '');
+    $bodyHtml = (string)($msg['body_html'] ?? '');
+    if (strlen($bodyText) > $bodyLimit) $bodyText = mb_strcut($bodyText, 0, $bodyLimit, 'UTF-8');
+    if (strlen($bodyHtml) > $bodyLimit) $bodyHtml = mb_strcut($bodyHtml, 0, $bodyLimit, 'UTF-8');
+    $stmt = $pdo->prepare("INSERT INTO mail_copies
+        (entity_type, entity_id, source_message_id, account_id, user_id, direction, from_name, from_email, to_emails, cc_emails,
+         subject, body_text, body_html, snippet, has_attachments, message_date, original_folder, copied_by, copied_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())");
+    $stmt->execute([
+        $entityType, $entityId, $messageId, $msg['account_id'] !== null ? (int)$msg['account_id'] : null,
+        (int)($msg['user_id'] ?? 0), (string)($msg['direction'] ?? 'in'), (string)($msg['from_name'] ?? ''),
+        (string)($msg['from_email'] ?? ''), $msg['to_emails'] ?? null, $msg['cc_emails'] ?? null,
+        (string)($msg['subject'] ?? ''), $bodyText, $bodyHtml, $msg['snippet'] ?? null,
+        (int)($msg['has_attachments'] ?? 0), $when ?: date('Y-m-d H:i:s'), (string)($msg['folder'] ?? 'inbox'), $userId,
+    ]);
+    $copyId = (int)$pdo->lastInsertId();
+
+    $attStmt = $pdo->prepare('SELECT filename, content_type, content FROM mail_attachments WHERE message_id = ? ORDER BY id ASC');
+    $attStmt->execute([$messageId]);
+    $insAtt = $pdo->prepare('INSERT INTO mail_copy_attachments (copy_id, filename, content_type, size_bytes, content, created_at) VALUES (?, ?, ?, ?, ?, NOW())');
+    $hasAtt = 0;
+    foreach ($attStmt->fetchAll(PDO::FETCH_ASSOC) as $att) {
+        if ($att['content'] === null || strlen((string)$att['content']) > emailDbBlobLimit()) continue;
+        $insAtt->execute([$copyId, (string)$att['filename'], (string)$att['content_type'], strlen((string)$att['content']), $att['content']]);
+        $hasAtt++;
+    }
+    if ($hasAtt > 0) {
+        $pdo->prepare('UPDATE mail_copies SET has_attachments = 1 WHERE id = ?')->execute([$copyId]);
+    }
+    return $copyId;
+}
+
+function emailCopyAttachmentList(PDO $pdo, int $copyId): array
+{
+    $stmt = $pdo->prepare('SELECT id, copy_id, filename, content_type, size_bytes, created_at FROM mail_copy_attachments WHERE copy_id = ? ORDER BY id ASC');
+    $stmt->execute([$copyId]);
+    return $stmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
+}
+
+function emailFindVisibleCopy(PDO $pdo, int $copyId): ?array
+{
+    if ($copyId <= 0) return null;
+    try {
+        $stmt = $pdo->prepare('SELECT * FROM mail_copies WHERE id = ? LIMIT 1');
+        $stmt->execute([$copyId]);
+        $copy = $stmt->fetch(PDO::FETCH_ASSOC);
+        if (!$copy) return null;
+        if (!emailCanAccessEntity((string)$copy['entity_type'])) return null;
+        if (!emailIsAdmin()) {
+            $uid = emailCurrentUserId();
+            if ((int)($copy['copied_by'] ?? 0) !== $uid && (int)($copy['user_id'] ?? 0) !== $uid) {
+                return null;
+            }
+        }
+        return $copy;
+    } catch (Throwable $e) {
+        return null;
+    }
+}
+
+/** Ek türüne göre hedef modül kuralları. */
+function emailEntityAttachmentRules(string $type): array
+{
+    switch ($type) {
+        case 'contract':
+            return [
+                'target' => 'contract_documents',
+                'label' => 'Sözleşme Belgesi',
+                'hint' => 'PDF, DOC, DOCX, XLS, XLSX, PNG, JPG, ZIP · en fazla 10 MB',
+                'extensions' => ['pdf', 'doc', 'docx', 'xls', 'xlsx', 'png', 'jpg', 'jpeg', 'zip'],
+                'images_only' => false,
+                'max_bytes' => 10 * 1024 * 1024,
+                'manage_module' => 'crm.contracts',
+            ];
+        case 'product':
+            return [
+                'target' => 'product_images',
+                'label' => 'Ürün Görseli',
+                'hint' => 'JPG, PNG, GIF, WEBP · en fazla 5 MB · ürüne en fazla 5 görsel',
+                'extensions' => ['jpg', 'jpeg', 'png', 'gif', 'webp'],
+                'images_only' => true,
+                'max_bytes' => 5 * 1024 * 1024,
+                'manage_module' => 'crm.products',
+            ];
+        default:
+            return [
+                'target' => 'generic',
+                'label' => 'Kayıt Eki',
+                'hint' => 'Dosya kayda belge eki olarak eklenir · en fazla 900 KB',
+                'extensions' => [],
+                'images_only' => false,
+                // Genel ekler veritabanına BLOB olarak yazılır; tek INSERT paket sınırını aşmamalı.
+                'max_bytes' => emailDbBlobLimit(),
+                'manage_module' => emailEntityModuleKey($type),
+            ];
+    }
+}
+
+/** Mail ekini bağlı modüldeki hedef kayda dosya/ek olarak ekler. */
+function emailAttachAttachmentToEntity(PDO $pdo, string $entityType, int $entityId, int $attachmentId, int $messageId, int $userId): array
+{
+    $types = emailEntityTypes();
+    if (!isset($types[$entityType]) || $entityId <= 0) {
+        return ['ok' => false, 'error' => 'Hedef kayıt seçilmedi.'];
+    }
+    if (!emailCanAccessEntity($entityType)) {
+        return ['ok' => false, 'error' => 'Bu modüle erişim yetkiniz yok.'];
+    }
+    $summary = emailEntitySummary($pdo, $entityType, $entityId);
+    if (empty($summary['exists'])) {
+        return ['ok' => false, 'error' => 'Hedef kayıt bulunamadı.'];
+    }
+    $rules = emailEntityAttachmentRules($entityType);
+    if ($rules['manage_module'] && function_exists('canAccessModule') && !canAccessModule($rules['manage_module'], 'manage')) {
+        return ['ok' => false, 'error' => $types[$entityType]['short'] . ' kaydına dosya eklemek için düzenleme yetkisi gerekir.'];
+    }
+    $attStmt = $pdo->prepare('SELECT id, message_id, filename, content_type, size_bytes, content FROM mail_attachments WHERE id = ? AND message_id = ? LIMIT 1');
+    $attStmt->execute([$attachmentId, $messageId]);
+    $att = $attStmt->fetch(PDO::FETCH_ASSOC);
+    if (!$att || $att['content'] === null) {
+        return ['ok' => false, 'error' => 'Ek bulunamadı.'];
+    }
+    $content = (string)$att['content'];
+    $filename = emailAttachmentCleanName((string)$att['filename']);
+    $size = strlen($content);
+    if ($size <= 0 || $size > $rules['max_bytes']) {
+        return ['ok' => false, 'error' => 'Dosya boyutu sınırı aşılıyor (en fazla ' . round($rules['max_bytes'] / 1048576) . ' MB).'];
+    }
+    $extension = strtolower(pathinfo($filename, PATHINFO_EXTENSION));
+    if ($rules['extensions'] && !in_array($extension, $rules['extensions'], true)) {
+        return ['ok' => false, 'error' => $rules['label'] . ' için bu dosya türü desteklenmiyor (' . strtoupper(implode(', ', $rules['extensions'])) . ').'];
+    }
+    $finfo = new finfo(FILEINFO_MIME_TYPE);
+    $mimeType = (string)$finfo->buffer($content);
+
+    if ($rules['target'] === 'contract_documents') {
+        require_once dirname(__DIR__) . '/modules/contracts/document_helpers.php';
+        // Sözleşme yükleme yardımcısıyla aynı içerik-uzantı doğrulaması.
+        $allowedMimes = contractDocumentAllowedTypes()[$extension] ?? [];
+        if (!$allowedMimes || !in_array($mimeType, $allowedMimes, true)) {
+            return ['ok' => false, 'error' => 'Dosya içeriği uzantısıyla uyuşmuyor: ' . $filename];
+        }
+        if (in_array($extension, ['png', 'jpg', 'jpeg'], true) && @getimagesizefromstring($content) === false) {
+            return ['ok' => false, 'error' => 'Geçersiz görsel dosyası: ' . $filename];
+        }
+        $dup = $pdo->prepare('SELECT id FROM contract_documents WHERE contract_id = ? AND original_name = ? LIMIT 1');
+        $dup->execute([$entityId, $filename]);
+        if ($dup->fetchColumn()) {
+            return ['ok' => true, 'message' => 'Bu dosya sözleşmeye zaten eklenmiş: ' . $filename];
+        }
+        $dir = contractDocumentUploadDir();
+        if (!is_dir($dir)) return ['ok' => false, 'error' => 'Belge klasörü oluşturulamadı.'];
+        $storedName = 'doc_' . uniqid('', true) . '.' . $extension;
+        if (@file_put_contents($dir . $storedName, $content, LOCK_EX) === false) {
+            return ['ok' => false, 'error' => 'Dosya kaydedilemedi.'];
+        }
+        @chmod($dir . $storedName, 0644);
+        try {
+            $pdo->prepare('INSERT INTO contract_documents (contract_id, original_name, stored_name, mime_type, file_size, uploaded_by, created_at) VALUES (?, ?, ?, ?, ?, ?, NOW())')
+                ->execute([$entityId, $filename, $storedName, $mimeType, $size, $userId]);
+        } catch (Throwable $e) {
+            @unlink($dir . $storedName);
+            return ['ok' => false, 'error' => 'Belge kaydı oluşturulamadı.'];
+        }
+        return ['ok' => true, 'message' => $filename . ' sözleşme belgelerine eklendi.'];
+    }
+
+    if ($rules['target'] === 'product_images') {
+        if (!in_array($mimeType, ALLOWED_IMAGE_TYPES, true) || @getimagesizefromstring($content) === false) {
+            return ['ok' => false, 'error' => 'Geçersiz görsel dosyası: ' . $filename];
+        }
+        $countStmt = $pdo->prepare('SELECT COUNT(*) FROM product_images WHERE product_id = ?');
+        $countStmt->execute([$entityId]);
+        $maxImages = defined('PRODUCT_MAX_IMAGES') ? (int)PRODUCT_MAX_IMAGES : 5;
+        if ((int)$countStmt->fetchColumn() >= $maxImages) {
+            return ['ok' => false, 'error' => 'Ürüne en fazla ' . $maxImages . ' görsel eklenebilir.'];
+        }
+        $dir = UPLOADS_PATH . 'products' . DIRECTORY_SEPARATOR;
+        if (!is_dir($dir) && !@mkdir($dir, 0775, true) && !is_dir($dir)) {
+            return ['ok' => false, 'error' => 'Görsel klasörü oluşturulamadı.'];
+        }
+        $newName = 'img_' . uniqid('', true) . '.' . $extension;
+        if (@file_put_contents($dir . $newName, $content, LOCK_EX) === false) {
+            return ['ok' => false, 'error' => 'Dosya kaydedilemedi.'];
+        }
+        @chmod($dir . $newName, 0644);
+        $sortStmt = $pdo->prepare('SELECT COALESCE(MAX(sort_order), -1) + 1 FROM product_images WHERE product_id = ?');
+        $sortStmt->execute([$entityId]);
+        $sortOrder = (int)$sortStmt->fetchColumn();
+        try {
+            $pdo->prepare('INSERT INTO product_images (product_id, file_name, sort_order, created_at) VALUES (?, ?, ?, NOW())')
+                ->execute([$entityId, $newName, $sortOrder]);
+            $pdo->prepare("UPDATE products SET image = ? WHERE id = ? AND (image IS NULL OR image = '')")->execute([$newName, $entityId]);
+        } catch (Throwable $e) {
+            @unlink($dir . $newName);
+            return ['ok' => false, 'error' => 'Görsel kaydı oluşturulamadı.'];
+        }
+        return ['ok' => true, 'message' => $filename . ' ürün görsellerine eklendi.'];
+    }
+
+    $dup = $pdo->prepare('SELECT id FROM mail_entity_attachments WHERE entity_type = ? AND entity_id = ? AND source_attachment_id = ? LIMIT 1');
+    $dup->execute([$entityType, $entityId, $attachmentId]);
+    if ($dup->fetchColumn()) {
+        return ['ok' => true, 'message' => 'Bu ek zaten kayda eklenmiş: ' . $filename];
+    }
+    try {
+        $pdo->prepare('INSERT INTO mail_entity_attachments (entity_type, entity_id, source_message_id, source_attachment_id, filename, content_type, size_bytes, content, uploaded_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())')
+            ->execute([$entityType, $entityId, $messageId, $attachmentId, $filename, $mimeType ?: (string)$att['content_type'], $size, $content, $userId]);
+    } catch (Throwable $e) {
+        return ['ok' => false, 'error' => 'Ek kayda eklenemedi.'];
+    }
+    return ['ok' => true, 'message' => $filename . ' ' . mb_strtolower($types[$entityType]['short'], 'UTF-8') . ' kaydına eklendi.'];
+}
+
+/** İndirme yanıtı: güvenli başlıklarla ek içeriğini gönderir (kopya ve modül ekleri ortak kullanır). */
+function emailSendAttachmentResponse(string $filename, string $contentType, string $data, bool $inline = false): void
+{
+    $filename = str_replace(["\r", "\n", '"', '\\', '/'], '_', $filename) ?: 'ek';
+    $mime = strtolower($contentType);
+    $activeTypes = ['text/html', 'application/xhtml+xml', 'image/svg+xml', 'text/xml', 'application/xml'];
+    if (!preg_match('#^[A-Za-z0-9.+-]+/[A-Za-z0-9.+-]+$#', $mime) || in_array($mime, $activeTypes, true)) {
+        $mime = 'application/octet-stream';
+    }
+    $inlineTypes = ['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'application/pdf', 'text/plain'];
+    $inline = $inline && in_array($mime, $inlineTypes, true);
+    header('Content-Type: ' . $mime);
+    header('Content-Disposition: ' . ($inline ? 'inline' : 'attachment') . '; filename="' . $filename . '"; filename*=UTF-8\'\'' . rawurlencode($filename));
+    header('Content-Length: ' . strlen($data));
+    header('X-Content-Type-Options: nosniff');
+    if ($inline) {
+        if ($mime === 'application/pdf') {
+            header("Content-Security-Policy: sandbox; default-src 'none'; frame-ancestors 'self'");
+        } else {
+            header("Content-Security-Policy: default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; sandbox");
+        }
+    } else {
+        header("Content-Security-Policy: sandbox; default-src 'none'");
+    }
+    header('Cache-Control: private, no-store');
+    echo $data;
+}
+
+function emailAttachmentCleanName(string $filename): string
+{
+    $filename = trim(basename(str_replace(['\\', "\0"], ['/', ''], $filename)));
+    if ($filename === '' || $filename === '.' || $filename === '..') $filename = 'ek';
+    return mb_substr($filename, 0, 255, 'UTF-8');
+}
+
+function emailFindEntityAttachment(PDO $pdo, string $entityType, int $entityId, int $attId): ?array
+{
+    if ($entityId <= 0 || $attId <= 0 || !emailCanAccessEntity($entityType)) return null;
+    $stmt = $pdo->prepare('SELECT id, entity_type, entity_id, filename, content_type, size_bytes, content FROM mail_entity_attachments WHERE id = ? AND entity_type = ? AND entity_id = ? LIMIT 1');
+    $stmt->execute([$attId, $entityType, $entityId]);
+    $row = $stmt->fetch(PDO::FETCH_ASSOC);
+    return $row ?: null;
+}
+
+function emailUserFolders(PDO $pdo, int $userId, bool $isAdmin): array
+{
+    $ordered = [];
+    try {
+        $stmt = $pdo->prepare('SELECT name FROM mail_folders WHERE user_id = ? ORDER BY sort_order ASC, id ASC');
+        $stmt->execute([$userId]);
+        foreach ($stmt->fetchAll(PDO::FETCH_COLUMN) as $n) {
+            $n = trim((string)$n);
+            if ($n !== '') $ordered[$n] = true;
+        }
+    } catch (Throwable $e) {}
+    try {
+        $stmt = $pdo->query('SELECT name FROM mail_folders WHERE user_id IS NULL ORDER BY sort_order ASC, id ASC');
+        foreach ($stmt->fetchAll(PDO::FETCH_COLUMN) as $n) {
+            $n = trim((string)$n);
+            if ($n !== '' && !isset($ordered[$n])) $ordered[$n] = true;
+        }
+    } catch (Throwable $e) {}
+    $inferred = [];
+    try {
+        [$visSql, $visParams] = emailVisibilitySql('m', $userId, $isAdmin);
+        $stmt = $pdo->prepare("SELECT DISTINCT m.custom_folder FROM mail_messages m WHERE m.custom_folder IS NOT NULL AND m.custom_folder <> '' AND m.deleted_at IS NULL AND $visSql");
+        $stmt->execute($visParams);
+        foreach ($stmt->fetchAll(PDO::FETCH_COLUMN) as $n) {
+            $n = trim((string)$n);
+            if ($n !== '' && !isset($ordered[$n])) $inferred[$n] = true;
+        }
+    } catch (Throwable $e) {}
+    $inferredNames = array_keys($inferred);
+    sort($inferredNames, SORT_NATURAL | SORT_FLAG_CASE);
+    return array_merge(array_keys($ordered), $inferredNames);
+}
+
+/** Gömülü cid görselleri için güvenli satır içi URL haritası. */
+function emailInlineCidMap(PDO $pdo, int $messageId): array
+{
+    $map = [];
+    foreach (emailAttachments($pdo, $messageId) as $att) {
+        $cid = trim((string)($att['content_id'] ?? ''), " \t<>");
+        if ($cid === '') continue;
+        $mime = strtolower((string)$att['content_type']);
+        if (!preg_match('#^image/(png|jpe?g|gif|webp)$#i', $mime)) continue;
+        $map[strtolower($cid)] = BASE_URL . 'modules/email/attachment.php?id=' . (int)$att['id'] . '&inline=1';
+    }
+    return $map;
+}
+
+/** Okuma bölmesi / AJAX için mail yükü. */
+function emailMessageViewPayload(PDO $pdo, array $msg, bool $showImages = false): array
+{
+    $id = (int)$msg['id'];
+    $cidMap = emailInlineCidMap($pdo, $id);
+    $rawHtml = (string)($msg['body_html'] ?? '');
+    $safeHtml = emailSanitizeHtml($rawHtml, $showImages, $cidMap);
+    $hasBlockedImages = !$showImages && $safeHtml !== '' && str_contains($safeHtml, 'data-blocked-image');
+    $attachments = [];
+    foreach (emailAttachments($pdo, $id) as $att) {
+        $mime = strtolower((string)$att['content_type']);
+        $inlineSafe = in_array($mime, ['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'application/pdf', 'text/plain'], true);
+        $attachments[] = [
+            'id' => (int)$att['id'],
+            'filename' => (string)$att['filename'],
+            'content_type' => $mime,
+            'size_bytes' => (int)$att['size_bytes'],
+            'is_inline' => (int)($att['is_inline'] ?? 0),
+            'content_id' => $att['content_id'] ?? null,
+            'is_image' => str_starts_with($mime, 'image/'),
+            'is_pdf' => $mime === 'application/pdf',
+            'inline_url' => BASE_URL . 'modules/email/attachment.php?id=' . (int)$att['id'] . ($inlineSafe ? '&inline=1' : ''),
+            'download_url' => BASE_URL . 'modules/email/attachment.php?id=' . (int)$att['id'],
+        ];
+    }
+    $links = emailMessageLinks($pdo, $id);
+    $attachTypes = [];
+    foreach (emailEntityTypes() as $k => $t) {
+        if (!emailCanAccessEntity($k)) continue;
+        $rules = emailEntityAttachmentRules($k);
+        $attachTypes[] = ['key' => $k, 'label' => $t['label'], 'short' => $t['short'], 'icon' => $t['icon'], 'hint' => $rules['hint'], 'label_target' => $rules['label']];
+    }
+    return [
+        'ok' => true,
+        'message' => [
+            'id' => $id,
+            'folder' => (string)$msg['folder'],
+            'custom_folder' => $msg['custom_folder'] ?? null,
+            'subject' => (string)($msg['subject'] ?: '(konu yok)'),
+            'from_name' => (string)($msg['from_name'] ?? ''),
+            'from_email' => (string)($msg['from_email'] ?? ''),
+            'to_emails' => (string)($msg['to_emails'] ?? ''),
+            'cc_emails' => (string)($msg['cc_emails'] ?? ''),
+            'date' => (string)($msg['received_at'] ?: ($msg['sent_at'] ?: $msg['created_at'])),
+            'is_read' => (int)($msg['is_read'] ?? 0),
+            'is_starred' => (int)($msg['is_starred'] ?? 0),
+            'direction' => (string)($msg['direction'] ?? 'in'),
+            'send_status' => (string)($msg['send_status'] ?? 'none'),
+            'body_text' => (string)($msg['body_text'] ?? ''),
+            'has_attachments' => (int)($msg['has_attachments'] ?? 0),
+        ],
+        'html' => $safeHtml,
+        'has_blocked_images' => $hasBlockedImages,
+        'show_images' => $showImages,
+        'attachments' => $attachments,
+        'links' => $links,
+        'attach_types' => $attachTypes,
+        'csrf_token' => generateCSRFToken(),
+        'urls' => [
+            'compose' => BASE_URL . 'modules/email/compose.php',
+            'action' => BASE_URL . 'modules/email/action.php',
+            'sync' => BASE_URL . 'modules/email/sync.php',
+            'message' => BASE_URL . 'modules/email/ajax_message.php',
+        ],
+    ];
 }

@@ -29,21 +29,9 @@ if (!$msg) {
     exit('Bu eke erişim yetkiniz yok.');
 }
 
-$filename = str_replace(["\r", "\n", '"', '\\', '/'], '_', (string)$att['filename']);
-if ($filename === '') {
-    $filename = 'ek';
-}
-$mime = strtolower((string)$att['content_type']);
-$activeTypes = ['text/html', 'application/xhtml+xml', 'image/svg+xml', 'text/xml', 'application/xml'];
-if (!preg_match('#^[A-Za-z0-9.+-]+/[A-Za-z0-9.+-]+$#', $mime) || in_array($mime, $activeTypes, true)) {
-    $mime = 'application/octet-stream';
-}
-$data = (string)($att['content'] ?? '');
-
-header('Content-Type: ' . $mime);
-header('Content-Disposition: attachment; filename="' . $filename . '"; filename*=UTF-8\'\'' . rawurlencode($filename));
-header('Content-Length: ' . strlen($data));
-header('X-Content-Type-Options: nosniff');
-header("Content-Security-Policy: sandbox; default-src 'none'");
-header('Cache-Control: private, no-store');
-echo $data;
+emailSendAttachmentResponse(
+    (string)$att['filename'],
+    (string)$att['content_type'],
+    (string)($att['content'] ?? ''),
+    !empty($_GET['inline'])
+);

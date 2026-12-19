@@ -9,19 +9,33 @@ $pdo = getDBConnection();
 $userId = emailCurrentUserId();
 
 $messageId = (int)($_POST['message_id'] ?? $_GET['message_id'] ?? 0);
-$msg = emailFindVisibleMessage($pdo, $messageId);
-if (!$msg) {
+$folderActions = ['folder_add', 'folder_rename', 'folder_delete', 'folder_reorder', 'saved_search_save', 'saved_search_delete'];
+$noMessageAction = $_SERVER['REQUEST_METHOD'] === 'POST' && in_array((string)($_POST['action'] ?? ''), $folderActions, true);
+$msg = $noMessageAction ? null : emailFindVisibleMessage($pdo, $messageId);
+if (!$noMessageAction && !$msg) {
     setFlashMessage('Mail bulunamadı veya erişim yetkiniz yok.', 'danger');
     redirect(BASE_URL . 'modules/email/index.php');
 }
 $viewUrl = BASE_URL . 'modules/email/view.php?id=' . $messageId;
+$isAjax = !empty($_POST['ajax']) || !empty($_GET['ajax']);
+$jsonOut = static function (array $data, int $code = 200): void {
+    http_response_code($code);
+    header('Content-Type: application/json; charset=utf-8');
+    header('X-Content-Type-Options: nosniff');
+    echo json_encode($data, JSON_UNESCAPED_UNICODE);
+    exit;
+};
 
 $kindLabels = ['task' => 'Görev', 'reminder' => 'Hatırlatma', 'meeting' => 'Toplantı'];
 $kindTypes = ['task' => 'follow_up', 'reminder' => 'reminder', 'meeting' => 'meeting'];
 
 /* ---------- POST işlemleri ---------- */
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    if (!validateCSRFToken()) {
+    // AJAX işlemleri aynı oturumdaki diğer sekmeleri/iframe'i (ör. açık compose formu) bozmasın diye token tüketilmez.
+    if (!validateCSRFToken(!$isAjax)) {
+        if ($isAjax) {
+            $jsonOut(['ok' => false, 'error' => 'Güvenlik doğrulaması başarısız. Sayfayı yenileyip tekrar deneyin.'], 403);
+        }
         setFlashMessage('Güvenlik doğrulaması başarısız. Sayfayı yenileyip tekrar deneyin.', 'danger');
         redirect($viewUrl);
     }
@@ -32,15 +46,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $entityId = (int)($_POST['entity_id'] ?? 0);
         $types = emailEntityTypes();
         if (!isset($types[$type]) || $entityId <= 0) {
+            if ($isAjax) $jsonOut(['ok' => false, 'error' => 'Bağlanacak kayıt seçilmedi.'], 422);
             setFlashMessage('Bağlanacak kayıt seçilmedi.', 'warning');
             redirect($viewUrl);
         }
         if (!emailCanAccessEntity($type)) {
+            if ($isAjax) $jsonOut(['ok' => false, 'error' => 'Bu kayıt türüne erişim yetkiniz yok.'], 403);
             setFlashMessage('Bu kayıt türüne erişim yetkiniz yok.', 'danger');
             redirect($viewUrl);
         }
         $summary = emailEntitySummary($pdo, $type, $entityId);
         if (empty($summary['exists'])) {
+            if ($isAjax) $jsonOut(['ok' => false, 'error' => 'Seçilen kayıt bulunamadı.'], 404);
             setFlashMessage('Seçilen kayıt bulunamadı.', 'danger');
             redirect($viewUrl);
         }
@@ -48,6 +65,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             VALUES (?, ?, ?, ?, NOW())
             ON DUPLICATE KEY UPDATE created_by = VALUES(created_by)');
         $stmt->execute([$messageId, $type, $entityId, $userId]);
+        if ($isAjax) {
+            $jsonOut(['ok' => true, 'message' => $types[$type]['short'] . ' bağlandı: ' . $summary['title'], 'links' => emailMessageLinks($pdo, $messageId), 'csrf_token' => generateCSRFToken()]);
+        }
         setFlashMessage($types[$type]['short'] . ' bağlandı: ' . $summary['title'], 'success');
         redirect($viewUrl);
     }
@@ -58,8 +78,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if (isset(emailEntityTypes()[$type]) && $entityId > 0 && emailCanAccessEntity($type)) {
             $pdo->prepare('DELETE FROM mail_links WHERE message_id = ? AND entity_type = ? AND entity_id = ?')
                 ->execute([$messageId, $type, $entityId]);
+            if ($isAjax) {
+                $jsonOut(['ok' => true, 'message' => 'Bağlantı kaldırıldı.', 'links' => emailMessageLinks($pdo, $messageId), 'csrf_token' => generateCSRFToken()]);
+            }
             setFlashMessage('Bağlantı kaldırıldı.', 'info');
         }
+        if ($isAjax) $jsonOut(['ok' => false, 'error' => 'Bağlantı bulunamadı.'], 404);
         redirect($viewUrl);
     }
 
@@ -154,45 +178,349 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     if ($action === 'delete') {
         if ($msg['folder'] === 'drafts') {
+            if ($isAjax) $jsonOut(['ok' => false, 'error' => 'Taslaklar çöp kutusuna taşınmaz; Taslaklar klasöründen yönetin.'], 422);
             setFlashMessage('Taslaklar çöp kutusuna taşınmaz; Taslaklar klasöründen yönetin.', 'warning');
             redirect($viewUrl);
         }
-        $pdo->prepare("UPDATE mail_messages SET folder = 'trash', updated_at = NOW() WHERE id = ? AND deleted_at IS NULL")
-            ->execute([$messageId]);
-        setFlashMessage('Mail çöp kutusuna taşındı.', 'info');
-        redirect(BASE_URL . 'modules/email/index.php?folder=inbox');
+        // Bağlı kayıtlar: mail önce her bir bağlı kayda kopyalanır, sonra çöp kutusuna taşınır.
+        $copyLinks = [];
+        foreach (emailMessageLinks($pdo, $messageId) as $l) {
+            if (!empty($l['exists'])) {
+                $copyLinks[] = $l;
+            }
+        }
+        $copyCount = 0;
+        $origFolder = (string)$msg['folder'];
+        $pdo->beginTransaction();
+        try {
+            foreach ($copyLinks as $l) {
+                emailCopyMessageToEntity($pdo, $msg, (string)$l['type'], (int)$l['id'], $userId);
+                $copyCount++;
+            }
+            $prevFolder = $origFolder !== 'trash' ? $origFolder : ($msg['folder_before_trash'] ?? null);
+            $pdo->prepare("UPDATE mail_messages SET folder_before_trash = ?, folder = 'trash', updated_at = NOW() WHERE id = ? AND deleted_at IS NULL")
+                ->execute([$prevFolder, $messageId]);
+            $pdo->commit();
+        } catch (Throwable $e) {
+            if ($pdo->inTransaction()) $pdo->rollBack();
+            error_log('[email/action] delete copy: ' . $e->getMessage());
+            if ($isAjax) $jsonOut(['ok' => false, 'error' => 'Mail silinemedi. Lütfen tekrar deneyin.'], 500);
+            setFlashMessage('Mail silinemedi. Lütfen tekrar deneyin.', 'danger');
+            redirect($viewUrl);
+        }
+        $notice = $copyCount > 0 ? 'Mail bağlı kayda kopyalandı, ardından silindi.' : 'Mail çöp kutusuna taşındı.';
+        if ($isAjax) {
+            $jsonOut([
+                'ok' => true,
+                'copied' => $copyCount > 0,
+                'copy_count' => $copyCount,
+                'links' => $copyLinks,
+                'message' => $notice,
+                'csrf_token' => generateCSRFToken(),
+            ]);
+        }
+        setFlashMessage($notice, $copyCount > 0 ? 'success' : 'info');
+        $backFolder = ($msg['folder'] ?? 'inbox');
+        $backCf = trim((string)($msg['custom_folder'] ?? ''));
+        if ($backCf !== '') {
+            redirect(BASE_URL . 'modules/email/index.php?cf=' . rawurlencode($backCf));
+        }
+        redirect(BASE_URL . 'modules/email/index.php?folder=' . rawurlencode(in_array($backFolder, ['inbox', 'sent', 'drafts'], true) ? $backFolder : 'inbox'));
     }
 
     if ($action === 'restore') {
         if ($msg['folder'] === 'trash') {
             $isDraft = $msg['direction'] === 'out' && in_array((string)($msg['send_status'] ?? ''), ['none', 'failed'], true);
-            $target = $isDraft ? 'drafts' : ($msg['direction'] === 'out' ? 'sent' : 'inbox');
-            $pdo->prepare('UPDATE mail_messages SET folder = ?, updated_at = NOW() WHERE id = ?')->execute([$target, $messageId]);
+            $prev = (string)($msg['folder_before_trash'] ?? '');
+            if (in_array($prev, ['inbox', 'sent', 'drafts'], true)) {
+                $target = $prev;
+            } else {
+                $target = $isDraft ? 'drafts' : ($msg['direction'] === 'out' ? 'sent' : 'inbox');
+            }
+            $pdo->prepare('UPDATE mail_messages SET folder = ?, folder_before_trash = NULL, updated_at = NOW() WHERE id = ?')->execute([$target, $messageId]);
+            if ($isAjax) $jsonOut(['ok' => true, 'message' => $isDraft ? 'Taslak Taslaklar klasörüne geri alındı.' : 'Mail geri alındı.', 'folder' => $target, 'csrf_token' => generateCSRFToken()]);
             setFlashMessage($isDraft ? 'Taslak Taslaklar klasörüne geri alındı.' : 'Mail geri alındı.', 'success');
+            $cfBack = trim((string)($msg['custom_folder'] ?? ''));
+            if ($cfBack !== '') {
+                redirect(BASE_URL . 'modules/email/index.php?cf=' . rawurlencode($cfBack));
+            }
             redirect(BASE_URL . 'modules/email/index.php?folder=' . $target);
         }
         redirect(BASE_URL . 'modules/email/index.php?folder=' . ($msg['direction'] === 'out' ? 'sent' : 'inbox'));
     }
 
     if ($action === 'purge') {
-        if ($msg['folder'] === 'trash') {
-            $pdo->prepare('DELETE FROM mail_attachments WHERE message_id = ?')->execute([$messageId]);
-            $pdo->prepare('DELETE FROM mail_links WHERE message_id = ?')->execute([$messageId]);
-            $pdo->prepare('DELETE FROM mail_messages WHERE id = ?')->execute([$messageId]);
-            setFlashMessage('Mail kalıcı olarak silindi.', 'info');
+        if ($msg['folder'] !== 'trash') {
+            if ($isAjax) $jsonOut(['ok' => false, 'error' => 'Yalnızca çöp kutusundaki mailler kalıcı olarak silinebilir.', 'csrf_token' => generateCSRFToken()], 422);
+            setFlashMessage('Yalnızca çöp kutusundaki mailler kalıcı olarak silinebilir.', 'warning');
+            redirect($viewUrl);
         }
+        $pdo->prepare('DELETE FROM mail_attachments WHERE message_id = ?')->execute([$messageId]);
+        $pdo->prepare('DELETE FROM mail_links WHERE message_id = ?')->execute([$messageId]);
+        $pdo->prepare("DELETE FROM mail_messages WHERE id = ? AND folder = 'trash'")->execute([$messageId]);
+        if ($isAjax) $jsonOut(['ok' => true, 'message' => 'Mail kalıcı olarak silindi.', 'csrf_token' => generateCSRFToken()]);
+        setFlashMessage('Mail kalıcı olarak silindi.', 'info');
         redirect(BASE_URL . 'modules/email/index.php?folder=trash');
     }
 
     if ($action === 'mark_unread') {
         $pdo->prepare('UPDATE mail_messages SET is_read = 0, updated_at = NOW() WHERE id = ?')->execute([$messageId]);
-        setFlashMessage('Mail okunmamış olarak işaretlendi.', 'info');
+        if ($isAjax) $jsonOut(['ok' => true, 'message' => 'Mail okunmadı olarak işaretlendi.', 'is_read' => 0, 'csrf_token' => generateCSRFToken()]);
+        setFlashMessage('Mail okunmadı olarak işaretlendi.', 'info');
         redirect(BASE_URL . 'modules/email/index.php?folder=' . e((string)$msg['folder']));
     }
 
     if ($action === 'mark_read') {
         $pdo->prepare('UPDATE mail_messages SET is_read = 1, updated_at = NOW() WHERE id = ?')->execute([$messageId]);
+        if ($isAjax) $jsonOut(['ok' => true, 'message' => 'Mail okundu olarak işaretlendi.', 'is_read' => 1, 'csrf_token' => generateCSRFToken()]);
         redirect($viewUrl);
+    }
+
+    if ($action === 'star') {
+        $newStar = (int)!($msg['is_starred'] ?? 0);
+        $pdo->prepare('UPDATE mail_messages SET is_starred = ?, updated_at = NOW() WHERE id = ?')->execute([$newStar, $messageId]);
+        if ($isAjax) $jsonOut(['ok' => true, 'is_starred' => $newStar, 'csrf_token' => generateCSRFToken()]);
+        redirect($viewUrl);
+    }
+
+    if ($action === 'attach_to_entity') {
+        $type = (string)($_POST['entity_type'] ?? '');
+        $entityId = (int)($_POST['entity_id'] ?? 0);
+        $attachmentId = (int)($_POST['attachment_id'] ?? 0);
+        $res = emailAttachAttachmentToEntity($pdo, $type, $entityId, $attachmentId, $messageId, $userId);
+        if ($isAjax) {
+            $jsonOut(['ok' => !empty($res['ok']), 'message' => (string)($res['message'] ?? ''), 'error' => (string)($res['error'] ?? ''), 'csrf_token' => generateCSRFToken()], !empty($res['ok']) ? 200 : 422);
+        }
+        setFlashMessage(!empty($res['ok']) ? (string)$res['message'] : (string)($res['error'] ?? 'Ek eklenemedi.'), !empty($res['ok']) ? 'success' : 'danger');
+        redirect($viewUrl);
+    }
+
+    if ($action === 'folder_add') {
+        $name = trim((string)($_POST['name'] ?? ''));
+        $name = preg_replace('/\\s+/u', ' ', $name) ?? $name;
+        if ($name === '' || mb_strlen($name, 'UTF-8') > 60) {
+            if ($isAjax) $jsonOut(['ok' => false, 'error' => 'Klasör adı 1-60 karakter olmalı.'], 422);
+            setFlashMessage('Klasör adı 1-60 karakter olmalı.', 'warning');
+            redirect(BASE_URL . 'modules/email/index.php');
+        }
+        $maxStmt = $pdo->prepare('SELECT COALESCE(MAX(sort_order) + 1, 0) FROM mail_folders WHERE user_id = ?');
+        $maxStmt->execute([$userId]);
+        $sortOrder = (int)$maxStmt->fetchColumn();
+        $pdo->prepare('INSERT INTO mail_folders (user_id, name, sort_order, created_at) VALUES (?, ?, ?, NOW()) ON DUPLICATE KEY UPDATE name = VALUES(name)')
+            ->execute([$userId, $name, $sortOrder]);
+        if ($isAjax) $jsonOut(['ok' => true, 'message' => 'Klasör oluşturuldu: ' . $name, 'folder' => $name, 'csrf_token' => generateCSRFToken()]);
+        setFlashMessage('Klasör oluşturuldu: ' . $name, 'success');
+        redirect(BASE_URL . 'modules/email/index.php?cf=' . rawurlencode($name));
+    }
+
+    if ($action === 'folder_rename') {
+        $oldName = trim((string)($_POST['old_name'] ?? ''));
+        $oldName = preg_replace('/\s+/u', ' ', $oldName) ?? $oldName;
+        $newName = trim((string)($_POST['new_name'] ?? ''));
+        $newName = preg_replace('/\s+/u', ' ', $newName) ?? $newName;
+        $failRename = static function (string $error, int $code) use ($isAjax, $jsonOut): void {
+            if ($isAjax) $jsonOut(['ok' => false, 'error' => $error], $code);
+            setFlashMessage($error, 'warning');
+            redirect(BASE_URL . 'modules/email/index.php');
+        };
+        if ($oldName === '' || $newName === '' || mb_strlen($newName, 'UTF-8') > 60) {
+            $failRename('Klasör adı 1-60 karakter olmalı.', 422);
+        }
+        $folders = emailUserFolders($pdo, $userId, emailIsAdmin());
+        if (!in_array($oldName, $folders, true)) {
+            $failRename('Klasör bulunamadı.', 404);
+        }
+        if ($newName !== $oldName && in_array($newName, $folders, true)) {
+            $failRename('Bu adla bir klasör zaten var.', 422);
+        }
+        try {
+            $pdo->beginTransaction();
+            if ($newName !== $oldName) {
+                $upd = $pdo->prepare('UPDATE mail_folders SET name = ? WHERE user_id = ? AND name = ?');
+                $upd->execute([$newName, $userId, $oldName]);
+                if ($upd->rowCount() === 0) {
+                    $maxStmt = $pdo->prepare('SELECT COALESCE(MAX(sort_order) + 1, 0) FROM mail_folders WHERE user_id = ?');
+                    $maxStmt->execute([$userId]);
+                    $pdo->prepare('INSERT INTO mail_folders (user_id, name, sort_order, created_at) VALUES (?, ?, ?, NOW())')
+                        ->execute([$userId, $newName, (int)$maxStmt->fetchColumn()]);
+                }
+                [$visSql, $visParams] = emailVisibilitySql('m', $userId, emailIsAdmin());
+                $stmt = $pdo->prepare("UPDATE mail_messages m SET m.custom_folder = ?, m.updated_at = NOW() WHERE m.custom_folder = ? AND $visSql");
+                $stmt->execute(array_merge([$newName, $oldName], $visParams));
+            }
+            $pdo->commit();
+        } catch (Throwable $e) {
+            if ($pdo->inTransaction()) $pdo->rollBack();
+            $failRename('Klasör adı değiştirilemedi. Bu adla başka bir klasör olabilir.', 409);
+        }
+        if ($isAjax) $jsonOut(['ok' => true, 'message' => 'Klasör yeniden adlandırıldı: ' . $newName, 'old_name' => $oldName, 'folder' => $newName, 'csrf_token' => generateCSRFToken()]);
+        setFlashMessage('Klasör yeniden adlandırıldı: ' . $newName, 'success');
+        redirect(BASE_URL . 'modules/email/index.php?cf=' . rawurlencode($newName));
+    }
+
+    if ($action === 'folder_delete') {
+        $name = trim((string)($_POST['name'] ?? ''));
+        $name = preg_replace('/\s+/u', ' ', $name) ?? $name;
+        $failDelete = static function (string $error, int $code) use ($isAjax, $jsonOut): void {
+            if ($isAjax) $jsonOut(['ok' => false, 'error' => $error], $code);
+            setFlashMessage($error, 'warning');
+            redirect(BASE_URL . 'modules/email/index.php');
+        };
+        if ($name === '') {
+            $failDelete('Klasör bulunamadı.', 404);
+        }
+        if (!in_array($name, emailUserFolders($pdo, $userId, emailIsAdmin()), true)) {
+            $failDelete('Klasör bulunamadı.', 404);
+        }
+        try {
+            $pdo->beginTransaction();
+            $pdo->prepare('DELETE FROM mail_folders WHERE user_id = ? AND name = ?')->execute([$userId, $name]);
+            [$visSql, $visParams] = emailVisibilitySql('m', $userId, emailIsAdmin());
+            $stmt = $pdo->prepare("UPDATE mail_messages m SET m.custom_folder = NULL, m.updated_at = NOW() WHERE m.custom_folder = ? AND $visSql");
+            $stmt->execute(array_merge([$name], $visParams));
+            $pdo->commit();
+        } catch (Throwable $e) {
+            if ($pdo->inTransaction()) $pdo->rollBack();
+            $failDelete('Klasör silinemedi.', 500);
+        }
+        if ($isAjax) $jsonOut(['ok' => true, 'message' => 'Klasör silindi: ' . $name, 'folder' => $name, 'csrf_token' => generateCSRFToken()]);
+        setFlashMessage('Klasör silindi: ' . $name, 'success');
+        redirect(BASE_URL . 'modules/email/index.php');
+    }
+
+    if ($action === 'folder_reorder') {
+        $raw = $_POST['order'] ?? [];
+        if (is_string($raw)) {
+            $dec = json_decode($raw, true);
+            $raw = is_array($dec) ? $dec : [];
+        }
+        if (!is_array($raw)) $raw = [];
+        $allowed = emailUserFolders($pdo, $userId, emailIsAdmin());
+        $ordered = [];
+        foreach ($raw as $n) {
+            if (!is_string($n)) continue;
+            $n = trim(preg_replace('/\s+/u', ' ', $n) ?? $n);
+            if ($n !== '' && in_array($n, $allowed, true) && !in_array($n, $ordered, true)) $ordered[] = $n;
+        }
+        foreach ($allowed as $n) {
+            if (!in_array($n, $ordered, true)) $ordered[] = $n;
+        }
+        if (!$ordered) {
+            if ($isAjax) $jsonOut(['ok' => false, 'error' => 'Sıralanacak klasör yok.'], 422);
+            setFlashMessage('Sıralanacak klasör yok.', 'warning');
+            redirect(BASE_URL . 'modules/email/index.php');
+        }
+        try {
+            $pdo->beginTransaction();
+            $ins = $pdo->prepare('INSERT INTO mail_folders (user_id, name, sort_order, created_at) VALUES (?, ?, ?, NOW()) ON DUPLICATE KEY UPDATE sort_order = VALUES(sort_order)');
+            foreach ($ordered as $i => $n) $ins->execute([$userId, $n, (int)$i]);
+            $pdo->commit();
+        } catch (Throwable $e) {
+            if ($pdo->inTransaction()) $pdo->rollBack();
+            if ($isAjax) $jsonOut(['ok' => false, 'error' => 'Klasör sırası kaydedilemedi.'], 500);
+            setFlashMessage('Klasör sırası kaydedilemedi.', 'danger');
+            redirect(BASE_URL . 'modules/email/index.php');
+        }
+        if ($isAjax) $jsonOut(['ok' => true, 'message' => 'Klasör sırası kaydedildi.', 'order' => $ordered, 'csrf_token' => generateCSRFToken()]);
+        setFlashMessage('Klasör sırası kaydedildi.', 'success');
+        redirect(BASE_URL . 'modules/email/index.php');
+    }
+
+    if ($action === 'saved_search_save') {
+        $name = trim((string)($_POST['name'] ?? ''));
+        $name = preg_replace('/\s+/u', ' ', $name) ?? $name;
+        $failSaved = static function (string $error, int $code) use ($isAjax, $jsonOut): void {
+            if ($isAjax) $jsonOut(['ok' => false, 'error' => $error], $code);
+            setFlashMessage($error, 'warning');
+            redirect(BASE_URL . 'modules/email/index.php');
+        };
+        if ($name === '' || mb_strlen($name, 'UTF-8') > 80) {
+            $failSaved('Arama adı 1-80 karakter olmalı.', 422);
+        }
+        $rawFilters = $_POST['filters'] ?? '{}';
+        $in = is_array($rawFilters) ? $rawFilters : json_decode((string)$rawFilters, true);
+        if (!is_array($in)) $in = [];
+        $validDate = static function (string $d): bool {
+            $dt = DateTime::createFromFormat('Y-m-d', $d);
+            return $dt && $dt->format('Y-m-d') === $d;
+        };
+        $dateFrom = trim((string)($in['date_from'] ?? ''));
+        $dateTo = trim((string)($in['date_to'] ?? ''));
+        if ($dateFrom !== '' && !$validDate($dateFrom)) $dateFrom = '';
+        if ($dateTo !== '' && !$validDate($dateTo)) $dateTo = '';
+        $linked = trim((string)($in['linked'] ?? ''));
+        if ($linked !== '' && !emailCanAccessEntity($linked)) $linked = '';
+        $read = (string)($in['read'] ?? '');
+        if (!in_array($read, ['read', 'unread'], true)) $read = '';
+        $att = (string)($in['att'] ?? '');
+        if (!in_array($att, ['1', '0'], true)) $att = '';
+        $filters = [
+            'q' => mb_substr(trim((string)($in['q'] ?? '')), 0, 300, 'UTF-8'),
+            'from' => mb_substr(trim((string)($in['from'] ?? '')), 0, 190, 'UTF-8'),
+            'date_from' => $dateFrom,
+            'date_to' => $dateTo,
+            'att' => $att,
+            'linked' => $linked,
+            'read' => $read,
+        ];
+        $json = json_encode($filters, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        try {
+            $st = $pdo->prepare('SELECT id FROM mail_saved_searches WHERE user_id = ? AND name = ? LIMIT 1');
+            $st->execute([$userId, $name]);
+            $existingId = (int)$st->fetchColumn();
+            if ($existingId > 0) {
+                $pdo->prepare('UPDATE mail_saved_searches SET filters = ? WHERE id = ? AND user_id = ?')->execute([$json, $existingId, $userId]);
+                $savedId = $existingId;
+                $savedMsg = 'Kayıtlı arama güncellendi: ' . $name;
+            } else {
+                $pdo->prepare('INSERT INTO mail_saved_searches (user_id, name, filters, created_at) VALUES (?, ?, ?, NOW())')
+                    ->execute([$userId, $name, $json]);
+                $savedId = (int)$pdo->lastInsertId();
+                $savedMsg = 'Arama kaydedildi: ' . $name;
+            }
+        } catch (Throwable $e) {
+            $failSaved('Arama kaydedilemedi.', 500);
+        }
+        if ($isAjax) $jsonOut(['ok' => true, 'message' => $savedMsg, 'id' => $savedId, 'name' => $name, 'filters' => $filters, 'csrf_token' => generateCSRFToken()]);
+        setFlashMessage($savedMsg, 'success');
+        redirect(BASE_URL . 'modules/email/index.php');
+    }
+
+    if ($action === 'saved_search_delete') {
+        $savedId = (int)($_POST['id'] ?? 0);
+        $deleted = 0;
+        try {
+            $st = $pdo->prepare('DELETE FROM mail_saved_searches WHERE id = ? AND user_id = ?');
+            $st->execute([$savedId, $userId]);
+            $deleted = $st->rowCount();
+        } catch (Throwable $e) {
+            $deleted = 0;
+        }
+        if ($deleted === 0) {
+            if ($isAjax) $jsonOut(['ok' => false, 'error' => 'Kayıtlı arama bulunamadı.'], 404);
+            setFlashMessage('Kayıtlı arama bulunamadı.', 'warning');
+            redirect(BASE_URL . 'modules/email/index.php');
+        }
+        if ($isAjax) $jsonOut(['ok' => true, 'message' => 'Kayıtlı arama silindi.', 'id' => $savedId, 'csrf_token' => generateCSRFToken()]);
+        setFlashMessage('Kayıtlı arama silindi.', 'success');
+        redirect(BASE_URL . 'modules/email/index.php');
+    }
+
+    if ($action === 'move_message') {
+        $target = trim((string)($_POST['target_folder'] ?? ''));
+        if ($target === '') {
+            $pdo->prepare('UPDATE mail_messages SET custom_folder = NULL, updated_at = NOW() WHERE id = ?')->execute([$messageId]);
+        } else {
+            if (!in_array($target, emailUserFolders($pdo, $userId, emailIsAdmin()), true)) {
+                if ($isAjax) $jsonOut(['ok' => false, 'error' => 'Klasör bulunamadı.'], 404);
+                setFlashMessage('Klasör bulunamadı.', 'warning');
+                redirect($viewUrl);
+            }
+            $pdo->prepare('UPDATE mail_messages SET custom_folder = ?, updated_at = NOW() WHERE id = ?')->execute([$target, $messageId]);
+        }
+        if ($isAjax) $jsonOut(['ok' => true, 'message' => $target !== '' ? 'Mail taşındı: ' . $target : 'Mail Gelen Kutusu\'na taşındı.', 'custom_folder' => $target ?: null, 'csrf_token' => generateCSRFToken()]);
+        setFlashMessage($target !== '' ? 'Mail taşındı: ' . $target : 'Mail taşındı.', 'success');
+        redirect(BASE_URL . 'modules/email/index.php');
     }
     redirect($viewUrl);
 }
