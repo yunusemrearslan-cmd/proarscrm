@@ -76,6 +76,7 @@ function qa_portal_cleanup(PDO $pdo): void
                 $inT = implode(',', array_fill(0, count($ticketIds), '?'));
                 $pdo->prepare("DELETE FROM ticket_events WHERE ticket_id IN ($inT)")->execute($ticketIds);
                 $pdo->prepare("DELETE FROM tickets WHERE id IN ($inT)")->execute($ticketIds);
+            $pdo->prepare("DELETE FROM orders WHERE customer_id IN ($inC)")->execute($customerIds);
             }
             $pdo->prepare("DELETE FROM portal_users WHERE customer_id IN ($inC)")->execute($customerIds);
             $pdo->prepare("DELETE FROM customers WHERE id IN ($inC)")->execute($customerIds);
@@ -585,6 +586,57 @@ foreach (['PUT', 'DELETE'] as $method) {
         );
     }
 }
+
+/* ------------------------------------------------------------------ */
+/* Profil filtre veri kontrolleri (sadece eşleşen satırlar)            */
+/* ------------------------------------------------------------------ */
+
+$adminClient = $clients['admin'];
+$adminFx = $fixtures['admin'];
+$adminCustomerId = (int)$adminFx['customer_id'];
+$adminPortalUserId = (int)$adminFx['portal_user_id'];
+$suffixFilter = substr($suffix, 0, 6);
+
+$pendingOrderNo = 'QO-P-' . $suffixFilter;
+$doneOrderNo = 'QO-D-' . $suffixFilter;
+$pdo->prepare("INSERT INTO orders (customer_id, quote_id, order_no, status, total_amount, total_currency, order_date, created_at, updated_at) VALUES (?, 1, ?, 'pending', 10.00, 'TL', CURDATE(), NOW(), NOW())")->execute([$adminCustomerId, $pendingOrderNo]);
+$pdo->prepare("INSERT INTO orders (customer_id, quote_id, order_no, status, total_amount, total_currency, order_date, created_at, updated_at) VALUES (?, 1, ?, 'completed', 20.00, 'TL', CURDATE(), NOW(), NOW())")->execute([$adminCustomerId, $doneOrderNo]);
+
+$openTicketNo = 'QT-O-' . $suffixFilter;
+$closedTicketNo = 'QT-C-' . $suffixFilter;
+$pdo->prepare("INSERT INTO tickets (ticket_no, customer_id, subject, description, channel, priority, status, assigned_user_id, created_by, created_at, updated_at) VALUES (?, ?, ?, ?, 'portal', 'normal', 'assigned', NULL, ?, NOW(), NOW())")->execute([$openTicketNo, $adminCustomerId, 'QA filter open', 'body', $adminPortalUserId]);
+$pdo->prepare("INSERT INTO tickets (ticket_no, customer_id, subject, description, channel, priority, status, assigned_user_id, created_by, created_at, updated_at) VALUES (?, ?, ?, ?, 'portal', 'normal', 'closed', NULL, ?, '2020-01-01 10:00:00', '2020-01-01 10:00:00')")->execute([$closedTicketNo, $adminCustomerId, 'QA filter closed', 'body', $adminPortalUserId]);
+
+$res = $adminClient->request('GET', 'profile.php?order_status=pending');
+qa_portal_check(
+    '[admin] order_status=pending yalnız eşleşen siparişi gösterir',
+    str_contains($res['body'], $pendingOrderNo) && !str_contains($res['body'], $doneOrderNo),
+    'status=' . $res['status']
+);
+
+$res = $adminClient->request('GET', 'profile.php?order_q=' . urlencode($pendingOrderNo));
+qa_portal_check(
+    '[admin] order_q araması yalnız eşleşen siparişi gösterir',
+    str_contains($res['body'], $pendingOrderNo) && !str_contains($res['body'], $doneOrderNo),
+    'status=' . $res['status']
+);
+
+$res = $adminClient->request('GET', 'profile.php?ticket_status=assigned');
+file_put_contents('C:/xampp/htdocs/crm/ticket_debug.html', $res['body']);
+error_log('DEBUG tickets seeded open=' . $openTicketNo . ' closed=' . $closedTicketNo . ' customer=' . $adminCustomerId);
+$cnt=$pdo->prepare('SELECT COUNT(*) FROM tickets WHERE customer_id=?'); $cnt->execute([$adminCustomerId]); error_log('DEBUG ticket count for customer=' . $cnt->fetchColumn());
+qa_portal_check(
+    '[admin] ticket_status=assigned yalnız eşleşen ticketi gösterir',
+    str_contains($res['body'], $openTicketNo) && !str_contains($res['body'], $closedTicketNo),
+    'status=' . $res['status']
+);
+
+$res = $adminClient->request('GET', 'profile.php?ticket_date_from=' . date('Y-m-d') . '&ticket_date_to=' . date('Y-m-d'));
+qa_portal_check(
+    '[admin] ticket tarih filtresi yalnız eşleşen ticketi gösterir',
+    str_contains($res['body'], $openTicketNo) && !str_contains($res['body'], $closedTicketNo),
+    'status=' . $res['status']
+);
 
 /* ------------------------------------------------------------------ */
 /* Eksik CSRF jetonu kontrolleri                                       */
