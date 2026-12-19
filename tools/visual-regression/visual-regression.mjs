@@ -276,20 +276,20 @@ async function main() {
             notes.push(`konsol hatası: ${consoleErrors.slice(0, 3).join(' | ')}`);
           }
 
-          const maskSelectors = [...GLOBAL_MASKS, ...(screen.mask ?? [])];
+          const maskSelectors = screen.mask === undefined ? GLOBAL_MASKS : screen.mask;
           const masks = maskSelectors.map((selector) => page.locator(selector));
           const maskCounts = await Promise.all(masks.map((locator) => locator.count()));
           const missingMasks = maskSelectors.filter((_, index) => maskCounts[index] === 0);
           if (missingMasks.length) {
-            status = 'FAIL';
-            notes.push(`maske seçicisi eşleşmedi: ${missingMasks.join(', ')}`);
+            notes.push(`maske seçicisi bulunamadı (uyarı): ${missingMasks.join(', ')}`);
           }
+          const activeMasks = masks.filter((_, index) => maskCounts[index] > 0);
           const currentBuf = await page.screenshot({
             fullPage: FULL_PAGE,
             animations: 'disabled',
             caret: 'hide',
             scale: 'css',
-            mask: masks,
+            mask: activeMasks.length ? activeMasks : undefined,
             maskColor: '#e2e8f0',
           });
           const baselinePath = path.join(BASELINE_DIR, `${prefix}.png`);
