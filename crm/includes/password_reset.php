@@ -5,9 +5,8 @@
  * panelinden gönderilen sıfırlama bağlantısı (modules/users/send_reset.php)
  * bu dosyayı kullanır. Jeton üretimi, hız sınırı ve mail gönderimi tek yerde.
  *
- * Not: sendPasswordResetMail fonksiyonu artık crm/includes/mailer.php içinde
- * tanımlanir. Bu dosya (password_reset.php) yalnızca mailer.php dahil edilmezse
- * orijinal (her zamankine benzer) tanimionu kullanir.
+ * Not: sendPasswordResetMail fonksiyonu crm/includes/mailer.php içinde tanımlıdır.
+ * Mail gönderimi çağrılmadan önce mailer.php gerekliyse yüklenir.
  */
 
 if (!defined('PWR_WINDOW_MINUTES')) define('PWR_WINDOW_MINUTES', 15);
@@ -129,6 +128,10 @@ function requestPasswordReset(PDO $pdo, array $user, string $ip, bool $ignoreIpL
 
     // Gönderim denemesi hız sınırına yazılır (SMTP hatası olsa da sayılır)
     logResetRequest($pdo, $userId, $ip);
+
+    if (!function_exists('sendPasswordResetMail')) {
+        require_once __DIR__ . '/mailer.php';
+    }
 
     return sendPasswordResetMail($pdo, $user, $token) ? 'sent' : 'send_failed';
 }
