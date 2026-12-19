@@ -75,6 +75,7 @@ function qa_prh_cleanup(PDO $pdo): void
         if ($userIds) {
             $in = implode(',', array_fill(0, count($userIds), '?'));
             $pdo->prepare("DELETE FROM login_attempts WHERE username IN (SELECT username FROM users WHERE id IN ($in))")->execute($userIds);
+            $pdo->prepare("DELETE FROM audit_log WHERE user_id IN ($in)")->execute($userIds);
             $pdo->prepare("DELETE FROM users WHERE id IN ($in)")->execute($userIds);
         }
     } catch (Throwable $e) {
@@ -360,6 +361,39 @@ try {
         && !empty($revertedRow['reverted_at'])
         && $revertedRow['reverted_by_name'] === $adminFullName,
         'status=' . $revert['status'] . ' location=' . $revert['location'] . ' role=' . $roleAfterRevert);
+
+    $auditStmt = $pdo->prepare("SELECT * FROM audit_log
+                                WHERE user_id = ? AND module_key = 'portal.permissions'
+                                  AND table_name = 'portal_rbac_history' AND record_id = ?
+                                  AND action = 'permission_change' ORDER BY id DESC LIMIT 1");
+    $auditStmt->execute([$adminId, $historyId]);
+    $auditRow = $auditStmt->fetch(PDO::FETCH_ASSOC);
+    $auditNew = $auditRow ? json_decode((string)$auditRow['new_values'], true) : null;
+    qa_prh_check('Portal RBAC geçmiş geri alma denetim kaydı yazılır',
+        $auditRow
+        && is_array($auditNew)
+        && ($auditNew['işlem'] ?? '') === 'history_revert'
+        && (int)($auditNew['geçmiş_id'] ?? 0) === $historyId
+        && ($auditNew['olay_türü'] ?? '') === 'user_role'
+        && ($auditNew['hedef'] ?? '') === $portalFullName . ' (' . $portalEmail . ')'
+        && ($auditNew['mesaj'] ?? '') === 'Kullanıcı rolü önceki hâline döndürüldü.',
+        $auditRow ? 'audit_id=' . $auditRow['id'] : 'audit kaydı yok');
+
+    $portalPageAfterRevert = $client->request('GET', $portalPath);
+    $portalAfterRevertOk = $portalPageAfterRevert['status'] === 200
+        && preg_match('/<select\b[^>]*name="role"[^>]*>(.*?)<\/select>/is', $portalPageAfterRevert['body'], $revertedSel) === 1
+        && preg_match('/value="viewer"\s+selected/i', $revertedSel[1]) === 1
+        && str_contains($portalPageAfterRevert['body'], 'Görüntüleyici');
+    qa_prh_check('Geri alma sonrası müşteri portal sayfası viewer rolünü gösterir', $portalAfterRevertOk,
+        'status=' . $portalPageAfterRevert['status']);
+
+    $rolesPageAfterRevert = $client->request('GET', 'modules/settings/portal_roles.php');
+    $historyRevertedOk = $rolesPageAfterRevert['status'] === 200
+        && str_contains($rolesPageAfterRevert['body'], $portalEmail)
+        && str_contains($rolesPageAfterRevert['body'], 'Geri alındı')
+        && !str_contains($rolesPageAfterRevert['body'], 'name="history_id" value="' . $historyId . '"');
+    qa_prh_check('Geri alma sonrası Portal Rolleri geçmişi kaydı Geri alındı durumunu gösterir', $historyRevertedOk,
+        'status=' . $rolesPageAfterRevert['status'] . ' history_id=' . $historyId);
 
     $rolesPage = $client->request('GET', 'modules/settings/portal_roles.php');
     $csrf = $client->csrfFrom($rolesPage['body']);
