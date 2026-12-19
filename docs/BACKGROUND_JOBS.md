@@ -82,41 +82,67 @@ For the automatic mail sync task used on the local XAMPP deploy:
 
 | Setting | Value |
 |---|---|
-| Task name | `Proars CRM Email Sync` |
-| Trigger | Every 5 minutes |
-| Program | `C:\xampp\php\php.exe` |
-| Arguments | `"C:\xampp\htdocs\crm\bin\run_job.php" email_sync` |
-| Start in | `C:\xampp\htdocs\crm` |
+| Task name | Trigger | Program | Arguments | Start in | Run whether the user is signed in or not |
+|---|---|---|---|---|---|
+| `Proars CRM Email Sync` | Every 5 minutes | `C:\xampp\php\php.exe` | `"C:\xampp\htdocs\crm\bin\run_job.php" email_sync` | `C:\xampp\htdocs\crm` | Yes (S4U logon type, no stored password) |
+| `Proars CRM SLA Escalations` | Every 15 minutes | `C:\xampp\php\php.exe` | `"C:\xampp\htdocs\crm\bin\run_job.php" sla_escalations` | `C:\xampp\htdocs\crm` | Yes (S4U logon type, no stored password) |
+| `Proars CRM Activity Reminders` | Every 15 minutes | `C:\xampp\php\php.exe` | `"C:\xampp\htdocs\crm\bin\run_job.php" activity_reminders` | `C:\xampp\htdocs\crm` | Yes (S4U logon type, no stored password) |
+| `Proars CRM Mail Fetch` | Every 10 minutes | `C:\xampp\php\php.exe` | `"C:\xampp\htdocs\crm\bin\run_job.php" mail_fetch --limit=25` | `C:\xampp\htdocs\crm` | Yes (S4U logon type, no stored password) |
+| `Proars CRM Three-Way Match` | Every 30 minutes | `C:\xampp\php\php.exe` | `"C:\xampp\htdocs\crm\bin\run_job.php" three_way_match` | `C:\xampp\htdocs\crm` | Yes (S4U logon type, no stored password) |
+| `Proars CRM Duplicate Invoice Check` | Daily 03:00 | `C:\xampp\php\php.exe` | `"C:\xampp\htdocs\crm\bin\run_job.php" duplicate_invoice_check` | `C:\xampp\htdocs\crm` | Yes (S4U logon type, no stored password) |
+| `Proars CRM Daily Backup` | Daily 02:30 | `C:\xampp\php\php.exe` | `"C:\xampp\htdocs\crm\bin\run_job.php" daily_backup` | `C:\xampp\htdocs\crm` | Yes (S4U logon type, no stored password) |
 
-The repository helper `Windows_Scheduler_Setup.bat` creates or updates this task with the default XAMPP paths. Run it from an elevated Command Prompt. Use `--dry-run` to check the paths and print the command without changing the task:
+All tasks use an S4U principal so they run while the Windows user is signed out. S4U does not store a password; the tasks have access to local resources. The repository helper `Windows_Scheduler_Setup.bat` creates or updates **one** task at a time using the current `CRM_JOB_KEY` value. Run it once for each task you want to schedule. Use `--dry-run` to check paths and print the command without changing any task:
 
 ```cmd
 Windows_Scheduler_Setup.bat
 Windows_Scheduler_Setup.bat --dry-run
 ```
 
-It accepts optional environment overrides: `CRM_PHP`, `CRM_DEPLOY_ROOT`, `CRM_TASK_NAME`, `CRM_JOB_KEY`, and `CRM_SCHEDULE_MINUTES`.
+It accepts optional environment overrides: `CRM_PHP`, `CRM_DEPLOY_ROOT`, `CRM_TASK_NAME`, `CRM_JOB_KEY`, `CRM_SCHEDULE_MINUTES`, and `CRM_RUN_USER`.
 
-Equivalent manual command:
+Equivalent manual command (`/NP` sets the S4U logon type so all tasks also run while the user is signed out):
 
 ```cmd
-schtasks /Create /TN "Proars CRM Email Sync" /SC MINUTE /MO 5 /TR "\"C:\xampp\php\php.exe\" \"C:\xampp\htdocs\crm\bin\run_job.php\" email_sync" /F
+schtasks /Create /TN "Proars CRM Email Sync" /SC MINUTE /MO 5 /TR "\"C:\xampp\php\php.exe\" \"C:\xampp\htdocs\crm\bin\run_job.php\" email_sync" /RU "%USERNAME%" /NP /F
+schtasks /Create /TN "Proars CRM SLA Escalations" /SC MINUTE /MO 15 /TR "\"C:\xampp\php\php.exe\" \"C:\xampp\htdocs\crm\bin\run_job.php\" sla_escalations" /RU "%USERNAME%" /NP /F
+schtasks /Create /TN "Proars CRM Activity Reminders" /SC MINUTE /MO 15 /TR "\"C:\xampp\php\php.exe\" \"C:\xampp\htdocs\crm\bin\run_job.php\" activity_reminders" /RU "%USERNAME%" /NP /F
+schtasks /Create /TN "Proars CRM Mail Fetch" /SC MINUTE /MO 10 /TR "\"C:\xampp\php\php.exe\" \"C:\xampp\htdocs\crm\bin\run_job.php\" mail_fetch" /RU "%USERNAME%" /NP /F
+schtasks /Create /TN "Proars CRM Three-Way Match" /SC MINUTE /MO 30 /TR "\"C:\xampp\php\php.exe\" \"C:\xampp\htdocs\crm\bin\run_job.php\" three_way_match" /RU "%USERNAME%" /NP /F
+schtasks /Create /TN "Proars CRM Duplicate Invoice Check" /SC MINUTE /MO 1440 /TR "\"C:\xampp\php\php.exe\" \"C:\xampp\htdocs\crm\bin\run_job.php\" duplicate_invoice_check" /RU "%USERNAME%" /NP /F
+schtasks /Create /TN "Proars CRM Daily Backup" /SC MINUTE /MO 1440 /TR "\"C:\xampp\php\php.exe\" \"C:\xampp\htdocs\crm\bin\run_job.php\" daily_backup" /RU "%USERNAME%" /NP /F
 ```
 
-Run it immediately:
+Run them immediately:
 
 ```cmd
 schtasks /Run /TN "Proars CRM Email Sync"
+schtasks /Run /TN "Proars CRM SLA Escalations"
+schtasks /Run /TN "Proars CRM Activity Reminders"
+schtasks /Run /TN "Proars CRM Mail Fetch"
+schtasks /Run /TN "Proars CRM Three-Way Match"
+schtasks /Run /TN "Proars CRM Duplicate Invoice Check"
+schtasks /Run /TN "Proars CRM Daily Backup"
 ```
 
-Verify the last run:
+Verify the last run for any task:
 
 ```powershell
-Get-ScheduledTask -TaskName 'Proars CRM Email Sync'
+Get-ScheduledTask -TaskName 'Proars CRM Email Sync' | Select-Object TaskName, State, @{n='LogonType';e={$_.Principal.LogonType}}, @{n='UserId';e={$_.Principal.UserId}}
 Get-ScheduledTaskInfo -TaskName 'Proars CRM Email Sync'
 ```
 
-Then check `<deploy_root>/crm/storage/job_status/email_sync.json` for `"status": "success"` and `"exit_code": 0`. The automatic sync only processes accounts whose `last_checked_at` is older than their `sync_interval_minutes`; manual sync from the mail client forces a check.
+`LogonType` must show `S4U`. That means the task runs while the user is signed out.
+
+Then check `<deploy_root>/crm/storage/job_status/<job_key>.json` for `"status": "success"` and `"exit_code": 0`.
+
+For example, to check the email sync:
+
+```powershell
+Get-Content "<deploy_root>\crm\storage\job_status\email_sync.json"
+```
+
+The email sync only processes accounts whose `last_checked_at` is older than their `sync_interval_minutes`; manual sync from the mail client forces a check.
 
 Related jobs from the same table (for example `Proars CRM SLA Escalations` with key `sla_escalations` and `Proars CRM Activity Reminders` with key `activity_reminders`) use the same wrapper and job key pattern.
 
