@@ -9,7 +9,7 @@ require_once __DIR__ . '/includes/bootstrap.php';
 $user = portalRequireAccess('profile', 'view');
 $pdo = getDBConnection();
 $canManageProfile = portalCan('profile', 'update');
-if ($_SERVER['REQUEST_METHOD'] === 'POST' && !$canManageProfile) {
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     portalRequireAccess('profile', 'update');
 }
 $userId = (int)$user['id'];

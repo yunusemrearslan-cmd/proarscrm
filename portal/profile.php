@@ -22,10 +22,8 @@ $canTicketsCreate = portalCan('tickets', 'create');
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     // Yetki kontrolü CSRF'den önce gelir: yetkisiz işlem her durumda 403 döner
     if (isset($_POST['ticket_action'])) {
-        if (!$canTicketsCreate) {
-            portalRequireAccess('tickets', 'create');
-        }
-    } elseif (!$canEditProfile) {
+        portalRequireAccess('tickets', 'create');
+    } else {
         portalRequireAccess('profile', 'update');
     }
     if (!validateCSRFToken()) {

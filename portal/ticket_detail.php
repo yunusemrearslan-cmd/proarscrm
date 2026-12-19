@@ -25,9 +25,7 @@ if (!$ticket) {
 
 // Handle note addition
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['action'] === 'add_note') {
-    if (!portalCan('tickets', 'update')) {
-        portalRequireAccess('tickets', 'update');
-    }
+    portalRequireAccess('tickets', 'update');
     if (!validateCSRFToken()) {
         setFlashMessage('Güvenlik doğrulaması başarısız. Sayfayı yenileyip tekrar deneyin.', 'danger');
         redirect('ticket_detail.php?id=' . $ticketId);

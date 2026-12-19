@@ -14,9 +14,7 @@ $canCreateTicket = portalCan('tickets', 'create');
 
 // Handle note creation
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ticket_id']) && isset($_POST['action']) && $_POST['action'] === 'add_note') {
-    if (!portalCan('tickets', 'update')) {
-        portalRequireAccess('tickets', 'update');
-    }
+    portalRequireAccess('tickets', 'update');
     if (!validateCSRFToken()) {
         setFlashMessage('Güvenlik doğrulaması başarısız. Sayfayı yenileyip tekrar deneyin.', 'danger');
         redirect('tickets.php');
