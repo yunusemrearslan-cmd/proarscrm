@@ -85,6 +85,42 @@ function inputValue(html, name) {
   return valueMatch ? decodeHtml(valueMatch[1]) : '';
 }
 
+function controlTag(html, name) {
+  const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const match = html.match(new RegExp(`<(?:select|input)\\b[^>]*\\bname=["']${escaped}["'][^>]*>`, 'i'));
+  return match ? match[0] : '';
+}
+
+function getProfileFormIndex(html, name) {
+  const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const controlRe = new RegExp(`\\bname=["']${escaped}["']`, 'i');
+  const formRe = /<form\b([^>]*)>([\s\S]*?)<\/form>/gi;
+  let index = 0;
+  let match;
+  while ((match = formRe.exec(html)) !== null) {
+    const attrs = match[1];
+    const inner = match[2];
+    const isGetProfile = /\bmethod\s*=\s*["']GET["']/i.test(attrs)
+      && /\baction\s*=\s*["'](?:[^"']*\/)?profile\.php(?:\?[^"']*)?["']/i.test(attrs);
+    if (isGetProfile && controlRe.test(inner)) {
+      return index;
+    }
+    index++;
+  }
+  return -1;
+}
+
+function selectHasSelectedOption(html, name, value) {
+  const escapedName = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const escapedValue = value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const selectMatch = html.match(new RegExp(`<select\\b[^>]*\\bname=["']${escapedName}["'][^>]*>([\\s\\S]*?)<\\/select>`, 'i'));
+  if (!selectMatch) {
+    return false;
+  }
+  const optionMatch = selectMatch[1].match(new RegExp(`<option\\b[^>]*\\bvalue=["']${escapedValue}["'][^>]*>`, 'i'));
+  return !!optionMatch && /\bselected\b/i.test(optionMatch[0]);
+}
+
 function extractTicketId(html) {
   const match = html.match(/ticket_detail\.php\?id=(\d+)/);
   return match ? Number(match[1]) : null;
@@ -244,6 +280,37 @@ async function run() {
         ? (profilePage.body.includes('Kaydet') && !profilePage.body.includes('profil bilgilerini değiştirmeye izin vermiyor'))
         : (profilePage.body.includes('profil bilgilerini değiştirmeye izin vermiyor') && !profilePage.body.includes('>Kaydet<')));
     check(`GET profile.php 200 + rolüne uygun görünüm`, profileEditableOk, `status=${profilePage.status}`);
+
+    const orderStatusForm = getProfileFormIndex(profilePage.body, 'order_status');
+    const orderSearchForm = getProfileFormIndex(profilePage.body, 'order_q');
+    const orderFilterFormOk = orderStatusForm >= 0
+      && orderStatusForm === orderSearchForm
+      && /onchange=["'][^"']*this\.form\.submit\(\)[^"']*["']/i.test(controlTag(profilePage.body, 'order_status'));
+    check(`${role}: profile.php sipariş filtresi ayrı GET formunda`, orderFilterFormOk,
+      `form=${orderStatusForm}/${orderSearchForm}`);
+
+    const ticketStatusForm = getProfileFormIndex(profilePage.body, 'ticket_status');
+    const ticketFromForm = getProfileFormIndex(profilePage.body, 'ticket_date_from');
+    const ticketToForm = getProfileFormIndex(profilePage.body, 'ticket_date_to');
+    const ticketFormSeparate = ticketStatusForm >= 0 && ticketStatusForm !== orderStatusForm;
+    const ticketFilterFormOk = ticketFormSeparate
+      && ticketStatusForm === ticketFromForm
+      && ticketStatusForm === ticketToForm
+      && /onchange=["'][^"']*this\.form\.submit\(\)[^"']*["']/i.test(controlTag(profilePage.body, 'ticket_status'))
+      && /onchange=["'][^"']*this\.form\.submit\(\)[^"']*["']/i.test(controlTag(profilePage.body, 'ticket_date_from'))
+      && /onchange=["'][^"']*this\.form\.submit\(\)[^"']*["']/i.test(controlTag(profilePage.body, 'ticket_date_to'));
+    check(`${role}: profile.php ticket filtresi ayrı GET formunda`, ticketFilterFormOk,
+      `form=${ticketStatusForm}/${ticketFromForm}/${ticketToForm} order=${orderStatusForm}`);
+
+    const filteredProfile = await session.request('GET', 'profile.php?order_status=pending&order_q=QA&ticket_status=open&ticket_date_from=2026-12-01&ticket_date_to=2026-12-31');
+    const profileFilterStateOk = filteredProfile.status === 200
+      && selectHasSelectedOption(filteredProfile.body, 'order_status', 'pending')
+      && inputValue(filteredProfile.body, 'order_q') === 'QA'
+      && selectHasSelectedOption(filteredProfile.body, 'ticket_status', 'open')
+      && inputValue(filteredProfile.body, 'ticket_date_from') === '2026-12-01'
+      && inputValue(filteredProfile.body, 'ticket_date_to') === '2026-12-31';
+    check(`${role}: profile.php GET filtreleri seçili değerleri korur`, profileFilterStateOk,
+      `status=${filteredProfile.status}`);
 
     // ticket_detail.php?id=...: tickets.view + tickets.update (not formu)
     let detailHref = `ticket_detail.php?id=${ownTicketId}`;
