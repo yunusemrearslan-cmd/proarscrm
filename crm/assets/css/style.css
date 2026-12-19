@@ -117,7 +117,7 @@ body {
 }
 #mainNavbar .navbar-toggler:focus { box-shadow: 0 0 0 3px var(--app-primary-ring); }
 
-#mainNavbar .navbar-nav { align-items: stretch; gap: 0.15rem; }
+#mainNavbar .navbar-nav { align-items: stretch; gap: 0.15rem; flex-wrap: wrap; }
 
 #mainNavbar .nav-link {
     color: var(--app-text-soft) !important;
