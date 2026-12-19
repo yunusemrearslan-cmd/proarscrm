@@ -121,6 +121,7 @@ On the local XAMPP deploy the target is `C:\xampp\htdocs\crm\bin\run_job.php`. T
 - [ ] SMTP host, port, encryption, username, and from address set in Admin > Mail Settings.
 - [ ] SMTP password set in `SMTP_PASSWORD` or `crm/config/secrets.php`; do not commit it.
 - [ ] PHP `openssl` extension enabled and a test email sent successfully.
+- [ ] PHP `fileinfo` extension enabled (required for contract_documents and product_images MIME type validation).
 - [ ] Module directories present under `crm/modules/`.
 - [ ] `crm/config/.gitignore` includes `local.php`.
 - [ ] Run smoke tests (sections 7.1‑7.5).

@@ -148,6 +148,67 @@ kullanılmamalıdır.
 
 Gerçek gönderim için bu ayarları sağlayıcınızın SMTP bilgileriyle değiştirin.
 
+## 5.1) Gerçek IMAP/SMTP hesap ekleme (test için)
+
+IMAP senkronizasyonunu ve gerçek e-posta gönderimini test etmek için bir hesap ekleyin.
+
+### Yöntem A: Uygulama arayüzü
+1. Uygulamaya giriş yapın.
+2. **Yönetim → Mail Hesapları** (veya `crm/modules/email/index.php`) sayfasına gidin.
+3. **Hesap Ekle** düğmesine tıklayın.
+4. Formu doldurun:
+   - **Ad**: Hesap için bir görünen ad (ör. `Gmail Test`)
+   - **Sunucu**: IMAP sunucu adresi (ör. `imap.gmail.com`)
+   - **Port**: IMAP portu (SSL için `993`, STARTTLS için `143`)
+   - **Şifreleme**: `SSL/TLS` veya `STARTTLS`
+   - **Kullanıcı adı**: tam e-posta adresi
+   - **Parola**: hesap parolası veya uygulama şifresi
+   - **Gönderen adı**: görünen ad
+   - **Gönderen e-posta**: aynı e-posta adresi
+   - **SMTP sunucu**: `smtp.gmail.com` (Gmail için)
+   - **SMTP port**: `465` (SSL) veya `587` (STARTTLS)
+   - **SMTP şifreleme**: `SSL/TLS` veya `STARTTLS`
+   - **SMTP kullanıcı adı**: tam e-posta adresi
+   - **SMTP parolası**: hesap parolası veya uygulama şifresi
+   - **Klasör**: `INBOX`
+   - **Senkronizasyon aralığı**: `5` (dakika)
+   - **Aktif**: işaretli
+5. **Kaydet** düğmesine tıklayın.
+
+### Yöntem B: Doğrudan veritabanı (geliştirme/test)
+```sql
+INSERT INTO mail_accounts (
+    user_id, name, host, port, encryption, username, password,
+    smtp_host, smtp_port, smtp_encryption, smtp_username, smtp_password,
+    smtp_from_email, smtp_from_name, folder, is_active, sync_interval_minutes,
+    created_at, updated_at
+) VALUES (
+    1, 'Gmail Test', 'imap.gmail.com', 993, 'ssl', 'you@gmail.com', 'enc:v1:...',
+    'smtp.gmail.com', 465, 'ssl', 'you@gmail.com', 'enc:v1:...',
+    'you@gmail.com', 'Test User', 'INBOX', 1, 5,
+    NOW(), NOW()
+);
+```
+
+**Not**: Parola `enc:v1:` önekiyle şifrelenmiş olmalıdır. Uygulama arayüzünü
+kullanmak daha kolaydır çünkü parola otomatik şifrelenir.
+
+### Yalnızca test için Gmail ayarları
+- Gmail hesabında **2 Adımlı Doğrulama** etkinleştirin.
+- **Uygulama Şifreleri** oluşturun (Google Hesabı → Güvenlik → Uygulama şifreleri).
+- IMAP ve SMTP için oluşturulan uygulama şifresini kullanın.
+- Gmail IMAP ayarlarında **IMAP erişimini** etkinleştirin (Ayarlar → Tüm ayarları gör → İletme ve POP/IMAP).
+
+### Placeholder hesaplar
+Aşağıdaki placeholder hesaplar `example.com` host'ları kullanır ve senkronizasyon
+zaman aşımına neden olur. Bunlar varsayılan olarak **devre dışıdır**:
+- `smtp1-4` (smtp.example.com, smtp2-4.example.com)
+- `pop3_1-2` (pop.example1-2.com)
+- `imap_1-2` (imap.example1-2.com)
+
+**Not**: Bu hesaplar zaten devre dışıdır. Aktif placeholder hesaplar varsa
+`mail_accounts` tablosunda `is_active = 0` olarak ayarlayın.
+
 ## 6) Bilinen yerel notlar
 - `BASE_URL` adresi otomatik türetilir (`http://host/crm/`), ek ayar gerekmez.
 - SMTP ayarları boşsa `send_mail_action.php` ve `reminder_mailer.php` sessizce durur,
@@ -168,6 +229,8 @@ Gerçek gönderim için bu ayarları sağlayıcınızın SMTP bilgileriyle deği
 | `/itsm/` 404 | Docroot proje kökü olmalı (`-t .`), `itsm/` klasörü CRM'in yanında olmalı |
 | `/itsm/` 403 / "Yetkisiz Erişim" | Kullanıcıya `itsm.dashboard` (ve çağrılar için `itsm.tickets`) yetkisi verin |
 | `Extension missing: openssl` | `php.ini` içinde `extension=openssl` açık olmalı |
+| `fileinfo` eksik | `php.ini` içinde `extension=fileinfo` açık olmalı (sözleşme belgeleri ve ürün görselleri MIME türü doğrulaması için gerekli) |
+| Mail hesabı test verisi | Tüm `smtp1-4`, `pop3_1-2`, `imap_1-2` hesaplar (example.com host) devre dışı. Sadece `account 20` (Gmail) aktif. Gerçek hesap eklemek için aşağıdaki adımları izleyin. |
 | SMTP bağlantısı reddediliyor (`127.0.0.1:2525`) | Yerel test alıcısı kapalı olabilir; gerçek gönderim için Mail Ayarları'nda sağlayıcı SMTP sunucusunu kullanın |
 | Teklif formunda ikinci para birimi/kur alanı yok | `migrate_007_quote_dual_currency.sql` uygulanmamış |
 | Menüde **Cihazlar** / **Saha** yok | `migrate_009_itsm_field_service.sql` çalışmamış ya da kullanıcının `itsm.devices` / `itsm.field` yetkisi yok |
