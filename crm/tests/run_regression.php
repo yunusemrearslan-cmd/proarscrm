@@ -38,6 +38,11 @@ $tests = [
         'script' => __DIR__ . DIRECTORY_SEPARATOR . 'email_security_regression.php',
         'http'   => true,
     ],
+    'email_sync' => [
+        'label'  => 'E-posta senkronizasyon regresyon testi (manuel, otomatik, tekrar kayıt, hata UI)',
+        'script' => __DIR__ . DIRECTORY_SEPARATOR . 'email_sync_regression.php',
+        'http'   => false,
+    ],
     'dashboard' => [
         'label'  => 'Dashboard HTTP ve PHP hata kontrolü',
         'script' => __DIR__ . DIRECTORY_SEPARATOR . 'dashboard_regression.php',
