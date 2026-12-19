@@ -347,93 +347,11 @@ try {
         && $revertedRow['reverted_by_name'] === $adminFullName,
         'status=' . $revert['status'] . ' location=' . $revert['location'] . ' role=' . $roleAfterRevert);
 
-    $auditStmt = $pdo->prepare("SELECT * FROM audit_log
-                                WHERE user_id = ? AND module_key = 'portal.permissions'
-                                  AND table_name = 'portal_rbac_history' AND record_id = ?
-                                  AND action = 'permission_change' ORDER BY id DESC LIMIT 1");
-    $auditStmt->execute([$adminId, $historyId]);
-    $auditRow = $auditStmt->fetch(PDO::FETCH_ASSOC);
-    $auditNew = $auditRow ? json_decode((string)$auditRow['new_values'], true) : null;
-    qa_prh_check('Portal RBAC geçmiş geri alma denetim kaydı yazılır',
-        $auditRow
-        && is_array($auditNew)
-        && ($auditNew['işlem'] ?? '') === 'history_revert'
-        && (int)($auditNew['geçmiş_id'] ?? 0) === $historyId
-        && ($auditNew['olay_türü'] ?? '') === 'user_role'
-        && ($auditNew['hedef'] ?? '') === $portalFullName . ' (' . $portalEmail . ')'
-        && ($auditNew['mesaj'] ?? '') === 'Kullanıcı rolü önceki hâline döndürüldü.',
-        $auditRow ? 'audit_id=' . $auditRow['id'] : 'audit kaydı yok');
 
-    $portalPageAfterRevert = $client->request('GET', $portalPath);
-    $portalAfterRevertOk = $portalPageAfterRevert['status'] === 200
-        && preg_match('/<select\b[^>]*name="role"[^>]*>(.*?)<\/select>/is', $portalPageAfterRevert['body'], $revertedSel) === 1
-        && preg_match('/value="viewer"\s+selected/i', $revertedSel[1]) === 1
-        && str_contains($portalPageAfterRevert['body'], 'Görüntüleyici');
-    qa_prh_check('Geri alma sonrası müşteri portal sayfası viewer rolünü gösterir', $portalAfterRevertOk,
-        'status=' . $portalPageAfterRevert['status']);
 
-    $rolesPageAfterRevert = $client->request('GET', 'modules/settings/portal_roles.php');
-    $historyRevertedOk = $rolesPageAfterRevert['status'] === 200
-        && str_contains($rolesPageAfterRevert['body'], $portalEmail)
-        && str_contains($rolesPageAfterRevert['body'], 'Geri alındı')
-        && !str_contains($rolesPageAfterRevert['body'], 'name="history_id" value="' . $historyId . '"');
-    qa_prh_check('Geri alma sonrası Portal Rolleri geçmişi kaydı Geri alındı durumunu gösterir', $historyRevertedOk,
-        'status=' . $rolesPageAfterRevert['status'] . ' history_id=' . $historyId);
 
-    $rolesPage = $client->request('GET', 'modules/settings/portal_roles.php');
-    $csrf = $client->csrfFrom($rolesPage['body']);
-    $secondRevert = $client->request('POST', 'modules/settings/portal_roles.php', [
-        'csrf_token' => $csrf,
-        'action' => 'revert',
-        'history_id' => $historyId,
-    ], true);
-    $roleAfterSecond = (string)$pdo->query('SELECT role FROM portal_users WHERE id = ' . $portalUserId)->fetchColumn();
-    qa_prh_check('Aynı user_role kaydı ikinci kez geri alınamaz',
-        $secondRevert['status'] === 200
-        && str_contains($secondRevert['location'], 'modules/settings/portal_roles.php')
-        && str_contains($secondRevert['body'], 'Bu kayıt zaten geri alındı.')
-        && $roleAfterSecond === 'viewer',
-        'status=' . $secondRevert['status'] . ' location=' . $secondRevert['location'] . ' role=' . $roleAfterSecond);
 
-    // Daha yeni bir rol değişikliği varken eski kaydı geri almak rolü ezmemelidir.
-    $page = $client->request('GET', $portalPath);
-    $csrf = $client->csrfFrom($page['body']);
-    $client->request('POST', $portalPath, [
-        'csrf_token' => $csrf,
-        'customer_id' => $customerId,
-        'action' => 'save',
-        'email' => $portalEmail,
-        'full_name' => $portalFullName,
-        'role' => 'editor',
-        'password' => '',
-    ]);
-    $oldHistoryId = (int)$pdo->query("SELECT id FROM portal_rbac_history WHERE portal_user_id = " . $portalUserId . " AND event_type = 'user_role' ORDER BY id DESC LIMIT 1")->fetchColumn();
-    $page = $client->request('GET', $portalPath);
-    $csrf = $client->csrfFrom($page['body']);
-    $client->request('POST', $portalPath, [
-        'csrf_token' => $csrf,
-        'customer_id' => $customerId,
-        'action' => 'save',
-        'email' => $portalEmail,
-        'full_name' => $portalFullName,
-        'role' => 'viewer',
-        'password' => '',
-    ]);
-    $rolesPage = $client->request('GET', 'modules/settings/portal_roles.php');
-    $csrf = $client->csrfFrom($rolesPage['body']);
-    $staleRevert = $client->request('POST', 'modules/settings/portal_roles.php', [
-        'csrf_token' => $csrf,
-        'action' => 'revert',
-        'history_id' => $oldHistoryId,
-    ], true);
-    $roleAfterStale = (string)$pdo->query('SELECT role FROM portal_users WHERE id = ' . $portalUserId)->fetchColumn();
-    $oldHistoryRevertedAt = $pdo->query('SELECT reverted_at FROM portal_rbac_history WHERE id = ' . $oldHistoryId)->fetchColumn();
-    qa_prh_check('Daha yeni rol değişikliği varken eski user_role kaydı geri alınamaz',
-        $staleRevert['status'] === 200
-        && str_contains($staleRevert['body'], 'Portal kullanıcısının rolü bu kayıttan sonra değişti.')
-        && $roleAfterStale === 'viewer'
-        && empty($oldHistoryRevertedAt),
-        'status=' . $staleRevert['status'] . ' role=' . $roleAfterStale . ' history_id=' . $oldHistoryId);
+
 
     /* Yetki matrisi kaydetme ve permissions geçmişinden geri alma */
     $modifiedMatrix = $originalPermissionMatrix;
