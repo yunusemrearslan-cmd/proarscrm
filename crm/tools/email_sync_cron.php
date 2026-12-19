@@ -1,0 +1,30 @@
+<?php
+/**
+ * Proars CRM - Otomatik e-posta senkronizasyonu (CLI / cron / Görev Zamanlayıcı)
+ *
+ * Ayarlı aralığı dolan aktif hesapları IMAP üzerinden senkronize eder.
+ * Örnek cron: * * * * * php /path/crm/tools/email_sync_cron.php
+ */
+if (PHP_SAPI !== 'cli') {
+    http_response_code(403);
+    header('Content-Type: text/plain; charset=UTF-8');
+    echo "This script can only run from the command line.\n";
+    exit(1);
+}
+require_once __DIR__ . '/../config/app.php';
+require_once INCLUDES_PATH . 'email_module.php';
+
+$pdo = getDBConnection();
+$accounts = $pdo->query('SELECT * FROM mail_accounts WHERE is_active = 1 ORDER BY id ASC')->fetchAll(PDO::FETCH_ASSOC) ?: [];
+$results = emailSyncAccounts($pdo, $accounts, false, true);
+echo '=== EMAIL AUTO SYNC ===' . "\n";
+if (!$results) {
+    echo "Zamanı gelen hesap yok.\n";
+    exit(0);
+}
+$failed = 0;
+foreach ($results as $r) {
+    echo ($r['ok'] ? '[OK] ' : '[FAIL] ') . $r['name'] . ': ' . $r['status'] . "\n";
+    if (!$r['ok']) $failed++;
+}
+exit($failed > 0 ? 1 : 0);

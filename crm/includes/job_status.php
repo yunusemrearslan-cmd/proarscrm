@@ -41,6 +41,15 @@ function jobStatusDefinitions(): array
             'script'      => 'itsm/mail_fetch.php',
             'args'        => ['--limit=25'],
         ],
+        'email_sync' => [
+            'name'        => 'E-posta Otomatik Senkronizasyonu',
+            'description' => 'Aralığı dolan aktif e-posta hesaplarını IMAP üzerinden senkronize eder.',
+            'task_name'   => 'Proars CRM Email Sync',
+            'schedule'    => 'Her 5 dakika',
+            'max_age_minutes' => 15,
+            'script'      => 'crm/tools/email_sync_cron.php',
+            'args'        => [],
+        ],
         'three_way_match' => [
             'name'        => 'Üç Yönlü Mutabakat',
             'description' => 'Tedarikçi faturalarının miktar ve tutar eşleşmesini hesaplar.',
@@ -74,7 +83,7 @@ function jobStatusDefinitions(): array
 /** Sağlık panelinde öne çıkan temel zamanlanmış işler. */
 function jobStatusCoreKeys(): array
 {
-    return ['activity_reminders', 'sla_escalations', 'mail_fetch', 'daily_backup'];
+    return ['activity_reminders', 'sla_escalations', 'mail_fetch', 'email_sync', 'daily_backup'];
 }
 
 function jobStatusDir(): string
