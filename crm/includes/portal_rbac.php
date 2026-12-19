@@ -576,3 +576,44 @@ if (!function_exists('portalModules')) {
         }
     }
 }
+
+if (!function_exists('portalRoleSeedMismatches')) {
+    /** Portal rol yetkilerini migrate_116 tohumu ile karşılaştırır.
+     * @return array<int, array{role_key:string, module_key:string, capability_key:string, seed:int, allowed:?int}>
+     */
+    function portalRoleSeedMismatches(PDO $pdo): array
+    {
+        $sql = @file_get_contents(dirname(__DIR__) . '/sql/migrate_116_portal_module_rbac.sql');
+        if (!is_string($sql)) {
+            return [];
+        }
+        $seed = [];
+        if (preg_match('/INSERT IGNORE INTO `portal_role_capabilities`.*?VALUES(.*?);/s', $sql, $block)) {
+            preg_match_all("/\\('([a-z_]+)',\\s*'([a-z_]+)',\\s*'([a-z_]+)',\\s*([01])\\)/", $block[1], $rows, PREG_SET_ORDER);
+            foreach ($rows as $row) {
+                $seed["{$row[1]}.{$row[2]}.{$row[3]}"] = (int)$row[4];
+            }
+        }
+        if (!$seed) {
+            return [];
+        }
+        $actual = [];
+        foreach ($pdo->query('SELECT role_key, module_key, capability_key, allowed FROM portal_role_capabilities') as $row) {
+            $actual["{$row['role_key']}.{$row['module_key']}.{$row['capability_key']}"] = (int)$row['allowed'];
+        }
+        $mismatches = [];
+        foreach ($seed as $key => $expected) {
+            if (!array_key_exists($key, $actual) || $actual[$key] !== $expected) {
+                [$roleKey, $moduleKey, $capabilityKey] = explode('.', $key, 3);
+                $mismatches[] = [
+                    'role_key' => $roleKey,
+                    'module_key' => $moduleKey,
+                    'capability_key' => $capabilityKey,
+                    'seed' => $expected,
+                    'allowed' => $actual[$key] ?? null,
+                ];
+            }
+        }
+        return $mismatches;
+    }
+}
