@@ -55,7 +55,7 @@
               return;
             }
             var result = null;
-            try { result = fn(); } catch (e) {} finally { release(); }
+            try { result = fn(); } finally { release(); }
             resolve(result);
           }, 25);
         } else if (now >= deadline) {
@@ -68,14 +68,17 @@
     });
   }
   function withNotifyLock(fn) {
+    function run() {
+      try { return fn(); } catch (e) { return null; }
+    }
     if (window.isSecureContext && navigator.locks && typeof navigator.locks.request === 'function') {
       try {
-        return navigator.locks.request(lockName, function () { return fn(); }).catch(function () {
-          return withLocalStorageLock(fn);
+        return navigator.locks.request(lockName, run).catch(function () {
+          return withLocalStorageLock(run);
         });
       } catch (e) {}
     }
-    return withLocalStorageLock(fn);
+    return withLocalStorageLock(run);
   }
   function safeMailUrl(raw) {
     var fallback = cfg.inboxUrl || '#';
@@ -308,12 +311,6 @@
     if (state.panelOpen) { renderPanel(); poll(); }
   }
 
-  function notify(mails) {
-    if (!mails || !mails.length) return;
-    showBrowserNotification(mails);
-    showToast(mails);
-  }
-
   function claimFresh(data) {
     var latest = Number(data.latest_id || 0) || 0;
     var mails = Array.isArray(data.mails) ? data.mails : [];
@@ -328,7 +325,10 @@
       writeStored(latest);
       return fresh;
     }).then(function (fresh) {
-      if (fresh && fresh.length) notify(fresh);
+      if (fresh && fresh.length) {
+        showBrowserNotification(fresh);
+        showToast(fresh);
+      }
       return fresh;
     });
   }
