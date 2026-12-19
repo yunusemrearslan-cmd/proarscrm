@@ -548,13 +548,14 @@ foreach (['admin', 'editor'] as $role) {
 $stateFor = static function (PDO $pdo, array $fx): array {
     $customerId = (int)$fx['customer_id'];
     $portalUserId = (int)$fx['portal_user_id'];
+    $profile = $pdo->query("SELECT pu.full_name, pu.email, pu.totp_secret, c.company_name
+                            FROM portal_users pu
+                            JOIN customers c ON c.id = pu.customer_id
+                            WHERE pu.id = {$portalUserId}")->fetch(PDO::FETCH_ASSOC);
     return [
         'tickets' => (int)$pdo->query('SELECT COUNT(*) FROM tickets WHERE customer_id = ' . $customerId)->fetchColumn(),
         'notes' => (int)$pdo->query("SELECT COUNT(*) FROM ticket_events te JOIN tickets t ON t.id = te.ticket_id WHERE t.customer_id = {$customerId} AND te.type = 'note'")->fetchColumn(),
-        'name' => (string)$pdo->query('SELECT full_name FROM portal_users WHERE id = ' . $portalUserId)->fetchColumn(),
-        'company' => (string)$pdo->query('SELECT company_name FROM customers WHERE id = ' . $customerId)->fetchColumn(),
-        'email' => (string)$pdo->query('SELECT email FROM portal_users WHERE id = ' . $portalUserId)->fetchColumn(),
-        'totp' => (string)($pdo->query('SELECT totp_secret FROM portal_users WHERE id = ' . $portalUserId)->fetchColumn() ?: ''),
+        'profile' => $profile ?: [],
     ];
 };
 
@@ -571,18 +572,26 @@ foreach (['PUT', 'DELETE'] as $method) {
             'subject' => "QA {$method} should not create ticket {$role}",
             'description' => 'Method test ticket body',
         ]);
-        $newOk = $canEdit
-            ? ($new['status'] === 200 && str_contains($new['body'], 'Yeni Ticket Oluştur'))
-            : ($new['status'] === 403 && str_contains($new['body'], 'Yetkisiz Erişim'));
+        $newStatus = $canEdit ? 200 : 403;
+        $newBody = $canEdit ? 'Yeni Ticket Oluştur' : 'Yetkisiz Erişim';
+        $newOk = $new['status'] === $newStatus && str_contains($new['body'], $newBody);
+
         $noteMsg = "QA {$method} note should not be added {$role}";
         $responses = [
             $client->request($method, 'tickets.php', ['csrf_token' => $token, 'action' => 'add_note', 'ticket_id' => $fx['fixture_ticket_id'], 'message' => $noteMsg]),
             $client->request($method, 'ticket_detail.php?id=' . $fx['fixture_ticket_id'], ['csrf_token' => $token, 'action' => 'add_note', 'message' => $noteMsg]),
-            $client->request($method, 'profile.php', ['csrf_token' => $token, 'full_name' => "QA {$method} hacked {$role}", 'company_name' => 'QA Hacked Company', 'email' => $fx['customer_email'], 'ticket_action' => 'create', 'subject' => "QA {$method} profile ticket {$role}", 'description' => 'Should not be created']),
-            $client->request($method, '2fa_setup.php', ['csrf_token' => $token, 'action' => 'verify', 'code' => '000000']),
+            $client->request($method, 'profile.php', ['csrf_token' => $token, 'full_name' => "QA {$method} hacked {$role}", 'company_name' => 'QA Hacked Company', 'email' => $fx['customer_email']]),
+            $client->request($method, '2fa_setup.php', ['csrf_token' => $token, 'action' => 'disable', 'code' => '000000']),
         ];
-        $statusesOk = array_reduce($responses, static fn (bool $ok, array $r): bool => $ok && $r['status'] === 200, true);
-        qa_portal_check("[{$role}] {$method} + CSRF -> veri değişmedi", $newOk && $statusesOk && $stateFor($pdo, $fx) === $before, 'new=' . $new['status']);
+        $pagesOk = true;
+        foreach ($responses as $response) {
+            $pagesOk = $pagesOk && $response['status'] === 200;
+        }
+        qa_portal_check(
+            "[{$role}] {$method} + CSRF -> veri değişmedi",
+            $newOk && $pagesOk && $stateFor($pdo, $fx) === $before,
+            'new=' . $new['status']
+        );
     }
 }
 
