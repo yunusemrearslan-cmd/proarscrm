@@ -16,7 +16,7 @@ require_once INCLUDES_PATH . 'secret_rotation.php';
 require_once INCLUDES_PATH . 'integrations.php';
 require_once INCLUDES_PATH . 'totp.php';
 require_once __DIR__ . '/../sql/migrate_114_encrypt_plaintext_secrets.php';
-require_once __DIR__ . '/../api/config.php';
+require_once __DIR__ . '/../../api/config.php';
 
 $results = ['pass' => 0, 'fail' => 0, 'failures' => []];
 
