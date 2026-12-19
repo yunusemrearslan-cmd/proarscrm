@@ -420,7 +420,9 @@ if (!function_exists('portalModules')) {
      */
     function http_base(): string
     {
-        return isset($_SERVER['HTTPS']) && strtolower($_SERVER['HTTPS']) === 'on' ? "https://" : "http://"
-            . ($_SERVER['HTTP_HOST'] ?? 'localhost');
+        $scheme = !empty($_SERVER['HTTPS']) && strtolower((string)$_SERVER['HTTPS']) === 'on' ? 'https' : 'http';
+        $host = htmlspecialchars((string)($_SERVER['HTTP_HOST'] ?? 'localhost'), ENT_QUOTES, 'UTF-8');
+
+        return $scheme . '://' . $host;
     }
 }

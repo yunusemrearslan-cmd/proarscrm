@@ -44,13 +44,57 @@ function portalQuote(PDO $pdo, int $quoteId, int $customerId): ?array
     return $quote;
 }
 
-function portalOrderList(PDO $pdo, int $customerId): array
+/**
+ * Müşterinin siparişleri (durum ve arama filtresiyle)
+ */
+function portalOrderList(PDO $pdo, int $customerId, string $status = '', string $search = ''): array
 {
-    $stmt = $pdo->prepare("SELECT id, order_no, status, total_amount, total_currency, order_date, due_date
-                           FROM orders
-                           WHERE customer_id = ?
-                           ORDER BY order_date DESC, id DESC");
-    $stmt->execute([$customerId]);
+    $sql = "SELECT id, order_no, status, total_amount, total_currency, order_date, due_date
+            FROM orders WHERE customer_id = ?";
+    $params = [$customerId];
+    $status = trim($status);
+    if ($status !== '') {
+        $sql .= ' AND status = ?';
+        $params[] = $status;
+    }
+    $search = trim($search);
+    if ($search !== '') {
+        $sql .= ' AND order_no LIKE ?';
+        $params[] = '%' . $search . '%';
+    }
+    $stmt = $pdo->prepare($sql . ' ORDER BY order_date DESC, id DESC');
+    $stmt->execute($params);
+
+    return $stmt->fetchAll(PDO::FETCH_ASSOC);
+}
+
+/**
+ * Müşterinin ticket'ları (durum ve tarih filtresiyle)
+ */
+function portalTicketList(PDO $pdo, int $customerId, string $status = '', string $dateFrom = '', string $dateTo = ''): array
+{
+    $sql = "SELECT t.id, t.ticket_no, t.subject, t.status, t.created_at, u.full_name AS assignee
+            FROM tickets t
+            LEFT JOIN users u ON u.id = t.assigned_user_id
+            WHERE t.customer_id = ?";
+    $params = [$customerId];
+    $status = trim($status);
+    if ($status !== '') {
+        $sql .= ' AND t.status = ?';
+        $params[] = $status;
+    }
+    $dateFrom = trim($dateFrom);
+    if ($dateFrom !== '') {
+        $sql .= ' AND DATE(t.created_at) >= ?';
+        $params[] = $dateFrom;
+    }
+    $dateTo = trim($dateTo);
+    if ($dateTo !== '') {
+        $sql .= ' AND DATE(t.created_at) <= ?';
+        $params[] = $dateTo;
+    }
+    $stmt = $pdo->prepare($sql . ' ORDER BY t.created_at DESC, t.id DESC');
+    $stmt->execute($params);
 
     return $stmt->fetchAll(PDO::FETCH_ASSOC);
 }
@@ -127,7 +171,7 @@ function portalQuoteStatus(string $status): array
  *
  * @param PDO $pdo
  * @param string $roleKey
- * @return array<array{module_key: string, capability_key: string, allowed: bool}>
+ * @return array<string, array<string, bool>>
  */
 function portalRolePermissions(PDO $pdo, string $roleKey): array
 {
@@ -140,15 +184,7 @@ function portalRolePermissions(PDO $pdo, string $roleKey): array
         return $cache[$cacheKey];
     }
 
-    $defaults = portalDefaultRolePermissions();
-    $fallback = $defaults[$roleKey] ?? [];
-    $modules = portalModules();
-    $perms = [];
-    foreach ($modules as $moduleKey => $module) {
-        foreach ($module['capabilities'] as $capability) {
-            $perms[$moduleKey][$capability] = (bool)($fallback[$moduleKey][$capability] ?? false);
-        }
-    }
+    $perms = portalDefaultRolePermissions();
 
     try {
         $stmt = $pdo->prepare("SELECT module_key, capability_key, allowed FROM portal_role_capabilities WHERE role_key = ?");

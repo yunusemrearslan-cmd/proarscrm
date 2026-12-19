@@ -1,8 +1,9 @@
 -- ============================================================
 -- 115 - Müşteri Portalı rol bazlı yetkilendirme
 -- ------------------------------------------------------------
--- portal_users.role sütunu eklenir (mevcut kullanıcılar bugünkü
--- erişimlerini korumak için varsayılan "editor" / Yetkili Kullanıcı alır).
+-- portal_users.role sütunu eklenir. Yeni portal kullanıcıları için varsayılan
+-- rol "viewer" / Görüntüleme olur; bu migration sırasında zaten var olan
+-- kullanıcılar eski erişimlerini korumak için bir kez "editor" yapılır.
 -- Roller portal_roles, rol-bölüm yetkileri portal_role_permissions
 -- tablolarında tutulur.
 -- ============================================================
@@ -17,13 +18,23 @@ SET @role_col_exists := (
 
 SET @sql_add_role := IF(
     @role_col_exists = 0,
-    'ALTER TABLE `portal_users` ADD COLUMN `role` VARCHAR(30) NOT NULL DEFAULT ''editor'' AFTER `full_name`',
+    'ALTER TABLE `portal_users` ADD COLUMN `role` VARCHAR(30) NOT NULL DEFAULT ''viewer'' AFTER `full_name`',
     'DO 0'
 );
 
 PREPARE stmt_add_role FROM @sql_add_role;
 EXECUTE stmt_add_role;
 DEALLOCATE PREPARE stmt_add_role;
+
+-- Sütun yeni eklendiyse mevcut kullanıcılar eski erişimini korusun (editor).
+SET @sql_legacy_role := IF(
+    @role_col_exists = 0,
+    'UPDATE `portal_users` SET `role` = ''editor''',
+    'DO 0'
+);
+PREPARE stmt_legacy_role FROM @sql_legacy_role;
+EXECUTE stmt_legacy_role;
+DEALLOCATE PREPARE stmt_legacy_role;
 
 CREATE TABLE IF NOT EXISTS `portal_roles` (
     `role_key`    VARCHAR(30) NOT NULL PRIMARY KEY,

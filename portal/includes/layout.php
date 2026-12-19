@@ -13,6 +13,16 @@ function portalFlash(): ?array
     $flash = $_SESSION['portal_flash'] ?? null;
     unset($_SESSION['portal_flash']);
 
+    // Portal sayfaları CRM'in setFlashMessage() yardımcısını da kullanır.
+    if (!is_array($flash) && !empty($_SESSION['flash_message']) && is_array($_SESSION['flash_message'])) {
+        $crmFlash = $_SESSION['flash_message'];
+        unset($_SESSION['flash_message']);
+        $flash = [
+            'message' => (string)($crmFlash['text'] ?? ''),
+            'type'    => (string)($crmFlash['type'] ?? 'success'),
+        ];
+    }
+
     return is_array($flash) ? $flash : null;
 }
 

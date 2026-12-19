@@ -86,8 +86,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             setFlashMessage('Yeni hesap için en az 8 karakterli bir parola girin.', 'danger');
             redirect($backUrl);
         }
-        $pdo->prepare('INSERT INTO portal_users (customer_id, email, password_hash, full_name, is_active, created_at)
-                       VALUES (?, ?, ?, ?, 1, NOW())')
+        $pdo->prepare('INSERT INTO portal_users (customer_id, email, password_hash, full_name, role, is_active, created_at)
+                       VALUES (?, ?, ?, ?, \'viewer\', 1, NOW())')
             ->execute([$customerId, $email, password_hash($password, PASSWORD_DEFAULT), $fullName]);
         setFlashMessage('Portal hesabı oluşturuldu. Giriş bilgilerini müşteriye iletebilirsiniz.', 'success');
     }

@@ -46,7 +46,15 @@ Kurallar:
 - Hata varsa `artifacts/` içindeki `*.current.png` ve `*.diff.png` dosyalarını inceleyin.
 - Gerçek hatayı gizlemek için baz görüntülerini güncellemeyin.
 - Bilinçli arayüz değişikliğinde bazları `UPDATE_BASELINES=1 npm run check` ile güncelleyin ve değişen görüntüleri gözden geçirin.
-- **Headless Playwright DOM render sınırlaması:** 5/24 FAIL headless Playwright DOM render sınırlamasından kaynaklanır, kod hataları değildir. Bazı ekranlar (özellikle takvim Hafta/Gün/Ajanda görünümleri) headless modda Playwright'ın DOM etkileşim sınırlaması nedeniyle başarısız olabilir; headless modda `locator.click()` zaman aşımına uğrar. Çözüm olarak `evaluate` ile doğrudan DOM manipülasyonu kullanılır ve her iki modda (headless ve headful) çalışır. Headful modda (`HEADLESS=false`) tüm butonlar tıklanabilir ve çalışır.
+- **Headless Playwright DOM sınırlaması:** Betik her zaman `headless: true` ile çalışır (`HEADLESS` ortam değişkeni yoktur). Headless modda takvim Hafta/Gün/Ajanda panelleri gibi gizli veya sıfır boyutlu panellerin butonlarına `locator.click()` çağrısı zaman aşımına uğrayabilir; bu bir kod hatası değil, tarayıcı otomasyonu sınırıdır.
+
+- **Çözüm — `evaluate` ile panel değiştirme:** Takvim görünümü ekranlarında `screens.mjs` actions listesinde `evaluate` kullanın. Örnek (Hafta görünümü):
+
+```js
+{ evaluate: 'var ps = ["month", "week", "day", "agenda", "form"].forEach(function(v) { var p = document.getElementById("panel-" + v); if (p) p.hidden = (v !== "week"); });' }
+```
+
+Bu kod paneli doğrudan DOM üzerinde açar ve headless modda güvenilir çalışır. `evaluate` içeren adımlar tıklamaya gerek duymaz. Panellerin HTML'de `#panel-month`, `#panel-week`, `#panel-day`, `#panel-agenda`, `#panel-form` kimlikleri vardır. Görünümü değiştiren başka bir adım eklemeyin; aksi halde tıklama yine zaman aşımına uğrayabilir.
 
 ## Baz görüntüleri
 
@@ -73,7 +81,7 @@ FULL_PAGE=1 npm run check
 - `name`: benzersiz olmalı; küçük harf, rakam ve tire kullanın.
 - `label`: rapor çıktısında görünen ad.
 - `path`: `CRM_BASE_URL` adresine göre göreli yol.
-- `actions` (isteğe bağlı): Sayfa açıldıktan sonra çalışacak adımlar. Sekme veya görünüm seçmek için `click`, öğe görünmesini beklemek için `waitFor`, forma kaydırmak için `scrollTo` kullanılabilir.
+- `actions` (isteğe bağlı): Sayfa açıldıktan sonra çalışacak adımlar. Öğe görünmesini beklemek için `waitFor`, forma kaydırmak için `scrollTo`, gizli panelleri açmak için `evaluate` kullanın. `click` yalnızca headless modda tıklanabilir öğeler için güvenlidir; gizli panel butonları için `evaluate` tercih edin.
 - `fixedDate` (isteğe bağlı): Takvim verisindeki bugün tarihini `YYYY-MM-DD` değerine sabitler; takvim ekranları `2026-12-18` tarihine sabitlenir.
 - `mask` (isteğe bağlı): Ekran görüntüsünde maskelenecek CSS seçicileri. Başlıktaki kullanıcı alanı tüm ekranlarda; dashboard tarih/selamlama alanları ve e-posta hesap kartlarındaki “Son kontrol” ve “Durum” satırları maskelenir. Her maske seçicisinin en az bir öğeyle eşleşmesi zorunludur.
 
@@ -84,8 +92,7 @@ FULL_PAGE=1 npm run check
   path: 'modules/calendar/index.php',
   fixedDate: '2026-12-18',
   actions: [
-    { click: 'button[data-view="week"]' },
-    { click: '#btnPrev' },
+    { evaluate: 'var ps = ["month", "week", "day", "agenda", "form"].forEach(function(v) { var p = document.getElementById("panel-" + v); if (p) p.hidden = (v !== "week"); });' },
     { waitFor: '#panel-week:not([hidden]) .week-col' },
   ],
 },

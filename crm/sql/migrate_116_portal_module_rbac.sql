@@ -15,6 +15,17 @@ CREATE TABLE IF NOT EXISTS `portal_roles` (
     `is_system`   TINYINT(1) NOT NULL DEFAULT 1
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_turkish_ci;
 
+-- Varsayılan roller (portal_role_capabilities FK'sı bu satırlara ihtiyaç duyar)
+INSERT INTO `portal_roles` (`role_key`, `label`, `description`, `sort_order`, `is_system`) VALUES
+    ('admin',  'Yönetici',         'Tüm portal bölümlerini ve işlemlerini yönetebilir.',          10, 1),
+    ('editor', 'Yetkili Kullanıcı', 'Bölümleri görüntüler; destek taleplerini ve profilini yönetir.', 20, 0),
+    ('viewer', 'Görüntüleme',      'Bölümleri yalnızca görüntüler, değişiklik yapamaz.',           30, 0)
+ON DUPLICATE KEY UPDATE
+    `label` = VALUES(`label`),
+    `description` = VALUES(`description`),
+    `sort_order` = VALUES(`sort_order`),
+    `is_system` = VALUES(`is_system`);
+
 -- portal_role_capabilities tablosu (fresh install için)
 CREATE TABLE IF NOT EXISTS `portal_role_capabilities` (
     `role_key`       VARCHAR(30) NOT NULL,

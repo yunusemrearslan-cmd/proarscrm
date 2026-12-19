@@ -7,6 +7,7 @@
  */
 
 require_once __DIR__ . '/../../crm/config/app.php';
+require_once dirname(__DIR__, 2) . '/itsm/includes/helpers.php';
 require_once INCLUDES_PATH . 'contracts.php';
 require_once INCLUDES_PATH . 'orders.php';
 require_once INCLUDES_PATH . 'portal_rbac.php';

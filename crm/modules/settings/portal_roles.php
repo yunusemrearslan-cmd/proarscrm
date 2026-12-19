@@ -111,7 +111,7 @@ require_once INCLUDES_PATH . 'header.php';
     <input type="hidden" name="action" value="save">
 
     <?php foreach ($roles as $roleKey => $role): ?>
-        <?php $isViewer = ($role['role_key'] === 'viewer'); ?>
+        <?php $isViewer = ($roleKey === 'viewer'); ?>
     <div class="card mb-4">
         <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
             <span><i class="bi bi-shield-lock me-2"></i><?= e($role['label']) ?></span>
