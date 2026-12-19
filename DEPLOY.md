@@ -91,6 +91,7 @@ On the local XAMPP deploy the target is `C:\xampp\htdocs\crm\bin\run_job.php`. T
 3. **Ticket creation:** Open IT SM ticket with a device whose `warranty_end` is past → flash: *"Bu cihazın garanti süresi dolmuş. Ücretli onarım gerekli."* and `billable=1`.
 4. **Warranty report:** Visit `/itsm/report_warranty_expiring.php` → lists devices expiring within 30/60 days.
 5. **Order status email:** Update an order status to `shipped` or `delivered` → customer receives email via SMTP.
+6. **Portal role seed check:** `php crm/tools/check_portal_role_seed_defaults.php` → `[OK]` and exit code 0. It lists any portal role permission row that differs from the `migrate_116` seed, such as a stale `viewer.tickets.create=1`. Exit code 1 means stale rows exist.
 
 ---
 
