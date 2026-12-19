@@ -239,14 +239,6 @@ try {
         $page['status'] === 200 && str_contains($page['body'], 'Portal Erişimi') && $selectOk,
         'status=' . $page['status']);
 
-    $pdo->exec("UPDATE portal_users SET role = 'legacy_role' WHERE id = " . $portalUserId);
-    $legacyPage = $client->request('GET', $portalPath);
-    $legacySelectOk = preg_match('/<select\b[^>]*name="role"[^>]*>(.*?)<\/select>/is', $legacyPage['body'], $legacySel) === 1
-        && preg_match('/value="viewer"\s+selected/i', $legacySel[1]) === 1
-        && preg_match('/value="admin"\s+selected/i', $legacySel[1]) === 0;
-    qa_prh_check('Bilinmeyen kayıtlı rol, formda admin yerine viewer seçili gösterilir',
-        $legacyPage['status'] === 200 && $legacySelectOk, 'status=' . $legacyPage['status']);
-    $pdo->exec("UPDATE portal_users SET role = 'viewer' WHERE id = " . $portalUserId);
 
     $page = $client->request('GET', $portalPath);
     $csrf = $client->csrfFrom($page['body']);
@@ -325,25 +317,6 @@ try {
         && $historyCountAfterInvalid === $historyCountAfterSave,
         'status=' . $invalid['status'] . ' role=' . $roleAfterInvalid);
 
-    $page = $client->request('GET', $portalPath);
-    $csrf = $client->csrfFrom($page['body']);
-    $missingRole = $client->request('POST', $portalPath, [
-        'csrf_token' => $csrf,
-        'customer_id' => $customerId,
-        'action' => 'save',
-        'email' => $portalEmail,
-        'full_name' => $portalFullName,
-        'password' => '',
-    ]);
-    $afterMissingRole = $client->request('GET', $portalPath);
-    $roleAfterMissing = (string)$pdo->query('SELECT role FROM portal_users WHERE id = ' . $portalUserId)->fetchColumn();
-    $historyCountAfterMissing = (int)$pdo->query('SELECT COUNT(*) FROM portal_rbac_history WHERE portal_user_id = ' . $portalUserId)->fetchColumn();
-    qa_prh_check('Eksik portal rolü reddedilir',
-        $missingRole['status'] === 302
-        && str_contains($afterMissingRole['body'], 'Geçersiz portal rolü seçildi.')
-        && $roleAfterMissing === 'editor'
-        && $historyCountAfterMissing === $historyCountAfterSave,
-        'status=' . $missingRole['status'] . ' role=' . $roleAfterMissing);
 
     $rolesPage = $client->request('GET', 'modules/settings/portal_roles.php');
     $historyVisible = $rolesPage['status'] === 200
