@@ -15,15 +15,8 @@ if (($_SESSION['user_role'] ?? '') !== 'admin') {
 if (!isset($_SESSION['csrf_token'])) {
     $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
 }
-?><!DOCTYPE html>
-<html lang="tr">
-<head>
-<meta charset="utf-8">
-<title>Servis Formu</title>
-<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css">
-</head>
-<body>
-<?php include INCLUDES_PATH . 'header.php'; ?>
+$pageTitle = 'Servis Formu';
+require_once INCLUDES_PATH . 'header.php'; ?>
 
 <div class="page-header">
     <div>
@@ -181,4 +174,4 @@ if (!isset($_SESSION['csrf_token'])) {
     </div>
 </form>
 
-<?php include INCLUDES_PATH . 'footer.php'; ?></body></html>"
+<?php require_once INCLUDES_PATH . 'footer.php'; ?>"

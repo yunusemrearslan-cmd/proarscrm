@@ -55,7 +55,7 @@ require_once INCLUDES_PATH . 'header.php';
         <h1><i class="bi bi-box-seam me-2"></i>Ürünler</h1>
         <div class="page-subtitle"><?= $lowStockOnly ? 'Düşük stoklu' : 'Toplam' ?> <?= $totalRecords ?> ürün</div>
     </div>
-    <div class="d-flex gap-2">
+    <div class="d-flex flex-wrap gap-2">
         <a href="index.php<?= $lowStockOnly ? '' : '?low=1' ?>" class="btn btn-outline-warning"><i class="bi bi-exclamation-triangle me-1"></i> Düşük Stok (<?= $lowStockCount ?>)</a>
         <a href="stockout.php" class="btn btn-outline-secondary"><i class="bi bi-graph-down-arrow me-1"></i> Stok Tahmini</a>
         <a href="form.php" class="btn btn-app"><i class="bi bi-plus-lg me-1"></i> Yeni Ürün</a>
@@ -98,6 +98,8 @@ require_once INCLUDES_PATH . 'header.php';
                             <th>Birim Fiyat</th>
                             <th>KDV</th>
                             <th>Stok</th>
+                            <th class="text-center">Rezerve</th>
+                            <th class="text-center">Kullanılabilir</th>
                             <th class="text-center">İşlem</th>
                         </tr>
                     </thead>

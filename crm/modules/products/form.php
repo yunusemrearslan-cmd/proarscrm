@@ -26,6 +26,8 @@ if ($editId > 0) {
 }
 
 $vatRates = getVatRates();
+
+require_once INCLUDES_PATH . 'header.php';
 ?>
 
 <div class="page-header">

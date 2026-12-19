@@ -209,7 +209,7 @@ require_once INCLUDES_PATH . 'header.php';
                                     data-table="<?= e($row['table_name']) ?>"
                                     data-record="<?= (int)$row['record_id'] ?>"
                                     data-old="<?= json_encode(auditDecode($row['old_values'])) ?>"
-                                    title="Kayıt geri yükle"><i class="bi bi-arrow-counter-clockwise"></i> Geri Yükle
+                                    title="Kayıt geri yükle"><i class="bi bi-arrow-counterclockwise"></i> Geri Yükle
 
 
                             </td>

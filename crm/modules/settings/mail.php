@@ -620,14 +620,14 @@ function showMailForm(array $settings, bool $canSendTest): void
                                     <tr>
                                         <td>
                                             <span class="badge bg-<?= $badge ?>"><?= e($st) ?></span>
-                                            <div class="text-muted" style="font-size:11px;">
+                                            <div class="text-muted" style="font-size:12px;">
                                                 <?= e(formatDate((string)$row['created_at'], 'd.m.Y H:i')) ?>
                                             </div>
                                         </td>
                                         <td class="small">
                                             <?= e(mb_substr((string)$row['subject'], 0, 40)) ?>
                                             <?php if (!empty($row['error_message'])): ?>
-                                                <div class="text-danger" style="font-size:11px;">
+                                                <div class="text-danger" style="font-size:12px;">
                                                     <?= e(mb_substr((string)$row['error_message'], 0, 60)) ?>
                                                 </div>
                                             <?php endif; ?>

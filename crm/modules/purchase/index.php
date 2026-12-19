@@ -68,38 +68,24 @@ if ($supplierFilter !== '') {
 if ($search !== '') {
     $filterParams['q'] = $search;
 }
-?>
-<!DOCTYPE html>
-<html lang="tr">
-<head>
-    <meta charset="UTF-8">
-    <title><?= e($pageTitle) ?></title>
-    <style>
-        body {font-family: Arial, sans-serif; margin: 2rem;}
-        .page-header {margin-bottom: 1rem;}
-        table {width: 100%; border-collapse: collapse;}
-        th, td {padding: 0.5rem; text-align: left;}
-        th {background:#f5f5f5;}
-        .badge {font-size: 80%;}
-    </style>
-</head>
-<body>
-
-<div class="page-header">
-    <h1><i class="bi bi-receipt me-2"></i><?= e($pageTitle) ?></h1>
-    <div class="page-subtitle">Tüm satın alma talepleri — fatura eşleşmesi ve teslim alma işlemleri · <?= (int)$totalRecords ?> kayıt</div>
-</div>
-
-<?php
 $poPendingStmt = $pdo->query("SELECT COUNT(*) as cnt FROM purchase_orders WHERE approval_status = 'pending_approval' AND status NOT IN ('received','cancelled')");
 $poPendingCount = (int)$poPendingStmt->fetch()['cnt'];
-if ($poPendingCount > 0):
+
+require_once INCLUDES_PATH . 'header.php';
 ?>
-<span class="badge bg-warning text-dark ms-2"><i class="bi bi-hourglass-top me-1"></i><?= $poPendingCount ?> Onay Bekliyor</span>
-<?php endif; ?>
+
+<div class="page-header">
+    <div>
+        <h1><i class="bi bi-receipt"></i><?= e($pageTitle) ?></h1>
+        <div class="page-subtitle">Tüm satın alma talepleri — fatura eşleşmesi ve teslim alma işlemleri · <?= (int)$totalRecords ?> kayıt
+            <?php if ($poPendingCount > 0): ?>
+                <span class="badge bg-warning text-dark ms-1"><i class="bi bi-hourglass-top me-1"></i><?= $poPendingCount ?> Onay Bekliyor</span>
+            <?php endif; ?>
+        </div>
+    </div>
 </div>
 
-<div class="d-flex gap-2 mb-3">
+<div class="d-flex flex-wrap gap-2 mb-3">
     <a href="<?= BASE_URL ?>modules/purchase/vendors.php" class="btn btn-outline-app"><i class="bi bi-shop me-1"></i> Tedarikçi Panosu</a>
     <?php if ($canManage): ?>
     <a href="<?= BASE_URL ?>modules/purchase/form.php?action=create" class="btn btn-app"><i class="bi bi-plus-lg me-1"></i> Yeni PO</a>
@@ -108,8 +94,8 @@ if ($poPendingCount > 0):
     <a href="<?= BASE_URL ?>modules/purchase/workflow/three_way_match_export.php" class="btn btn-outline-app"><i class="bi bi-download me-1"></i> Mutabakat CSV</a>
 </div>
 
-<form method="GET" class="row g-3 mb-3" style="max-width:600px;">
-    <div class="col-md-3">
+<form method="GET" class="row g-3 mb-3" style="max-width:760px;">
+    <div class="col-12 col-sm-6 col-lg-3">
         <label class="form-label">Durum</label>
         <select name="status" class="form-select">
             <option value="">Tümü</option>
@@ -120,7 +106,7 @@ if ($poPendingCount > 0):
             <option value="cancelled" <?= $statusFilter==='cancelled'?'selected':'' ?>>İptal</option>
         </select>
     </div>
-    <div class="col-md-3">
+    <div class="col-12 col-sm-6 col-lg-3">
         <label class="form-label">Tedarikçi</label>
         <select name="supplier" class="form-select">
             <option value="">Tümü</option>
@@ -133,11 +119,11 @@ if ($poPendingCount > 0):
             ?>
         </select>
     </div>
-    <div class="col-md-4">
+    <div class="col-12 col-lg-4">
         <label class="form-label">Arama</label>
         <input type="text" name="q" class="form-control" placeholder="PO No / Tedarikçi / Müşteri / Ürün / GRN / Fatura" value="<?= e($search) ?>">
     </div>
-    <div class="col-md-2 d-flex gap-2">
+    <div class="col-12 col-lg-2 d-flex align-items-end gap-2">
         <button type="submit" class="btn btn-app"><i class="bi bi-search me-1"></i> Filtrele</button>
         <a href="index.php" class="btn btn-outline-secondary">Temizle</a>
     </div>
@@ -151,8 +137,11 @@ if ($poPendingCount > 0):
         </div>
     </div>
 <?php else: ?>
-    <table class="table table-striped table-hover align-middle">
-        <thead class="table-light">
+    <div class="card">
+        <div class="card-body p-0">
+            <div class="table-responsive">
+                <table class="table table-app table-hover align-middle mb-0">
+                    <thead>
             <tr>
                 <th>PO No</th>
                 <th>Teslim Tarihi</th>
@@ -220,7 +209,10 @@ if ($poPendingCount > 0):
             </tr>
         <?php endforeach; ?>
         </tbody>
-    </table>
+                </table>
+            </div>
+        </div>
+    </div>
 
     <?php if ($pagination['total_pages'] > 1): ?>
         <div class="d-flex justify-content-center py-3">
@@ -239,5 +231,3 @@ if ($poPendingCount > 0):
 <?php endif; ?>
 
 <?php include INCLUDES_PATH . 'footer.php'; ?>
-</body>
-</html>

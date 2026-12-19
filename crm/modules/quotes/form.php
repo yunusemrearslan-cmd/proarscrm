@@ -563,8 +563,8 @@ $(document).ready(function() {
     // (TCMB'den çekilen kur elle değiştirilirse kaynak/tarih TCMB olarak kalmamalı)
     $('#exchangeRate').on('input change', function() {
         var $status = $('#rateStatus');
-        # wasTcmb removed - unconditional reset
-        # hadError removed - unconditional reset
+        // wasTcmb removed - unconditional reset
+        // hadError removed - unconditional reset
         $('#rateSource').val('manual');
         $('#rateDate').val('');
         $status.removeClass('text-success text-danger').addClass('text-muted').text('Elle girilen kur.');

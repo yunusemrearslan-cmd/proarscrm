@@ -110,7 +110,7 @@ require_once INCLUDES_PATH . 'header.php';
 <form method="GET" class="mb-3">
     <div class="row g-2">
         <div class="col-md-3">
-            <select name="status" class="form-select form-control-sm">
+            <select name="status" class="form-select form-select-sm">
                 <option value="">Tüm</option>
                 <option value="sent" <?= $statusFilter === 'sent' ? 'selected' : '' ?>>Sent</option>
                 <option value="failed" <?= $statusFilter === 'failed' ? 'selected' : '' ?>>Failed</option>
@@ -129,7 +129,8 @@ require_once INCLUDES_PATH . 'header.php';
     </div>
 </form>
 
-<table class="table table-sm mb-3">
+<div class="table-responsive">
+<table class="table table-sm table-app mb-3">
     <thead>
         <tr>
             <th>#</th>
@@ -172,6 +173,7 @@ require_once INCLUDES_PATH . 'header.php';
         <?php endforeach; ?>
     </tbody>
 </table>
+</div>
 
 <p class="small text-muted">
     <a href="<?= e(BASE_URL . 'modules/settings/index.php') ?>">Ayarlar'a geri dön</a>

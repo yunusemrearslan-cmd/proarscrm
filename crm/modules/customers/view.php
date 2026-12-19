@@ -116,7 +116,7 @@ foreach ($activities as $a) {
             'call' => 'bi-telephone',
             'meeting' => 'bi-calendar',
             'email' => 'bi-envelope',
-            'note' => 'bi-note',
+            'note' => 'bi-journal-text',
             'follow_up' => 'bi-arrow-repeat',
             'reminder' => 'bi-alarm',
             default => 'bi-info'

@@ -1,9 +1,9 @@
 <?php
-/** -----------------------------------------------------------
- * Proars CRM – Satın Alma Faktürası (Invoice) fragment
- * GET  : teslim alınmış PO’ları listeleyen basit sayfa
- * POST : yeni faktür kaydet + invoice_items (1 satır örnek)
- * ----------------------------------------------------------- */
+/**
+ * Proars CRM – Satın Alma Faturası
+ * GET  : teslim alınmış PO listesi veya seçili PO için fatura formu
+ * POST : fatura kaydet + invoice_items (ilk PO kalemi, 1 satır)
+ */
 
 require_once __DIR__ . '/../../config/app.php';
 startSecureSession();
@@ -12,28 +12,33 @@ requireModuleAccess('crm.purchase', 'manage');
 
 $pdo = getDBConnection();
 
-// -----------------------------------------------------------------
-// GET – received PO list
-// -----------------------------------------------------------------
-$receieved = $pdo->query("SELECT id, po_no, supplier_name, order_date FROM purchase_orders WHERE status = 'received' ORDER BY id DESC LIMIT 10")->fetchAll(PDO::FETCH_ASSOC);
-
 $poId = (int)($_GET['po_id'] ?? 0);
-$po   = null;
+$po = null;
 $poItem = null;
+$receivedOrders = [];
 
 if ($poId > 0) {
     $stmt = $pdo->prepare('SELECT * FROM purchase_orders WHERE id = ? AND deleted_at IS NULL');
     $stmt->execute([$poId]);
     $po = $stmt->fetch();
+
     if ($po) {
-        $poItemStmt = $pdo->prepare("SELECT id, product_id, stock_code, product_name, quantity, received_quantity, unit_price, currency, vat_rate FROM purchase_order_items WHERE po_id = ? ORDER BY sort_order LIMIT 1");
+        $poItemStmt = $pdo->prepare(
+            'SELECT id, product_id, stock_code, product_name, quantity, received_quantity, unit_price, currency, vat_rate
+             FROM purchase_order_items WHERE po_id = ? ORDER BY sort_order LIMIT 1'
+        );
         $poItemStmt->execute([$poId]);
-        $poItems = $poItemStmt->fetchAll(PDO::FETCH_ASSOC);
-        if ($poItems) {
-            $poItem = $poItems[0];
-        }
+        $poItem = $poItemStmt->fetch() ?: null;
     }
+} else {
+    $receivedOrders = $pdo->query(
+        "SELECT id, po_no, supplier_name, order_date FROM purchase_orders
+         WHERE status = 'received' ORDER BY id DESC LIMIT 10"
+    )->fetchAll(PDO::FETCH_ASSOC);
 }
+
+$invoiceNo = '';
+$status = 'draft';
 
 // -----------------------------------------------------------------
 // POST – save invoice
@@ -45,27 +50,24 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 
     $invoiceNo = trim($_POST['invoice_no'] ?? '');
-    $status    = in_array(trim($_POST['status'] ?? ''), ['draft','posted','paid','cancelled'])
-                ? trim($_POST['status'])
-                : 'draft';
+    $statusInput = trim($_POST['status'] ?? '');
+    $status = in_array($statusInput, ['draft', 'posted', 'paid', 'cancelled'], true) ? $statusInput : 'draft';
 
     if ($invoiceNo === '') {
         setFlashMessage('Faktür numarası zorunludur.', 'danger');
         redirect(BASE_URL . 'modules/purchase/invoice.php');
-        return;
     }
 
-    // Use the first PO item for the invoice line (for proof‑of‑concept)
-    $poItemId   = $poItem['id'] ?? 0;
+    // Fatura satırı: PO'nun ilk kalemi
+    $poItemId = $poItem['id'] ?? 0;
     $productName = $poItem['product_name'] ?? 'Ürün';
-    $quantity   = 1;
-    $unitPrice  = $poItem['unit_price'] ?? 0;
-    $vatRate    = $poItem['vat_rate'] ?? 0;
+    $quantity = 1;
+    $unitPrice = $poItem['unit_price'] ?? 0;
+    $vatRate = $poItem['vat_rate'] ?? 0;
 
     $lineSubtotal = $quantity * $unitPrice;
-    $lineVat      = $lineSubtotal * ($vatRate / 100);
-    $lineTotal    = $lineSubtotal + $lineVat;
-    $grandTotal   = $lineTotal;
+    $lineVat = $lineSubtotal * ($vatRate / 100);
+    $lineTotal = $lineSubtotal + $lineVat;
 
     try {
         $pdo->beginTransaction();
@@ -78,16 +80,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
              VALUES
                 (?, ?, NULL, ?, 'unmatched', 'pending',
                  ?, ?, 'TRY', CURDATE(), CURDATE(), DATE_ADD(CURDATE(), INTERVAL 30 DAY),
-                 '', NOW(), NOW())",
-            [
-                $invoiceNo,
-                $poId,
-                $status,
-                $lineSubtotal,
-                $lineVat,
-            ]
+                 '', NOW(), NOW())"
         );
-        $invStmt->execute();
+        $invStmt->execute([$invoiceNo, $poId, $status, $lineSubtotal, $lineVat]);
 
         $invoiceId = (int)$pdo->lastInsertId();
 
@@ -99,109 +94,139 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                  invoiced_line_total, quantity_variance, amount_variance, match_status,
                  created_at, updated_at)
              VALUES
-                (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW(), NOW())",
-            [
-                $invoiceId,
-                $poItemId,
-                $poItem['product_id'] ?? null,
-                $poItem['stock_code'] ?? null,
-                $productName,
-                $quantity,
-                $unitPrice,
-                'TRY',
-                $quantity,
-                $unitPrice,
-                'TRY',
-                $lineTotal,
-                0,
-                0,
-                'unmatched',
-            ]
+                (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW(), NOW())"
         );
-        $itemStmt->execute();
+        $itemStmt->execute([
+            $invoiceId,
+            $poItemId,
+            $poItem['product_id'] ?? null,
+            $poItem['stock_code'] ?? null,
+            $productName,
+            $quantity,
+            $unitPrice,
+            'TRY',
+            $quantity,
+            $unitPrice,
+            'TRY',
+            $lineTotal,
+            0,
+            0,
+            'unmatched',
+        ]);
 
         $pdo->commit();
         setFlashMessage('Faktür kaydedildi (1 satır).', 'success');
     } catch (Throwable $e) {
-        $pdo->inTransaction() && $pdo->rollBack();
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
         error_log('invoice.php: ' . $e->getMessage());
         setFlashMessage('Faktür kaydedilemedi.', 'danger');
     }
 
-    redirect(BASE_URL . 'modules/purchase/invoice.php' . ($poId ? '?po_id=' . $poId : ''));
-    return;
+    redirect(BASE_URL . 'modules/purchase/invoice.php' . ($poId > 0 ? '?po_id=' . $poId : ''));
 }
 
 // -----------------------------------------------------------------
-// Render fragment (no <html>/<body>/<head>)
+// Render
 // -----------------------------------------------------------------
-$pageTitle = $poId > 0 ? 'Faktür – ' . ($po['po_no'] ?? '') : 'Faktür Oluştur';
+if ($poId <= 0) {
+    $pageTitle = 'Faktür Oluştur';
+} elseif ($po) {
+    $pageTitle = 'Faktür – ' . $po['po_no'];
+} else {
+    $pageTitle = 'Sipariş Bulunamadı';
+}
+
+require_once INCLUDES_PATH . 'header.php';
 ?>
 <div class="page-header">
-    <h1><i class="bi bi-file-invoice me-2"></i><?= e($pageTitle) ?></h1>
+    <div>
+        <h1><i class="bi bi-receipt me-2"></i><?= e($pageTitle) ?></h1>
+        <div class="page-subtitle">Teslim alınan satın alma siparişi için fatura</div>
+    </div>
+    <?php if ($poId > 0): ?>
+    <a href="<?= e(BASE_URL . 'modules/purchase/invoice.php') ?>" class="btn btn-outline-secondary"><i class="bi bi-arrow-left me-1"></i>Fatura Listesi</a>
+    <?php endif; ?>
 </div>
 
-<?php if ($poId > 0): ?>
-    <p><strong>PO:</strong> <?= e($po['po_no']) ?> – <?= e($po['supplier_name'] ?? '') ?> – <?= $po['order_date'] ? date('d.m.Y', strtotime($po['order_date'])) : '' ?></p>
-
-    <?php if ($poItem): ?>
-        <p><strong>Kullanılacak kalem:</strong> <?= e($poItem['product_name']) ?> – Miktar: <?= $poItem['received_quantity'] ?? $poItem['quantity'] ?> – Birim Fiyat: <?= $poItem['unit_price'] ?></p>
-    <?php endif; ?>
-
-    <form method="POST" action="<?= htmlspecialchars($_SERVER['REQUEST_URI']) ?>" class="p-3">
-        <?= csrfField() ?>
-        <div class="mb-3">
-            <label class="form-label">Faktür No <span class="text-danger">*</span></label>
-            <input type="text" class="form-control" name="invoice_no" required value="<?= e($invoiceNo ?? '') ?>">
+<?php if ($poId > 0 && $po): ?>
+    <div class="row g-4">
+        <div class="col-lg-5">
+            <div class="card h-100">
+                <div class="card-header"><i class="bi bi-clipboard-check me-2"></i>Sipariş Bilgileri</div>
+                <div class="card-body">
+                    <dl class="row mb-0">
+                        <dt class="col-5 text-muted fw-normal">PO No</dt><dd class="col-7 fw-semibold"><?= e($po['po_no']) ?></dd>
+                        <dt class="col-5 text-muted fw-normal">Tedarikçi</dt><dd class="col-7"><?= e($po['supplier_name'] ?? '') ?></dd>
+                        <dt class="col-5 text-muted fw-normal">Sipariş Tarihi</dt><dd class="col-7"><?= $po['order_date'] ? date('d.m.Y', strtotime($po['order_date'])) : '-' ?></dd>
+                    </dl>
+                    <?php if ($poItem): ?>
+                    <hr>
+                    <div class="text-muted small mb-1">Kullanılacak kalem</div>
+                    <div class="fw-semibold"><?= e($poItem['product_name']) ?></div>
+                    <div class="cell-meta">Miktar: <?= (int)($poItem['received_quantity'] ?? $poItem['quantity']) ?> · Birim Fiyat: <?= formatMoney($poItem['unit_price'], $poItem['currency'] ?? 'TRY') ?></div>
+                    <?php endif; ?>
+                </div>
+            </div>
         </div>
-        <input type="hidden" name="po_id" value="<?= $poId ?>">
-        <div class="mb-3">
-            <label class="form-label">Durum</label>
-            <select class="form-select" name="status">
-                <option value="draft" <?= ($status ?? 'draft') === 'draft' ? 'selected' : '' ?>>Taslak</option>
-                <option value="posted" <?= ($status ?? 'draft') === 'posted' ? 'selected' : '' ?>>Gönderildi</option>
-                <option value="paid" <?= ($status ?? 'draft') === 'paid' ? 'selected' : '' ?>>Ödendi</option>
-                <option value="cancelled" <?= ($status ?? 'draft') === 'cancelled' ? 'selected' : '' ?>>İptal</option>
-            </select>
+        <div class="col-lg-7">
+            <div class="card">
+                <div class="card-header"><i class="bi bi-pencil-square me-2"></i>Fatura Bilgileri</div>
+                <form method="POST" action="<?= e($_SERVER['REQUEST_URI']) ?>">
+                    <div class="card-body">
+                        <?= csrfField() ?>
+                        <div class="mb-3">
+                            <label class="form-label" for="invoiceNo">Faktür No <span class="text-danger">*</span></label>
+                            <input type="text" class="form-control" id="invoiceNo" name="invoice_no" required value="<?= e($invoiceNo) ?>">
+                        </div>
+                        <div class="mb-3">
+                            <label class="form-label" for="invoiceStatus">Durum</label>
+                            <select class="form-select" id="invoiceStatus" name="status">
+                                <option value="draft" <?= $status === 'draft' ? 'selected' : '' ?>>Taslak</option>
+                                <option value="posted" <?= $status === 'posted' ? 'selected' : '' ?>>Gönderildi</option>
+                                <option value="paid" <?= $status === 'paid' ? 'selected' : '' ?>>Ödendi</option>
+                                <option value="cancelled" <?= $status === 'cancelled' ? 'selected' : '' ?>>İptal</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div class="card-body border-top d-flex flex-wrap gap-2 justify-content-end">
+                        <a href="<?= e(BASE_URL . 'modules/purchase/invoice.php') ?>" class="btn btn-outline-secondary">İptal</a>
+                        <button type="submit" class="btn btn-primary"><i class="bi bi-check-lg me-1"></i>Kaydet</button>
+                    </div>
+                </form>
+            </div>
         </div>
-        <button type="submit" class="btn btn-primary">Kaydet</button>
-        <a href="<?= htmlspecialchars(BASE_URL . 'modules/purchase/invoice.php') ?>" class="btn btn-outline-secondary">İptal</a>
-    </form>
+    </div>
+
+<?php elseif ($poId > 0): ?>
+    <div class="card"><div class="card-body text-center text-muted py-5">Sipariş bulunamadı.</div></div>
 
 <?php else: ?>
-    <p>Lütfen tablodan bir PO seçin:</p>
-    <table class="table table-sm">
-        <thead><tr><th>PO No</th><th>Tedarikçi</th><th>Tarih</th><th>Faktür oluştur</th></tr></thead>
-        <tbody>
-            <?php foreach ($receieved as $r): ?>
-                <tr>
-                    <td><?= e($r['po_no']) ?></td>
-                    <td><?= e($r['supplier_name'] ?? '') ?></td>
-                    <td><?= $r['order_date'] ? date('d.m.Y', strtotime($r['order_date'])) : '' ?></td>
-                    <td><a href="<?= htmlspecialchars(BASE_URL . 'modules/purchase/invoice.php?po_id=' . $r['id']) ?>" class="btn btn-sm btn-outline-primary">Faktür</a></td>
-                </tr>
-            <?php endforeach; ?>
-        </tbody>
-    </table>
+    <div class="card">
+        <div class="card-header"><i class="bi bi-list-check me-2"></i>Teslim Alınan Siparişler</div>
+        <div class="card-body p-0">
+            <div class="table-responsive">
+                <table class="table table-app align-middle mb-0">
+                    <thead><tr><th>PO No</th><th>Tedarikçi</th><th>Tarih</th><th class="text-end">İşlem</th></tr></thead>
+                    <tbody>
+                    <?php if (empty($receivedOrders)): ?>
+                        <tr><td colspan="4" class="text-muted text-center py-4">Teslim alınmış sipariş yok.</td></tr>
+                    <?php else: foreach ($receivedOrders as $r): ?>
+                        <tr>
+                            <td class="fw-semibold"><?= e($r['po_no']) ?></td>
+                            <td><?= e($r['supplier_name'] ?? '') ?></td>
+                            <td><?= $r['order_date'] ? date('d.m.Y', strtotime($r['order_date'])) : '' ?></td>
+                            <td class="text-end">
+                                <a href="<?= e(BASE_URL . 'modules/purchase/invoice.php?po_id=' . $r['id']) ?>" class="btn btn-sm btn-outline-primary"><i class="bi bi-receipt me-1"></i>Faktür Oluştur</a>
+                            </td>
+                        </tr>
+                    <?php endforeach; endif; ?>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
 <?php endif; ?>
-
-<script>
-/* Mini test: vw_vendor_payment_history sayısını kontrol et */
-document.addEventListener('DOMContentLoaded', function() {
-    var btn = document.createElement('button');
-    btn.textContent = 'Payment History Check';
-    btn.style.marginTop = '10px';
-    btn.onclick = function() {
-        var xhttp = new XMLHttpRequest();
-        xhttp.open('POST', '<?= htmlspecialchars(BASE_URL) ?>modules/activities/save.php', true);
-        xhttp.setRequestHeader('Content-Type', 'application/x-www-form-urlencoded');
-        xhttp.onload = function() {
-            alert('Activities save responded (check DB manually)');
-        };
-        xhttp.send('module=activities&action=create&title=Test&activity_type=call&status=pending&customer_select=1&project_select=0');
-    };
-    document.body.appendChild(btn);
-});
-</script>
 
 <?php require_once INCLUDES_PATH . 'footer.php'; ?>

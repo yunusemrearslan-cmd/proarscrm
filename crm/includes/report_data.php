@@ -652,74 +652,8 @@ ELSE '90+'
             "customers" => [],
             "buckets" => ["0-30" => 0.0, "31-60" => 0.0, "61-90" => 0.0, "90+" => 0.0],
             "overdue_total" => 0.0,
-            "labels" => ["0-30 g\xfcn", "31-60 g\xfcn", "61-90 g\xfcn", "90+" => ""],
+            "labels" => ["0-30 g\xfcn", "31-60 g\xfcn", "61-90 g\xfcn", "90+ g\xfcn"],
         ];
     }
 }
 
-// Receivables aging report function
-function buildReceivablesAgingReportData(PDO $pdo, array $f): array {
-    $from = $f["from"] ?? date("Y-m-d", strtotime("-12 months"));
-    $to = $f["to"] ?? date("Y-m-d");
-    if (!preg_match("/^\d{4}-\d{2}-\d{2}$/", (string)$from)) {
-        $from = date("Y-m-d", strtotime("-12 months"));
-    }
-    if (!preg_match("/^\d{4}-\d{2}-\d{2}$/", (string)$to)) {
-        $to = date("Y-m-d");
-    }
-    if ($to < $from) {
-        [$from, $to] = [$to, $from];
-    }
-
-    // Get overdue invoices per customer
-    $stmt = $pdo->prepare("SELECT c.id, c.company_name, c.first_name, c.last_name,
-                              SUM(i.total_amount) as total_balance
-                           FROM invoices i
-                           JOIN customers c ON c.id = i.customer_id
-                           WHERE i.due_date BETWEEN ? AND ? AND i.status = 'overdue'
-                           GROUP BY c.id ORDER BY total_balance DESC LIMIT 20");
-    $stmt->execute([$from, $to]);
-    $customerRows = $stmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
-
-    $buckets = ["0-30" => 0.0, "31-60" => 0.0, "61-90" => 0.0, "90+" => 0.0];
-    $customerData = [];
-    $overdueTotal = 0.0;
-
-    foreach ($customerRows as $row) {
-        $customerId = (int)($row["id"] ?? 0);
-        $balance = (float)($row["total_balance"] ?? 0);
-        $customerData[$customerId] = [
-            "name" => $row["company_name"] ?? ($row["first_name"] ?? "") . " " . ($row["last_name"] ?? ""),
-            "balance" => $balance,
-        ];
-        $overdueTotal += $balance;
-    }
-
-    // Get age buckets
-    $ageStmt = $pdo->prepare("SELECT i.customer_id,
-                                CASE WHEN DATEDIFF($to, i.due_date) BETWEEN 0 AND 30 THEN "0-30"
-                                     WHEN DATEDIFF($to, i.due_date) BETWEEN 31 AND 60 THEN "31-60"
-                                     WHEN DATEDIFF($to, i.due_date) BETWEEN 61 AND 90 THEN "61-90"
-                                     ELSE "90+" END AS age_bucket,
-                                     SUM(i.total_amount) as bucket_total
-                              FROM invoices i
-                              WHERE i.due_date BETWEEN ? AND ? AND i.status = 'overdue'
-                              GROUP BY i.customer_id, age_bucket");
-    $ageStmt->execute([$from, $to]);
-    $ageRows = $ageStmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
-
-    foreach ($ageRows as $row) {
-        $bucket = $row["age_bucket"];
-        $amount = (float)($row["bucket_total"] ?? 0);
-        if (isset($buckets[$bucket])) {
-            $buckets[$bucket] += $amount;
-        }
-    }
-
-    return [
-        "customers" => $customerData,
-        "buckets" => $buckets,
-        "overdue_total" => $overdueTotal,
-        "labels" => ["0-30 g\xfcn", "31-60 g\xfcn", "61-90 g\xfcn", "90+ g\xfcn"],
-    ];
-}

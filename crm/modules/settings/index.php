@@ -134,7 +134,7 @@ require_once INCLUDES_PATH . 'header.php';
         </button>
     </div>
 <div class="col-12">
-        <label class="form-label">Dashboard Refresh Interval (seconds)</label>
+        <label class="form-label">Panel Yenileme Aralığı (saniye)</label>
         <input type="number" class="form-control" name="dashboard_refresh_interval" min="30" value="<?= e($settings['dashboard_refresh_interval'] ?? 300) ?>" style="width:120px;">
     </div>
 

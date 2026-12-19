@@ -390,7 +390,7 @@ require_once INCLUDES_PATH . 'header.php';
                     <canvas id="statusChart" aria-label="Teklif durum dağılımı" role="img"></canvas>
                     <div id="statusChartCenter" style="position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center; pointer-events:none;">
                         <div style="font-size:1.45rem; font-weight:700; letter-spacing:-0.04em; color:#0f172a;"><?= number_format($stats['total_quotes'], 0, ',', '.') ?></div>
-                        <div style="font-size:0.72rem; color:#64748b; text-transform:uppercase; letter-spacing:0.06em;">teklif</div>
+                        <div style="font-size:12px; color:#64748b; text-transform:uppercase; letter-spacing:0.06em;">teklif</div>
                     </div>
                 </div>
             </div>

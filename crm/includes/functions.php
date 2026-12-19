@@ -63,8 +63,8 @@ if (!function_exists('updateSetting')) {
  * Ortak para biçimlendirme yardımcısı. 
  */ 
 if (!function_exists('formatMoney')) { 
-    function formatMoney($amount, string $currency = 'TRY'): string { 
-        $cur = strtoupper(trim($currency)) ?: 'TRY'; 
+    function formatMoney($amount, ?string $currency = 'TRY'): string { 
+        $cur = strtoupper(trim((string)$currency)) ?: 'TRY'; 
         return number_format((float)$amount, 2, ',', '.') . ' ' . $cur; 
     } 
 }

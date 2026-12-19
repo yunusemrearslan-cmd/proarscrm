@@ -22,30 +22,20 @@ $vendorsStmt = $pdo->query("
 ");
 $vendors = $vendorsStmt->fetchAll(PDO::FETCH_ASSOC);
 $pageTitle = 'Tedarikçi Yönetimi';
-include INCLUDES_PATH . 'header.php';
-?><!DOCTYPE html>
-<html lang="tr">
-<head>
-    <meta charset="UTF-8">
-    <title><?= e($pageTitle) ?></title>
-    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css">
-</head>
-<body>
+require_once INCLUDES_PATH . 'header.php';
+?>
 
-<?php include INCLUDES_PATH . 'header.php'; ?>
-
-<div class="container-fluid px-0">
-    <div class="row g-3">
-        <div class="col-12">
-            <h1><i class="bi bi-shop me-2"></i><?= e($pageTitle) ?></h1>
-            <p class="text-muted">Tedarikçilere tıkayarak detayları görüntüleyebilirsiniz.</p>
-        </div>
+<div class="page-header">
+    <div>
+        <h1><i class="bi bi-shop"></i><?= e($pageTitle) ?></h1>
+        <div class="page-subtitle">Tedarikçilere tıklayarak detayları görüntüleyebilirsiniz.</div>
     </div>
+</div>
 
-    <div class="row g-3">
-        <div class="col-12">
-            <div class="table-responsive">
-                <table class="table table-sm mb-0">
+<div class="card">
+    <div class="card-body p-0">
+        <div class="table-responsive">
+                <table class="table table-app table-hover align-middle mb-0">
                     <thead>
                     <tr>
                         <th>Tedarikçi</th>
@@ -81,12 +71,8 @@ include INCLUDES_PATH . 'header.php';
                     <?php endif; ?>
                     </tbody>
                 </table>
-            </div>
         </div>
     </div>
 </div>
 
 <?php include INCLUDES_PATH . 'footer.php'; ?>
-
-</body>
-</html>

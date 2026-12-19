@@ -205,4 +205,13 @@ require_once INCLUDES_PATH . 'header.php';
                             <td class="text-end"><?= (int)$row['approved'] ?></td>
                             <td class="text-end fw-bold"><?= $rate ?>%</td>
                         </tr>
+                    <?php endforeach; endif; ?>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+</div>
+
+<?php require_once INCLUDES_PATH . 'footer.php'; ?>
 
