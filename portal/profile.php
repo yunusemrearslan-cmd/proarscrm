@@ -187,7 +187,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ticket_action'])) {
                 <div class="text-muted small"><?= count($orders) ?> sipariş</div>
 
                 <!-- Order status filter -->
-                <div class="row g-2 mb-3">
+                <form method="GET" action="profile.php" class="row g-2 mb-3">
                     <div class="col-6">
                         <select class="form-select form-select-sm" name="order_status" onchange="this.form.submit()">
                             <option value="">Tümü</option>
@@ -201,7 +201,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ticket_action'])) {
                     <div class="col-6">
                         <input type="text" class="form-control form-control-sm" name="order_q" placeholder="Ara..." value="<?= e($orderSearch) ?>" aria-label="Sipariş arama">
                     </div>
-                </div>
+                </form>
 
                 <?php if (empty($orders)): ?>
                     <div class="p-3 text-center text-muted">Henüz sipariş bulunmuyor.</div>
@@ -248,7 +248,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ticket_action'])) {
                 <div class="text-muted small"><?= count($openTickets) ?> ticket</div>
 
                 <!-- Ticket status filter -->
-                <div class="row g-2 mb-3">
+                <form method="GET" action="profile.php" class="row g-2 mb-3">
                     <div class="col-6">
                         <select class="form-select form-select-sm" name="ticket_status" onchange="this.form.submit()">
                             <option value="">Tümü</option>
@@ -273,12 +273,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ticket_action'])) {
                     </div>
                     <div class="col-6">
                         <div class="small">
-                            <input type="date" class="form-control form-control-sm" name="ticket_date_from" value="<?= e($ticketDateFrom) ?>" aria-label="Başlangıç tarihi">
+                            <input type="date" class="form-control form-control-sm" name="ticket_date_from" value="<?= e($ticketDateFrom) ?>" aria-label="Başlangıç tarihi" onchange="this.form.submit()">
                             <span class="mx-2">-</span>
-                            <input type="date" class="form-control form-control-sm" name="ticket_date_to" value="<?= e($ticketDateTo) ?>" aria-label="Bitiş tarihi">
+                            <input type="date" class="form-control form-control-sm" name="ticket_date_to" value="<?= e($ticketDateTo) ?>" aria-label="Bitiş tarihi" onchange="this.form.submit()">
                         </div>
                     </div>
-                </div>
+                </form>
 
                 <?php if (empty($openTickets)): ?>
                     <div class="p-3 text-center text-muted">Aktif ticket bulunmuyor.</div>
@@ -305,7 +305,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ticket_action'])) {
                                         </td>
                                         <td class="small text-nowrap"><?= date('d.m.Y H:i', strtotime($t['created_at'])) ?></td>
                                         <td><span class="badge bg-<?= e($statusBadge) ?>"><?= e($statusLabel) ?></span></td>
-                                        <td class="small text-end"><?= $t['assignee'] ?? 'Atanmadı' ?></td>
+                                        <td class="small text-end"><?= !empty($t['assignee']) ? e($t['assignee']) : 'Atanmadı' ?></td>
                                     </tr>
                                 <?php endforeach; ?>
                             </tbody>

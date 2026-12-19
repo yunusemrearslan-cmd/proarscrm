@@ -14,7 +14,7 @@ $customerId = (int)($user['customer_id'] ?? 0);
 $ticketId = (int)($_GET['id'] ?? 0);
 
 // Validate ticket belongs to this customer
-$ticketStmt = $pdo->prepare("SELECT t.*, c.company_name FROM tickets t JOIN customers c ON c.id = t.customer_id WHERE t.id = ? AND t.customer_id = ? LIMIT 1");
+$ticketStmt = $pdo->prepare("SELECT t.*, c.company_name, u.full_name AS assigned_user_name FROM tickets t JOIN customers c ON c.id = t.customer_id LEFT JOIN users u ON u.id = t.assigned_user_id WHERE t.id = ? AND t.customer_id = ? LIMIT 1");
 $ticketStmt->execute([$ticketId, $customerId]);
 $ticket = $ticketStmt->fetch(PDO::FETCH_ASSOC);
 
@@ -143,7 +143,7 @@ $eventLabels = ['create' => 'Oluşturuldu', 'note' => 'Not', 'status' => 'Durum'
                     <p class="mb-2"><strong>Açıklama:</strong> <?= nl2br(e($ticket['description'] ?? 'Açıklama girilmemiş')) ?></p>
                     <p class="mb-2"><strong>Kanal:</strong> <?= itsmChannelLabels()[$ticket['channel']] ?? $ticket['channel'] ?></p>
                     <p class="mb-2"><strong>Müşteri:</strong> <?= e(getCustomerDisplayName($ticket)) ?></p>
-                    <p class="mb-2"><strong>Atanan:</strong> <?= $ticket['assigned_user_id'] ? itsmStatusLabels()[$ticket['assigned_user_id']] . ' (ID: ' . $ticket['assigned_user_id'] . ')' : 'Atanmadı' ?></p>
+                    <p class="mb-2"><strong>Atanan:</strong> <?= !empty($ticket['assigned_user_name']) ? e($ticket['assigned_user_name']) : 'Atanmadı' ?></p>
                 </div>
             </div>
         </div>

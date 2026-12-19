@@ -191,6 +191,12 @@ final class PortalHttp
 $roles = ['admin', 'editor', 'viewer'];
 $password = 'PortalQa!' . bin2hex(random_bytes(5));
 $fixtures = [];
+$assignedUser = $pdo->query('SELECT id, full_name FROM users ORDER BY id LIMIT 1')->fetch(PDO::FETCH_ASSOC);
+if (!$assignedUser) {
+    fwrite(STDERR, "HATA: Test için atanacak kullanıcı bulunamadı.\n");
+    exit(2);
+}
+$assignedName = htmlspecialchars((string)$assignedUser['full_name'], ENT_QUOTES | ENT_HTML5, 'UTF-8');
 
 foreach ($roles as $role) {
     $customerEmail = "qa_portal_rbac_customer_{$role}_{$suffix}@example.test";
@@ -208,9 +214,9 @@ foreach ($roles as $role) {
     $portalUserId = (int)$pdo->lastInsertId();
 
     $ticketNo = 'QA-PRB-' . $suffix . '-' . $role;
-    $stmt = $pdo->prepare("INSERT INTO tickets (ticket_no, customer_id, subject, description, channel, priority, status, created_by)
-                           VALUES (?, ?, ?, ?, 'portal', 'normal', 'new', ?)");
-    $stmt->execute([$ticketNo, $customerId, "QA portal fixture {$role} {$suffix}", 'Fixture ticket for portal RBAC HTTP tests', $portalUserId]);
+    $stmt = $pdo->prepare("INSERT INTO tickets (ticket_no, customer_id, subject, description, channel, priority, status, assigned_user_id, created_by)
+                           VALUES (?, ?, ?, ?, 'portal', 'normal', 'new', ?, ?)");
+    $stmt->execute([$ticketNo, $customerId, "QA portal fixture {$role} {$suffix}", 'Fixture ticket for portal RBAC HTTP tests', (int)$assignedUser['id'], $portalUserId]);
     $ticketId = (int)$pdo->lastInsertId();
 
     $fixtures[$role] = [
@@ -326,8 +332,15 @@ foreach ($roles as $role) {
     }
     qa_portal_check("[{$role}] GET profile.php 200 + rol görünümü (profile.view)", $profileOk, 'status=' . $res['status']);
 
+    $res = $client->request('GET', 'profile.php?order_status=pending&ticket_status=open');
+    $filterOk = $res['status'] === 200
+        && substr_count($res['body'], '<form method="GET" action="profile.php"') === 2
+        && preg_match('/<option value="pending"\s+selected>/', $res['body']) === 1
+        && preg_match('/<option value="open"\s+selected>/', $res['body']) === 1;
+    qa_portal_check("[{$role}] GET profile.php filtre formları seçili durumu korur", $filterOk, 'status=' . $res['status']);
+
     $res = $client->request('GET', 'ticket_detail.php?id=' . $fx['fixture_ticket_id']);
-    $detailOk = $res['status'] === 200 && str_contains($res['body'], $fx['fixture_ticket_no']);
+    $detailOk = $res['status'] === 200 && str_contains($res['body'], $fx['fixture_ticket_no']) && str_contains($res['body'], $assignedName);
     if ($canEdit) {
         $detailOk = $detailOk && str_contains($res['body'], 'Not Ekle');
     } else {
