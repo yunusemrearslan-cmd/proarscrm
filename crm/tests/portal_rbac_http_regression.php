@@ -196,7 +196,7 @@ if (!$assignedUser) {
     fwrite(STDERR, "HATA: Test için atanacak kullanıcı bulunamadı.\n");
     exit(2);
 }
-$assignedName = htmlspecialchars((string)$assignedUser['full_name'], ENT_QUOTES | ENT_HTML5, 'UTF-8');
+$assignedName = htmlspecialchars((string)$assignedUser['full_name'], ENT_QUOTES, 'UTF-8');
 
 foreach ($roles as $role) {
     $customerEmail = "qa_portal_rbac_customer_{$role}_{$suffix}@example.test";
@@ -585,6 +585,56 @@ foreach (['PUT', 'DELETE'] as $method) {
         );
     }
 }
+
+/* ------------------------------------------------------------------ */
+/* Eksik CSRF jetonu kontrolleri                                       */
+/* ------------------------------------------------------------------ */
+
+$adminClient = $clients['admin'];
+$adminFx = $fixtures['admin'];
+
+$beforeTickets = (int)$pdo->query('SELECT COUNT(*) FROM tickets')->fetchColumn();
+$res = $adminClient->request('POST', 'ticket_new.php', [
+    'subject' => 'QA missing csrf ticket ' . $suffix,
+    'description' => 'Portal missing CSRF regression check',
+]);
+$afterTickets = (int)$pdo->query('SELECT COUNT(*) FROM tickets')->fetchColumn();
+qa_portal_check(
+    '[admin] POST ticket_new.php CSRF jetonu yok -> reddedildi',
+    $res['status'] === 200
+        && str_contains($res['body'], 'Güvenlik doğrulaması başarısız')
+        && $afterTickets === $beforeTickets,
+    'status=' . $res['status'] . ' tickets=' . $afterTickets
+);
+
+$stmt = $pdo->prepare('SELECT full_name FROM portal_users WHERE id = ? LIMIT 1');
+$stmt->execute([(int)$adminFx['portal_user_id']]);
+$nameBefore = (string)$stmt->fetchColumn();
+$res = $adminClient->request('POST', 'profile.php', [
+    'full_name' => 'QA Missing Csrf Hacked ' . $suffix,
+    'company_name' => 'QA Missing Csrf Company',
+    'email' => $adminFx['customer_email'],
+]);
+$stmt->execute([(int)$adminFx['portal_user_id']]);
+$nameAfter = (string)$stmt->fetchColumn();
+$locPath = (string)(parse_url($res['location'], PHP_URL_PATH) ?: $res['location']);
+qa_portal_check(
+    '[admin] POST profile.php CSRF jetonu yok -> reddedildi',
+    $res['status'] === 302
+        && str_ends_with($locPath, 'profile.php')
+        && $nameAfter === $nameBefore,
+    'status=' . $res['status'] . ' loc=' . $res['location']
+);
+
+$res = $adminClient->request('POST', '2fa_setup.php', [
+    'action' => 'disable',
+    'code' => '000000',
+]);
+qa_portal_check(
+    '[admin] POST 2fa_setup.php CSRF jetonu yok -> reddedildi',
+    $res['status'] === 200 && str_contains($res['body'], 'Güvenlik doğrulaması başarısız'),
+    'status=' . $res['status']
+);
 
 /* ------------------------------------------------------------------ */
 
