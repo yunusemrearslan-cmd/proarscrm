@@ -7,6 +7,7 @@ require_once __DIR__ . '/config/app.php';
 startSecureSession();
 require_once INCLUDES_PATH . 'auth_check.php';
 require_once INCLUDES_PATH . 'stock_settings.php';
+require_once INCLUDES_PATH . 'quotes.php';
 
 $canSeeCost = canViewCosts();
 
