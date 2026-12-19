@@ -132,9 +132,12 @@ if (!function_exists('portalModules')) {
         if (!empty($perms[$moduleKey][$capabilityKey])) {
             return true;
         }
-        // "İşlem Yapma" (manage) modüldeki diğer tüm işlemleri kapsar.
+        // "İşlem Yapma" (manage) modüldeki diğer tüm geçerli işlemleri kapsar.
         $module = portalModules()[$moduleKey] ?? null;
-        if ($capabilityKey !== 'manage' && $module && in_array('manage', $module['capabilities'], true)) {
+        if ($capabilityKey !== 'manage'
+            && $module
+            && in_array($capabilityKey, $module['capabilities'], true)
+            && in_array('manage', $module['capabilities'], true)) {
             return !empty($perms[$moduleKey]['manage']);
         }
 
