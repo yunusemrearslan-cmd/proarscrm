@@ -259,6 +259,21 @@ try {
         'ok=' . ($staleRoleRevert['ok'] ? '1' : '0') . ' role=' . $roleAfterStale);
     $pdo->prepare('UPDATE portal_users SET role = ? WHERE id = ?')->execute(['viewer', $portalUserId]);
 
+    /* Geri alma başarısız olursa işlem geri alınır */
+    $pdo->beginTransaction();
+    $beforeRollback = $matrixAfter($pdo);
+    $rollbackMatrix = $beforeRollback;
+    $rollbackMatrix['viewer']['tickets']['create'] = empty($rollbackMatrix['viewer']['tickets']['create']);
+    if ($rollbackMatrix === $beforeRollback) {
+        $rollbackMatrix['editor']['quotes']['approve'] = empty($rollbackMatrix['editor']['quotes']['approve']);
+    }
+    portalApplyRolePermissionMatrix($pdo, $rollbackMatrix);
+    $pdo->rollBack();
+    $afterRollback = $matrixAfter($pdo);
+    qa_rbac_revert_check('Başarısız geri alma işleminde yetki matrisi geri alınır',
+        $afterRollback === $beforeRollback,
+        'matrix changed after rollback');
+
 } catch (Throwable $e) {
     qa_rbac_revert_check('Test çalıştırma hatası', false, $e->getMessage());
 }
