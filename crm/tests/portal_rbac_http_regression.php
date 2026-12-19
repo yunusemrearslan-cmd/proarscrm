@@ -39,8 +39,6 @@ if (!function_exists('curl_init')) {
 $pdo = getDBConnection();
 $suffix = bin2hex(random_bytes(4));
 $createdCustomerIds = [];
-$createdPortalUserIds = [];
-$createdTicketIds = [];
 $tempRoleKeys = [];
 $cookieFiles = [];
 $results = ['pass' => 0, 'fail' => 0, 'failures' => []];
@@ -61,7 +59,7 @@ function qa_portal_check(string $name, bool $condition, string $detail = ''): vo
 
 function qa_portal_cleanup(PDO $pdo): void
 {
-    global $createdCustomerIds, $createdPortalUserIds, $createdTicketIds, $tempRoleKeys, $cookieFiles, $cleanedUp;
+    global $createdCustomerIds, $tempRoleKeys, $cookieFiles, $cleanedUp;
     if ($cleanedUp) {
         return;
     }
@@ -69,25 +67,17 @@ function qa_portal_cleanup(PDO $pdo): void
 
     try {
         $customerIds = array_values(array_filter(array_map('intval', $createdCustomerIds)));
-        $ticketIds = array_values(array_filter(array_map('intval', $createdTicketIds)));
         if ($customerIds) {
             $inC = implode(',', array_fill(0, count($customerIds), '?'));
             $stmt = $pdo->prepare("SELECT id FROM tickets WHERE customer_id IN ($inC)");
             $stmt->execute($customerIds);
-            $ticketIds = array_values(array_unique(array_merge($ticketIds, array_map('intval', $stmt->fetchAll(PDO::FETCH_COLUMN)))));
-        }
-        if ($ticketIds) {
-            $inT = implode(',', array_fill(0, count($ticketIds), '?'));
-            $pdo->prepare("DELETE FROM ticket_events WHERE ticket_id IN ($inT)")->execute($ticketIds);
-            $pdo->prepare("DELETE FROM tickets WHERE id IN ($inT)")->execute($ticketIds);
-        }
-        $userIds = array_values(array_filter(array_map('intval', $createdPortalUserIds)));
-        if ($userIds) {
-            $inU = implode(',', array_fill(0, count($userIds), '?'));
-            $pdo->prepare("DELETE FROM portal_users WHERE id IN ($inU)")->execute($userIds);
-        }
-        if ($customerIds) {
-            $inC = implode(',', array_fill(0, count($customerIds), '?'));
+            $ticketIds = array_values(array_unique(array_map('intval', $stmt->fetchAll(PDO::FETCH_COLUMN))));
+            if ($ticketIds) {
+                $inT = implode(',', array_fill(0, count($ticketIds), '?'));
+                $pdo->prepare("DELETE FROM ticket_events WHERE ticket_id IN ($inT)")->execute($ticketIds);
+                $pdo->prepare("DELETE FROM tickets WHERE id IN ($inT)")->execute($ticketIds);
+            }
+            $pdo->prepare("DELETE FROM portal_users WHERE customer_id IN ($inC)")->execute($customerIds);
             $pdo->prepare("DELETE FROM customers WHERE id IN ($inC)")->execute($customerIds);
         }
         if ($tempRoleKeys) {
@@ -216,14 +206,12 @@ foreach ($roles as $role) {
                            VALUES (?, ?, ?, ?, ?, 1)");
     $stmt->execute([$customerId, $portalEmail, password_hash($password, PASSWORD_DEFAULT), $fullName, $role]);
     $portalUserId = (int)$pdo->lastInsertId();
-    $createdPortalUserIds[] = $portalUserId;
 
     $ticketNo = 'QA-PRB-' . $suffix . '-' . $role;
     $stmt = $pdo->prepare("INSERT INTO tickets (ticket_no, customer_id, subject, description, channel, priority, status, created_by)
                            VALUES (?, ?, ?, ?, 'portal', 'normal', 'new', ?)");
     $stmt->execute([$ticketNo, $customerId, "QA portal fixture {$role} {$suffix}", 'Fixture ticket for portal RBAC HTTP tests', $portalUserId]);
     $ticketId = (int)$pdo->lastInsertId();
-    $createdTicketIds[] = $ticketId;
 
     $fixtures[$role] = [
         'customer_id' => $customerId,
@@ -279,7 +267,6 @@ $createdCustomerIds[] = $limitedCustomerId;
 $pdo->prepare("INSERT INTO portal_users (customer_id, email, password_hash, full_name, role, is_active)
                VALUES (?, ?, ?, ?, ?, 1)")
     ->execute([$limitedCustomerId, $limitedEmail, password_hash($password, PASSWORD_DEFAULT), "QA Portal Limited {$suffix}", $limitedRole]);
-$createdPortalUserIds[] = (int)$pdo->lastInsertId();
 
 $clients = [];
 foreach ($roles as $role) {
@@ -442,9 +429,6 @@ foreach (['admin', 'editor'] as $role) {
         $createdId = (int)$m[1];
     }
     $createdOk = $res['status'] === 302 && $createdId > 0;
-    if ($createdOk) {
-        $createdTicketIds[] = $createdId;
-    }
     $dbOk = false;
     if ($createdOk) {
         $stmt = $pdo->prepare('SELECT customer_id, subject FROM tickets WHERE id = ?');
@@ -563,7 +547,7 @@ foreach (['PUT', 'DELETE'] as $method) {
     foreach ($roles as $role) {
         $fx = $fixtures[$role];
         $client = $clients[$role];
-        $canEdit = in_array($role, ['admin', 'editor'], true);
+        $canCreateTicket = in_array($role, ['admin', 'editor'], true);
         $token = $client->csrfFrom($client->request('GET', 'profile.php')['body']);
         $before = $stateFor($pdo, $fx);
 
@@ -572,8 +556,8 @@ foreach (['PUT', 'DELETE'] as $method) {
             'subject' => "QA {$method} should not create ticket {$role}",
             'description' => 'Method test ticket body',
         ]);
-        $newStatus = $canEdit ? 200 : 403;
-        $newBody = $canEdit ? 'Yeni Ticket Oluştur' : 'Yetkisiz Erişim';
+        $newStatus = $canCreateTicket ? 200 : 403;
+        $newBody = $canCreateTicket ? 'Yeni Ticket Oluştur' : 'Yetkisiz Erişim';
         $newOk = $new['status'] === $newStatus && str_contains($new['body'], $newBody);
 
         $noteMsg = "QA {$method} note should not be added {$role}";
