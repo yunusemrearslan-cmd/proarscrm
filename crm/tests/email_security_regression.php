@@ -33,6 +33,7 @@ $cookieFiles = [];
 $results = ['pass' => 0, 'fail' => 0, 'failures' => []];
 $cleanedUp = false;
 $cleanupErrors = [];
+$smtpCapture = null;
 
 function qa_mail_check(string $name, bool $condition, string $detail = ''): void
 {
@@ -50,6 +51,129 @@ function qa_mail_check(string $name, bool $condition, string $detail = ''): void
 function qa_mail_in_list(array $ids): string
 {
     return implode(',', array_fill(0, count($ids), '?'));
+}
+
+/** Yerel SMTP yakalayıcısı: taslak gönderimindeki MIME iletisini dosyaya yazar. */
+function qa_mail_start_smtp_capture(): array
+{
+    $dir = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'crm_mail_smtp_' . bin2hex(random_bytes(4));
+    if (!mkdir($dir, 0700, true) && !is_dir($dir)) {
+        throw new RuntimeException('SMTP test dizini oluşturulamadı.');
+    }
+    $script = $dir . DIRECTORY_SEPARATOR . 'server.php';
+    $portFile = $dir . DIRECTORY_SEPARATOR . 'port.txt';
+    $outFile = $dir . DIRECTORY_SEPARATOR . 'message.eml';
+    $code = <<<'PHP'
+<?php
+$portFile = $argv[1];
+$outFile = $argv[2];
+$server = @stream_socket_server('tcp://127.0.0.1:0', $errno, $errstr);
+if (!$server) {
+    file_put_contents($portFile, 'ERR:' . $errstr);
+    exit(1);
+}
+$name = (string)stream_socket_get_name($server, false);
+$port = (int)substr($name, strrpos($name, ':') + 1);
+file_put_contents($portFile, (string)$port);
+stream_set_timeout($server, 20);
+$conn = @stream_socket_accept($server, 20);
+if (!$conn) {
+    fclose($server);
+    exit(1);
+}
+stream_set_timeout($conn, 10);
+fwrite($conn, "220 localhost ESMTP\r\n");
+$inData = false;
+$data = '';
+while (!feof($conn)) {
+    $line = fgets($conn, 8192);
+    if ($line === false) {
+        break;
+    }
+    if ($inData) {
+        if ($line === ".\r\n" || $line === ".\n") {
+            $inData = false;
+            file_put_contents($outFile, $data);
+            fwrite($conn, "250 OK\r\n");
+        } else {
+            if (str_starts_with($line, '..')) {
+                $line = substr($line, 1);
+            }
+            $data .= $line;
+        }
+        continue;
+    }
+    $cmd = strtoupper(trim($line));
+    if (str_starts_with($cmd, 'EHLO')) {
+        fwrite($conn, "250-localhost\r\n250 AUTH PLAIN LOGIN\r\n");
+    } elseif (str_starts_with($cmd, 'HELO')) {
+        fwrite($conn, "250 localhost\r\n");
+    } elseif (str_starts_with($cmd, 'DATA')) {
+        $inData = true;
+        $data = '';
+        fwrite($conn, "354 End data with <CR><LF>.<CR><LF>\r\n");
+    } elseif (str_starts_with($cmd, 'QUIT')) {
+        fwrite($conn, "221 Bye\r\n");
+        break;
+    } else {
+        fwrite($conn, "250 OK\r\n");
+    }
+}
+fclose($conn);
+fclose($server);
+PHP;
+    file_put_contents($script, $code);
+    $pipes = [];
+    $proc = proc_open([PHP_BINARY, $script, $portFile, $outFile], [
+        0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w'],
+    ], $pipes);
+    if (!is_resource($proc)) {
+        throw new RuntimeException('SMTP yakalayıcısı başlatılamadı.');
+    }
+    $port = 0;
+    for ($i = 0; $i < 100; $i++) {
+        if (is_file($portFile)) {
+            $raw = trim((string)file_get_contents($portFile));
+            if (ctype_digit($raw) && (int)$raw > 0) {
+                $port = (int)$raw;
+                break;
+            }
+            if (str_starts_with($raw, 'ERR:')) {
+                throw new RuntimeException('SMTP yakalayıcısı bağlanamadı: ' . $raw);
+            }
+        }
+        usleep(50000);
+    }
+    if ($port <= 0) {
+        @proc_terminate($proc);
+        @proc_close($proc);
+        throw new RuntimeException('SMTP yakalayıcısı port bilgisini yazmadı.');
+    }
+    return ['dir' => $dir, 'port' => $port, 'out' => $outFile, 'proc' => $proc, 'pipes' => $pipes];
+}
+
+function qa_mail_stop_smtp_capture(?array &$capture): void
+{
+    if (!$capture) {
+        return;
+    }
+    foreach ((array)($capture['pipes'] ?? []) as $pipe) {
+        if (is_resource($pipe)) {
+            @fclose($pipe);
+        }
+    }
+    if (isset($capture['proc']) && is_resource($capture['proc'])) {
+        @proc_terminate($capture['proc']);
+        @proc_close($capture['proc']);
+    }
+    $dir = (string)($capture['dir'] ?? '');
+    if ($dir !== '' && is_dir($dir)) {
+        foreach ((glob($dir . DIRECTORY_SEPARATOR . '*') ?: []) as $file) {
+            @unlink($file);
+        }
+        @rmdir($dir);
+    }
+    $capture = null;
 }
 
 function qa_mail_cleanup(PDO $pdo): void
@@ -74,6 +198,11 @@ function qa_mail_cleanup(PDO $pdo): void
                 $pdo->prepare("DELETE FROM mail_links WHERE message_id IN ($min) OR created_by IN ($in)")->execute(array_merge($msgIds, $userIds));
             } else {
                 $pdo->prepare("DELETE FROM mail_links WHERE created_by IN ($in)")->execute($userIds);
+            }
+            try {
+                $pdo->prepare("DELETE FROM mail_outbox WHERE user_id IN ($in)")->execute($userIds);
+            } catch (Throwable $e) {
+                // mail_outbox bazı kurulumlarda henüz oluşturulmamış olabilir.
             }
             $pdo->prepare("DELETE FROM mail_messages WHERE user_id IN ($in)")->execute($userIds);
             $pdo->prepare("DELETE FROM mail_accounts WHERE user_id IN ($in)")->execute($userIds);
@@ -107,8 +236,9 @@ function qa_mail_cleanup(PDO $pdo): void
     }
 }
 
-register_shutdown_function(static function () use ($pdo): void {
+register_shutdown_function(static function () use ($pdo, &$smtpCapture): void {
     qa_mail_cleanup($pdo);
+    qa_mail_stop_smtp_capture($smtpCapture);
 });
 
 final class QaMailHttp
@@ -147,7 +277,14 @@ final class QaMailHttp
         ];
         if ($method === 'POST') {
             $opts[CURLOPT_POST] = true;
-            $opts[CURLOPT_POSTFIELDS] = http_build_query($post);
+            $hasFile = false;
+            foreach ($post as $value) {
+                if ($value instanceof CURLFile) {
+                    $hasFile = true;
+                    break;
+                }
+            }
+            $opts[CURLOPT_POSTFIELDS] = $hasFile ? $post : http_build_query($post);
         } else {
             $opts[CURLOPT_HTTPGET] = true;
         }
@@ -287,10 +424,10 @@ try {
     $msgCsrf1 = qa_mail_insert_message($pdo, $accA, $userA['id'], "QA-CSRF-1-{$suffix}");
     $msgCsrf2 = qa_mail_insert_message($pdo, $accA, $userA['id'], "QA-CSRF-2-{$suffix}");
 
-    $insertAttachment = static function (int $messageId, string $filename, string $content) use ($pdo): int {
+    $insertAttachment = static function (int $messageId, string $filename, string $content, string $contentType = 'text/plain') use ($pdo): int {
         $stmt = $pdo->prepare("INSERT INTO mail_attachments (message_id, filename, content_type, size_bytes, content, created_at)
-            VALUES (?, ?, 'text/plain', ?, ?, NOW())");
-        $stmt->execute([$messageId, $filename, strlen($content), $content]);
+            VALUES (?, ?, ?, ?, ?, NOW())");
+        $stmt->execute([$messageId, $filename, $contentType, strlen($content), $content]);
         $id = (int)$pdo->lastInsertId();
         $pdo->prepare('UPDATE mail_messages SET has_attachments = 1 WHERE id = ?')->execute([$messageId]);
         return $id;
@@ -298,6 +435,8 @@ try {
     $attAContent = 'QA ek içeriği A';
     $attA = $insertAttachment($msgA, 'qa-a.txt', $attAContent);
     $attB = $insertAttachment($msgB, 'qa-b.txt', 'QA ek içeriği B');
+    $pdfAContent = "%PDF-1.4\n% QA PDF {$suffix}\n%%EOF\n";
+    $attAPdf = $insertAttachment($msgA, 'qa-a.pdf', $pdfAContent, 'application/pdf');
 
     // İlgili Mailler kartı testi için mevcut bir teklif (yoksa aktif müşteri) kaydı.
     $relatedType = '';
@@ -447,6 +586,17 @@ try {
     qa_mail_check('A kendi ekini indirir (200 + içerik)', $res['status'] === 200 && $res['body'] === $attAContent, 'durum=' . $res['status']);
     qa_mail_check('Ek indirme yanıtında CSP sandbox ve nosniff başlığı var',
         stripos($res['headers'], 'Content-Security-Policy: sandbox') !== false && stripos($res['headers'], 'X-Content-Type-Options: nosniff') !== false);
+
+    $res = $httpA->request('GET', "modules/email/attachment.php?id={$attAPdf}&inline=1");
+    qa_mail_check('PDF eki inline sunulur ve CSP sandbox + nosniff başlığı taşır',
+        $res['status'] === 200 && $res['body'] === $pdfAContent
+        && stripos($res['headers'], 'Content-Type: application/pdf') !== false
+        && stripos($res['headers'], 'Content-Disposition: inline') !== false
+        && stripos($res['headers'], 'Content-Security-Policy: sandbox') !== false
+        && stripos($res['headers'], "default-src 'none'") !== false
+        && stripos($res['headers'], "frame-ancestors 'self'") !== false
+        && stripos($res['headers'], 'X-Content-Type-Options: nosniff') !== false,
+        'durum=' . $res['status'] . ' başlıklar=' . str_replace("\r\n", ' | ', trim($res['headers'])));
 
     /* -------------------------------------------------------------- */
     /* 5) Hesap sahipliği ve hesap kaydı sıkılaştırmaları             */
@@ -622,6 +772,79 @@ try {
         'durum=' . $res['status']);
 
     /* -------------------------------------------------------------- */
+    /* 6b) Taslaktaki eklerin SMTP ile gönderilmesi                   */
+    /* -------------------------------------------------------------- */
+    $smtpCapture = qa_mail_start_smtp_capture();
+    $accDraftSend = $insertAccount($userA['id'], 'draft-send');
+    $pdo->prepare("UPDATE mail_accounts SET smtp_host = '127.0.0.1', smtp_port = ?, smtp_encryption = NULL, smtp_username = '', smtp_password = '', smtp_from_email = 'qa-gonderen@example.com' WHERE id = ?")
+        ->execute([(int)$smtpCapture['port'], $accDraftSend]);
+    $draftAttName = 'qa-taslak-eki.txt';
+    $draftAttContent = "QA taslak eki içeriği {$suffix}\n";
+    $uploadPath = $smtpCapture['dir'] . DIRECTORY_SEPARATOR . $draftAttName;
+    file_put_contents($uploadPath, $draftAttContent);
+    $draftSendSubject = "QA-DRAFT-SEND-ATT-{$suffix}";
+    $draftSendBody = "QA taslak gövdesi {$suffix}";
+    $page = $httpA->request('GET', 'modules/email/compose.php?mode=new');
+    $token = $httpA->csrf($page['body']);
+    $res = $httpA->request('POST', 'modules/email/compose.php', [
+        'csrf_token' => $token, 'submit_action' => 'draft', 'account_id' => $accDraftSend,
+        'to' => 'qa-alici@example.invalid', 'subject' => $draftSendSubject, 'body' => $draftSendBody,
+        'attachments[0]' => new CURLFile($uploadPath, 'text/plain', $draftAttName),
+    ]);
+    $draftSendRow = $pdo->query("SELECT id FROM mail_messages WHERE subject = " . $pdo->quote($draftSendSubject) . " AND folder = 'drafts' LIMIT 1")->fetch(PDO::FETCH_ASSOC);
+    $draftSendId = (int)($draftSendRow['id'] ?? 0);
+    $draftAttStored = false;
+    if ($draftSendId > 0) {
+        $st = $pdo->prepare('SELECT filename, content FROM mail_attachments WHERE message_id = ? LIMIT 1');
+        $st->execute([$draftSendId]);
+        $draftAttStored = $st->fetch(PDO::FETCH_ASSOC);
+    }
+    qa_mail_check('Taslak, yüklenen ekle kaydedilir',
+        $res['status'] >= 300 && $res['status'] < 400 && $draftSendId > 0
+        && $draftAttStored && $draftAttStored['filename'] === $draftAttName && $draftAttStored['content'] === $draftAttContent,
+        'durum=' . $res['status'] . ' taslak=' . $draftSendId . ' ek=' . ($draftAttStored ? 'var' : 'yok'));
+
+    $page = $httpA->request('GET', 'modules/email/compose.php?draft=' . $draftSendId);
+    $token = $httpA->csrf($page['body']);
+    $res = $httpA->request('POST', 'modules/email/compose.php', [
+        'csrf_token' => $token, 'submit_action' => 'send', 'draft_id' => $draftSendId,
+        'account_id' => $accDraftSend, 'to' => 'qa-alici@example.invalid',
+        'subject' => $draftSendSubject, 'body' => $draftSendBody,
+    ]);
+    $newSentId = 0;
+    if (preg_match('/[?&]id=(\d+)/', (string)$res['location'], $m)) {
+        $newSentId = (int)$m[1];
+    }
+    $deadline = microtime(true) + 5;
+    while (!is_file($smtpCapture['out']) && microtime(true) < $deadline) {
+        usleep(50000);
+    }
+    $rawMime = is_file($smtpCapture['out']) ? (string)file_get_contents($smtpCapture['out']) : '';
+    $mimeCompact = preg_replace('/\s+/', '', $rawMime) ?? '';
+    $smtpHasContent = $rawMime !== '' && str_contains($mimeCompact, base64_encode($draftAttContent));
+    $smtpHasFilename = $rawMime !== '' && stripos($rawMime, $draftAttName) !== false;
+    qa_mail_check('Taslaktan gönderimde önceden yüklenen ek SMTP iletisine eklenir',
+        $res['status'] >= 300 && $res['status'] < 400 && $newSentId > 0 && $smtpHasContent && $smtpHasFilename,
+        'durum=' . $res['status'] . ' yeni=' . $newSentId . ' mime=' . strlen($rawMime) . ' içerik=' . ($smtpHasContent ? 'var' : 'yok') . ' ad=' . ($smtpHasFilename ? 'var' : 'yok'));
+
+    $sentAtt = false;
+    $sentRow = false;
+    if ($newSentId > 0) {
+        $sentRow = $pdo->query("SELECT id, folder, send_status FROM mail_messages WHERE id = {$newSentId}")->fetch(PDO::FETCH_ASSOC);
+        $st = $pdo->prepare('SELECT filename, content FROM mail_attachments WHERE message_id = ? LIMIT 1');
+        $st->execute([$newSentId]);
+        $sentAtt = $st->fetch(PDO::FETCH_ASSOC);
+    }
+    $draftLeftCount = $draftSendId > 0 ? (int)$pdo->query("SELECT COUNT(*) FROM mail_messages WHERE id = {$draftSendId}")->fetchColumn() : -1;
+    qa_mail_check('Taslak gönderilince ek yeni gönderilen mesaja taşınır',
+        $sentRow && $sentRow['folder'] === 'sent' && $sentRow['send_status'] === 'sent'
+        && $sentAtt && $sentAtt['filename'] === $draftAttName && $sentAtt['content'] === $draftAttContent
+        && $draftLeftCount === 0,
+        'mesaj=' . ($sentRow ? $sentRow['folder'] . '/' . $sentRow['send_status'] : 'yok') . ' ek=' . ($sentAtt ? 'var' : 'yok') . ' taslak_kalan=' . $draftLeftCount);
+
+    qa_mail_stop_smtp_capture($smtpCapture);
+
+    /* -------------------------------------------------------------- */
     /* 7) Hesap sahibi değişimi ve silme tutarlılığı                  */
     /* -------------------------------------------------------------- */
     $admin = $makeUser('admin', [], 'admin');
@@ -729,6 +952,7 @@ try {
     $results['fail']++;
     $results['failures'][] = 'Test çalıştırma hatası: ' . $e->getMessage();
 } finally {
+    qa_mail_stop_smtp_capture($smtpCapture);
     qa_mail_cleanup($pdo);
 
     // Temizlik doğrulaması: kullanıcıya bağlı kayıtlar, sahipsiz kalan
