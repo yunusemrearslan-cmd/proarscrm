@@ -25,11 +25,11 @@ final class ImapMailbox
         private string $username,
         private string $password,
         private string $folder = 'INBOX',
-        private int $timeout = 20
+        private int $timeout = 10
     ) {
     }
 
-    public static function fromAccount(array $account): self
+    public static function fromAccount(array $account, int $timeout = 10): self
     {
         $password = (string)($account['password'] ?? '');
         if ($password !== '' && function_exists('secretDecrypt')) {
@@ -41,7 +41,8 @@ final class ImapMailbox
             (string)$account['encryption'],
             (string)$account['username'],
             $password,
-            (string)($account['folder'] ?? 'INBOX') ?: 'INBOX'
+            (string)($account['folder'] ?? 'INBOX') ?: 'INBOX',
+            $timeout
         );
     }
 

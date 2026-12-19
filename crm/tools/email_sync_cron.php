@@ -16,7 +16,8 @@ require_once INCLUDES_PATH . 'email_module.php';
 
 $pdo = getDBConnection();
 $accounts = $pdo->query('SELECT * FROM mail_accounts WHERE is_active = 1 ORDER BY id ASC')->fetchAll(PDO::FETCH_ASSOC) ?: [];
-$results = emailSyncAccounts($pdo, $accounts, false, true);
+// Per-account timeout: 30s. Run budget: 150s (leaves 30s margin before the 180s job limit).
+$results = emailSyncAccounts($pdo, $accounts, false, true, 30, 150);
 echo '=== EMAIL AUTO SYNC ===' . "\n";
 if (!$results) {
     echo "Zamanı gelen hesap yok.\n";

@@ -1250,7 +1250,7 @@ function emailNormalizeSyncInterval($value): int
  *
  * @return array{ok:bool,new:int,error:string,status:string,last_checked_at:?string}
  */
-function emailSyncAccount(PDO $pdo, array $account, ?int $fallbackUserId = null): array
+function emailSyncAccount(PDO $pdo, array $account, ?int $fallbackUserId = null, int $perAccountTimeout = 30): array
 {
     $accountId = (int)($account['id'] ?? 0);
     $imapClientFile = dirname(__DIR__, 2) . '/itsm/includes/imap_client.php';
@@ -1263,6 +1263,7 @@ function emailSyncAccount(PDO $pdo, array $account, ?int $fallbackUserId = null)
         return ['ok' => false, 'new' => 0, 'error' => 'IMAP istemcisi bulunamadı.', 'status' => 'Hata: IMAP istemcisi bulunamadı.', 'last_checked_at' => date('Y-m-d H:i:s'), 'retries' => 0];
     }
     require_once $imapClientFile;
+    $accountStartTime = microtime(true);
     $updated = null;
     // Geçici IMAP hatalarında (ağ, zaman aşımı, bağlantı sıfırlama) üssel geri çekilme ile yeniden dene.
     $maxRetries = 3;
@@ -1287,12 +1288,24 @@ function emailSyncAccount(PDO $pdo, array $account, ?int $fallbackUserId = null)
     $lastException = null;
     $retryCount = 0;
     for ($attempt = 0; $attempt <= $maxRetries; $attempt++) {
+        // Per-account timeout: if elapsed time exceeds the budget, abort this account
+        if (microtime(true) - $accountStartTime > $perAccountTimeout) {
+            $pdo->prepare('UPDATE mail_accounts SET last_checked_at = NOW(), last_status = ?, updated_at = NOW() WHERE id = ?')
+                ->execute(['Hata: Zaman aşıma (hesap sınırı aşıldı)', $accountId]);
+            return ['ok' => false, 'new' => 0, 'error' => 'Zaman aşıma: hesap işlenemedi', 'status' => 'Hata: Zaman aşıma', 'last_checked_at' => date('Y-m-d H:i:s'), 'retries' => $retryCount];
+        }
         if ($attempt > 0) {
-            sleep($retryDelay);
+            $remaining = $accountStartTime + $perAccountTimeout - microtime(true);
+            if ($remaining <= 0) {
+                $pdo->prepare('UPDATE mail_accounts SET last_checked_at = NOW(), last_status = ?, updated_at = NOW() WHERE id = ?')
+                    ->execute(['Hata: Zaman aşıma (hesap sınırı aşıldı)', $accountId]);
+                return ['ok' => false, 'new' => 0, 'error' => 'Zaman aşıma: hesap işlenemedi', 'status' => 'Hata: Zaman aşıma', 'last_checked_at' => date('Y-m-d H:i:s'), 'retries' => $retryCount];
+            }
+            sleep(min($retryDelay, (int)$remaining));
             $retryDelay *= 2;
         }
         try {
-            $client = ImapMailbox::fromAccount($account);
+            $client = ImapMailbox::fromAccount($account, 10);
             $client->connect();
             $uidvalidity = $client->selectFolder();
             $lastUid = (int)($account['last_uid'] ?? 0);
@@ -1362,10 +1375,17 @@ function emailSyncAccount(PDO $pdo, array $account, ?int $fallbackUserId = null)
     } catch (Throwable $e) {
         $lastException = $e;
         // Geçici hata değilse veya yeniden deneme hakkı bittiyse döngüden çık.
-        if (!$isTransient($e) || $attempt >= $maxRetries) {
+        // Zaman aşıma kontrolü: eğer per-account zaman aşımı geçtiyse, geçici olarak görünen hataları da reddet.
+        $elapsed = microtime(true) - $accountStartTime;
+        $timedOut = $elapsed > $perAccountTimeout;
+        if (!$isTransient($e) || $timedOut || $attempt >= $maxRetries) {
             $plainAccount = emailAccountDecrypted($account);
             $secrets = [(string)($plainAccount['password'] ?? ''), (string)($plainAccount['smtp_password'] ?? '')];
-            $err = secretScrub(mb_substr($e->getMessage(), 0, 180), $secrets);
+            if ($timedOut) {
+                $err = 'Zaman aşıma: hesap işlenemedi (' . $perAccountTimeout . 's)';
+            } else {
+                $err = secretScrub(mb_substr($e->getMessage(), 0, 180), $secrets);
+            }
             try {
                 $pdo->prepare('UPDATE mail_accounts SET last_checked_at = NOW(), last_status = ?, updated_at = NOW() WHERE id = ?')
                     ->execute(['Hata: ' . $err, $accountId]);
@@ -1409,9 +1429,10 @@ function emailAccountSyncDue(array $account): bool
  * @param array<int,array<string,mixed>> $accounts
  * @return array<int,array<string,mixed>>
  */
-function emailSyncAccounts(PDO $pdo, array $accounts, bool $force, bool $onlyDue = false): array
+function emailSyncAccounts(PDO $pdo, array $accounts, bool $force, bool $onlyDue = false, int $perAccountTimeout = 30, int $runTimeout = 150): array
 {
     $results = [];
+    $runStartTime = microtime(true);
     foreach ($accounts as $acc) {
         if ((int)($acc['is_active'] ?? 0) !== 1) {
             continue;
@@ -1421,7 +1442,22 @@ function emailSyncAccounts(PDO $pdo, array $accounts, bool $force, bool $onlyDue
                 continue;
             }
         }
-        $res = emailSyncAccount($pdo, $acc, emailCurrentUserId());
+        // Run-level timeout: skip remaining accounts if the run budget is nearly exhausted
+        $elapsed = microtime(true) - $runStartTime;
+        if ($elapsed > $runTimeout - 5) {
+            $results[] = [
+                'account_id' => (int)$acc['id'],
+                'name' => (string)$acc['name'],
+                'ok' => false,
+                'new' => 0,
+                'error' => 'Zaman aşıma: çalışma süresi doldu',
+                'status' => 'Hata: Çalışma süresi doldu',
+                'last_checked_at' => date('Y-m-d H:i:s'),
+                'retries' => 0,
+            ];
+            continue;
+        }
+        $res = emailSyncAccount($pdo, $acc, emailCurrentUserId(), $perAccountTimeout);
         $results[] = [
             'account_id' => (int)$acc['id'],
             'name' => (string)$acc['name'],
