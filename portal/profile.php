@@ -188,6 +188,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ticket_action'])) {
 
                 <!-- Order status filter -->
                 <form method="GET" action="profile.php" class="row g-2 mb-3">
+                    <input type="hidden" name="ticket_status" value="<?= e($ticketStatus) ?>">
+                    <input type="hidden" name="ticket_date_from" value="<?= e($ticketDateFrom) ?>">
+                    <input type="hidden" name="ticket_date_to" value="<?= e($ticketDateTo) ?>">
                     <div class="col-6">
                         <select class="form-select form-select-sm" name="order_status" onchange="this.form.submit()">
                             <option value="">Tümü</option>
@@ -249,6 +252,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ticket_action'])) {
 
                 <!-- Ticket status filter -->
                 <form method="GET" action="profile.php" class="row g-2 mb-3">
+                    <input type="hidden" name="order_status" value="<?= e($orderStatus) ?>">
+                    <input type="hidden" name="order_q" value="<?= e($orderSearch) ?>">
                     <div class="col-6">
                         <select class="form-select form-select-sm" name="ticket_status" onchange="this.form.submit()">
                             <option value="">Tümü</option>
