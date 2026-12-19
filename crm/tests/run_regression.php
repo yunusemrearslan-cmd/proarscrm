@@ -38,6 +38,16 @@ $tests = [
         'script' => __DIR__ . DIRECTORY_SEPARATOR . 'email_security_regression.php',
         'http'   => true,
     ],
+    'dashboard' => [
+        'label'  => 'Dashboard HTTP ve PHP hata kontrolü',
+        'script' => __DIR__ . DIRECTORY_SEPARATOR . 'dashboard_regression.php',
+        'http'   => true,
+    ],
+    'permission_matrix_rollback' => [
+        'label'  => 'İzin matrisi geçmiş kaydı başarısız olunca geri alma',
+        'script' => __DIR__ . DIRECTORY_SEPARATOR . 'portal_permission_matrix_rollback_regression.php',
+        'http'   => true,
+    ],
     'jobs' => [
         'label'  => 'Zamanlanmış iş sağlığı ve yönetici uyarısı',
         'script' => __DIR__ . DIRECTORY_SEPARATOR . 'job_health_regression.php',
