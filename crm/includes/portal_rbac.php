@@ -121,18 +121,6 @@ if (!function_exists('portalModules')) {
         // Panel görüntüleme her rolde zorunludur (giriş sonrası kilitlenmeyi önler)
         $perms['dashboard']['view'] = true;
 
-        // Seed defaults as fallback for known stale permissions:
-        // If DB has a stale value that differs from the seed default,
-        // use the seed default to prevent future drift between PHP defaults and SQL seed.
-        $seed = portalRoleSeedDefaults();
-        foreach (portalKnownStalePermissions() as $key) {
-            [$rKey, $mKey, $cKey] = explode('.', $key, 3);
-            if ($rKey !== $roleKey || !isset($seed[$key]) || !isset($perms[$mKey][$cKey])) {
-                continue;
-            }
-            $perms[$mKey][$cKey] = (bool)$seed[$key];
-        }
-
         return $perms;
     }
 
@@ -186,6 +174,11 @@ if (!function_exists('portalModules')) {
             && in_array($capabilityKey, $module['capabilities'], true)
             && in_array('manage', $module['capabilities'], true)) {
             return !empty($perms[$moduleKey]['manage']);
+        }
+
+        // Viewer rolü ticket oluşturamaz; bu kural DB değerinden bağımsızdır.
+        if ($moduleKey === 'tickets' && $capabilityKey === 'create' && (string)($user['role'] ?? '') === 'viewer') {
+            return false;
         }
 
         return false;
@@ -628,18 +621,6 @@ if (!function_exists('portalRoleSeedDefaults')) {
     }
 }
 
-if (!function_exists('portalKnownStalePermissions')) {
-    /** Bilinen bayat portal rol yetkileri listesi.
-     * Bu yetkilerde DB değeri seed varsayılanından farklıysa seed kullanılır.
-     * Tek kaynak: portalRoleSeedMismatches ve portalRolePermissions burayı kullanır.
-     * @return string[]
-     */
-    function portalKnownStalePermissions(): array
-    {
-        return ['viewer.tickets.create'];
-    }
-}
-
 if (!function_exists('portalRoleSeedMismatches')) {
     /** Bilinen bayat portal rol yetkilerini migrate_116 tohumu ile karşılaştırır.
      * Diğer farklar yönetici özelleştirmesi olabilir; onları işaretlemez.
@@ -647,7 +628,7 @@ if (!function_exists('portalRoleSeedMismatches')) {
      */
     function portalRoleSeedMismatches(PDO $pdo): array
     {
-        $knownStale = portalKnownStalePermissions();
+        $knownStale = ['viewer.tickets.create'];
         $seed = portalRoleSeedDefaults();
         $actual = [];
         foreach ($pdo->query('SELECT role_key, module_key, capability_key, allowed FROM portal_role_capabilities') as $row) {
