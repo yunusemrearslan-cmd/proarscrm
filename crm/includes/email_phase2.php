@@ -384,6 +384,18 @@ function emailPurgeMessage(PDO $pdo, int $messageId): bool
 {
     if ($messageId <= 0) return false;
     try {
+        // Bu mesaja kaynak olan mail_copies (ve ekleri) temizle
+        try {
+            $cpStmt = $pdo->prepare("SELECT file_path FROM mail_copy_attachments WHERE copy_id IN (SELECT id FROM mail_copies WHERE source_message_id = ?) AND file_path IS NOT NULL AND file_path <> ''");
+            $cpStmt->execute([$messageId]);
+            foreach ($cpStmt->fetchAll(PDO::FETCH_COLUMN) as $relPath) {
+                emailDeleteAttachmentFile((string)$relPath);
+            }
+            $pdo->prepare("DELETE FROM mail_copy_attachments WHERE copy_id IN (SELECT id FROM mail_copies WHERE source_message_id = ?)")->execute([$messageId]);
+            $pdo->prepare('DELETE FROM mail_copies WHERE source_message_id = ?')->execute([$messageId]);
+        } catch (Throwable $e) {
+            // mail_copies tablosu yoksa sessizce geç
+        }
         // Ekleri (disk dosyaları dahil) temizle
         emailDeleteAttachments($pdo, $messageId);
         // Bağlantıları temizle
