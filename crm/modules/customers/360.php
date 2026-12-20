@@ -219,11 +219,6 @@ try {
     }
 } catch (Throwable $e) {}
 
-// Kronolojik sıralama (en yeni üstte)
-usort($timelineItems, function ($a, $b) {
-    return strtotime($b['created_at'] ?? '0') <=> strtotime($a['created_at'] ?? '0');
-});
-
 // Tip filtresi
 $typeFilter = trim($_GET['type'] ?? '');
 if ($typeFilter !== '') {
@@ -231,6 +226,19 @@ if ($typeFilter !== '') {
         return $it['type'] === $typeFilter;
     }));
 }
+
+// Kronolojik sıralama (en yeni üstte)
+usort($timelineItems, function ($a, $b) {
+    return strtotime($b['created_at'] ?? '0') <=> strtotime($a['created_at'] ?? '0');
+});
+
+// Sayfalama (pagination)
+$perPage = 20;
+$totalItems = count($timelineItems);
+$totalPages = max(1, (int)ceil($totalItems / $perPage));
+$currentPage = max(1, min($totalPages, (int)($_GET['page'] ?? 1)));
+$offset = ($currentPage - 1) * $perPage;
+$timelineItems = array_slice($timelineItems, $offset, $perPage);
 
 require_once INCLUDES_PATH . 'header.php';
 ?>
@@ -317,6 +325,27 @@ require_once INCLUDES_PATH . 'header.php';
                         </div>
                     </div>
                 <?php endforeach; ?>
+            </div>
+        <?php endif; ?>
+
+        <?php if ($totalPages > 1): ?>
+            <nav class="mt-3 d-flex justify-content-center" aria-label="Sayfalama">
+                <ul class="pagination pagination-sm mb-0">
+                    <?php
+                    $pageUrl = BASE_URL . 'modules/customers/360.php?id=' . $id . ($typeFilter !== '' ? '&type=' . urlencode($typeFilter) : '');
+                    if ($currentPage > 1): ?>
+                        <li class="page-item"><a class="page-link" href="<?= e($pageUrl . '&page=' . ($currentPage - 1)) ?>">&laquo;</a></li>
+                    <?php endif; ?>
+                    <?php for ($p = max(1, $currentPage - 2); $p <= min($totalPages, $currentPage + 2); $p++): ?>
+                        <li class="page-item <?= $p === $currentPage ? 'active' : '' ?>"><a class="page-link" href="<?= e($pageUrl . '&page=' . $p) ?>"><?= $p ?></a></li>
+                    <?php endfor; ?>
+                    <?php if ($currentPage < $totalPages): ?>
+                        <li class="page-item"><a class="page-link" href="<?= e($pageUrl . '&page=' . ($currentPage + 1)) ?>">&raquo;</a></li>
+                    <?php endif; ?>
+                </ul>
+            </nav>
+            <div class="text-center text-muted small mt-2">
+                Sayfa <?= $currentPage ?> / <?= $totalPages ?> (Toplam <?= $totalItems ?> kayıt)
             </div>
         <?php endif; ?>
     </div>
