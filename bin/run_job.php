@@ -104,16 +104,6 @@ register_shutdown_function(function () use ($jobKey, $startedAt, $startTime, &$o
         $status = 'error';
         $message = 'Görev hata kodu ile bitti: ' . $scriptExitCode;
         $error = $combined !== '' ? $combined : $message;
-    } elseif ($jobKey === 'duplicate_invoice_check' && strpos($combined, 'WARNING:') !== false) {
-        $status = 'warning';
-        $message = $lines ? (string)end($lines) : 'Mükerrer fatura uyarısı var.';
-        foreach ($lines as $line) {
-            if (strpos($line, 'WARNING:') === 0) {
-                $message = $line;
-                break;
-            }
-        }
-        $error = '';
     } else {
         $status = 'success';
         $message = $lines ? (string)end($lines) : 'Görev başarıyla tamamlandı.';

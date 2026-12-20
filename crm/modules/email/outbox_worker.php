@@ -21,8 +21,6 @@ require_once INCLUDES_PATH . 'email_module.php';
 require_once INCLUDES_PATH . 'email_phase2.php';
 $lock = emailAcquireSendQueueLock();
 if ($lock === null) {
-    // Kilit alınamadı: ya dosya açılamadı ya da başka bir işlem çalışıyor.
-    // Ayırt etmek için dosya varlığını kontrol et.
     echo 'Mail kuyruğu başka bir işlemde; bu çalışma atlandı.' . PHP_EOL;
     exit(0);
 }
