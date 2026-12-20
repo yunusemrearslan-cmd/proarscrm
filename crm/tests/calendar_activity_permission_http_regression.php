@@ -1,14 +1,17 @@
 <?php
 /**
- * Proars CRM - Takvimden aktivite silme yetki ve CSRF regresyon testi
+ * Proars CRM - Takvim ve aktivite için none/view/manage HTTP yetki regresyon testi
+ *
+ * Kapsam:
+ *  - Takvim sayfasında yönetim butonlarının (btnNewTop, panel-form,
+ *    mDeleteActivityForm, mNewBtn) yetkiye göre görünürlüğü.
+ *  - Yazma uçı (modules/calendar/delete_event.php) için none/view 403,
+ *    manage CSRF reddi (302) ve 405 (GET).
+ *  - Geçici none/view/manage QA kullanıcıları ve aktiviteler temizlenir.
  *
  * Kullanım:
- *   CRM_TEST_BASE_URL=http://127.0.0.1:8080/crm/ php crm/tests/calendar_activity_delete_regression.php
- *   php crm/tests/run_regression.php calendar_delete
- *
- * Test geçici manage/view kullanıcılarını ve aktivitelerini doğrudan
- * veritabanında oluşturur; gerçek HTTP oturumlarıyla dener ve sonunda
- * oluşturduğu tüm kayıtları siler.
+ *   CRM_TEST_BASE_URL=http://127.0.0.1:8080/crm/ php crm/tests/calendar_activity_permission_http_regression.php
+ *   php crm/tests/run_regression.php calendar_permission
  */
 
 declare(strict_types=1);
@@ -263,8 +266,9 @@ try {
         return (string)(parse_url((string)($response['location'] ?? ''), PHP_URL_PATH) ?: '');
     };
 
-    $manageUser = $makeUser('manage', ['crm.calendar' => 'manage', 'crm.activities' => 'manage']);
+    $noneUser = $makeUser('none', ['crm.calendar' => 'none', 'crm.activities' => 'none']);
     $viewUser = $makeUser('view', ['crm.calendar' => 'view', 'crm.activities' => 'view']);
+    $manageUser = $makeUser('manage', ['crm.calendar' => 'manage', 'crm.activities' => 'manage']);
 
     $csrfTitle = "QA Takvim CSRF {$suffix}";
     $forbiddenTitle = "QA Takvim Yasak {$suffix}";
@@ -275,10 +279,13 @@ try {
 
     $httpManage = new CalendarDeleteHttp($baseUrl);
     $httpView = new CalendarDeleteHttp($baseUrl);
+    $httpNone = new CalendarDeleteHttp($baseUrl);
     $cookieFiles[] = $httpManage->cookieFile;
     $cookieFiles[] = $httpView->cookieFile;
+    $cookieFiles[] = $httpNone->cookieFile;
     $httpManage->login($manageUser['username'], $manageUser['password']);
     $httpView->login($viewUser['username'], $viewUser['password']);
+    $httpNone->login($noneUser['username'], $noneUser['password']);
 
     // Silinecek aktivite başlangıçta takvimde görünmeli.
     $manageCalendar = $httpManage->request('GET', 'modules/calendar/index.php');
