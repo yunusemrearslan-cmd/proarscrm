@@ -41,7 +41,7 @@ $read = (string)($_GET['read'] ?? '');
 $linked = (string)($_GET['linked'] ?? '');
 $att = (string)($_GET['att'] ?? '');
 $starred = !empty($_GET['starred']);
-$scope = (($_GET['scope'] ?? '') === 'all' && $q !== '') ? 'all' : 'folder';
+$scope = (($_GET['scope'] ?? '') === 'all') ? 'all' : 'folder';
 $attFilename = trim((string)($_GET['att_filename'] ?? ''));
 $dateFrom = trim((string)($_GET['date_from'] ?? ''));
 $dateTo = trim((string)($_GET['date_to'] ?? ''));
@@ -251,6 +251,11 @@ try {
     $ssStmt->execute([$userId]);
     foreach ($ssStmt->fetchAll(PDO::FETCH_ASSOC) as $ss) {
         $sf = json_decode((string)$ss['filters'], true);
+        if (is_array($sf) && isset($sf['att']) && !in_array($sf['att'], ['', '0', '1'], true)) {
+            // Backward compat: old saved searches stored a filename in 'att'
+            if (empty($sf['att_filename'])) $sf['att_filename'] = $sf['att'];
+            $sf['att'] = '';
+        }
         $savedSearches[] = [
             'id' => (int)$ss['id'],
             'name' => (string)$ss['name'],
