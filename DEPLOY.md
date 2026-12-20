@@ -5,6 +5,20 @@ LAMP stack deployment with Maria Mar 10.4+, PHP 8.1+, MySQL 8.0+. All scripts ve
 
 ---
 
+## 0. Pre-Deploy Schema Check
+
+Run this before any migration or file copy. It checks the database that the deploy will use. It only reads the schema and does not change data.
+
+```bash
+php scripts/schema_check.php
+```
+
+- Exit code `0`: all checks passed. Continue with the deploy.
+- Exit code `1`: one or more mismatches. Stop the deploy. Fix the schema or update the code before you continue.
+- Do not run later deploy steps when this check fails.
+
+---
+
 ## 1. Database Migrations (strict order)
 
 Run migrations 002 → 028 via `php crm/sql/run_migration.php`.
@@ -115,6 +129,7 @@ On the local XAMPP deploy the target is `C:\xampp\htdocs\crm\bin\run_job.php`. T
 
 ## 10. Checklist Before Going Live
 
+- [ ] Pre-deploy schema check passed: `php scripts/schema_check.php` exited 0.
 - [ ] All migrations 002‑028 applied in order.
 - [ ] `crm/config/local.php` exists with correct DB settings; chmod 600.
 - [ ] Web‑root PHP files chmod 755; config files chmod 640.
