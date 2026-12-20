@@ -1168,7 +1168,7 @@
 }
 /* Hızlı işlemler tarih ve rozetlerin üzerine binmesin: sağda yer ayır */
 .mail-row:is(:hover, :focus-within, .is-selected) .mr-quick { display: flex; }
-.mail-row:is(:hover, :focus-within, .is-selected) .mr-main { padding-right: 7rem; }
+.mail-row:is(:hover, :focus-within, .is-selected) .mr-main { padding-right: var(--mr-quick-w, 7rem); }
 .mail-row:is(:hover, :focus-within, .is-selected) .mr-flag { visibility: hidden; }
 .mr-qbtn {
     width: 28px; height: 28px; min-height: 28px;
