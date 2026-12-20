@@ -32,14 +32,14 @@ if (!interface_exists('TelephonyProvider')) {
         /** @return array{ok:bool,error:?string} */
         public function blindTransfer(?string $channelId, string $target): array;
 
-        /** Danışmalı aktarım için danışma araması başlatır. @return array{ok:bool,channel_id:?string,error:?string} */
+        /** Danışmalı aktarım için danışma araması başlatır. @return array{ok:bool,channel_id:?string,bridge_id:?string,error:?string} */
         public function attendedTransferInit(?string $channelId, string $target, array $vars = []): array;
 
         /** @return array{ok:bool,error:?string} */
-        public function attendedTransferComplete(?string $channelId, ?string $consultChannelId, string $target): array;
+        public function attendedTransferComplete(?string $channelId, ?string $consultChannelId, string $target, array $context = []): array;
 
         /** @return array{ok:bool,error:?string} */
-        public function attendedTransferCancel(?string $consultChannelId): array;
+        public function attendedTransferCancel(?string $consultChannelId, array $context = []): array;
 
         /** Görüşmeye üçüncü katılımcı ekler. @return array{ok:bool,channel_id:?string,bridge_id:?string,error:?string} */
         public function addCall(?string $channelId, string $target, array $vars = []): array;
@@ -49,6 +49,9 @@ if (!interface_exists('TelephonyProvider')) {
 
         /** Santral olaylarını normalize edilmiş diziler olarak döndürür. */
         public function pollEvents(int $waitSeconds = 2): array;
+
+        /** Kalıcı olay bağlantılarını kapatır. */
+        public function close(): void;
     }
 }
 
@@ -115,13 +118,16 @@ if (!function_exists('telephonySecret')) {
 }
 
 if (!function_exists('telephonyProvider')) {
-    function telephonyProvider(?array $settings = null): TelephonyProvider
+    function telephonyProvider(?array $settings = null, ?string $amiSecret = null, ?string $ariSecret = null): TelephonyProvider
     {
+        require_once __DIR__ . '/transport.php';
         require_once __DIR__ . '/mock.php';
         require_once __DIR__ . '/asterisk.php';
         $settings = $settings ?? telephonySettings(true);
         if (($settings['provider'] ?? 'mock') === 'asterisk') {
-            return new AsteriskTelephonyProvider($settings, telephonySecret('ami_secret'), telephonySecret('ari_secret'));
+            $amiSecret = $amiSecret ?? telephonySecret('ami_secret');
+            $ariSecret = $ariSecret ?? telephonySecret('ari_secret');
+            return new AsteriskTelephonyProvider($settings, $amiSecret, $ariSecret);
         }
         return new MockTelephonyProvider();
     }

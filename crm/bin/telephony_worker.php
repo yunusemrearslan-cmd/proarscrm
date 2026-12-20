@@ -1,8 +1,9 @@
 <?php
 /**
  * Proars CRM / IT SM - Santral olay işçisi (CLI)
- * Asterisk AMI olaylarını dinler, gelen arama / cevaplama / kapanma durumlarını
- * calls tablosuna işler. Windows Görev Zamanlayıcı veya cron ile çalıştırılır.
+ * Asterisk AMI/ARI olaylarını tek kalıcı bağlantı üzerinden dinler, gelen arama /
+ * cevaplama / kapanma / originate sonuçlarını calls tablosuna işler.
+ * Tek örnek kilidi ve çöken işçiden kalan çağrılar için kurtarma çalıştırır.
  *
  * Kullanım:
  *   php crm/bin/telephony_worker.php            (sürekli)
@@ -25,28 +26,69 @@ foreach (array_slice($argv, 1) as $arg) {
         $interval = max(1, min(60, (int)$m[1]));
     }
 }
-$pdo = getDBConnection();
 $log = static function (string $msg): void {
     echo '[' . date('Y-m-d H:i:s') . '] ' . $msg . PHP_EOL;
 };
-$log('Çağrı işçisi başladı. Aralık: ' . $interval . ' sn' . ($once ? ' (tek tur)' : ''));
 
-while (true) {
-    $settings = telephonySettings(true);
-    if (($settings['provider'] ?? 'mock') !== 'asterisk') {
-        if ($once) {
-            $log('Sağlayıcı mock; işlenecek santral olayı yok.');
-            break;
+$logDir = dirname(__DIR__) . DIRECTORY_SEPARATOR . 'logs';
+if (!is_dir($logDir)) {
+    @mkdir($logDir, 0775, true);
+}
+$lockPath = $logDir . DIRECTORY_SEPARATOR . 'telephony_worker.lock';
+$lockFp = @fopen($lockPath, 'c');
+if ($lockFp === false || !flock($lockFp, LOCK_EX | LOCK_NB)) {
+    $log('Başka bir çağrı işçisi zaten çalışıyor. Bu örnek sonlandırılıyor.');
+    exit(0);
+}
+ftruncate($lockFp, 0);
+fwrite($lockFp, (string)getmypid() . ' ' . date('c'));
+fflush($lockFp);
+
+$pdo = getDBConnection();
+$log('Çağrı işçisi başladı. PID: ' . getmypid() . ' Aralık: ' . $interval . ' sn' . ($once ? ' (tek tur)' : ''));
+
+$provider = null;
+$providerSig = '';
+$lastRecovery = 0;
+$recoveryInterval = 30;
+
+try {
+    while (true) {
+        $settings = telephonySettings(true);
+        $isAsterisk = ($settings['provider'] ?? 'mock') === 'asterisk';
+        $enabled = ($settings['enabled'] ?? '1') === '1';
+        if (!$isAsterisk || !$enabled) {
+            if ($provider !== null) {
+                $provider->close();
+                $provider = null;
+                $providerSig = '';
+            }
+            if ($once) {
+                $log(!$isAsterisk ? 'Sağlayıcı mock; işlenecek santral olayı yok.' : 'Santral bağlantısı devre dışı.');
+                break;
+            }
+            sleep($interval);
+            continue;
         }
-    } elseif (($settings['enabled'] ?? '1') !== '1') {
-        if ($once) {
-            $log('Santral bağlantısı devre dışı.');
-            break;
-        }
-    } else {
-        try {
+
+        $sig = sha1(json_encode([
+            $settings['ami_host'] ?? '', $settings['ami_port'] ?? '', $settings['ami_user'] ?? '',
+            $settings['ami_secret'] ?? '', $settings['ari_url'] ?? '', $settings['ari_user'] ?? '',
+            $settings['ari_secret'] ?? '', $settings['ws_url'] ?? '', $settings['context'] ?? '',
+            $settings['caller_id'] ?? '',
+        ]));
+        if ($provider === null || $sig !== $providerSig) {
+            if ($provider !== null) {
+                $provider->close();
+            }
             $provider = telephonyProvider($settings);
-            $events = $provider->pollEvents(2);
+            $providerSig = $sig;
+            $lastRecovery = 0;
+        }
+
+        $startedAt = microtime(true);
+        try {
+            $events = $provider->pollEvents(max(1, min(2, $interval)));
             foreach ($events as $event) {
                 try {
                     $callId = callsProcessProviderEvent($pdo, $event);
@@ -59,10 +101,36 @@ while (true) {
             }
         } catch (Throwable $e) {
             $log('Santral hatası: ' . $e->getMessage());
+            $provider->close();
+            $provider = null;
+            $providerSig = '';
         }
+
+        if ($provider !== null && ($once || (time() - $lastRecovery) >= $recoveryInterval)) {
+            $lastRecovery = time();
+            try {
+                $recovered = callsRecoverStale($pdo, $provider, 60);
+                if ($recovered > 0) {
+                    $log('Kurtarma: ' . $recovered . ' yarım kalmış çağrı kapatıldı.');
+                }
+            } catch (Throwable $e) {
+                $log('Kurtarma hatası: ' . $e->getMessage());
+            }
+        }
+
         if ($once) {
             break;
         }
+        $elapsed = microtime(true) - $startedAt;
+        $wait = $interval - $elapsed;
+        if ($wait > 0) {
+            usleep((int)($wait * 1000000));
+        }
     }
-    sleep($interval);
+} finally {
+    if ($provider !== null) {
+        $provider->close();
+    }
+    flock($lockFp, LOCK_UN);
+    fclose($lockFp);
 }

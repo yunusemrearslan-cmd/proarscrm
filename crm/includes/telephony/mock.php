@@ -61,15 +61,15 @@ if (!class_exists('MockTelephonyProvider')) {
 
         public function attendedTransferInit(?string $channelId, string $target, array $vars = []): array
         {
-            return ['ok' => true, 'channel_id' => $this->channel(null), 'error' => null];
+            return ['ok' => true, 'channel_id' => $this->channel(null), 'bridge_id' => 'mock-bridge-' . date('His') . '-' . getmypid() . '-' . (++$this->seq) . '-' . bin2hex(random_bytes(4)), 'error' => null];
         }
 
-        public function attendedTransferComplete(?string $channelId, ?string $consultChannelId, string $target): array
+        public function attendedTransferComplete(?string $channelId, ?string $consultChannelId, string $target, array $context = []): array
         {
             return ['ok' => true, 'error' => null];
         }
 
-        public function attendedTransferCancel(?string $consultChannelId): array
+        public function attendedTransferCancel(?string $consultChannelId, array $context = []): array
         {
             return ['ok' => true, 'error' => null];
         }
@@ -87,6 +87,10 @@ if (!class_exists('MockTelephonyProvider')) {
         public function pollEvents(int $waitSeconds = 2): array
         {
             return [];
+        }
+
+        public function close(): void
+        {
         }
     }
 }
