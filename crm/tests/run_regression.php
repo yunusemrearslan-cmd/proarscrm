@@ -106,6 +106,21 @@ $tests = [
         'script' => __DIR__ . DIRECTORY_SEPARATOR . 'calendar_activity_permission_http_regression.php',
         'http'   => true,
     ],
+    'customer_360_timeline' => [
+        'label'  => 'Müşteri 360 zaman çizelgesi - tüm entity tipleri',
+        'script' => __DIR__ . DIRECTORY_SEPARATOR . 'customer_360_timeline_regression.php',
+        'http'   => true,
+    ],
+    'global_search_entity' => [
+        'label'  => 'Global arama - calls, emails, orders entity sonuçları',
+        'script' => __DIR__ . DIRECTORY_SEPARATOR . 'global_search_entity_regression.php',
+        'http'   => true,
+    ],
+    'sla_breach_email' => [
+        'label'  => 'SLA ihlal e-posta bildirimleri - assignee ve yönetici',
+        'script' => __DIR__ . DIRECTORY_SEPARATOR . 'sla_breach_email_regression.php',
+        'http'   => false,
+    ],
     'customer_360' => [
         'label'  => 'Müşteri 360 görünüm sayfası yükleme ve deep link çözümlenmesi',
         'script' => __DIR__ . DIRECTORY_SEPARATOR . 'customer_360_regression.php',
