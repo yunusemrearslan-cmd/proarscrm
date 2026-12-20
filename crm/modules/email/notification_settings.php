@@ -43,6 +43,7 @@ require_once INCLUDES_PATH . 'header.php';
                 <div class="text-muted small mt-3">
                     Tarayıcı bildirimleri, yeni mail geldiğinde masaüstünde uyarı gösterir.
                     İzin vermezseniz yalnızca uygulama içi bildirimler gösterilir.
+                    Ayarları değiştirmek için sayfayı yenileyin.
                 </div>
             </div>
         </div>
@@ -76,7 +77,35 @@ require_once INCLUDES_PATH . 'header.php';
         </div>
     </div>
 
-    <!-- Test Notification Card -->
+    
+    <!-- Notification Types Card -->
+    <div class="col-12">
+        <div class="card shadow-sm">
+            <div class="card-header"><i class="bi bi-lightbulb me-2"></i>Bildirim Türleri</div>
+            <div class="card-body">
+                <p class="text-muted small">Hangi olaylar için bildirim almak istediğinizi seçin:</p>
+                <div class="form-check mb-2">
+                    <input class="form-check-input" type="checkbox" id="notifyNewMail" checked>
+                    <label class="form-check-label" for="notifyNewMail">Yeni Mail</label>
+                </div>
+                <div class="form-check mb-2">
+                    <input class="form-check-input" type="checkbox" id="notifySyncStatus" checked>
+                    <label class="form-check-label" for="notifySyncStatus">Sinc Durum Güncellemeleri</label>
+                </div>
+                <div class="form-check mb-2">
+                    <input class="form-check-input" type="checkbox" id="notifyErrors" checked>
+                    <label class="form-check-label" for="notifyErrors">Hata Bildirimleri</label>
+                </div>
+                <div class="form-check mb-2">
+                    <input class="form-check-input" type="checkbox" id="browserToasts" checked>
+                    <label class="form-check-label" for="browserToasts">Tarayıcı Bildirimi (Uygulama İçi Bildirimi Göster)</label>
+                </div>
+                <hr>
+                <p class="text-muted small">Açık olanlar sadece ilgili olaylarda tetiklenir.</p>
+            </div>
+        </div>
+    </div>
+<!-- Test Notification Card -->
     <div class="col-12">
         <div class="card shadow-sm">
             <div class="card-header"><i class="bi bi-send me-2"></i>Test Bildirimi</div>
@@ -102,12 +131,20 @@ require_once INCLUDES_PATH . 'header.php';
       var raw = localStorage.getItem(storageKey);
       if (raw) return JSON.parse(raw);
     } catch (e) {}
-    return { silentEnabled: false, silentStart: '22:00', silentEnd: '07:00' };
+    return {
+      silentEnabled: false,
+      silentStart: '22:00',
+      silentEnd: '07:00',
+      notifyNewMail: true,
+      notifySyncStatus: true,
+      notifyErrors: true,
+      browserToasts: true
+    };
   }
 
   function saveSettings(s) {
     try { localStorage.setItem(storageKey, JSON.stringify(s)); } catch (e) {}
-  }
+  
 
   function updatePermStatus() {
     var el = document.getElementById('permStatus');
@@ -134,6 +171,10 @@ require_once INCLUDES_PATH . 'header.php';
   document.getElementById('silentEnabled').checked = settings.silentEnabled || false;
   document.getElementById('silentStart').value = settings.silentStart || '22:00';
   document.getElementById('silentEnd').value = settings.silentEnd || '07:00';
+  document.getElementById('notifyNewMail').checked = settings.notifyNewMail !== false;
+  document.getElementById('notifySyncStatus').checked = settings.notifySyncStatus !== false;
+  document.getElementById('notifyErrors').checked = settings.notifyErrors !== false;
+  document.getElementById('browserToasts').checked = settings.browserToasts !== false;
 
   // Update permission status
   updatePermStatus();
@@ -160,8 +201,12 @@ require_once INCLUDES_PATH . 'header.php';
     settings.silentEnabled = document.getElementById('silentEnabled').checked;
     settings.silentStart = document.getElementById('silentStart').value;
     settings.silentEnd = document.getElementById('silentEnd').value;
+    settings.notifyNewMail = document.getElementById('notifyNewMail').checked;
+    settings.notifySyncStatus = document.getElementById('notifySyncStatus').checked;
+    settings.notifyErrors = document.getElementById('notifyErrors').checked;
+    settings.browserToasts = document.getElementById('browserToasts').checked;
     saveSettings(settings);
-    alert('Sessiz saat ayarları kaydedildi.');
+    alert('Ayarlar kaydedildi.');
   });
 
   // Test notification
