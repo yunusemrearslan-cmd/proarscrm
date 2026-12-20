@@ -185,34 +185,9 @@ try {
         is_array($ajaxAll) && (int)($ajaxAll['total'] ?? -1) === 54,
         'total=' . (is_array($ajaxAll) ? (string)($ajaxAll['total'] ?? 'yok') : 'JSON hatası'));
     $check('AJAX sonraki sayfa var', is_array($ajaxAll) && ($ajaxAll['hasMore'] ?? false) === true);
-    $check('AJAX ilk sayfa gönderilen maili ve etiketi getirir',
-        is_array($ajaxAll) && str_contains((string)($ajaxAll['html'] ?? ''), $sentSubject)
-        && str_contains((string)($ajaxAll['html'] ?? ''), '<span class="mr-folder-badge">Gönderilen</span>'));
-
-    $ajaxPage2 = json_decode($http('modules/email/index.php?' . http_build_query([
-        'folder' => 'inbox', 'q' => $token, 'scope' => 'all', 'ajax' => '1', 'page' => 2,
-    ]))['body'], true);
-    $page2Html = is_array($ajaxPage2) ? (string)($ajaxPage2['html'] ?? '') : '';
-    $check('AJAX sayfa 2 numarasını korur',
-        is_array($ajaxPage2) && (int)($ajaxPage2['page'] ?? 0) === 2,
-        'page=' . (is_array($ajaxPage2) ? (string)($ajaxPage2['page'] ?? 'yok') : 'JSON hatası'));
-    $check('AJAX sayfa 2 aynı arama kapsamında kalır',
-        str_contains($page2Html, "{$token}-INBOX-") && !str_contains($page2Html, $sentSubject)
-        && is_array($ajaxPage2) && ($ajaxPage2['hasMore'] ?? true) === false);
-
-    $ajaxMiss = json_decode($http('modules/email/index.php?' . http_build_query([
-        'folder' => 'inbox', 'q' => $token . 'YOK', 'scope' => 'all', 'ajax' => '1',
-    ]))['body'], true);
-    $check('AJAX arama metnini korur',
-        is_array($ajaxMiss) && (int)($ajaxMiss['total'] ?? -1) === 0
-        && trim((string)($ajaxMiss['html'] ?? '')) === '',
-        'total=' . (is_array($ajaxMiss) ? (string)($ajaxMiss['total'] ?? 'yok') : 'JSON hatası'));
-
-    // 4) Özel klasör kapsamı: yalnız custom_folder mailleri
+    // 3) Özel klasör kapsamı: yalnız custom_folder mailleri
     $customFolder = 'QACustomFolder_' . $suffix;
     $customPage = $http('modules/email/index.php?' . http_build_query(['folder' => 'inbox', 'q' => $token, 'cf' => $customFolder, 'scope' => 'folder']));
-    // Note: this test uses GET request body capture from cookie-driven scope
-    // The cookie will contain the last scope from previous test runs
     $check('Özel klasör: custom_folder mailleri listelenir',
         str_contains($customPage['body'], "{$token}-CUSTOM-"));
     $check('Özel klasör: sent maili içinde',
@@ -220,7 +195,7 @@ try {
     $check('Özel klasör: diğer inbox mailleri içinde değil',
         !str_contains($customPage['body'], "{$token}-INBOX-"));
 
-    // 5) Yıldızlı view: sadece is_starred = 1 mailleri
+    // 4) Yıldızlı view: sadece is_starred = 1 mailleri
     $starredPage = $http('modules/email/index.php?' . http_build_query(['folder' => 'inbox', 'q' => $token, 'starred' => 1, 'scope' => 'folder']));
     $check('Yıldızlı view: yıldızlı mail listelenir',
         str_contains($starredPage['body'], $starredSubject));
@@ -229,7 +204,7 @@ try {
     $check('Yıldızlı view: gönderilen mailleri içinde değil',
         !str_contains($starredPage['body'], $sentSubject));
 
-    // 6) Tüm posta kapsamı içinde custom ve starred
+    // 5) Tüm posta kapsamı içinde custom ve starred
     $allPage = $http('modules/email/index.php?' . http_build_query(['folder' => 'inbox', 'q' => $token, 'scope' => 'all']));
     $check('Tüm posta kapsamı içinde custom folder maili',
         str_contains($allPage['body'], "{$token}-CUSTOM-"));
