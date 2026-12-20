@@ -5,9 +5,6 @@
  * Modül yetkisi olan bir kullanıcı, ID değiştirerek başka müşterinin
  * ticket'ını açamaz veya not ekleyemez.
  *
- * Portal'da ayrı bir ek dosya uç noktası yoktur; ek erişimi ticket detay
- * ve not akışlarıyla birlikte dolaylı olarak kapsanır.
- *
  * Kullanım:
  *   CRM_TEST_BASE_URL=http://localhost:8080/crm/ php crm/tests/portal_ticket_object_access_http_regression.php
  */
@@ -171,19 +168,15 @@ $customerB = (int)$pdo->lastInsertId();
 $createdCustomerIds[] = $customerB;
 
 $emailA = "qa_obj_editor_{$suffix}@example.test";
-$emailB = "qa_obj_viewer_{$suffix}@example.test";
 $pdo->prepare("INSERT INTO portal_users (customer_id, email, password_hash, full_name, role, is_active) VALUES (?, ?, ?, ?, 'editor', 1)")
     ->execute([$customerA, $emailA, password_hash($password, PASSWORD_DEFAULT), "QA Obj Editor {$suffix}"]);
 $userA = (int)$pdo->lastInsertId();
-$pdo->prepare("INSERT INTO portal_users (customer_id, email, password_hash, full_name, role, is_active) VALUES (?, ?, ?, ?, 'viewer', 1)")
-    ->execute([$customerB, $emailB, password_hash($password, PASSWORD_DEFAULT), "QA Obj Viewer {$suffix}"]);
-$userB = (int)$pdo->lastInsertId();
 
 $pdo->prepare("INSERT INTO tickets (ticket_no, customer_id, subject, description, channel, priority, status, created_by) VALUES (?, ?, ?, ?, 'portal', 'normal', 'new', ?)")
     ->execute(["QA-OBJ-A-{$suffix}", $customerA, "Object test A {$suffix}", 'Fixture A', $userA]);
 $ticketA = (int)$pdo->lastInsertId();
 $pdo->prepare("INSERT INTO tickets (ticket_no, customer_id, subject, description, channel, priority, status, created_by) VALUES (?, ?, ?, ?, 'portal', 'normal', 'new', ?)")
-    ->execute(["QA-OBJ-B-{$suffix}", $customerB, "Object test B {$suffix}", 'Fixture B', $userB]);
+    ->execute(["QA-OBJ-B-{$suffix}", $customerB, "Object test B {$suffix}", 'Fixture B', $userA]);
 $ticketB = (int)$pdo->lastInsertId();
 
 $clientA = new ObjHttp($portalBaseUrl);
@@ -218,8 +211,8 @@ qa_obj_check(
 );
 
 // 3. tickets.php üzerinden başka ticket'a not ekleyemez.
-$profilePage = $clientA->request('GET', 'profile.php');
-$token = $clientA->csrfFrom($profilePage['body']);
+$ticketsPage = $clientA->request('GET', 'tickets.php');
+$token = $clientA->csrfFrom($ticketsPage['body']);
 $res = $clientA->request('POST', 'tickets.php', [
     'csrf_token' => $token,
     'action' => 'add_note',
