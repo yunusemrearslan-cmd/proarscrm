@@ -436,6 +436,40 @@ foreach ($helperFiles as $helperPath) {
 }
 check('no unused helper files in crm/includes/', $unusedHelpers === [], $unusedHelpers ? implode(', ', $unusedHelpers) : count($helperFiles) . ' helper(s) checked');
 
+// 5c) Unguarded ALTER TABLE ADD in migrate_*.sql files
+$migrationSqlFiles = glob('crm/sql/migrate_*.sql') ?: [];
+$unguardedAlterAdds = [];
+foreach ($migrationSqlFiles as $migrationSqlPath) {
+    $migrationSqlRaw = (string)file_get_contents($migrationSqlPath);
+    // Drop block comments /* ... */
+    $migrationSqlStripped = (string)preg_replace('/\/\*.*?\*\//s', '', $migrationSqlRaw);
+    $migrationSqlLines = preg_split('/\r?\n/', $migrationSqlStripped) ?: [];
+    foreach ($migrationSqlLines as $migrationLineNo => $migrationLine) {
+        if (preg_match('/^\s*--/', $migrationLine)) {
+            continue;
+        }
+        $migrationCode = (string)preg_replace('/\s--.*$/', '', $migrationLine);
+        $migrationTrimmed = trim($migrationCode);
+        if ($migrationTrimmed === '') {
+            continue;
+        }
+        if (!preg_match('/\bADD\s+(COLUMN|INDEX|KEY|CONSTRAINT|FOREIGN\s+KEY)\b/i', $migrationTrimmed)) {
+            continue;
+        }
+        // Inline guard: ADD ... IF NOT EXISTS / IF EXISTS
+        if (preg_match('/\bIF\s+(NOT\s+)?EXISTS\b/i', $migrationTrimmed)) {
+            continue;
+        }
+        // Guarded via PREPARE string: the ALTER is inside single quotes
+        // (information_schema existence check wraps it).
+        if (preg_match("/'[^']*ADD\s+(COLUMN|INDEX|KEY|CONSTRAINT|FOREIGN\s+KEY)[^']*'/i", $migrationTrimmed)) {
+            continue;
+        }
+        $unguardedAlterAdds[] = basename($migrationSqlPath) . ':' . ($migrationLineNo + 1);
+    }
+}
+check('no unguarded ALTER TABLE ADD in migrations', $unguardedAlterAdds === [], $unguardedAlterAdds ? implode(', ', array_slice($unguardedAlterAdds, 0, 10)) : count($migrationSqlFiles) . ' migration(s) checked');
+
 // ---------------------------------------------------------------------
 // Summary
 // ---------------------------------------------------------------------
