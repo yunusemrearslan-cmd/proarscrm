@@ -10,6 +10,11 @@ if (PHP_SAPI !== 'cli') {
     die("Bu script sadece komut satırı (CLI) ile çalıştırılabilir.\n");
 }
 
+$dryRun = in_array('--dry-run', $argv ?? [], true);
+if ($dryRun) {
+    error_log("[email_sla_queue] DRY RUN mode - no changes will be applied");
+}
+
 $root = __DIR__ . '/..';
 require_once $root . '/config/app.php';
 require_once $root . '/includes/functions.php';
@@ -42,17 +47,25 @@ if (!function_exists('sendMailWithSettings')) {
 
 // === 1. E-posta kuyruğu tekrar denemesi ===
 try {
-    $pdo->exec("UPDATE mail_send_queue SET status = 'queued', send_after = NOW(), updated_at = NOW() WHERE status = 'sending' AND updated_at < DATE_SUB(NOW(), INTERVAL 5 MINUTE)");
+    if ($dryRun) {
+        error_log("[email_sla_queue] DRY RUN: Would update mail_send_queue sending->queued");
+    } else {
+        $pdo->exec("UPDATE mail_send_queue SET status = 'queued', send_after = NOW(), updated_at = NOW() WHERE status = 'sending' AND updated_at < DATE_SUB(NOW(), INTERVAL 5 MINUTE)");
+    }
 } catch (Throwable $e) {
     error_log("[email_sla_queue] Sending->queued recovery error: " . $e->getMessage());
 }
 
 try {
     require_once INCLUDES_PATH . 'email_phase2.php';
-    $result = emailProcessSendQueue($pdo, 5, 0);
-    $sent = $result['sent'] ?? 0;
-    $failed = $result['failed'] ?? 0;
-    error_log("[email_sla_queue] Email retry: sent=$sent failed=$failed");
+    if ($dryRun) {
+        error_log("[email_sla_queue] DRY RUN: Would process email send queue");
+    } else {
+        $result = emailProcessSendQueue($pdo, 5, 0);
+        $sent = $result['sent'] ?? 0;
+        $failed = $result['failed'] ?? 0;
+        error_log("[email_sla_queue] Email retry: sent=$sent failed=$failed");
+    }
 } catch (Throwable $e) {
     error_log("[email_sla_queue] Email retry fatal error: " . $e->getMessage());
 }
@@ -85,17 +98,21 @@ try {
             . '<p><a href="' . $url . '">Faturayı görüntüle</a></p>'
             . '<p style="color:#777;font-size:12px;">Bu e-posta otomatik gönderilmiştir.</p>';
         try {
-            $sent = sendMailWithSettings($pdo, [
-                'to'           => $cust['email'] ?? '',
-                'subject'      => $subject,
-                'body'         => $html,
-                'alt_body'     => $plain,
-                'context'      => 'purchase',
-                'related_type' => 'invoice',
-                'related_id'   => $invoice['id'],
-                'user_id'      => 0,
-            ]);
-            error_log("[invoice_reminder] Sent to " . ($cust['email'] ?? 'unknown') . " for " . $invoice['invoice_no']);
+            if ($dryRun) {
+                error_log("[invoice_reminder] DRY RUN: Would send reminder to " . ($cust['email'] ?? 'unknown') . " for " . $invoice['invoice_no']);
+            } else {
+                $sent = sendMailWithSettings($pdo, [
+                    'to'           => $cust['email'] ?? '',
+                    'subject'      => $subject,
+                    'body'         => $html,
+                    'alt_body'     => $plain,
+                    'context'      => 'purchase',
+                    'related_type' => 'invoice',
+                    'related_id'   => $invoice['id'],
+                    'user_id'      => 0,
+                ]);
+                error_log("[invoice_reminder] Sent to " . ($cust['email'] ?? 'unknown') . " for " . $invoice['invoice_no']);
+            }
         } catch (Throwable $e) {
             error_log("[invoice_reminder] Send error for " . $invoice['invoice_no'] . ": " . $e->getMessage());
         }
@@ -139,19 +156,25 @@ try {
                 . '<p><a href="' . $url . '">Tehkifi görüntüle</a></p>'
                 . '<p style="color:#777;font-size:12px;">Bu e-posta otomatik gönderilmiştir.</p>';
             try {
-                $sent = sendMailWithSettings($pdo, [
-                    'to'           => $cust['email'],
-                    'subject'      => $subject,
-                    'body'         => $html,
-                    'alt_body'     => $plain,
-                    'context'      => 'quotes',
-                    'related_type' => 'quote',
-                    'related_id'   => $quote['id'],
-                    'user_id'      => 0,
-                ]);
-                $pdo->prepare("UPDATE quotes SET reminder_sent_at = NOW() WHERE id = ?")
-                    ->execute([$quote['id']]);
-                error_log("[quote_followup] Sent to " . $cust['email'] . " for " . $quote['quote_no']);
+                if ($dryRun) {
+                    error_log("[quote_followup] DRY RUN: Would send follow-up to " . $cust['email'] . " for " . $quote['quote_no']);
+                    $pdo->prepare("UPDATE quotes SET reminder_sent_at = NOW() WHERE id = ?")
+                        ->execute([$quote['id']]);
+                } else {
+                    $sent = sendMailWithSettings($pdo, [
+                        'to'           => $cust['email'],
+                        'subject'      => $subject,
+                        'body'         => $html,
+                        'alt_body'     => $plain,
+                        'context'      => 'quotes',
+                        'related_type' => 'quote',
+                        'related_id'   => $quote['id'],
+                        'user_id'      => 0,
+                    ]);
+                    $pdo->prepare("UPDATE quotes SET reminder_sent_at = NOW() WHERE id = ?")
+                        ->execute([$quote['id']]);
+                    error_log("[quote_followup] Sent to " . $cust['email'] . " for " . $quote['quote_no']);
+                }
             } catch (Throwable $e) {
                 error_log("[quote_followup] Send error for " . $quote['quote_no'] . ": " . $e->getMessage());
             }
