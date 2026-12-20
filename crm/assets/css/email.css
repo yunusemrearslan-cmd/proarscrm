@@ -1166,10 +1166,10 @@
     border-radius: 8px; box-shadow: 0 4px 14px rgba(15, 23, 42, .12);
     z-index: 3;
 }
-.mail-row:hover .mr-quick, .mail-row:focus-within .mr-quick, .mail-row.is-selected .mr-quick { display: flex; }
 /* Hızlı işlemler tarih ve rozetlerin üzerine binmesin: sağda yer ayır */
-.mail-row:hover .mr-main, .mail-row:focus-within .mr-main, .mail-row.is-selected .mr-main { padding-right: 8.4rem; }
-.mail-row:hover .mr-flag, .mail-row:focus-within .mr-flag, .mail-row.is-selected .mr-flag { visibility: hidden; }
+.mail-row:is(:hover, :focus-within, .is-selected) .mr-quick { display: flex; }
+.mail-row:is(:hover, :focus-within, .is-selected) .mr-main { padding-right: 7rem; }
+.mail-row:is(:hover, :focus-within, .is-selected) .mr-flag { visibility: hidden; }
 .mr-qbtn {
     width: 28px; height: 28px; min-height: 28px;
     display: inline-flex; align-items: center; justify-content: center;
@@ -1188,10 +1188,10 @@
     .mail-row .mr-quick {
         display: flex; position: static; transform: none;
         box-shadow: none; border: 0; background: transparent; padding: 0;
-        margin-left: 0; align-self: center;
+        align-self: center;
     }
     .mail-row .mr-flag { display: none; }
-    .mail-row:hover .mr-main, .mail-row:focus-within .mr-main, .mail-row.is-selected .mr-main { padding-right: 0; }
+    .mail-row:is(:hover, :focus-within, .is-selected) .mr-main { padding-right: 0; }
 }
 
 .mr-move-menu {

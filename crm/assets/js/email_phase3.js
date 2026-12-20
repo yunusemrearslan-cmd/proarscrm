@@ -25,17 +25,19 @@
     toast._t = setTimeout(function () { t.classList.remove('is-visible'); }, 3200);
   }
   function postJson(url, data) {
-    var body = new URLSearchParams();
-    Object.keys(data).forEach(function (k) { body.append(k, data[k]); });
+    var body = new URLSearchParams(data || {});
     body.append('csrf_token', cfg.csrf || '');
-    /* action.php JSON yanıtı için ajax alanını ister. */
     body.append('ajax', '1');
     return fetch(url, {
       method: 'POST',
       credentials: 'same-origin',
-      headers: { 'X-Requested-With': 'XMLHttpRequest', 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8' },
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8' },
       body: body.toString()
-    }).then(function (r) { return r.json(); });
+    }).then(function (r) {
+      return r.json().catch(function () { return { ok: false, error: 'Sunucu yanıtı okunamadı.' }; });
+    }).catch(function () {
+      return { ok: false, error: 'Bağlantı hatası.' };
+    });
   }
 
   /* ---------------- Klasör modalı (window.prompt/confirm yerine) ---------------- */
