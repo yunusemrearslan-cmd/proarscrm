@@ -312,6 +312,8 @@ function sendMailWithSettings(PDO $db, array $opts): bool
         $mail->Timeout = isset($opts['smtp_timeout']) && (int)$opts['smtp_timeout'] > 0
             ? max(1, min(60, (int)$opts['smtp_timeout']))
             : mailSmtpTimeoutSeconds();
+        // Timelimit must match Timeout so stream_select respects the deadline on all platforms.
+        $mail->Timelimit = $mail->Timeout;
 
         $enc = strtolower(trim((string)$s['smtp_encryption']));
         if ($enc === 'ssl') {
