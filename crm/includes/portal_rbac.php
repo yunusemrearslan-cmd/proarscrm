@@ -147,15 +147,15 @@ if (!function_exists('portalModules')) {
     {
         $roleKey = portalNormalizeRoleKey($roleKey);
         $perms = portalDefaultRolePermissions();
-        $loaded = 0;
+        $matchedCells = 0;
         try {
             $stmt = $pdo->prepare('SELECT module_key, capability_key, allowed FROM portal_role_capabilities WHERE role_key = ?');
             $stmt->execute([$roleKey]);
             foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
-                $loaded++;
                 $moduleKey = (string)$row['module_key'];
                 $capability = (string)$row['capability_key'];
                 if (isset($perms[$moduleKey][$capability])) {
+                    $matchedCells++;
                     $perms[$moduleKey][$capability] = (int)$row['allowed'] === 1;
                 }
             }
@@ -163,8 +163,8 @@ if (!function_exists('portalModules')) {
             // Tablo yoksa güvenli varsayılanlarla devam et
         }
 
-        if ($loaded === 0) {
-            // Eski kurulumda kayıt yoksa yerleşik rolleri kilitleme; özel roller kapalı kalır.
+        if ($matchedCells === 0) {
+            // Eski kurulumda geçerli kayıt yoksa yerleşik rolleri kilitleme; özel roller kapalı kalır.
             $perms = portalFallbackRolePermissions($roleKey);
         }
 
@@ -186,21 +186,24 @@ if (!function_exists('portalModules')) {
             return $cache[$userId];
         }
 
-        $sql = "SELECT pu.id, pu.customer_id, pu.email, pu.full_name, pu.role, pu.is_active,
+        $sql = "SELECT pu.id, pu.customer_id, pu.email, pu.full_name, %s AS role, pu.is_active,
                        c.company_name, c.first_name, c.last_name, c.email AS customer_email
                 FROM portal_users pu
                 LEFT JOIN customers c ON c.id = pu.customer_id
                 WHERE pu.id = ? AND pu.is_active = 1 LIMIT 1";
         try {
-            $stmt = $pdo->prepare($sql);
+            $stmt = $pdo->prepare(sprintf($sql, 'pu.role'));
             $stmt->execute([$userId]);
-        } catch (Throwable $e) {
+        } catch (PDOException $e) {
+            $driverCode = (int)($e->errorInfo[1] ?? 0);
+            $sqlState = (string)($e->errorInfo[0] ?? $e->getCode());
+            $isMissingRoleColumn = ($driverCode === 1054 || $sqlState === '42S22')
+                && str_contains(strtolower($e->getMessage()), 'role');
+            if (!$isMissingRoleColumn) {
+                throw $e;
+            }
             // migrate_115 öncesi kurulum: role sütunu yoksa eski kullanıcıları kilitleme.
-            $stmt = $pdo->prepare("SELECT pu.id, pu.customer_id, pu.email, pu.full_name, 'editor' AS role, pu.is_active,
-                                          c.company_name, c.first_name, c.last_name, c.email AS customer_email
-                                   FROM portal_users pu
-                                   LEFT JOIN customers c ON c.id = pu.customer_id
-                                   WHERE pu.id = ? AND pu.is_active = 1 LIMIT 1");
+            $stmt = $pdo->prepare(sprintf($sql, "'editor'"));
             $stmt->execute([$userId]);
         }
         $user = $stmt->fetch(PDO::FETCH_ASSOC);
@@ -260,7 +263,10 @@ if (!function_exists('portalModules')) {
         $user = portalSessionUser(getDBConnection(), $userId);
         if (!$user) {
             // Silinmiş veya pasif hesabın eski oturumu 403'e takılmasın; oturumu temizle.
-            unset($_SESSION['portal_user_id'], $_SESSION['portal_customer_id'], $_SESSION['portal_name']);
+            unset($_SESSION['portal_user_id'], $_SESSION['portal_customer_id'], $_SESSION['portal_name'], $GLOBALS['__portal_user_cache']);
+            if (session_status() === PHP_SESSION_ACTIVE && !headers_sent()) {
+                session_regenerate_id(true);
+            }
             header('Location: index.php');
             exit;
         }

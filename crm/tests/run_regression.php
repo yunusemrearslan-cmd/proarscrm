@@ -47,7 +47,7 @@ $tests = [
         'http'   => true,
     ],
     'email_task' => [
-        'label'  => 'E-posta görevi oluşturma yetkisi: manage oluşturur, view kart görmez ve POST 403',
+        'label'  => 'E-posta görevi oluşturma yetkisi: manage oluşturur, view kart/form görmez ve POST 403',
         'script' => __DIR__ . DIRECTORY_SEPARATOR . 'email_task_permission_regression.php',
         'http'   => true,
     ],

@@ -3,7 +3,8 @@
  * Proars CRM - Portal RBAC geriye dönük uyumluluk ve eski oturum regresyon testi
  *
  * - Eski kayıtta boş rol kalan portal kullanıcısı viewer (güvenli) varsayılanıyla çalışır.
- * - Pasif veya silinmiş hesabın eski oturumu 403 yerine giriş sayfasına yönlenir.
+ * - Pasif veya silinmiş hesabın eski oturumu 403 yerine giriş sayfasına yönlenir
+ *   ve oturum temizlenir.
  * - Yerleşik roller için yetki kaydı yoksa güvenli varsayılanlar uygulanır.
  *
  * Kullanım:
@@ -126,6 +127,10 @@ try {
         $viewerDefault['quotes']['view'] && !$viewerDefault['tickets']['create'] && !$viewerDefault['profile']['update']);
     qa_compat_check('Boş rol viewer güvenli varsayılanına düşer',
         $blankDefault === $viewerDefault);
+    $unknownDefault = portalFallbackRolePermissions('bilinmeyen_rol');
+    qa_compat_check('Bilinmeyen rol için yetki verilmez',
+        !$unknownDefault['quotes']['view'] && !$unknownDefault['tickets']['create']
+        && !$unknownDefault['profile']['update']);
 
     /* Boş rol alanlı eski kullanıcı ile HTTP testi */
     $pdo->prepare("INSERT INTO customers (customer_type, company_name, email, is_active, created_at, updated_at)
@@ -166,6 +171,14 @@ try {
     qa_compat_check('Pasif hesabın eski oturumu giriş sayfasına yönlenir (403 değil)',
         $staleStatus === 302 && str_ends_with($stalePath, 'index.php'),
         'status=' . $staleStatus . ' loc=' . $staleLoc);
+
+    /* Pasiflik sonrası eski oturum temizlenmeli; hesap yeniden açılsa bile eski çerez giriş yapmamalı */
+    $pdo->prepare('UPDATE portal_users SET is_active = 1 WHERE id = ?')->execute([$portalUserId]);
+    [$afterStatus, , $afterLoc] = qa_compat_request($portalBaseUrl . 'dashboard.php', null, $cookieFile);
+    $afterPath = (string)(parse_url($afterLoc, PHP_URL_PATH) ?: $afterLoc);
+    qa_compat_check('Pasiflik sonrası eski oturum temizlenir; yeniden aktifleşen hesaba eski çerezle girilemez',
+        $afterStatus === 302 && str_ends_with($afterPath, 'index.php'),
+        'status=' . $afterStatus . ' loc=' . $afterLoc);
 } catch (Throwable $e) {
     qa_compat_check('Test çalıştırılabildi', false, $e->getMessage());
 }
