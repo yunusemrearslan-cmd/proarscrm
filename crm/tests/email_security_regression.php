@@ -202,6 +202,18 @@ function qa_mail_cleanup(PDO $pdo): void
                     if ($abs !== '' && is_file($abs)) @unlink($abs);
                 }
                 $pdo->prepare("DELETE FROM mail_attachments WHERE message_id IN ($min)")->execute($msgIds);
+                // Kopya eklerini de temizle
+                try {
+                    $cpStmt = $pdo->prepare("SELECT file_path FROM mail_copy_attachments WHERE copy_id IN (SELECT id FROM mail_copies WHERE source_message_id IN ($min)) AND file_path IS NOT NULL AND file_path <> ''");
+                    $cpStmt->execute($msgIds);
+                    foreach ($cpStmt->fetchAll(PDO::FETCH_COLUMN) as $relPath) {
+                        $abs = emailAttachmentAbsolutePath((string)$relPath);
+                        if ($abs !== '' && is_file($abs)) @unlink($abs);
+                    }
+                    $pdo->prepare("DELETE FROM mail_copy_attachments WHERE copy_id IN (SELECT id FROM mail_copies WHERE source_message_id IN ($min))")->execute($msgIds);
+                } catch (Throwable $e) {}
+                // Yetim ek dosyalarini da temizle
+                try { emailCleanupOrphanAttachments($pdo); } catch (Throwable $e) {}
                 $pdo->prepare("DELETE FROM mail_links WHERE message_id IN ($min) OR created_by IN ($in)")->execute(array_merge($msgIds, $userIds));
             } else {
                 $pdo->prepare("DELETE FROM mail_links WHERE created_by IN ($in)")->execute($userIds);

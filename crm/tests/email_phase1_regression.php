@@ -109,6 +109,8 @@ try {
             $pdo->exec('DELETE FROM mail_messages WHERE id = ' . (int)$mid);
         } catch (Throwable $e) {}
     }
+    // Yetim ek dosyalarini da temizle
+    try { emailCleanupOrphanAttachments($pdo); } catch (Throwable $e) {}
 }
 
 echo "\nSonuc: {$pass} basarili, {$fail} hatali\n";

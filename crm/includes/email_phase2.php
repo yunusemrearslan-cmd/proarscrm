@@ -363,6 +363,62 @@ function emailProcessSendQueueOnPageLoad(PDO $pdo, int $limit = 1, float $budget
     }
 }
 
+/**
+ * Bir mesajı kalıcı olarak siler: ekleri (DB + disk), bağlantıları ve mesajı.
+ * Tüm kalıcı silme yolları bu fonksiyonu kullanmalıdır.
+ */
+function emailPurgeMessage(PDO $pdo, int $messageId): bool
+{
+    if ($messageId <= 0) return false;
+    try {
+        // Ekleri (disk dosyaları dahil) temizle
+        emailDeleteAttachments($pdo, $messageId);
+        // Bağlantıları temizle
+        $pdo->prepare('DELETE FROM mail_links WHERE message_id = ?')->execute([$messageId]);
+        // Kuyruk kayıtlarını temizle
+        $pdo->prepare('DELETE FROM mail_send_queue WHERE message_id = ?')->execute([$messageId]);
+        // Mesajı sil
+        $pdo->prepare('DELETE FROM mail_messages WHERE id = ?')->execute([$messageId]);
+        return true;
+    } catch (Throwable $e) {
+        error_log('[email/purge] #' . $messageId . ': ' . $e->getMessage());
+        return false;
+    }
+}
+
+/**
+ * Yetim ek dosyalarını temizler: DB'de referansı olmayan disk dosyalarını siler.
+ * @return int silinen dosya sayısı
+ */
+function emailCleanupOrphanAttachments(PDO $pdo): int
+{
+    $count = 0;
+    $uploadDir = emailAttachmentStorageDir();
+    if ($uploadDir === '' || !is_dir($uploadDir)) return 0;
+    // DB'deki tüm file_path değerlerini topla
+    $referenced = [];
+    try {
+        $rows = $pdo->query('SELECT file_path FROM mail_attachments WHERE file_path IS NOT NULL AND file_path <> ""')->fetchAll(PDO::FETCH_COLUMN);
+        foreach ($rows as $p) $referenced[(string)$p] = true;
+        $rows = $pdo->query('SELECT file_path FROM mail_copy_attachments WHERE file_path IS NOT NULL AND file_path <> ""')->fetchAll(PDO::FETCH_COLUMN);
+        foreach ($rows as $p) $referenced[(string)$p] = true;
+    } catch (Throwable $e) {
+        return 0;
+    }
+    // Diskteki dosyaları tara
+    $iterator = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($uploadDir, FilesystemIterator::SKIP_DOTS));
+    foreach ($iterator as $file) {
+        if (!$file->isFile()) continue;
+        $relative = str_replace($uploadDir . DIRECTORY_SEPARATOR, '', $file->getPathname());
+        $relative = str_replace(DIRECTORY_SEPARATOR, '/', $relative);
+        if (!isset($referenced[$relative])) {
+            @unlink($file->getPathname());
+            $count++;
+        }
+    }
+    return $count;
+}
+
 /** Bekleyen gönderimi iptal eder (geri al). */
 function emailCancelQueuedSend(PDO $pdo, int $messageId, ?int $userId = null): array
 {

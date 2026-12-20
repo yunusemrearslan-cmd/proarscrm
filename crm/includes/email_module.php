@@ -988,7 +988,7 @@ function emailAttachmentAbsolutePath(string $relative): string
 function emailAttachmentReadContent(array $att): string
 {
     $content = $att['content'] ?? null;
-    if ($content !== null && $content !== false) {
+    if ($content !== null) {
         return (string)$content;
     }
     $path = trim((string)($att['file_path'] ?? ''));
@@ -1439,19 +1439,13 @@ function emailSyncAccount(PDO $pdo, array $account, ?int $fallbackUserId = null,
     $retryCount = 0;
 
     for ($attempt = 0; $attempt <= $maxRetries; $attempt++) {
-        $elapsed = microtime(true) - $start;
-        if ($elapsed > $perAccountTimeout) {
+        $remaining = $start + $perAccountTimeout - microtime(true);
+        if ($remaining <= 0) {
             $pdo->prepare('UPDATE mail_accounts SET last_checked_at = NOW(), last_status = ?, error_count = error_count + 1, updated_at = NOW() WHERE id = ?')
                 ->execute(['Hata: Zaman aşıma (hesap sınırı aşıldı)', $accountId]);
             return ['ok' => false, 'new' => 0, 'error' => 'Zaman aşıma: hesap işlenemedi', 'status' => 'Hata: Zaman aşıma', 'last_checked_at' => date('Y-m-d H:i:s'), 'retries' => $retryCount];
         }
         if ($attempt > 0) {
-            $remaining = $start + $perAccountTimeout - microtime(true);
-            if ($remaining <= 0) {
-                $pdo->prepare('UPDATE mail_accounts SET last_checked_at = NOW(), last_status = ?, error_count = error_count + 1, updated_at = NOW() WHERE id = ?')
-                    ->execute(['Hata: Zaman aşıma (hesap sınırı aşıldı)', $accountId]);
-                return ['ok' => false, 'new' => 0, 'error' => 'Zaman aşıma: hesap işlenemedi', 'status' => 'Hata: Zaman aşıma', 'last_checked_at' => date('Y-m-d H:i:s'), 'retries' => $retryCount];
-            }
             sleep(min($retryDelay, (int)$remaining));
             $retryDelay *= 2;
         }
@@ -1538,7 +1532,6 @@ function emailSyncImapFolder(PDO $pdo, ImapMailbox $client, array $account, int 
     while ($newCount < $maxMessages && microtime(true) < ($deadline - 3)) {
         $uids = $client->searchSince($maxUid);
         sort($uids, SORT_NUMERIC);
-        $uids = array_values(array_filter($uids, static fn(int $u): bool => $u > $maxUid));
         if (!$uids) break;
         $batch = array_slice($uids, 0, 25);
         $raws = $client->fetchRaw($batch);
