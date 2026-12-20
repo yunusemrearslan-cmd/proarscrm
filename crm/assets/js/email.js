@@ -1016,7 +1016,7 @@
   }
   function closeCompose() {
     if (!composeOverlay) return;
-    composeOverlay.classList.remove('is-open');
+    composeOverlay.classList.remove('is-open', 'is-minimized');
     if (composeFrame) composeFrame.src = 'about:blank';
   }
   window.addEventListener('message', function (ev) {
