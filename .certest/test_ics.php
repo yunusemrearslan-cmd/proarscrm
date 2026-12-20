@@ -12,25 +12,25 @@ echo "URL token: $urlToken\n";
 
 // Test 1: no token
 $r1 = file_get_contents("http://127.0.0.1:8001/crm/modules/calendar/ics_generator.php");
-echo "No token: HTTP " . ($? === false ? "fail" : "200") . "\n";
+echo "No token: HTTP " . ($r1 === false ? "fail" : "200") . "\n";
 
 // Test 2: invalid token
 $r2 = file_get_contents("http://127.0.0.1:8001/crm/modules/calendar/ics_generator.php?type=both&token=invalidtoken");
-echo "Invalid token: HTTP " . ($? === false ? "fail" : "200") . "\n";
+echo "Invalid token: HTTP " . ($r2 === false ? "fail" : "200") . "\n";
 
 // Test 3: valid token, type=both
 $r3 = file_get_contents("http://127.0.0.1:8001/crm/modules/calendar/ics_generator.php?type=both&token=$urlToken");
-echo "Valid token (both): HTTP " . ($? === false ? "fail" : "200") . "\n";
-if ($? === 0 && $r3 !== false) {
-    echo "Content-Type: " . ... // can't access easily
+echo "Valid token (both): HTTP " . ($r3 === false ? "fail" : "200") . "\n";
+if ($r3 !== false) {
+    // Content-Type is not available from file_get_contents here.
     echo "First 200 chars: " . substr($r3, 0, 200) . "\n";
 }
 
 // Test 4: valid token, type=activities
 $r4 = file_get_contents("http://127.0.0.1:8001/crm/modules/calendar/ics_generator.php?type=activities&token=$urlToken");
-echo "Valid token (activities): HTTP " . ($? === false ? "fail" : "200") . "\n";
+echo "Valid token (activities): HTTP " . ($r4 === false ? "fail" : "200") . "\n";
 
 // Test 5: valid token, type=pos
 $r5 = file_get_contents("http://127.0.0.1:8001/crm/modules/calendar/ics_generator.php?type=pos&token=$urlToken");
-echo "Valid token (pos): HTTP " . ($? === false ? "fail" : "200") . "\n";
+echo "Valid token (pos): HTTP " . ($r5 === false ? "fail" : "200") . "\n";
 ?>

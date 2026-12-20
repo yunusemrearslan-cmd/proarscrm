@@ -26,7 +26,7 @@ if (!class_exists('MockTelephonyProvider')) {
                 return $channelId;
             }
             $this->seq++;
-            return 'mock-' . date('His') . '-' . getmypid() . '-' . $this->seq;
+            return 'mock-' . date('His') . '-' . getmypid() . '-' . $this->seq . '-' . bin2hex(random_bytes(5));
         }
 
         public function originate(string $extension, string $target, string $callerId, array $vars = []): array
@@ -76,7 +76,7 @@ if (!class_exists('MockTelephonyProvider')) {
 
         public function addCall(?string $channelId, string $target, array $vars = []): array
         {
-            return ['ok' => true, 'channel_id' => $this->channel(null), 'bridge_id' => 'mock-bridge-' . (++$this->seq), 'error' => null];
+            return ['ok' => true, 'channel_id' => $this->channel(null), 'bridge_id' => 'mock-bridge-' . date('His') . '-' . getmypid() . '-' . (++$this->seq) . '-' . bin2hex(random_bytes(4)), 'error' => null];
         }
 
         public function listActive(): array

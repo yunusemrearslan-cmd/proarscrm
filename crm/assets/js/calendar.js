@@ -449,6 +449,12 @@
     deleteForm.addEventListener('submit', function (ev) {
       if (!window.confirm('Bu aktiviteyi silmek istediğinize emin misiniz? Kayıt iptal edilip arşivlenecek.')) {
         ev.preventDefault();
+        return;
+      }
+      var btn = document.getElementById('mDeleteActivityBtn');
+      if (btn) {
+        btn.disabled = true;
+        btn.innerHTML = '<span class="spinner-border spinner-border-sm" role="status" aria-hidden="true"></span> Yükleniyor...';
       }
     });
   }

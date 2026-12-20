@@ -51,13 +51,13 @@ function insertWideMail(PDO $pdo, int $userId, string $subject): int
 <p style="margin:16px 0 0;">—<br/>Test gövdesi</p>
 </td></tr>
 </tbody>
-</table>',
+</table>';
 
     $pdo->prepare('INSERT INTO mail_messages
         (account_id, user_id, folder, direction, from_name, from_email, to_emails, subject, body_text, body_html, snippet,
          is_read, send_status, received_at, created_at, updated_at)
         VALUES (NULL, ?, \'inbox\', \'in\', \'Test Gönderen\', \'test@proars.test\', \'user@proars.test\', ?, ?, ?, 0, \'none\', NOW(), NOW(), NOW())
-    ')->execute([$userId, $subject, 'Test mailing list mailing', $wideHtml, substr($wideHtml, 0, 100) . '...']));
+    ')->execute([$userId, $subject, 'Test mailing list mailing', $wideHtml, substr($wideHtml, 0, 100) . '...']);
 
     return (int)$pdo->lastInsertId();
 }

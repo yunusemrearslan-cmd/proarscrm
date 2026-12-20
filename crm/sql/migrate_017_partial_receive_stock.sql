@@ -33,7 +33,7 @@ BEGIN
         INSERT INTO stock_movements
             (movement_type, reference_type, reference_id, product_id, stock_code,
              product_name, quantity, unit_cost, total_cost, currency, reason, notes)
-        SELECT 'purchase', 'purchase_order_item', NEW.id, NEW.product_id, NEW.stock_code,
+        SELECT 'purchase', 'purchase_order', NEW.po_id, NEW.product_id, NEW.stock_code,
                NEW.product_name, (NEW.received_quantity - OLD.received_quantity),
                NEW.unit_price, NEW.line_total, NEW.currency,
                'Satınalma teslim alımı (kısmi)',
