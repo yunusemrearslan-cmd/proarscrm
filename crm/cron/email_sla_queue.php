@@ -54,6 +54,55 @@ try {
     error_log("[email_sla_queue] Email retry fatal error: " . $e->getMessage());
 }
 
+// Ensure mailer is loaded
+if (!function_exists('sendMailWithSettings')) {
+    require_once INCLUDES_PATH . 'mailer.php';
+}
+
+// === 3. Overdue fatura hatırlatması ===
+try {
+    $overdueStmt = $pdo->prepare("SELECT id, invoice_no, customer_id, total_amount, due_date, total_currency, notes FROM invoices WHERE due_date < NOW() AND payment_status != 'paid' LIMIT 10");
+    $overdueStmt->execute();
+    $overdueInvoices = $overdueStmt->fetchAll(PDO::FETCH_ASSOC);
+
+    foreach ($overdueInvoices as $invoice) {
+        $cStmt = $pdo->prepare("SELECT company_name, first_name, last_name, email FROM customers WHERE id = ?");
+        $cStmt->execute([$invoice['customer_id']]);
+        $cust = $cStmt->fetch(PDO::FETCH_ASSOC);
+        $custName = trim(($cust['company_name'] ?? '') ?: (($cust['first_name'] ?? '') . ' ' . ($cust['last_name'] ?? '')));
+        $subject = 'Fatura ödeme hatırlatması: ' . $invoice['invoice_no'];
+        $plain = "Fatura " . $invoice['invoice_no'] . " ödeme vadesi geçmiştir.\n\n";
+        $plain .= 'Müşteri: ' . ($custName ?: 'Müşteri bilgisi bulunamadı') . "\n";
+        $plain .= 'Borç miktarı: ' . ($invoice['total_amount'] ?? 0) . ' ' . ($invoice['total_currency'] ?? 'TRY') . "\n";
+        $plain .= 'Vade tarihi: ' . ($invoice['due_date'] ? formatDate($invoice['due_date'], 'd.m.Y') : 'Bilinmiyor') . "\n";
+        $plain .= 'Notlar: ' . ($invoice['notes'] ?: 'Not yok') . "\n";
+        $url = BASE_URL . 'modules/purchase/invoice.php?id=' . $invoice['id'] . '&action=view';
+        $html = '<p><strong>Fatura ' . $invoice['invoice_no'] . ' ödeme vadesi geçmiştir.</strong></p>'
+            . '<p><strong>Müşteri:</strong> ' . ($custName ?: 'Müşteri bilgisi bulunamadı') . '</p>'
+            . '<p><strong>Borç miktarı:</strong> ' . ($invoice['total_amount'] ?? 0) . ' ' . ($invoice['total_currency'] ?? 'TRY') . '</p>'
+            . '<p><strong>Vade tarihi:</strong> ' . ($invoice['due_date'] ? formatDate($invoice['due_date'], 'd.m.Y') : 'Bilinmiyor') . '</p>'
+            . '<p><a href="' . $url . '">Faturayı görüntüle</a></p>'
+            . '<p style="color:#777;font-size:12px;">Bu e-posta otomatik gönderilmiştir.</p>';
+        try {
+            $sent = sendMailWithSettings($pdo, [
+                'to'           => $cust['email'] ?? '',
+                'subject'      => $subject,
+                'body'         => $html,
+                'alt_body'     => $plain,
+                'context'      => 'purchase',
+                'related_type' => 'invoice',
+                'related_id'   => $invoice['id'],
+                'user_id'      => 0,
+            ]);
+            error_log("[invoice_reminder] Sent to " . ($cust['email'] ?? 'unknown') . " for " . $invoice['invoice_no']);
+        } catch (Throwable $e) {
+            error_log("[invoice_reminder] Send error for " . $invoice['invoice_no'] . ": " . $e->getMessage());
+        }
+    }
+} catch (Throwable $e) {
+    error_log("[email_sla_queue] Overdue invoice reminder fatal error: " . $e->getMessage());
+}
+
 // === 2. SLA uyarı ve ihlal tespiti ===
 try {
     itsmMarkSlaWarnings();
