@@ -268,11 +268,8 @@ function emailProcessSendQueue(PDO $pdo, int $limit = 5, float $budgetSeconds = 
     $failed = 0;
     $limit = max(1, min(20, $limit));
     $startedAt = microtime(true);
-    try {
-        $rows = $pdo->query("SELECT * FROM mail_send_queue WHERE status = 'queued' AND send_after <= NOW() ORDER BY send_after ASC LIMIT $limit")->fetchAll(PDO::FETCH_ASSOC);
-    } catch (Throwable $e) {
-        return ['sent' => 0, 'failed' => 0];
-    }
+    $split = static fn(string $raw): array => array_values(array_filter(array_map('trim', preg_split('/[,;]+/', $raw) ?: []), static fn(string $a): bool => $a !== ''));
+    $rows = $pdo->query("SELECT * FROM mail_send_queue WHERE status = 'queued' AND send_after <= NOW() ORDER BY send_after ASC LIMIT $limit")->fetchAll(PDO::FETCH_ASSOC) ?: [];
     foreach ($rows as $q) {
         $remaining = $budgetSeconds > 0 ? $budgetSeconds - (microtime(true) - $startedAt) : 0.0;
         if ($budgetSeconds > 0 && $remaining <= 0.5) break;
@@ -296,7 +293,6 @@ function emailProcessSendQueue(PDO $pdo, int $limit = 5, float $budgetSeconds = 
             $account = $ast->fetch(PDO::FETCH_ASSOC) ?: null;
             if ($account) $account = emailAccountDecrypted($account);
         }
-        $split = static fn(string $raw): array => array_values(array_filter(array_map('trim', preg_split('/[,;]+/', $raw) ?: []), static fn(string $a): bool => $a !== ''));
         $atts = [];
         foreach (emailAttachments($pdo, $mid) as $att) {
             $data = emailAttachmentReadContent($att);

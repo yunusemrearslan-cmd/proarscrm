@@ -1171,9 +1171,6 @@ function emailSendViaAccount(PDO $pdo, ?array $account, array $opts): array
     if (!class_exists('PHPMailer\\PHPMailer\\PHPMailer')) {
         return ['ok' => false, 'simulated' => false, 'error' => 'PHPMailer kütüphanesi yüklenemedi.'];
     }
-    $global = ['mail_from_email' => '', 'mail_from_name' => '', 'mail_signature' => ''];
-    try { $global = getSmtpSettings($pdo); } catch (Throwable $e) {}
-
     $error = '';
     try {
         $mail = new \PHPMailer\PHPMailer\PHPMailer(true);
@@ -1193,6 +1190,8 @@ function emailSendViaAccount(PDO $pdo, ?array $account, array $opts): array
             $mail->SMTPAutoTLS = false;
         }
         $authType = (string)($account['auth_type'] ?? 'password');
+        $global = ['mail_from_email' => '', 'mail_from_name' => '', 'mail_signature' => ''];
+        try { $global = getSmtpSettings($pdo); } catch (Throwable $e) {}
         if (array_key_exists('smtp_username', $account) && $account['smtp_username'] === null) {
             $smtpUser = trim((string)($account['username'] ?? ''));
         } else {
