@@ -35,7 +35,7 @@ $base = [
     'received_at' => date('Y-m-d H:i:s'), 'sent_at' => null, 'created_at' => date('Y-m-d H:i:s'),
     'custom_folder' => null,
 ];
-$html = emailRenderMessageRow($base, false, 1, 4242, [4242 => 2], 'inbox', false);
+$html = emailRenderMessageRow($base, false, 1, 4242, [4242 => 2], false);
 $check('Hızlı işlem düğmeleri var', substr_count($html, 'data-quick="') === 4, (string)substr_count($html, 'data-quick="'));
 $check('Yıldız düğmesi açık', strpos($html, 'aria-pressed="true"') !== false);
 $check('Yıldızlı satır sınıfı', strpos($html, 'is-starred') !== false);
@@ -44,14 +44,14 @@ $check('Konu HTML kaçışlı', strpos($html, '<script>x</script>') === false &&
 $check('Gönderen HTML kaçışlı', strpos($html, '<b>Gönderen</b>') === false);
 $check('Bugün biçimi satırda', strpos($html, 'Bugün ' . date('H:i')) !== false);
 $check('Klasör etiketi kapalıyken yok', strpos($html, 'mr-folder-badge') === false);
-$show = emailRenderMessageRow(array_merge($base, ['folder' => 'sent', 'custom_folder' => null]), false, 1, 4242, [], 'sent', true);
+$show = emailRenderMessageRow(array_merge($base, ['folder' => 'sent', 'custom_folder' => null]), false, 1, 4242, [], true);
 $check('Klasör etiketi tüm postada var', strpos($show, 'mr-folder-badge') !== false && strpos($show, 'Gönderilen') !== false);
 $check('Bağlı rozeti sayısı', strpos($html, '2 bağlı') !== false);
 $check('Ek rozeti', strpos($html, '> Ek<') !== false || strpos($html, 'Ek</span>') !== false);
 
 /* ---- Konuşma gruplama ---- */
 $child = array_merge($base, ['id' => 4243, 'thread_id' => 4242, 'subject' => 'Yanıt']);
-$out = emailRenderRows([$base, $child], [4242 => [$base, $child]], [], 'inbox', false);
+$out = emailRenderRows([$base, $child], [4242 => [$base, $child]], [], false);
 $check('Tek konuşma kabuğu', substr_count($out, '<div class="mail-thread has-members"') === 1 && strpos($out, 'has-members') !== false);
 $check('Konuşma sayacı 2', strpos($out, 'mr-thread-count') !== false && strpos($out, '>2</span>') !== false);
 $check('Alt mesaj gizli kapta', strpos($out, 'mail-thread-members" hidden') !== false);

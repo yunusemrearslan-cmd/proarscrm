@@ -4,7 +4,8 @@
  *
  * Kullanım:
  *   php crm/tests/run_regression.php              # tüm testler
- *   php crm/tests/run_regression.php email        # yalnız e-posta güvenlik/veri görünürlüğü
+ *   php crm/tests/run_regression.php email        # e-posta güvenlik + görev yetkisi HTTP paketi
+ *   php crm/tests/run_regression.php email_task   # yalnız e-posta görevi oluşturma yetkisi HTTP testi
  *   php crm/tests/run_regression.php secrets      # yalnız parola şifreleme/anahtar rotasyonu
  *   php crm/tests/run_regression.php jobs         # yalnız zamanlanmış iş sağlığı
  *   php crm/tests/run_regression.php portal       # yalnız müşteri portalı RBAC HTTP
@@ -12,6 +13,7 @@
  *   php crm/tests/run_regression.php portal_rbac_revert # portal RBAC geçmiş geri alma birim testi
  *   php crm/tests/run_regression.php portal_seed # portal rol yetkisi varsayılanları
  *   php crm/tests/run_regression.php email secrets
+ *   php crm/tests/run_regression.php calendar_delete # takvimden aktivite silme yetkisi/CSRF
  *   php crm/tests/run_regression.php --list
  *
  * E-posta HTTP testleri CRM_TEST_BASE_URL adresini kullanır
@@ -39,10 +41,25 @@ $tests = [
         'script' => __DIR__ . DIRECTORY_SEPARATOR . 'email_security_regression.php',
         'http'   => true,
     ],
+    'email_scope' => [
+        'label'  => 'E-posta arama kapsamı: klasör/tüm posta sonuçları ve AJAX sayfa parametreleri',
+        'script' => __DIR__ . DIRECTORY_SEPARATOR . 'email_scope_regression.php',
+        'http'   => true,
+    ],
+    'email_task' => [
+        'label'  => 'E-posta görevi oluşturma yetkisi: manage oluşturur, view kart görmez ve POST 403',
+        'script' => __DIR__ . DIRECTORY_SEPARATOR . 'email_task_permission_regression.php',
+        'http'   => true,
+    ],
     'email_sync' => [
         'label'  => 'E-posta senkronizasyon regresyon testi (manuel, otomatik, tekrar kayıt, hata UI)',
         'script' => __DIR__ . DIRECTORY_SEPARATOR . 'email_sync_regression.php',
         'http'   => false,
+    ],
+    'calendar_delete' => [
+        'label'  => 'Takvimden aktivite silme: manage/view yetkisi, CSRF ve takvimden kalkma',
+        'script' => __DIR__ . DIRECTORY_SEPARATOR . 'calendar_activity_delete_regression.php',
+        'http'   => true,
     ],
     'dashboard' => [
         'label'  => 'Dashboard HTTP ve PHP hata kontrolü',
@@ -104,6 +121,16 @@ $tests = [
         'script' => __DIR__ . DIRECTORY_SEPARATOR . 'portal_ticket_object_access_http_regression.php',
         'http'   => true,
     ],
+    'portal_rbac_compat' => [
+        'label'  => 'Portal RBAC geriye dönük uyumluluk: boş rol varsayılanı ve eski oturum',
+        'script' => __DIR__ . DIRECTORY_SEPARATOR . 'portal_rbac_compat_regression.php',
+        'http'   => true,
+    ],
+    'portal_profile_update_order' => [
+        'label'  => 'Portal profil güncellemede e-posta doğrulama sırası',
+        'script' => __DIR__ . DIRECTORY_SEPARATOR . 'portal_profile_update_order_regression.php',
+        'http'   => true,
+    ],
 ];
 
 $args = array_slice($argv, 1);
@@ -120,6 +147,10 @@ if (in_array('--list', $args, true)) {
 }
 $allFlag = false;
 $selected = [];
+// E-posta regresyon paketi: güvenlik testi + görev oluşturma yetkisi testi.
+$packages = [
+    'email' => ['email', 'email_task'],
+];
 foreach ($args as $arg) {
     if ($arg === 'all') {
         $allFlag = true;
@@ -128,6 +159,14 @@ foreach ($args as $arg) {
     if (str_starts_with($arg, '--')) {
         fwrite(STDERR, "Bilinmeyen seçenek: {$arg}\n");
         exit(2);
+    }
+    if (isset($packages[$arg])) {
+        foreach ($packages[$arg] as $packageTest) {
+            if (isset($tests[$packageTest])) {
+                $selected[$packageTest] = true;
+            }
+        }
+        continue;
     }
     if (!isset($tests[$arg])) {
         fwrite(STDERR, "Bilinmeyen test: {$arg}\nGeçerli testler: " . implode(', ', array_keys($tests)) . "\n");

@@ -213,6 +213,7 @@ function qa_mail_cleanup(PDO $pdo): void
             }
             $pdo->prepare("DELETE FROM mail_messages WHERE user_id IN ($in)")->execute($userIds);
             $pdo->prepare("DELETE FROM mail_accounts WHERE user_id IN ($in)")->execute($userIds);
+            $pdo->prepare("DELETE FROM activities WHERE user_id IN ($in)")->execute($userIds);
             $pdo->prepare("DELETE FROM user_module_permissions WHERE user_id IN ($in)")->execute($userIds);
             try {
                 $pdo->prepare("DELETE FROM audit_log WHERE user_id IN ($in) OR (table_name = 'users' AND record_id IN ($in))")
@@ -407,9 +408,10 @@ try {
         && !str_contains($escapedCss, 'evil') && !str_contains($escapedCss, 'u\\72l'));
 
     $coreView = ['crm.customers' => 'view', 'crm.quotes' => 'view'];
-    $userA = $makeUser('a', ['crm.email' => 'view'] + $coreView);
+    $userA = $makeUser('a', ['crm.email' => 'view', 'crm.activities' => 'view'] + $coreView);
     $userB = $makeUser('b', ['crm.email' => 'view'] + $coreView);
     $userC = $makeUser('c', ['crm.email' => 'none'] + $coreView);
+    $userTask = $makeUser('task', ['crm.email' => 'view', 'crm.activities' => 'manage'] + $coreView);
 
     $insertAccount = static function (?int $ownerId, string $label) use ($pdo, $suffix, &$createdAccountIds): int {
         $stmt = $pdo->prepare("INSERT INTO mail_accounts
@@ -430,6 +432,7 @@ try {
     $msgCross = qa_mail_insert_message($pdo, $accB, $userA['id'], "QA-CROSS-{$suffix}");
     $msgCsrf1 = qa_mail_insert_message($pdo, $accA, $userA['id'], "QA-CSRF-1-{$suffix}");
     $msgCsrf2 = qa_mail_insert_message($pdo, $accA, $userA['id'], "QA-CSRF-2-{$suffix}");
+    $msgTask = qa_mail_insert_message($pdo, null, $userTask['id'], "QA-TASK-OWN-{$suffix}");
 
     $insertAttachment = static function (int $messageId, string $filename, string $content, string $contentType = 'text/plain') use ($pdo): int {
         $stmt = $pdo->prepare("INSERT INTO mail_attachments (message_id, filename, content_type, size_bytes, content, created_at)
@@ -501,6 +504,8 @@ try {
     $httpA->login($userA['username'], $userA['password']);
     $httpB->login($userB['username'], $userB['password']);
     $httpC->login($userC['username'], $userC['password']);
+    $httpTask = qa_mail_client($baseUrl);
+    $httpTask->login($userTask['username'], $userTask['password']);
 
     /* -------------------------------------------------------------- */
     /* 3) Modül yetkisi (crm.email)                                   */
@@ -555,6 +560,83 @@ try {
     } else {
         qa_mail_check('İlgili Mailler kartı testi için kayıt bulunamadı', false, 'teklif veya müşteri yok');
     }
+
+    /* -------------------------------------------------------------- */
+    /* 3b) E-posta görev oluşturma yetkisi                            */
+    /* -------------------------------------------------------------- */
+    $viewTaskForbiddenTitle = "QA-GOREV-YETKISIZ-{$suffix}";
+
+    // Yalnız view (crm.activities view) kullanıcı: buton görünmez.
+    $viewA = $httpA->request('GET', "modules/email/view.php?id={$msgA}");
+    qa_mail_check('crm.activities view kullanıcı mail görünümünde Görev oluştur butonunu görmez',
+        $viewA['status'] === 200
+        && str_contains($viewA['body'], "QA-A-OWN-{$suffix}")
+        && !str_contains($viewA['body'], 'Görev oluştur')
+        && !str_contains($viewA['body'], 'Mailden Aksiyon Oluştur'),
+        'durum=' . $viewA['status']);
+
+    // Yalnız view kullanıcı: görev formu GET 403.
+    $viewTaskForm = $httpA->request('GET', "modules/email/action.php?message_id={$msgA}&kind=task");
+    qa_mail_check('crm.activities view kullanıcı görev formunda 403 alır',
+        $viewTaskForm['status'] === 403 && str_contains($viewTaskForm['body'], 'Yetkisiz Erişim'),
+        'durum=' . $viewTaskForm['status']);
+
+    // Yalnız view kullanıcı: geçerli oturum CSRF token'ıyla POST create_action 403.
+    $viewTaskCsrf = $httpA->csrf($viewA['body']);
+    $viewTaskPost = $httpA->request('POST', 'modules/email/action.php', [
+        'csrf_token' => $viewTaskCsrf,
+        'action' => 'create_action',
+        'message_id' => $msgA,
+        'kind' => 'task',
+        'title' => $viewTaskForbiddenTitle,
+        'due_date' => date('Y-m-d'),
+    ]);
+    $forbiddenTaskCount = (int)$pdo->query("SELECT COUNT(*) FROM activities WHERE title = " . $pdo->quote($viewTaskForbiddenTitle))->fetchColumn();
+    qa_mail_check('crm.activities view kullanıcı görev POST isteğinde 403 alır ve kayıt oluşmaz',
+        $viewTaskCsrf !== ''
+        && $viewTaskPost['status'] === 403
+        && str_contains($viewTaskPost['body'], 'Yetkisiz Erişim')
+        && $forbiddenTaskCount === 0,
+        'durum=' . $viewTaskPost['status'] . ' csrf=' . ($viewTaskCsrf !== '' ? 'var' : 'yok') . ' kayıt=' . $forbiddenTaskCount);
+
+    // crm.activities manage kullanıcı: buton görünür, form açılır, görev oluşur.
+    $taskTitle = "QA-GOREV-{$suffix}";
+    $viewTask = $httpTask->request('GET', "modules/email/view.php?id={$msgTask}");
+    qa_mail_check('crm.activities manage kullanıcı mail görünümünde Görev oluştur butonunu görür',
+        $viewTask['status'] === 200
+        && str_contains($viewTask['body'], 'Görev oluştur')
+        && str_contains($viewTask['body'], "modules/email/action.php?message_id={$msgTask}&kind=task"),
+        'durum=' . $viewTask['status']);
+    $taskForm = $httpTask->request('GET', "modules/email/action.php?message_id={$msgTask}&kind=task");
+    $taskFormOk = $taskForm['status'] === 200
+        && str_contains($taskForm['body'], 'name="action" value="create_action"')
+        && str_contains($taskForm['body'], 'Görev Bilgileri');
+    qa_mail_check('crm.activities manage kullanıcı görev formunu açar', $taskFormOk, 'durum=' . $taskForm['status']);
+    $taskCsrf = $httpTask->csrf($taskForm['body']);
+    $taskPost = $httpTask->request('POST', 'modules/email/action.php', [
+        'csrf_token' => $taskCsrf,
+        'action' => 'create_action',
+        'message_id' => $msgTask,
+        'kind' => 'task',
+        'title' => $taskTitle,
+        'description' => 'QA görev açıklaması',
+        'due_date' => date('Y-m-d'),
+    ]);
+    $taskRow = $pdo->query("SELECT id, activity_type, user_id, status FROM activities WHERE title = " . $pdo->quote($taskTitle) . " AND deleted_at IS NULL LIMIT 1")->fetch(PDO::FETCH_ASSOC);
+    $taskActivityId = (int)($taskRow['id'] ?? 0);
+    $taskLink = $taskActivityId > 0
+        ? (int)$pdo->query("SELECT COUNT(*) FROM mail_links WHERE message_id = {$msgTask} AND entity_type = 'activity' AND entity_id = {$taskActivityId}")->fetchColumn()
+        : 0;
+    $taskLocation = (string)(parse_url((string)$taskPost['location'], PHP_URL_PATH) ?: '');
+    qa_mail_check('crm.activities manage kullanıcı e-posta görevini oluşturur',
+        $taskCsrf !== ''
+        && $taskPost['status'] >= 300 && $taskPost['status'] < 400
+        && str_ends_with($taskLocation, '/modules/email/view.php')
+        && $taskRow && $taskRow['activity_type'] === 'follow_up'
+        && (int)$taskRow['user_id'] === $userTask['id']
+        && $taskRow['status'] === 'pending'
+        && $taskLink === 1,
+        'durum=' . $taskPost['status'] . ' aktivite=' . $taskActivityId . ' tür=' . ($taskRow['activity_type'] ?? 'yok') . ' bağlantı=' . $taskLink . ' csrf=' . ($taskCsrf !== '' ? 'var' : 'yok'));
 
     /* -------------------------------------------------------------- */
     /* 4) HTTP veri görünürlüğü                                       */
@@ -1087,6 +1169,7 @@ try {
             'mail_messages' => "user_id IN ($in)",
             'user_module_permissions' => "user_id IN ($in)",
             'mail_links' => "created_by IN ($in)",
+            'activities' => "user_id IN ($in)",
             'audit_log' => "user_id IN ($in)",
         ] as $table => $where) {
             $stmt = $pdo->prepare("SELECT COUNT(*) FROM $table WHERE $where");
