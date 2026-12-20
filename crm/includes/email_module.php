@@ -1180,6 +1180,9 @@ function emailSendViaAccount(PDO $pdo, ?array $account, array $opts): array
         $mail->isSMTP();
         $mail->Host = trim((string)$account['smtp_host']);
         $mail->Port = (int)($account['smtp_port'] ?: 587);
+        $mail->Timeout = isset($opts['smtp_timeout']) && (int)$opts['smtp_timeout'] > 0
+            ? max(3, min(60, (int)$opts['smtp_timeout']))
+            : mailSmtpTimeoutSeconds();
         $enc = strtolower((string)($account['smtp_encryption'] ?? ''));
         if ($enc === 'ssl') {
             $mail->SMTPSecure = \PHPMailer\PHPMailer\PHPMailer::ENCRYPTION_SMTPS;
@@ -1189,12 +1192,42 @@ function emailSendViaAccount(PDO $pdo, ?array $account, array $opts): array
             $mail->SMTPSecure = '';
             $mail->SMTPAutoTLS = false;
         }
+        $authType = (string)($account['auth_type'] ?? 'password');
         $smtpUser = trim((string)($account['smtp_username'] ?? ''));
-        $smtpPass = secretDecrypt((string)($account['smtp_password'] ?? ''));
-        if ($smtpUser !== '') {
-            $mail->SMTPAuth = true;
-            $mail->Username = $smtpUser;
-            $mail->Password = $smtpPass;
+        if ($smtpUser === '') {
+            $smtpUser = trim((string)($account['username'] ?? ''));
+        }
+        if ($authType === 'oauth') {
+            $token = null;
+            if (function_exists('emailOAuthAccessToken')) {
+                $accRef = $account;
+                $token = emailOAuthAccessToken($pdo, $accRef);
+            }
+            if ($token) {
+                $mail->SMTPAuth = true;
+                $mail->AuthType = 'XOAUTH2';
+                $mail->Username = $smtpUser;
+                $mail->Password = '';
+                $oauthObj = new class($smtpUser, $token) implements \PHPMailer\PHPMailer\OAuthTokenProvider {
+                    private string $user;
+                    private string $token;
+                    public function __construct(string $user, string $token) {
+                        $this->user = $user;
+                        $this->token = $token;
+                    }
+                    public function getOauth64(): string {
+                        return base64_encode('user=' . $this->user . "\x01auth=Bearer " . $this->token . "\x01\x01");
+                    }
+                };
+                $mail->setOAuth($oauthObj);
+            }
+        } else {
+            $smtpPass = secretDecrypt((string)($account['smtp_password'] ?? ''));
+            if ($smtpUser !== '') {
+                $mail->SMTPAuth = true;
+                $mail->Username = $smtpUser;
+                $mail->Password = $smtpPass;
+            }
         }
         $mail->CharSet = 'UTF-8';
         $fromAddr = trim((string)($account['smtp_from_email'] ?? '')) ?: ($smtpUser ?: (string)$global['mail_from_email']);
@@ -1424,7 +1457,7 @@ function emailSyncAccount(PDO $pdo, array $account, ?int $fallbackUserId = null,
         }
         $deadline = $start + $perAccountTimeout;
         try {
-            $client = ImapMailbox::fromAccount($account, 10);
+            $client = ImapMailbox::fromAccount($account, 10, $pdo);
             $client->connect();
             $ownerId = (int)($account['user_id'] ?? 0) > 0 ? (int)$account['user_id'] : (int)($fallbackUserId ?? emailCurrentUserId());
             $inboxFolder = trim((string)($account['folder'] ?? '')) ?: 'INBOX';
@@ -1635,7 +1668,7 @@ function emailPushImapFlags(PDO $pdo, int $messageId, array $addFlags = [], arra
         $account = $accStmt->fetch(PDO::FETCH_ASSOC);
         if (!$account) return false;
         require_once $imapClientFile;
-        $client = ImapMailbox::fromAccount($account, 5);
+        $client = ImapMailbox::fromAccount($account, 5, $pdo);
         $client->connect();
         $folder = trim((string)($msg['imap_folder'] ?? ''));
         if ($folder === '') $folder = trim((string)($account['folder'] ?? 'INBOX')) ?: 'INBOX';

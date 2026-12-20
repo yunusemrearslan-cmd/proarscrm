@@ -64,6 +64,7 @@ Job keys are defined in `crm/includes/job_status.php`:
 - `sla_escalations`
 - `mail_fetch`
 - `email_sync`
+- `mail_outbox`
 - `three_way_match`
 - `duplicate_invoice_check`
 - `daily_backup`
@@ -85,6 +86,7 @@ For the automatic mail sync task used on this deployment:
 | Task name | Trigger | Program | Arguments | Start in | Run whether the user is signed in or not |
 |---|---|---|---|---|---|
 | `Proars CRM Email Sync` | Every 5 minutes | `C:\tools\php83\php.exe` | `"C:\Users\yunemar\Documents\Proars CRM\bin\run_job.php" email_sync` | `C:\Users\yunemar\Documents\Proars CRM` | Yes (S4U logon type, no stored password) |
+| `Proars CRM Mail Outbox` | Every 2 minutes | `C:\tools\php83\php.exe` | `"C:\Users\yunemar\Documents\Proars CRM\bin\run_job.php" mail_outbox` | `C:\Users\yunemar\Documents\Proars CRM` | Yes (S4U logon type, no stored password) |
 | `Proars CRM SLA Escalations` | Every 15 minutes | `C:\tools\php83\php.exe` | `"C:\Users\yunemar\Documents\Proars CRM\bin\run_job.php" sla_escalations` | `C:\Users\yunemar\Documents\Proars CRM` | Yes (S4U logon type, no stored password) |
 | `Proars CRM Activity Reminders` | Every 15 minutes | `C:\tools\php83\php.exe` | `"C:\Users\yunemar\Documents\Proars CRM\bin\run_job.php" activity_reminders` | `C:\Users\yunemar\Documents\Proars CRM` | Yes (S4U logon type, no stored password) |
 | `Proars CRM Mail Fetch` | Every 10 minutes | `C:\tools\php83\php.exe` | `"C:\Users\yunemar\Documents\Proars CRM\bin\run_job.php" mail_fetch` | `C:\Users\yunemar\Documents\Proars CRM` | Yes (S4U logon type, no stored password) |
@@ -105,6 +107,7 @@ Equivalent manual command (`/NP` sets the S4U logon type so all tasks also run w
 
 ```cmd
 schtasks /Create /TN "Proars CRM Email Sync" /SC MINUTE /MO 5 /TR "\"C:\\tools\\php83\\php.exe\" \"C:\\Users\\yunemar\\Documents\\Proars CRM\\bin\\run_job.php\" email_sync" /RU "%USERNAME%" /NP /F
+schtasks /Create /TN "Proars CRM Mail Outbox" /SC MINUTE /MO 2 /TR "\"C:\\tools\\php83\\php.exe\" \"C:\\Users\\yunemar\\Documents\\Proars CRM\\bin\\run_job.php\" mail_outbox" /RU "%USERNAME%" /NP /F
 schtasks /Create /TN "Proars CRM SLA Escalations" /SC MINUTE /MO 15 /TR "\"C:\\tools\\php83\\php.exe\" \"C:\\Users\\yunemar\\Documents\\Proars CRM\\bin\\run_job.php\" sla_escalations" /RU "%USERNAME%" /NP /F
 schtasks /Create /TN "Proars CRM Activity Reminders" /SC MINUTE /MO 15 /TR "\"C:\\tools\\php83\\php.exe\" \"C:\\Users\\yunemar\\Documents\\Proars CRM\\bin\\run_job.php\" activity_reminders" /RU "%USERNAME%" /NP /F
 schtasks /Create /TN "Proars CRM Mail Fetch" /SC MINUTE /MO 10 /TR "\"C:\\tools\\php83\\php.exe\" \"C:\\Users\\yunemar\\Documents\\Proars CRM\\bin\\run_job.php\" mail_fetch" /RU "%USERNAME%" /NP /F
@@ -117,6 +120,7 @@ Run them immediately:
 
 ```cmd
 schtasks /Run /TN "Proars CRM Email Sync"
+schtasks /Run /TN "Proars CRM Mail Outbox"
 schtasks /Run /TN "Proars CRM SLA Escalations"
 schtasks /Run /TN "Proars CRM Activity Reminders"
 schtasks /Run /TN "Proars CRM Mail Fetch"
@@ -146,10 +150,66 @@ The email sync only processes accounts whose `last_checked_at` is older than the
 
 Related jobs from the same table (for example `Proars CRM SLA Escalations` with key `sla_escalations` and `Proars CRM Activity Reminders` with key `activity_reminders`) use the same wrapper and job key pattern.
 
+## Mail outbox job (`mail_outbox`)
+
+Queued mail must still leave when nobody opens the CRM. The job runs
+`crm/modules/email/outbox_worker.php` through the wrapper, so each run writes
+`crm/storage/job_status/mail_outbox.json` and appears on the job health page.
+
+| Setting | Value |
+|---|---|
+| Job key | `mail_outbox` |
+| Task name | `Proars CRM Mail Outbox` |
+| Schedule | Every 2 minutes |
+| Run max age | 6 minutes (older runs show as delayed) |
+| Timeout | 120 seconds |
+| Script | `crm/modules/email/outbox_worker.php` |
+| Exit code | `0` when all sends worked, `1` when at least one send failed |
+
+The worker sends up to 100 queued mails per run (10 batches of 10). It stops
+early when a batch finds nothing more to send.
+
+Schedule it once with the helper:
+
+```cmd
+set CRM_JOB_KEY=mail_outbox
+set CRM_TASK_NAME=Proars CRM Mail Outbox
+set CRM_SCHEDULE_MINUTES=2
+Windows_Scheduler_Setup.bat
+```
+
+Run it by hand:
+
+```cmd
+C:\tools\php83\php.exe "C:\Users\yunemar\Documents\Proars CRM\bin\run_job.php" mail_outbox
+```
+
+**Fallback:** opening the mail page still calls `emailProcessSendQueueOnPageLoad($pdo, 1, 5)`.
+Keep this call. It sends mail between scheduled runs and covers installs where
+the Task Scheduler entry is missing. Both paths claim each queue row with
+`UPDATE mail_send_queue ... WHERE status = 'queued'`, so a mail is not sent twice
+when the page and the job overlap.
+
+The page path has three guards, so a slow or down SMTP server cannot hold the page:
+
+| Guard | Value | Effect |
+|---|---|---|
+| Send cap | 1 mail per page load | A page never drains the queue. |
+| Time budget | 5 seconds | The path stops before a new send when the budget is used, and one send is cut off by the remaining time. |
+| Lock file | `proars_mail_send_queue.lock` in the temp folder | Two page loads do not send at the same time. A page that cannot take the lock skips sending. |
+
+The SMTP connection timeout is `CRM_SMTP_TIMEOUT` (seconds, 3 to 60, default 10).
+Set it in the environment of the web server and the scheduled task. Without it a
+hung SMTP server can block a request for minutes.
+
+`docs` note: if `mail_send_queue` keeps rows with `status = 'failed'`, look at
+`error` in that table. The job status file shows only the counts of the last run.
+
 ## Linux cron equivalent
 
 ```cron
 */5 * * * * /usr/bin/php /path/to/deploy_root/bin/run_job.php email_sync
+*/2 * * * * /usr/bin/php /path/to/deploy_root/bin/run_job.php mail_outbox
 ```
 
 ## Keeping the copy reproducible

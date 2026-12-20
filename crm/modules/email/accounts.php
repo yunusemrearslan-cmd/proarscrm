@@ -15,6 +15,25 @@ $syncAccount = static function (array $account) use ($pdo, $userId): array {
     return emailSyncAccount($pdo, $account, $userId);
 };
 
+/* ---------- OAuth bağlantı başlatma (GET) ---------- */
+if (isset($_GET['oauth_connect'])) {
+    $connectId = (int)$_GET['oauth_connect'];
+    $connectAccount = $connectId > 0 ? emailFindAccount($pdo, $connectId, $userId, $isAdmin) : null;
+    if (!$connectAccount || ($connectAccount['auth_type'] ?? '') !== 'oauth') {
+        setFlashMessage('OAuth hesabı bulunamadı.', 'danger');
+        redirect($backUrl);
+    }
+    $stateToken = bin2hex(random_bytes(16));
+    $_SESSION['oauth_state'] = $stateToken;
+    $state = $connectId . ':' . $stateToken;
+    $url = emailOAuthAuthorizationUrl($connectAccount, $state);
+    if ($url === '') {
+        setFlashMessage('OAuth yetkilendirme URL\'si oluşturulamadı. Client ID ve sağlayıcıyı kontrol edin.', 'danger');
+        redirect($backUrl);
+    }
+    redirect($url);
+}
+
 /* ---------- POST işlemleri ---------- */
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (!validateCSRFToken()) {
@@ -57,7 +76,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $imapOk = false;
         try {
             require_once $imapClientFile;
-            $client = ImapMailbox::fromAccount($account);
+            $client = ImapMailbox::fromAccount($account, 10, $pdo);
             $client->connect();
             $uidvalidity = $client->selectFolder();
             $client->logout();
@@ -345,6 +364,9 @@ require_once INCLUDES_PATH . 'header.php';
                             <input type="hidden" name="id" value="<?= (int)$acc['id'] ?>">
                             <button type="submit" class="btn btn-sm btn-outline-secondary"><?= (int)$acc['is_active'] === 1 ? 'Pasife al' : 'Aktifleştir' ?></button>
                         </form>
+                        <?php if (($acc['auth_type'] ?? '') === 'oauth'): ?>
+                        <a class="btn btn-sm btn-outline-success" href="accounts.php?oauth_connect=<?= (int)$acc['id'] ?>"><i class="bi bi-link-45deg me-1"></i> OAuth Bağlan</a>
+                        <?php endif; ?>
                         <a class="btn btn-sm btn-outline-secondary" href="accounts.php?edit=<?= (int)$acc['id'] ?>#accountForm"><i class="bi bi-pencil me-1"></i> Düzenle</a>
                         <form method="POST" action="accounts.php" class="d-inline" onsubmit="return confirm('Bu hesap silinsin mi? Mailler kullanıcı klasörlerinde kalır.')">
                             <?= csrfField() ?>
@@ -513,7 +535,7 @@ require_once INCLUDES_PATH . 'header.php';
                         <label class="form-label" for="accAuthType">Kimlik doğrulama</label>
                         <select class="form-select" id="accAuthType" name="auth_type">
                             <option value="password" <?= (($editAccount['auth_type'] ?? 'password') === 'password') ? 'selected' : '' ?>>Uygulama şifresi (mevcut akış)</option>
-                            <option value="oauth" <?= (($editAccount['auth_type'] ?? '') === 'oauth') ? 'selected' : '' ?>>OAuth (hazırlık)</option>
+                            <option value="oauth" <?= (($editAccount['auth_type'] ?? '') === 'oauth') ? 'selected' : '' ?>>OAuth (bağlantı)</option>
                         </select>
                     </div>
                     <div class="col-md-3">
@@ -543,7 +565,7 @@ require_once INCLUDES_PATH . 'header.php';
                     <div class="col-12">
                         <div class="alert alert-secondary py-2 mb-0" style="font-size:13px;">
                             <i class="bi bi-info-circle me-1"></i>
-                            OAuth akışı henüz etkin değil. Client ID/secret ve yenileme belirteci alanları hazırdır; kimlik bilgileri gelince bağlantı ayrı bir turda açılacak. Adımlar: <code>docs/oauth-email-setup.md</code>
+                            OAuth hesabı için Client ID ve secret girin, kaydedin, ardından "OAuth Bağlan" ile sağlayıcıya yönlendirin. Adımlar: <code>docs/oauth-email-setup.md</code>
                         </div>
                     </div>
                 </div>

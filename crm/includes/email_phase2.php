@@ -32,15 +32,22 @@ function emailThreadAssign(PDO $pdo, int $messageId, bool $onlyOlder = false): i
             if ($ref !== '' && strlen($ref) <= 255) $refs[] = $ref;
         }
         $threadId = 0;
-        foreach (array_reverse(array_unique($refs)) as $ref) {
-            $q = $pdo->prepare("SELECT id, thread_id FROM mail_messages WHERE user_id = ? AND message_id = ? AND id <> ?" . $limitSql . ' ORDER BY id DESC LIMIT 1');
-            $params = [$row['user_id'], $ref, $messageId];
+        $refsPriority = array_reverse(array_values(array_unique($refs)));
+        if ($refsPriority) {
+            $placeholders = implode(',', array_fill(0, count($refsPriority), '?'));
+            $q = $pdo->prepare("SELECT id, thread_id, message_id FROM mail_messages WHERE user_id = ? AND message_id IN ($placeholders) AND id <> ?" . $limitSql . ' ORDER BY id DESC');
+            $params = array_merge([$row['user_id']], $refsPriority, [$messageId]);
             if ($onlyOlder) $params[] = $messageId;
             $q->execute($params);
-            $hit = $q->fetch(PDO::FETCH_ASSOC);
-            if ($hit) {
-                $threadId = (int)($hit['thread_id'] ?: $hit['id']);
-                break;
+            $byMsg = [];
+            foreach ($q->fetchAll(PDO::FETCH_ASSOC) as $hit) {
+                $byMsg[(string)$hit['message_id']] ??= $hit;
+            }
+            foreach ($refsPriority as $ref) {
+                if (isset($byMsg[$ref])) {
+                    $threadId = (int)($byMsg[$ref]['thread_id'] ?: $byMsg[$ref]['id']);
+                    break;
+                }
             }
         }
         if ($threadId === 0) {
@@ -71,33 +78,6 @@ function emailThreadAssign(PDO $pdo, int $messageId, bool $onlyOlder = false): i
         error_log('[email/thread] ' . $e->getMessage());
         return 0;
     }
-}
-
-/** Konu grubu boş olan eski mesajları eşleştirir. */
-function emailThreadBackfill(PDO $pdo, int $limit = 500): int
-{
-    $count = 0;
-    try {
-        $rows = $pdo->query('SELECT id FROM mail_messages WHERE thread_id IS NULL ORDER BY id ASC LIMIT ' . max(1, $limit))->fetchAll(PDO::FETCH_COLUMN);
-        foreach ($rows as $id) {
-            if (emailThreadAssign($pdo, (int)$id, true) > 0) $count++;
-        }
-    } catch (Throwable $e) {
-        error_log('[email/thread] backfill: ' . $e->getMessage());
-    }
-    return $count;
-}
-
-/** Tüm eski kayıtları parça parça eşleştirir. */
-function emailThreadBackfillAll(PDO $pdo, int $chunk = 500): int
-{
-    $total = 0;
-    for ($i = 0; $i < 40; $i++) {
-        $n = emailThreadBackfill($pdo, $chunk);
-        $total += $n;
-        if ($n < $chunk) break;
-    }
-    return $total;
 }
 
 /** Görünür mesaj kimliklerine toplu işlem uygular. */
@@ -275,18 +255,27 @@ function emailQueueSend(PDO $pdo, int $messageId, ?int $accountId, int $userId, 
     return (int)$pdo->lastInsertId();
 }
 
-/** Süresi dolan kuyruk kayıtlarını gönderir. */
-function emailProcessSendQueue(PDO $pdo, int $limit = 5): array
+/**
+ * Süresi dolan kuyruk kayıtlarını gönderir.
+ *
+ * $budgetSeconds > 0 ise yeni bir gönderime başlamadan önce geçen süre
+ * kontrol edilir; bütçe dolduğunda kalan kayıtlar kuyrukta bekler. Tek bir
+ * gönderimin SMTP beklemesi de kalan bütçe ile sınırlanır.
+ */
+function emailProcessSendQueue(PDO $pdo, int $limit = 5, float $budgetSeconds = 0): array
 {
     $sent = 0;
     $failed = 0;
     $limit = max(1, min(20, $limit));
+    $startedAt = microtime(true);
     try {
         $rows = $pdo->query("SELECT * FROM mail_send_queue WHERE status = 'queued' AND send_after <= NOW() ORDER BY send_after ASC LIMIT $limit")->fetchAll(PDO::FETCH_ASSOC);
     } catch (Throwable $e) {
         return ['sent' => 0, 'failed' => 0];
     }
     foreach ($rows as $q) {
+        $remaining = $budgetSeconds > 0 ? $budgetSeconds - (microtime(true) - $startedAt) : 0.0;
+        if ($budgetSeconds > 0 && $remaining <= 0.5) break;
         $qid = (int)$q['id'];
         $mid = (int)$q['message_id'];
         $claim = $pdo->prepare("UPDATE mail_send_queue SET status = 'sending', attempts = attempts + 1, updated_at = NOW() WHERE id = ? AND status = 'queued'");
@@ -323,6 +312,7 @@ function emailProcessSendQueue(PDO $pdo, int $limit = 5): array
             'attachments' => $atts,
             'user_id' => (int)$msg['user_id'],
             'reply_to' => (string)$msg['from_email'],
+            'smtp_timeout' => $budgetSeconds > 0 ? max(3, (int)ceil($remaining)) : 0,
         ]);
         if (!empty($res['ok'])) {
             $status = !empty($res['simulated']) ? 'simulated' : 'sent';
@@ -338,6 +328,39 @@ function emailProcessSendQueue(PDO $pdo, int $limit = 5): array
         }
     }
     return ['sent' => $sent, 'failed' => $failed];
+}
+
+/**
+ * Kuyruk kilidini (engellemeyen) alır; alamazsa null döner.
+ * İşçici ve sayfa açılışı aynı kilit dosyasını paylaşır.
+ * @return resource|null
+ */
+function emailAcquireSendQueueLock()
+{
+    $lockPath = rtrim(sys_get_temp_dir(), "/\\") . DIRECTORY_SEPARATOR . 'proars_mail_send_queue.lock';
+    $lock = @fopen($lockPath, 'c');
+    if (!$lock) return null;
+    if (!flock($lock, LOCK_EX | LOCK_NB)) {
+        fclose($lock);
+        return null;
+    }
+    return $lock;
+}
+
+/**
+ * Sayfa açılışındaki yedek gönderim. Tek mail, kısa bütçe ve engellemeyen
+ * kilit: SMTP yavaş veya kapalıyken eşzamanlı sayfa açılışları birikmez.
+ */
+function emailProcessSendQueueOnPageLoad(PDO $pdo, int $limit = 1, float $budgetSeconds = 5): array
+{
+    $lock = emailAcquireSendQueueLock();
+    if (!$lock) return ['sent' => 0, 'failed' => 0];
+    try {
+        return emailProcessSendQueue($pdo, $limit, $budgetSeconds);
+    } finally {
+        flock($lock, LOCK_UN);
+        fclose($lock);
+    }
 }
 
 /** Bekleyen gönderimi iptal eder (geri al). */
@@ -407,6 +430,192 @@ function emailOAuthReady(array $account): bool
     return (string)($account['auth_type'] ?? 'password') === 'oauth'
         && trim((string)($account['oauth_client_id'] ?? '')) !== ''
         && trim((string)($account['oauth_refresh_token'] ?? '')) !== '';
+}
+
+/** OAuth akışı için sağlayıcıya özgü yetkilendirme URL'si. */
+function emailOAuthAuthorizationUrl(array $account, string $state): string
+{
+    $provider = (string)($account['oauth_provider'] ?? '');
+    $clientId = trim((string)($account['oauth_client_id'] ?? ''));
+    if ($clientId === '' || !in_array($provider, ['google', 'microsoft'], true)) {
+        return '';
+    }
+    $redirectUri = BASE_URL . 'modules/email/oauth_callback.php';
+    if ($provider === 'google') {
+        $params = [
+            'client_id' => $clientId,
+            'redirect_uri' => $redirectUri,
+            'response_type' => 'code',
+            'scope' => 'https://mail.google.com/',
+            'access_type' => 'offline',
+            'prompt' => 'consent',
+            'state' => $state,
+        ];
+        return 'https://accounts.google.com/o/oauth2/v2/auth?' . http_build_query($params);
+    }
+    // Microsoft
+    $params = [
+        'client_id' => $clientId,
+        'redirect_uri' => $redirectUri,
+        'response_type' => 'code',
+        'scope' => 'offline_access https://outlook.office.com/IMAP.AccessAsUser.All https://outlook.office.com/SMTP.Send',
+        'response_mode' => 'query',
+        'state' => $state,
+    ];
+    return 'https://login.microsoftonline.com/common/oauth2/v2.0/authorize?' . http_build_query($params);
+}
+
+/** OAuth token uç noktası URL'si. */
+function emailOAuthTokenUrl(array $account): string
+{
+    $provider = (string)($account['oauth_provider'] ?? '');
+    if ($provider === 'google') {
+        return 'https://oauth2.googleapis.com/token';
+    }
+    return 'https://login.microsoftonline.com/common/oauth2/v2.0/token';
+}
+
+/**
+ * Yetkilendirme kodunu erişim + yenileme belirteçlerine çevirir.
+ * @return array{ok:bool,error:string,access_token:string,refresh_token:string,expires_in:int}
+ */
+function emailOAuthExchangeCode(array $account, string $code): array
+{
+    $clientId = trim((string)($account['oauth_client_id'] ?? ''));
+    $clientSecret = '';
+    if (!empty($account['oauth_client_secret'])) {
+        $clientSecret = function_exists('secretDecrypt') ? secretDecrypt((string)$account['oauth_client_secret']) : (string)$account['oauth_client_secret'];
+    }
+    $redirectUri = BASE_URL . 'modules/email/oauth_callback.php';
+    $post = [
+        'client_id' => $clientId,
+        'client_secret' => $clientSecret,
+        'code' => $code,
+        'redirect_uri' => $redirectUri,
+        'grant_type' => 'authorization_code',
+    ];
+    $ch = curl_init(emailOAuthTokenUrl($account));
+    curl_setopt_array($ch, [
+        CURLOPT_POST => true,
+        CURLOPT_POSTFIELDS => http_build_query($post),
+        CURLOPT_RETURNTRANSFER => true,
+        CURLOPT_TIMEOUT => 20,
+        CURLOPT_HTTPHEADER => ['Content-Type: application/x-www-form-urlencoded'],
+    ]);
+    $resp = curl_exec($ch);
+    $httpCode = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
+    $curlErr = curl_error($ch);
+    curl_close($ch);
+    if ($resp === false || $curlErr !== '') {
+        return ['ok' => false, 'error' => 'cURL hatası: ' . $curlErr, 'access_token' => '', 'refresh_token' => '', 'expires_in' => 0];
+    }
+    $data = json_decode((string)$resp, true);
+    if (!is_array($data) || $httpCode >= 400 || empty($data['access_token'])) {
+        $err = (string)($data['error_description'] ?? $data['error'] ?? 'Token değişimi başarısız');
+        return ['ok' => false, 'error' => $err, 'access_token' => '', 'refresh_token' => '', 'expires_in' => 0];
+    }
+    return [
+        'ok' => true,
+        'error' => '',
+        'access_token' => (string)$data['access_token'],
+        'refresh_token' => (string)($data['refresh_token'] ?? ''),
+        'expires_in' => (int)($data['expires_in'] ?? 3600),
+    ];
+}
+
+/**
+ * Refresh token ile yeni access token alır.
+ * @return array{ok:bool,error:string,access_token:string,expires_in:int}
+ */
+function emailOAuthRefreshAccessToken(array $account): array
+{
+    $clientId = trim((string)($account['oauth_client_id'] ?? ''));
+    $clientSecret = '';
+    if (!empty($account['oauth_client_secret'])) {
+        $clientSecret = function_exists('secretDecrypt') ? secretDecrypt((string)$account['oauth_client_secret']) : (string)$account['oauth_client_secret'];
+    }
+    $refreshToken = '';
+    if (!empty($account['oauth_refresh_token'])) {
+        $refreshToken = function_exists('secretDecrypt') ? secretDecrypt((string)$account['oauth_refresh_token']) : (string)$account['oauth_refresh_token'];
+    }
+    if ($refreshToken === '') {
+        return ['ok' => false, 'error' => 'Refresh token yok.', 'access_token' => '', 'expires_in' => 0];
+    }
+    $post = [
+        'client_id' => $clientId,
+        'client_secret' => $clientSecret,
+        'refresh_token' => $refreshToken,
+        'grant_type' => 'refresh_token',
+    ];
+    $ch = curl_init(emailOAuthTokenUrl($account));
+    curl_setopt_array($ch, [
+        CURLOPT_POST => true,
+        CURLOPT_POSTFIELDS => http_build_query($post),
+        CURLOPT_RETURNTRANSFER => true,
+        CURLOPT_TIMEOUT => 20,
+        CURLOPT_HTTPHEADER => ['Content-Type: application/x-www-form-urlencoded'],
+    ]);
+    $resp = curl_exec($ch);
+    $httpCode = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
+    $curlErr = curl_error($ch);
+    curl_close($ch);
+    if ($resp === false || $curlErr !== '') {
+        return ['ok' => false, 'error' => 'cURL hatası: ' . $curlErr, 'access_token' => '', 'expires_in' => 0];
+    }
+    $data = json_decode((string)$resp, true);
+    if (!is_array($data) || $httpCode >= 400 || empty($data['access_token'])) {
+        $err = (string)($data['error_description'] ?? $data['error'] ?? 'Token yenileme başarısız');
+        return ['ok' => false, 'error' => $err, 'access_token' => '', 'expires_in' => 0];
+    }
+    return [
+        'ok' => true,
+        'error' => '',
+        'access_token' => (string)$data['access_token'],
+        'expires_in' => (int)($data['expires_in'] ?? 3600),
+    ];
+}
+
+/**
+ * Hesabın geçerli access token'ını döner; gerekirse yeniler.
+ * @return string|null erişim belirteci veya null (başarısız)
+ */
+function emailOAuthAccessToken(PDO $pdo, array &$account): ?string
+{
+    if (($account['auth_type'] ?? '') !== 'oauth') return null;
+    $token = '';
+    if (!empty($account['oauth_access_token'])) {
+        $token = function_exists('secretDecrypt') ? secretDecrypt((string)$account['oauth_access_token']) : (string)$account['oauth_access_token'];
+    }
+    $expiresAt = $account['oauth_expires_at'] ?? null;
+    $needsRefresh = ($token === '');
+    if (!$needsRefresh && $expiresAt) {
+        $needsRefresh = (strtotime((string)$expiresAt) <= time() + 60);
+    }
+    if ($needsRefresh) {
+        $res = emailOAuthRefreshAccessToken($account);
+        if (!$res['ok']) {
+            error_log('[email/oauth] token yenileme başarısız: ' . $res['error']);
+            return null;
+        }
+        $token = $res['access_token'];
+        $expiresAt = date('Y-m-d H:i:s', time() + max(60, (int)$res['expires_in']));
+        $encToken = function_exists('secretEncrypt') ? secretEncrypt($token) : $token;
+        try {
+            $pdo->prepare('UPDATE mail_accounts SET oauth_access_token = ?, oauth_expires_at = ?, updated_at = NOW() WHERE id = ?')
+                ->execute([$encToken, $expiresAt, (int)$account['id']]);
+            $account['oauth_access_token'] = $encToken;
+            $account['oauth_expires_at'] = $expiresAt;
+        } catch (Throwable $e) {
+            error_log('[email/oauth] token kaydetme hatası: ' . $e->getMessage());
+        }
+    }
+    return $token !== '' ? $token : null;
+}
+
+/** XOAUTH2 SASL string'i oluşturur. */
+function emailOAuthXoauth2String(string $username, string $accessToken): string
+{
+    return base64_encode('user=' . $username . "\x01auth=Bearer " . $accessToken . "\x01\x01");
 }
 
 /**

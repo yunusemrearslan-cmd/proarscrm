@@ -8,6 +8,10 @@
  * Runs the job's CLI script, captures output/errors and records the last run
  * in crm/storage/job_status/<job_key>.json for the status page.
  *
+ * A job script that ends with exit() can report failure by setting
+ * $GLOBALS['crm_job_exit_code'] = 1 before exit(); the wrapper records that
+ * value as the job exit code.
+ *
  * Repository copy (source of truth): bin/run_job.php
  * Deploy copy: <deploy_root>/bin/run_job.php, next to <deploy_root>/crm/
  * See docs/BACKGROUND_JOBS.md for deployment and Task Scheduler setup.
@@ -77,6 +81,13 @@ register_shutdown_function(function () use ($jobKey, $startedAt, $startTime, &$o
         return;
     }
     $shutdownCalled = true;
+
+    // A job script that calls exit() cannot pass its exit code back through
+    // include. Such a script can set $GLOBALS['crm_job_exit_code'] before
+    // exit() to report success or failure to this wrapper.
+    if (isset($GLOBALS['crm_job_exit_code'])) {
+        $scriptExitCode = (int)$GLOBALS['crm_job_exit_code'];
+    }
 
     if (ob_get_level() > 0) {
         $output = trim(ob_get_clean());

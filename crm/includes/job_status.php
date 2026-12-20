@@ -54,6 +54,16 @@ function jobStatusDefinitions(): array
             'args'        => [],
             'timeout'     => 180,
         ],
+        'mail_outbox' => [
+            'name'        => 'E-posta Gönderim Kuyruğu',
+            'description' => 'Süresi dolan bekleyen mailleri (geri alınabilir gönderim) SMTP üzerinden yollar.',
+            'task_name'   => 'Proars CRM Mail Outbox',
+            'schedule'    => 'Her 2 dakika',
+            'max_age_minutes' => 6,
+            'script'      => 'crm/modules/email/outbox_worker.php',
+            'args'        => [],
+            'timeout'     => 120,
+        ],
         'three_way_match' => [
             'name'        => 'Üç Yönlü Mutabakat',
             'description' => 'Tedarikçi faturalarının miktar ve tutar eşleşmesini hesaplar.',
@@ -90,7 +100,7 @@ function jobStatusDefinitions(): array
 /** Sağlık panelinde öne çıkan temel zamanlanmış işler. */
 function jobStatusCoreKeys(): array
 {
-    return ['activity_reminders', 'sla_escalations', 'mail_fetch', 'email_sync', 'daily_backup'];
+    return ['activity_reminders', 'sla_escalations', 'mail_fetch', 'email_sync', 'mail_outbox', 'daily_backup'];
 }
 
 function jobStatusDir(): string

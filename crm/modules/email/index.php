@@ -9,7 +9,8 @@ require_once INCLUDES_PATH . 'email_phase3.php';
 $pdo = getDBConnection();
 $userId = emailCurrentUserId();
 $isAdmin = emailIsAdmin();
-try { emailProcessSendQueue($pdo, 1); } catch (Throwable $e) {}
+// Yedek yol: en fazla 1 mail, 5 sn bütçe; asıl gönderim zamanlanmış işte.
+try { emailProcessSendQueueOnPageLoad($pdo, 1, 5); } catch (Throwable $e) {}
 
 $folders = [
     'inbox' => ['label' => 'Gelen Kutusu', 'icon' => 'bi-inbox'],

@@ -61,6 +61,19 @@ function mailLastError(): string
 }
 
 /**
+ * SMTP bağlantı/komut zaman aşımı (saniye). CRM_SMTP_TIMEOUT ile değişir.
+ * Varsayılan 10 sn: SMTP yavaş veya kapalıyken istek uzun süre beklemez.
+ */
+function mailSmtpTimeoutSeconds(): int
+{
+    $env = getenv('CRM_SMTP_TIMEOUT');
+    if (is_string($env) && trim($env) !== '' && is_numeric(trim($env))) {
+        return max(3, min(60, (int)trim($env)));
+    }
+    return 10;
+}
+
+/**
  * Gönderim denemesini mail_outbox'a yazar. Tablo yoksa gönderim durmaz.
  */
 function mailOutboxLog(PDO $db, array $record): void
@@ -266,7 +279,7 @@ function sendMailWithSettings(PDO $db, array $opts): bool
     $accountId = (int)($opts['account_id'] ?? 0);
     $s = getSmtpSettings($db);
     if ($accountId > 0) {
-        $acctStmt = $db->prepare('SELECT smtp_host, smtp_port, smtp_encryption, smtp_username, smtp_password, smtp_from_email FROM mail_accounts WHERE id = ?');
+        $acctStmt = $db->prepare('SELECT smtp_host, smtp_port, smtp_encryption, smtp_username, smtp_password, smtp_from_email, auth_type, oauth_provider, oauth_client_id, oauth_client_secret, oauth_access_token, oauth_refresh_token, oauth_expires_at, username FROM mail_accounts WHERE id = ?');
         $acctStmt->execute([$accountId]);
         $acct = $acctStmt->fetch(PDO::FETCH_ASSOC);
         if ($acct && $acct['smtp_host'] !== '') {
@@ -276,6 +289,8 @@ function sendMailWithSettings(PDO $db, array $opts): bool
             $s['smtp_username']   = trim((string)($acct['smtp_username'] ?? ''));
             $s['smtp_password']   = secretDecrypt((string)($acct['smtp_password'] ?? ''));
             $s['mail_from_email'] = trim((string)($acct['smtp_from_email'] ?? ''));
+            $s['auth_type']       = (string)($acct['auth_type'] ?? 'password');
+            $s['account']         = $acct;
         }
     }
 
@@ -289,6 +304,9 @@ function sendMailWithSettings(PDO $db, array $opts): bool
         $mail->isSMTP();
         $mail->Host = $s['smtp_host'];
         $mail->Port = (int)$s['smtp_port'];
+        $mail->Timeout = isset($opts['smtp_timeout']) && (int)$opts['smtp_timeout'] > 0
+            ? max(3, min(60, (int)$opts['smtp_timeout']))
+            : mailSmtpTimeoutSeconds();
 
         $enc = strtolower(trim((string)$s['smtp_encryption']));
         if ($enc === 'ssl') {
@@ -300,9 +318,35 @@ function sendMailWithSettings(PDO $db, array $opts): bool
             $mail->SMTPAutoTLS = false;
         }
 
-        if ($s['smtp_username'] !== '') {
+        $authType = (string)($s['auth_type'] ?? 'password');
+        $smtpUser = $s['smtp_username'] !== '' ? $s['smtp_username'] : trim((string)($s['account']['username'] ?? ''));
+        if ($authType === 'oauth' && !empty($s['account'])) {
+            $token = null;
+            if (function_exists('emailOAuthAccessToken')) {
+                $accRef = $s['account'];
+                $token = emailOAuthAccessToken($db, $accRef);
+            }
+            if ($token) {
+                $mail->SMTPAuth = true;
+                $mail->AuthType = 'XOAUTH2';
+                $mail->Username = $smtpUser;
+                $mail->Password = '';
+                $oauthObj = new class($smtpUser, $token) implements \PHPMailer\PHPMailer\OAuthTokenProvider {
+                    private string $user;
+                    private string $token;
+                    public function __construct(string $user, string $token) {
+                        $this->user = $user;
+                        $this->token = $token;
+                    }
+                    public function getOauth64(): string {
+                        return base64_encode('user=' . $this->user . "\x01auth=Bearer " . $this->token . "\x01\x01");
+                    }
+                };
+                $mail->setOAuth($oauthObj);
+            }
+        } elseif ($smtpUser !== '') {
             $mail->SMTPAuth = true;
-            $mail->Username = $s['smtp_username'];
+            $mail->Username = $smtpUser;
             $mail->Password = $s['smtp_password'];
         }
 

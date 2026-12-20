@@ -1,7 +1,7 @@
 # Gmail ve Outlook için OAuth hazırlığı
 
 Bu belge, e-posta hesaplarını OAuth ile bağlamak için gereken adımları anlatır.
-Gerçek OAuth akışı henüz kodlanmadı. Şu an uygulama şifresi (IMAP/SMTP) akışı çalışır.
+OAuth akışı artık kodlandı: callback uç noktası, token değişimi/yenileme ve XOAUTH2 (IMAP/SMTP) desteklenir.
 Hesap ayarlarında OAuth alanları hazırdır: sağlayıcı, client ID, client secret,
 refresh token ve access token bitiş tarihi.
 
@@ -52,10 +52,10 @@ refresh token ve access token bitiş tarihi.
 - Microsoft için tenant ID (kurumsal hesap ise).
 - Uygulama yayınlanmıyorsa test kullanıcısı listesine eklendiğinin onayı.
 
-## Sonraki turda yapılacaklar
+## Durum
 
-1. `oauth_callback.php` uç noktası: yetkilendirme kodu → token değişimi.
-2. Refresh token ile access token yenileme ve `oauth_expires_at` güncelleme.
-3. IMAP istemcisinde `AUTH XOAUTH2`, SMTP'de OAuth2 desteği.
-4. Token yenileme hatası için kullanıcıya "yeniden bağlan" uyarısı.
-5. Bağlantı kesme (token iptali) ve denetim kaydı.
+1. `oauth_callback.php` uç noktası: yetkilendirme kodu → token değişimi. (tamamlandı)
+2. Refresh token ile access token yenileme ve `oauth_expires_at` güncelleme. (tamamlandı)
+3. IMAP istemcisinde `AUTH XOAUTH2`, SMTP'de OAuth2 desteği. (tamamlandı)
+4. Token yenileme hatası için kullanıcıya "yeniden bağlan" uyarısı. (kısmen: hata günlüğe yazılır)
+5. Bağlantı kesme (token iptali) ve denetim kaydı. (henüz yapılmadı)
