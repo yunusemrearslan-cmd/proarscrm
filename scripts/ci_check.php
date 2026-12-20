@@ -436,9 +436,9 @@ foreach ($helperFiles as $helperPath) {
 }
 check('no unused helper files in crm/includes/', $unusedHelpers === [], $unusedHelpers ? implode(', ', $unusedHelpers) : count($helperFiles) . ' helper(s) checked');
 
-// 5c) Unguarded ALTER TABLE ADD in migrate_*.sql files
+// 5c) Unguarded ALTER TABLE ADD/DROP/MODIFY in migrate_*.sql files
 $migrationSqlFiles = glob('crm/sql/migrate_*.sql') ?: [];
-$unguardedAlterAdds = [];
+$unguardedAlterStatements = [];
 foreach ($migrationSqlFiles as $migrationSqlPath) {
     $migrationSqlRaw = (string)file_get_contents($migrationSqlPath);
     // Drop block comments /* ... */
@@ -470,10 +470,10 @@ foreach ($migrationSqlFiles as $migrationSqlPath) {
         if ($guardedByQuotes) {
             continue;
         }
-        $unguardedAlterAdds[] = basename($migrationSqlPath) . ':' . ($migrationLineNo + 1);
+        $unguardedAlterStatements[] = basename($migrationSqlPath) . ':' . ($migrationLineNo + 1);
     }
 }
-check('no unguarded ALTER TABLE ADD/DROP/MODIFY in migrations', $unguardedAlterAdds === [], $unguardedAlterAdds ? implode(', ', array_slice($unguardedAlterAdds, 0, 10)) : count($migrationSqlFiles) . ' migration(s) checked');
+check('no unguarded ALTER TABLE ADD/DROP/MODIFY in migrations', $unguardedAlterStatements === [], $unguardedAlterStatements ? implode(', ', array_slice($unguardedAlterStatements, 0, 10)) : count($migrationSqlFiles) . ' migration(s) checked');
 
 // ---------------------------------------------------------------------
 // Summary
