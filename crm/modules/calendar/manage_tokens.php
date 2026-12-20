@@ -3,13 +3,14 @@
  *
  * (token oluştur, iptal et, listele)
  *
- * Bu sayfa oturum açmış kullanılabilir. Token URL'leri yalnızca ilgili
+ * Bu sayfa crm.calendar manage yetkisi ister. Token URL'leri yalnızca ilgili
  * kullanıcıya ait olur ve iptal edilebilir.
  */
 
 require_once __DIR__ . '/../../config/app.php';
 startSecureSession();
 require_once INCLUDES_PATH . 'auth_check.php';
+requireModuleAccess('crm.calendar', 'manage');
 require_once INCLUDES_PATH . 'calendar_feed.php';
 
 $pdo = getDBConnection();

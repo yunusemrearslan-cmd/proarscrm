@@ -404,8 +404,10 @@
 
   var btnNewTop = document.getElementById('btnNewTop');
   if (btnNewTop) btnNewTop.addEventListener('click', openForm);
-  document.getElementById('btnFormCancel').addEventListener('click', closeForm);
-  document.getElementById('btnFormCancelTop').addEventListener('click', closeForm);
+  var btnFormCancel = document.getElementById('btnFormCancel');
+  if (btnFormCancel) btnFormCancel.addEventListener('click', closeForm);
+  var btnFormCancelTop = document.getElementById('btnFormCancelTop');
+  if (btnFormCancelTop) btnFormCancelTop.addEventListener('click', closeForm);
   var mNewBtn = document.getElementById('mNewBtn');
   if (mNewBtn) mNewBtn.addEventListener('click', function () { closeModal(); openForm(); });
   document.getElementById('mClose').addEventListener('click', closeModal);
@@ -413,7 +415,7 @@
   document.addEventListener('keydown', function (ev) { if (ev.key === 'Escape') closeModal(); });
 
   var eventForm = document.getElementById('eventForm');
-  eventForm.addEventListener('submit', function (ev) {
+  if (eventForm) eventForm.addEventListener('submit', function (ev) {
     var title = document.getElementById('fTitle').value.trim();
     var date = document.getElementById('fDate').value;
     var start = document.getElementById('fStart').value;

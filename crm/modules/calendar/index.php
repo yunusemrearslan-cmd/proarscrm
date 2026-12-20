@@ -6,8 +6,8 @@
  * 1) Oturum modu (varsayılan): uygulama içi takvim görünümü
  *    (ay / hafta / gün / ajanda) + abonelik bağlantıları sayfası
  *    (?view=subscription).
- * 2) Token modu (?token=...): oturum gerekmez; abonelik
- *    bağlantılarını gösterir (eski davranış korunur).
+ * 2) Token modu (?token=...): oturum gerekmez; canlı takvimi
+ *    token sahibinin modül yetkileriyle salt okunur gösterir.
  *
  * Takvim etkinlikleri gerçek kayıtlardan üretilir: activities,
  * purchase_orders, quotes, contracts, demo_tracking.
@@ -37,7 +37,6 @@ if ($tokenMode) {
     if ($sub !== false) {
         $subscriptionData = $sub;
         $subscriptionToken = $token;
-        $pageMode = 'subscription';
     }
 }
 
@@ -49,7 +48,7 @@ if ($subscriptionData === null) {
         redirect(BASE_URL . 'index.php');
     }
     require_once INCLUDES_PATH . 'auth_check.php';
-    if (($_GET['view'] ?? '') === 'subscription') {
+    if (($_GET['view'] ?? '') === 'subscription' && canAccessModule('crm.calendar', 'manage')) {
         $pageMode = 'subscription';
     }
 
@@ -211,13 +210,23 @@ endif;
 $pdo = getDBConnection();
 $events = [];
 
-$canViewActivities = canAccessModule('crm.activities', 'view');
-$canManageActivities = canAccessModule('crm.activities', 'manage');
-$canViewPurchase = canAccessModule('crm.purchase', 'view');
-$canViewQuotes = canAccessModule('crm.quotes', 'view');
-$canViewContracts = canAccessModule('crm.contracts', 'view');
-$canViewDemo = canAccessModule('crm.demo', 'view');
-$canViewCustomers = canAccessModule('crm.customers', 'view');
+$calendarCan = static function (string $moduleKey, string $required = 'view') use ($tokenMode, $subscriptionData): bool {
+    if ($tokenMode && $subscriptionData !== null) {
+        return calendarUserCan($subscriptionData, $moduleKey, $required);
+    }
+    return canAccessModule($moduleKey, $required);
+};
+$tokenAllowedType = $tokenMode ? (string)($subscriptionData['allowed_type'] ?? 'both') : 'both';
+$canViewActivities = $calendarCan('crm.activities', 'view')
+    && (!$tokenMode || in_array($tokenAllowedType, ['activities', 'both'], true));
+$canManageActivities = !$tokenMode && $calendarCan('crm.activities', 'manage');
+$canViewPurchase = $calendarCan('crm.purchase', 'view')
+    && (!$tokenMode || in_array($tokenAllowedType, ['pos', 'both'], true));
+// Token yalnız aktivite ve PO paylaşımı için tanımlı; diğer kayıt türleri oturum moduna özeldir.
+$canViewQuotes = !$tokenMode && $calendarCan('crm.quotes', 'view');
+$canViewContracts = !$tokenMode && $calendarCan('crm.contracts', 'view');
+$canViewDemo = !$tokenMode && $calendarCan('crm.demo', 'view');
+$canViewCustomers = $canManageActivities && $calendarCan('crm.customers', 'view');
 
 // --- Aktiviteler ---
 if ($canViewActivities) {
@@ -394,7 +403,7 @@ usort($events, function ($a, $b) {
     return (($a['date'] . ($a['start'] ?: '00:00')) <=> ($b['date'] . ($b['start'] ?: '00:00')));
 });
 
-$ownerUsers = $canViewActivities
+$ownerUsers = $canManageActivities
     ? $pdo->query("SELECT id, full_name FROM users WHERE is_active = 1 ORDER BY full_name ASC")->fetchAll(PDO::FETCH_ASSOC)
     : [];
 $ownerSet = [];
@@ -457,9 +466,11 @@ $calendarJsVersion = APP_VERSION . '.' . (int)@filemtime(ASSETS_PATH . 'js/calen
         <p>Etkinlikler, görüşmeler, sipariş teslimleri ve teklifler tek ekranda.</p>
     </div>
     <div class="d-flex gap-2 flex-wrap">
+        <?php if (!$tokenMode && canAccessModule('crm.calendar', 'manage')): ?>
         <a class="btn btn-outline-secondary" href="<?= BASE_URL ?>modules/calendar/index.php?view=subscription">
             <i class="bi bi-link-45deg me-1"></i> Abonelik bağlantıları
         </a>
+        <?php endif; ?>
         <button class="btn btn-outline-secondary" type="button" id="btnTodayTop"><i class="bi bi-calendar-event me-1"></i> Bugün</button>
         <?php if ($canManageActivities): ?>
         <button class="btn btn-primary" type="button" id="btnNewTop"><i class="bi bi-plus-lg me-1"></i> Yeni Etkinlik</button>
@@ -594,6 +605,7 @@ $calendarJsVersion = APP_VERSION . '.' . (int)@filemtime(ASSETS_PATH . 'js/calen
         </section>
 
         <!-- YENİ ETKİNLİK FORMU -->
+        <?php if ($canManageActivities): ?>
         <section class="cal-panel" id="panel-form" aria-label="Yeni etkinlik formu" hidden>
             <div class="card form-card">
                 <div class="card-header">
@@ -665,6 +677,7 @@ $calendarJsVersion = APP_VERSION . '.' . (int)@filemtime(ASSETS_PATH . 'js/calen
                 </form>
             </div>
         </section>
+        <?php endif; ?>
     </div>
 
     <!-- YAKLAŞAN ETKİNLİKLER -->
