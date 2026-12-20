@@ -169,7 +169,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $pdo->prepare("UPDATE tickets SET status = 'resolved', resolution = ?, resolved_at = COALESCE(resolved_at, NOW()),
                                first_response_at = COALESCE(first_response_at, NOW()) WHERE id = ?")
                     ->execute([$resolution, $data['ticket_id']]);
-                itsmSlaApplyStatusChange($pdo, (int)$data['ticket_id'], $oldTicketStatus, 'resolved');
+                itsmSlaHandleStatusChange($pdo, (int)$data['ticket_id'], $oldTicketStatus, 'resolved');
                 itsmLogEvent($data['ticket_id'], 'resolve', 'Müşteri imzası alındı: ' . $form['form_no'] . ' (' . trim((string)$_POST['signed_by_name']) . ')');
             }
             setFlashMessage('Servis formu imzalandı ve kayıt kapatıldı.', 'success');

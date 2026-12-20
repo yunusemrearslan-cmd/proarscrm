@@ -6,7 +6,7 @@
  */
 require_once dirname(__DIR__) . '/config/bootstrap.php';
 
-// Sayfaya özel yardımcılar. probe: dosyanın tanımladığı ilk fonksiyon.
+// Sayfaya özel yardımcılar. probe: dosyanın tanımladığı bir fonksiyon.
 $itsmHelpers = [
     'module_helpers.php' => [
         'probe' => 'itsmTicketTypeLabels',

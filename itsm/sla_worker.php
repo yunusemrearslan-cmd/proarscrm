@@ -26,8 +26,7 @@ if (PHP_SAPI !== 'cli') {
     exit(1);
 }
 
-require_once dirname(__DIR__) . '/itsm/config/bootstrap.php';
-require_once __DIR__ . '/includes/sla_engine.php';
+require_once __DIR__ . '/config/bootstrap.php';
 require_once INCLUDES_PATH . 'sla_escalation.php';
 
 $dryRun = false;
@@ -49,6 +48,7 @@ foreach (array_slice($argv, 1) as $arg) {
 $pdo = getDBConnection();
 $startedAt = microtime(true);
 $summary = ['scanned' => 0, 'backfilled' => 0, 'paused' => 0, 'resumed' => 0, 'warned' => 0, 'response_breaches' => 0, 'resolve_breaches' => 0, 'escalations_sent' => 0];
+$errors = 0;
 $say = static function (string $line) use ($verbose): void {
     if ($verbose) {
         echo $line . "\n";
@@ -74,9 +74,10 @@ foreach ($tickets as $t) {
         if (empty($t['response_due_at']) || empty($t['resolve_due_at'])) {
             $impact = (int)($t['impact'] ?? 2) ?: 2;
             $urgency = (int)($t['urgency'] ?? 2) ?: 2;
-            $priority = in_array($t['priority'], ['low', 'normal', 'high', 'critical'], true) ? $t['priority'] : itsmMatrixPriority($impact, $urgency);
+            $matrixPriority = itsmMatrixPriority($impact, $urgency);
+            $priority = in_array($t['priority'], ['low', 'normal', 'high', 'critical'], true) ? $t['priority'] : $matrixPriority;
             // Eski kayıtta öncelik matrisle uyuşmuyorsa kullanıcı seçimi kabul edilir
-            $source = $t['priority'] === itsmMatrixPriority($impact, $urgency) ? 'matrix' : 'manual';
+            $source = $priority === $matrixPriority ? 'matrix' : 'manual';
             $base = strtotime((string)($t['created_at'] ?? date('Y-m-d H:i:s'))) ?: $now;
             [$respDue, $resDue] = itsmSlaComputeDue($priority, $base);
             $pausedSec = max(0, (int)($t['sla_paused_seconds'] ?? 0));
@@ -161,6 +162,7 @@ foreach ($tickets as $t) {
             $say("[$id] resolve breach");
         }
     } catch (Throwable $e) {
+        $errors++;
         fwrite(STDERR, "[$id] hata: " . $e->getMessage() . "\n");
     }
 }
@@ -170,7 +172,9 @@ if (!$dryRun && function_exists('itsmEscalationRun')) {
     try {
         $esc = itsmEscalationRun($pdo, true);
         $summary['escalations_sent'] = (int)($esc['sent'] ?? 0);
+        $errors += (int)($esc['failed'] ?? 0);
     } catch (Throwable $e) {
+        $errors++;
         fwrite(STDERR, "Eskalasyon hatası: " . $e->getMessage() . "\n");
     }
 }
@@ -190,4 +194,4 @@ printf(
     $summary['escalations_sent'],
     $ms
 );
-exit(0);
+exit($errors > 0 ? 1 : 0);

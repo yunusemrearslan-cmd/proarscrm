@@ -102,9 +102,18 @@ if (!function_exists('itsmTicketTypeLabels')) {
     /** Sıradaki modül numarası: PRB-2026-00001, CHG-..., CI-..., KB-... */
     function itsmNextModuleNo(string $table, string $prefix): string
     {
+        $columns = [
+            'problems' => 'problem_no',
+            'changes' => 'change_no',
+            'cmdb_items' => 'ci_no',
+            'kb_articles' => 'article_no',
+        ];
+        if (!isset($columns[$table])) {
+            throw new InvalidArgumentException('Unsupported IT SM module table.');
+        }
+        $col = $columns[$table];
         $pdo = getDBConnection();
         $full = $prefix . '-' . date('Y') . '-';
-        $col = ['problems' => 'problem_no', 'changes' => 'change_no', 'cmdb_items' => 'ci_no', 'kb_articles' => 'article_no'][$table] ?? 'id';
         $stmt = $pdo->prepare("SELECT MAX(CAST(SUBSTRING_INDEX(`$col`, '-', -1) AS UNSIGNED)) FROM `$table` WHERE `$col` LIKE ?");
         $stmt->execute([$full . '%']);
         $next = ((int)$stmt->fetchColumn()) + 1;

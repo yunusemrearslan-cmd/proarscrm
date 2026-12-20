@@ -137,7 +137,7 @@ require_once __DIR__ . '/includes/header.php';
                     </tr>
                 </thead>
                 <tbody>
-                <?php foreach ($tickets as $t): [$slaLabel, $slaColor] = itsmSlaState($t); ?>
+                <?php foreach ($tickets as $t): [$slaLabel, $slaColor] = itsmSlaStateV2($t); ?>
                     <tr>
                         <td>
                             <a href="<?= ITSM_URL ?>ticket.php?id=<?= (int)$t['id'] ?>" class="fw-semibold text-decoration-none"><?= e($t['subject']) ?></a>

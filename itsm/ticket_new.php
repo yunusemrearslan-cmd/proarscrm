@@ -69,7 +69,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 
     if (empty($errors)) {
-        [$responseDue, $resolveDue] = itsmDueDates($form['priority']);
+        [$responseDue, $resolveDue] = itsmSlaComputeDue($form['priority'], time());
         $status = $form['assigned_user_id'] > 0 ? 'assigned' : 'new';
 
         $ticketNo = itsmNextTicketNo();
@@ -180,7 +180,7 @@ require_once __DIR__ . '/includes/header.php';
                         <option value="<?= $key ?>" <?= $form['priority'] === $key ? 'selected' : '' ?>><?= e($label) ?></option>
                         <?php endforeach; ?>
                     </select>
-                    <?php $sla = itsmSlaMinutes($form['priority']); ?>
+                    <?php $sla = itsmSlaPolicy($form['priority']); ?>
                     <div class="form-text">Yanıt: <?= itsmDurationText($sla[0] * 60) ?> · Çözüm: <?= itsmDurationText($sla[1] * 60) ?></div>
                 </div>
                 <div class="mb-3">

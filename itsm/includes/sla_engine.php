@@ -66,10 +66,12 @@ if (!function_exists('itsmMatrixImpactLabels')) {
             $days = [1, 2, 3, 4, 5];
         }
         $hoursRaw = (string)getSetting('itsm_sla_working_hours', '09:00-17:00');
-        $parts = explode('-', $hoursRaw);
-        $start = preg_match('/^\d{2}:\d{2}$/', trim($parts[0] ?? '')) ? trim($parts[0]) : '09:00';
-        $end = preg_match('/^\d{2}:\d{2}$/', trim($parts[1] ?? '')) ? trim($parts[1]) : '17:00';
-        if ($end <= $start) {
+        $parts = array_map('trim', explode('-', $hoursRaw, 2));
+        $start = $parts[0] ?? '';
+        $end = $parts[1] ?? '';
+        $validTime = '/^(?:[01]\d|2[0-3]):[0-5]\d$/';
+        if (!preg_match($validTime, $start) || !preg_match($validTime, $end) || $end <= $start) {
+            $start = '09:00';
             $end = '17:00';
         }
         $holidays = array_values(array_filter(array_map('trim', explode(',', (string)getSetting('itsm_sla_holidays', '')))));

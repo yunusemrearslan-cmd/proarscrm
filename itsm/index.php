@@ -93,7 +93,7 @@ require_once __DIR__ . '/includes/header.php';
                         </thead>
                         <tbody>
                         <?php foreach ($recent as $t):
-                            [$slaLabel, $slaColor] = itsmSlaState($t);
+                            [$slaLabel, $slaColor] = itsmSlaStateV2($t);
                             $statusLabels = itsmStatusLabels(); $statusBadges = itsmStatusBadges();
                             $priorityLabels = itsmPriorityLabels(); $priorityBadges = itsmPriorityBadges();
                         ?>

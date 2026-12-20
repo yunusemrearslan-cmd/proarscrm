@@ -100,7 +100,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $stmt = $pdo->prepare("UPDATE tickets SET status = ?, resolution = COALESCE(NULLIF(?, ''), resolution),
                                    resolved_at = ?, closed_at = ?, first_response_at = COALESCE(first_response_at, NOW()) WHERE id = ?");
             $stmt->execute([$newStatus, $resolution, $resolvedAt, $closedAt, $id]);
-            itsmSlaApplyStatusChange($pdo, $id, (string)$oldStatus, (string)$newStatus);
+            itsmSlaHandleStatusChange($pdo, $id, (string)$oldStatus, (string)$newStatus);
 
             itsmLogEvent($id, 'status', ($resolution !== '' ? 'Çözüm: ' . $resolution : null),
                 $statusLabels[$oldStatus] ?? $oldStatus, $statusLabels[$newStatus]);
@@ -224,7 +224,7 @@ $priorityLabels = itsmPriorityLabels();
 $priorityBadges = itsmPriorityBadges();
 $channelLabels = itsmChannelLabels();
   $eventLabels = ['create' => 'Oluşturuldu', 'note' => 'Not', 'status' => 'Durum', 'assign' => 'Atama', 'mail' => 'Mail', 'time' => 'Süre', 'resolve' => 'Çözüm', 'escalation' => 'Eskalasyon'];
-  $slaState = itsmSlaState($ticket);
+  $slaState = itsmSlaStateV2($ticket);
   $escalationOverview = itsmEscalationOverview($pdo, $ticket);
 
 $pageTitle = $ticket['ticket_no'] . ' · ' . $ticket['subject'];

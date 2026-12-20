@@ -98,7 +98,7 @@ if (!function_exists('itsmAiClassifyTicket')) {
 
         $history = [];
         foreach ($events as $ev) {
-            $line = '[' . ($ev['created_at'] ?? '') . '] ' . ($ev['type'] ?? '') . ($ev['user_name'] ? ' (' . $ev['user_name'] . ')' : '')
+            $line = '[' . ($ev['created_at'] ?? '') . '] ' . ($ev['type'] ?? '') . (!empty($ev['user_name']) ? ' (' . $ev['user_name'] . ')' : '')
                 . ': ' . mb_substr(trim((string)($ev['message'] ?? '')), 0, 400);
             if (!empty($ev['old_value']) || !empty($ev['new_value'])) {
                 $line .= ' [' . ($ev['old_value'] ?? '') . ' → ' . ($ev['new_value'] ?? '') . ']';

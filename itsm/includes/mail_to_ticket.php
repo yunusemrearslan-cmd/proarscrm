@@ -306,7 +306,7 @@ function mailProcessMessage(PDO $pdo, array $account, string $raw): array
         } else {
             $pdo->prepare('UPDATE tickets SET updated_at = NOW() WHERE id = ?')->execute([$ticketId]);
         }
-        itsmSlaApplyStatusChange($pdo, $ticketId, (string)$ticket['status'], $newStatus);
+        itsmSlaHandleStatusChange($pdo, $ticketId, (string)$ticket['status'], $newStatus);
 
         itsmLogEvent($ticketId, 'mail', 'E-posta yanıtı alındı: ' . $parsed['from_email'] . ' — ' . $parsed['subject']);
         itsmTicketNotify($pdo, $ticketId, 'reply', [
@@ -337,7 +337,7 @@ function mailProcessMessage(PDO $pdo, array $account, string $raw): array
     $priority = array_key_exists((string)$account['default_priority'], itsmPriorityLabels())
         ? (string)$account['default_priority']
         : 'normal';
-    [$responseDue, $resolveDue] = itsmDueDates($priority);
+    [$responseDue, $resolveDue] = itsmSlaComputeDue($priority, time());
 
     $pdo->prepare("INSERT INTO tickets (ticket_no, customer_id, subject, description, channel, category_id, priority, status,
                                         response_due_at, resolve_due_at, created_at)
@@ -397,10 +397,10 @@ function mailMessageKey(array $parsed): string
  *
  * @return array{created: int, replied: int, duplicate: int, skipped: int, errors: array<int, string>}
  */
-function mailFetchAccount(PDO $pdo, array $account, int $limit = 25): array
+function mailFetchAccount(PDO $pdo, array $account, int $limit = 25, int $timeout = 30): array
 {
     $stats = ['created' => 0, 'replied' => 0, 'duplicate' => 0, 'skipped' => 0, 'pending' => 0, 'errors' => []];
-    $client = ImapMailbox::fromAccount($account);
+    $client = ImapMailbox::fromAccount($account, $timeout);
     $lastUid = (int)$account['last_uid'];
 
     try {
