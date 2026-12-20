@@ -99,6 +99,11 @@ $tests = [
         'script' => __DIR__ . DIRECTORY_SEPARATOR . 'portal_rbac_matrix_http_regression.php',
         'http'   => true,
     ],
+    'portal_ticket_object_access' => [
+        'label'  => 'Portal ticket nesne erişimi: başka ticket açma ve not ekleme',
+        'script' => __DIR__ . DIRECTORY_SEPARATOR . 'portal_ticket_object_access_http_regression.php',
+        'http'   => true,
+    ],
 ];
 
 $args = array_slice($argv, 1);
