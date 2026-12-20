@@ -1273,7 +1273,7 @@
     .tb-more { display: inline-flex; }
     .toolbar-more-menu { right: 8px; left: 8px; min-width: 0; }
     .mail-toolbar { position: relative; flex-wrap: wrap; }
-    .mail-toolbar .tb-scope-toggle { display: inline-flex; width: auto; padding: 0 6px; justify-content: center; gap: 3px; }
+    .mail-toolbar .tb-scope-toggle { display: inline-flex; padding: 0 6px; justify-content: center; gap: 3px; }
     .mail-toolbar .tb-scope-toggle .tb-scope-label { font-size: 11px; }
     .mail-search { order: 11; flex: 0 0 100%; width: 100%; min-width: 0; max-width: none; margin-left: 0; }
     .mail-toolbar .mail-scope-wrap { display: none; }
