@@ -166,7 +166,7 @@ function crm_run_one(PDO $pdo, string $file, bool $dryRun, bool $ignore, bool $f
                      VALUES (?, ?, CURRENT_TIMESTAMP)
                      ON DUPLICATE KEY UPDATE `checksum` = VALUES(`checksum`)"
                 );
-                $ledgerStmt->execute([$checksum, $migrationName]);
+                $ledgerStmt->execute([$migrationName, $checksum]);
                 printf("[ledger] recorded %s (checksum: %s).\n", $migrationName, $checksum);
             }
         } catch (PDOException $e) {
