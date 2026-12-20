@@ -932,7 +932,7 @@ function emailExtractSuggestions(array $msg): array
 function emailAttachments(PDO $pdo, int $messageId): array
 {
     try {
-        $stmt = $pdo->prepare('SELECT id, message_id, filename, content_type, size_bytes, content_id, is_inline, file_path, created_at FROM mail_attachments WHERE message_id = ? ORDER BY id ASC');
+        $stmt = $pdo->prepare('SELECT id, message_id, filename, content_type, size_bytes, content_id, is_inline, file_path, content, created_at FROM mail_attachments WHERE message_id = ? ORDER BY id ASC');
         $stmt->execute([$messageId]);
         return $stmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
     } catch (Throwable $e) {

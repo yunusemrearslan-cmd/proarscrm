@@ -315,12 +315,8 @@ function emailProcessSendQueue(PDO $pdo, int $limit = 5, float $budgetSeconds = 
             $sent++;
         } else {
             $err = mb_substr((string)($res['error'] ?? 'Gönderim başarısız'), 0, 490, 'UTF-8');
-            $attempts = (int)($q['attempts'] ?? 0) + 0; // already incremented on claim
-            // attempts was incremented in claim UPDATE; re-read to be safe
-            $attRow = $pdo->prepare('SELECT attempts FROM mail_send_queue WHERE id = ?');
-            $attRow->execute([$qid]);
-            $attempts = (int)($attRow->fetchColumn() ?: 1);
-            $maxAttempts = emailRetryMaxAttempts(); // env: CRM_MAIL_RETRY_MAX (varsayılan 4)
+            $attempts = (int)$q['attempts'] + 1; // claim UPDATE already incremented
+            $maxAttempts = emailRetryMaxAttempts();
             $transient = emailIsTransientSmtpError($err);
             if ($transient && $attempts < $maxAttempts) {
                 // Üstel geri çekilme: base * 2^(attempts-1)
@@ -329,7 +325,6 @@ function emailProcessSendQueue(PDO $pdo, int $limit = 5, float $budgetSeconds = 
                 $pdo->prepare("UPDATE mail_send_queue SET status = 'queued', send_after = DATE_ADD(NOW(), INTERVAL ? SECOND), error = ?, updated_at = NOW() WHERE id = ?")
                     ->execute([$delay, $err, $qid]);
                 $pdo->prepare("UPDATE mail_messages SET send_status = 'queued', updated_at = NOW() WHERE id = ?")->execute([$mid]);
-                // kalıcı başarısız sayılmaz; failed sayacı artırılmaz
             } else {
                 $pdo->prepare("UPDATE mail_send_queue SET status = 'failed', error = ?, updated_at = NOW() WHERE id = ?")->execute([$err, $qid]);
                 $pdo->prepare("UPDATE mail_messages SET send_status = 'failed', updated_at = NOW() WHERE id = ?")->execute([$mid]);
@@ -391,13 +386,8 @@ function emailRetryBaseDelaySeconds(): int
  */
 function emailIsTransientSmtpError(string $error): bool
 {
-    $e = strtolower($error);
     // Geçici (retry): timeout, connection issues, 4xx SMTP codes
-    if (preg_match('/\btimeout\b|\bconnect failed\b|\bconnection (refused|reset|failed)\b|\btemporary\b|\btry again\b|\breset by peer\b|SMTP.*4\d{2}/i', $error)) {
-        return true;
-    }
-    // 4xx SMTP geçici hatalar
-    if (preg_match('/^4\d{2}\s/', $error)) {
+    if (preg_match('/\btimeout\b|\bconnect failed\b|\bconnection (refused|reset|failed)\b|\btemporary\b|\btry again\b|\breset by peer\b|\b4\d{2}\b/i', $error)) {
         return true;
     }
     // 5xx ve auth kalıcı hatalar (retry yemez)
