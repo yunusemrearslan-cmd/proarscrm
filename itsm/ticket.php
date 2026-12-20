@@ -225,6 +225,18 @@ $channelLabels = itsmChannelLabels();
   $slaState = itsmSlaStateV2($ticket);
   $escalationOverview = itsmEscalationOverview($pdo, $ticket);
 
+$linkedCalls = [];
+try {
+    require_once INCLUDES_PATH . 'calls.php';
+    $lcStmt = $pdo->prepare("SELECT c.*, co.label AS outcome_label, co.badge AS outcome_badge
+        FROM calls c LEFT JOIN call_outcomes co ON co.id = c.outcome_id
+        WHERE c.ticket_id = ? ORDER BY c.id DESC");
+    $lcStmt->execute([$id]);
+    $linkedCalls = $lcStmt->fetchAll(PDO::FETCH_ASSOC);
+} catch (Throwable $e) {
+    $linkedCalls = [];
+}
+
 $pageTitle = $ticket['ticket_no'] . ' · ' . $ticket['subject'];
 require_once __DIR__ . '/includes/header.php';
 ?>
@@ -248,7 +260,15 @@ require_once __DIR__ . '/includes/header.php';
             <?php endif; ?>
         </div>
     </div>
-    <div class="d-flex gap-2">
+    <div class="d-flex gap-2 flex-wrap">
+        <?php if (canAccessModule('itsm.calls', 'manage') && !empty($ticket['phone'])): ?>
+        <button type="button" class="btn btn-outline-primary" data-call-start="1"
+                data-call-customer="<?= (int)$ticket['customer_id'] ?>"
+                data-call-phone="<?= e($ticket['phone']) ?>"
+                data-call-linked-type="ticket" data-call-linked-id="<?= $id ?>">
+            <i class="bi bi-telephone me-1"></i> Ara
+        </button>
+        <?php endif; ?>
         <?php if (canAccessModule('itsm.field', 'manage')): ?>
         <a href="<?= ITSM_URL ?>job_new.php?ticket_id=<?= $id ?>" class="btn btn-app">
             <i class="bi bi-geo-alt me-1"></i> Yerinde İş Oluştur
@@ -269,6 +289,34 @@ require_once __DIR__ . '/includes/header.php';
                     <p class="mb-0" style="white-space:pre-line;"><?= e($ticket['description']) ?></p>
                 <?php else: ?>
                     <p class="text-muted mb-0">Açıklama girilmemiş.</p>
+                <?php endif; ?>
+            </div>
+        </div>
+
+        <div class="card mb-4">
+            <div class="card-header"><i class="bi bi-telephone me-2"></i>Bağlı Aramalar</div>
+            <div class="card-body p-0">
+                <?php if (!$linkedCalls): ?>
+                <div class="p-3 text-muted small">Bu çağrıya bağlı telefon araması yok.</div>
+                <?php else: ?>
+                <div class="table-responsive">
+                    <table class="table table-sm mb-0 align-middle">
+                        <thead><tr><th>Tarih</th><th>Yön</th><th>Numara</th><th>Durum</th><th>Kapanış</th><th>Not</th><th></th></tr></thead>
+                        <tbody>
+                        <?php foreach ($linkedCalls as $lc): ?>
+                            <tr>
+                                <td class="small text-muted text-nowrap"><?= formatDate($lc['started_at'], 'd.m.Y H:i') ?><div><?= e($lc['call_no']) ?></div></td>
+                                <td><span class="badge bg-<?= $lc['direction'] === 'inbound' ? 'success' : 'primary' ?>"><?= $lc['direction'] === 'inbound' ? 'Gelen' : 'Giden' ?></span></td>
+                                <td class="text-nowrap"><?= e($lc['direction'] === 'inbound' ? $lc['from_number'] : $lc['to_number']) ?></td>
+                                <td class="small"><?= e(callsFormatDuration((int)$lc['duration_seconds'])) ?></td>
+                                <td><?php if (!empty($lc['outcome_label'])): ?><span class="badge bg-<?= e($lc['outcome_badge'] ?: 'secondary') ?>"><?= e($lc['outcome_label']) ?></span><?php else: ?>—<?php endif; ?></td>
+                                <td class="small"><?= e($lc['interaction_note'] ?: '—') ?></td>
+                                <td class="text-end"><?php if (canAccessModule('itsm.calls', 'view')): ?><a href="<?= ITSM_URL ?>call.php?id=<?= (int)$lc['id'] ?>" class="btn btn-sm btn-outline-secondary"><i class="bi bi-eye"></i></a><?php endif; ?></td>
+                            </tr>
+                        <?php endforeach; ?>
+                        </tbody>
+                    </table>
+                </div>
                 <?php endif; ?>
             </div>
         </div>
