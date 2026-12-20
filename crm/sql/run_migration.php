@@ -22,6 +22,12 @@ if (PHP_SAPI !== 'cli') {
  *   php crm/sql/run_migration.php status
  *   php crm/sql/run_migration.php <file.sql> [--force]
  *   php crm/sql/run_migration.php --all [--force]
+ *   php crm/sql/run_migration.php down
+ *
+ * Rollback: each migration file may optionally have a matching
+ * .rollback.sql file (e.g. migrate_026_email_snooze.rollback.sql).
+ * The `down` command runs all pending rollback files in reverse order
+ * and removes their ledger entries.
  */
 
 $file   = null;
@@ -56,6 +62,12 @@ try {
 } catch (PDOException $e) {
     fwrite(STDERR, "Migration ledger error: " . $e->getMessage() . "\n");
     exit(1);
+}
+
+// down command: run rollback files in reverse order
+if (isset($argv[1]) && $argv[1] === 'down') {
+    crm_run_rollback($pdo);
+    exit(0);
 }
 
 // ---- status command ----
@@ -184,6 +196,23 @@ function crm_migration_files(): array
     $files = glob(__DIR__ . '/migrate_*.sql') ?: [];
     sort($files, SORT_NATURAL);
     return $files;
+}
+
+function crm_rollback_migration_files(): array
+{
+    $rollbackFiles = glob(__DIR__ . '/migrate_*.rollback.sql') ?: [];
+    $mapped = [];
+    foreach ($rollbackFiles as $rb) {
+        $rbBase = basename($rb, '.rollback.sql');
+        // Match migrate_026 with migrate_026.rollback
+        foreach (glob(__DIR__ . '/migrate_*.sql') as $f) {
+            $fBase = basename($f, '.sql');
+            if ($fBase === $rbBase) {
+                $mapped[] = $rb;
+            }
+        }
+    }
+    return $mapped;
 }
 
 function crm_pending_migration_files(PDO $pdo): array
@@ -397,5 +426,95 @@ function crm_is_comment_only(string $chunk): bool
 {
     $stripped = preg_replace('~\s*(?://[^\n]*|/\*.*?\*/)~', '', $chunk);
     return trim($stripped) === '';
+}
+
+function crm_run_rollback(PDO $pdo): int
+{
+    $rollbackFiles = crm_rollback_migration_files();
+    if (empty($rollbackFiles)) {
+        echo "No rollback files found.\n";
+        return 0;
+    }
+
+    // Build list of applied migrations that have rollback files
+    $appliedRollbacks = [];
+    foreach ($rollbackFiles as $rb) {
+        $rbBase = basename($rb, '.rollback.sql');
+        $ledger = crm_schema_migration_row($pdo, $rbBase . '.sql');
+        if ($ledger) {
+            $appliedRollbacks[] = [$rbBase, $rb];
+        }
+    }
+
+    if (empty($appliedRollbacks)) {
+        echo "No applied migrations with rollback files found.\n";
+        return 0;
+    }
+
+    // Sort in reverse order (highest number first)
+    usort($appliedRollbacks, function ($a, $b) {
+        return strcmp($b[0], $a[0]);
+    });
+
+    printf("Rollback: %d migration(s) to roll back.\n\n", count($appliedRollbacks));
+
+    $anyFailed = false;
+    foreach ($appliedRollbacks as [$migrationBase, $rollbackFile]) {
+        $migrationName = $migrationBase . '.sql';
+        $rollbackName = basename($rollbackFile);
+        printf("=== %s ===\n", $rollbackName);
+
+        $content = (string) file_get_contents($rollbackFile);
+
+        if (stripos($content, 'DELIMITER') !== false) {
+            $statements = crm_split_sql($content);
+        } else {
+            $statements = [trim($content)];
+        }
+        $statements = array_values(array_filter($statements, 'strlen'));
+
+        if (count($statements) === 0) {
+            fwrite(STDERR, "Rollback file is empty: $rollbackFile\n");
+            $anyFailed = true;
+            continue;
+        }
+
+        $ok = 0;
+        $failed = 0;
+        foreach ($statements as $index => $statement) {
+            $no = $index + 1;
+            try {
+                $pdo->exec($statement);
+                printf("[ok]   [%02d]\n", $no);
+                $ok++;
+            } catch (PDOException $e) {
+                $failed++;
+                printf("[FAIL] [%02d] %s\n", $no, $e->getMessage());
+                printf("\nDurduruldu: %d başarılı, %d hatalı.\n", $ok, $failed);
+                $anyFailed = true;
+                break;
+            }
+        }
+
+        if ($failed > 0) {
+            printf("\nRollback failed for %s. Stopping.\n", $migrationName);
+            break;
+        }
+
+        printf("\nSonuç: %d başarılı, %d hatalı.\n", $ok, $failed);
+
+        // Remove ledger entry
+        try {
+            $pdo->prepare("DELETE FROM `schema_migrations` WHERE `filename` = ?")
+                ->execute([$migrationName]);
+            printf("[ledger] removed entry for %s.\n", $migrationName);
+        } catch (PDOException $e) {
+            fwrite(STDERR, "Ledger delete failed: " . $e->getMessage() . "\n");
+            $anyFailed = true;
+        }
+        echo "\n";
+    }
+
+    return $anyFailed ? 1 : 0;
 }
 ?>
