@@ -1,0 +1,92 @@
+/* Proars CRM / IT SM - Çağrı Merkezi (min yazı 12px) */
+.pcalls-pill {
+    position: fixed; right: 16px; bottom: 16px; z-index: 1065;
+    display: none; align-items: center; gap: 8px;
+    background: #0f172a; color: #fff; border: 0; border-radius: 999px;
+    padding: 8px 14px; font-size: 12px; box-shadow: 0 8px 24px rgba(15,23,42,.30);
+}
+.pcalls-pill.is-visible { display: inline-flex; }
+.pcalls-pill .dot { width: 9px; height: 9px; border-radius: 50%; background: #22c55e; animation: pcalls-pulse 1.2s infinite; }
+@keyframes pcalls-pulse { 0%,100% { opacity: 1; } 50% { opacity: .35; } }
+
+.pcalls-window {
+    position: fixed; right: 16px; bottom: 16px; z-index: 1070;
+    width: 400px; max-width: calc(100vw - 24px); max-height: calc(100vh - 24px);
+    display: none; flex-direction: column;
+    background: #fff; color: #0f172a; border: 1px solid #cbd5e1;
+    border-radius: 14px; box-shadow: 0 18px 48px rgba(15,23,42,.28);
+    font-size: 13px; line-height: 1.45; overflow: hidden;
+}
+.pcalls-window.is-open { display: flex; }
+.pcalls-window, .pcalls-window * { font-size: 13px; }
+.pcalls-window .form-control, .pcalls-window .form-select { font-size: 13px; }
+.pcalls-window .btn { font-size: 12px; }
+.pcalls-window .pcalls-small, .pcalls-window .small { font-size: 12px !important; }
+.pcalls-head {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    padding: 10px 12px; background: #1d4ed8; color: #fff;
+}
+.pcalls-window.is-inbound .pcalls-head { background: #047857; }
+.pcalls-window.is-ended .pcalls-head { background: #334155; }
+.pcalls-head-title { display: flex; align-items: center; gap: 8px; font-weight: 600; min-width: 0; }
+.pcalls-head-title span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pcalls-head .btn-close { filter: invert(1) grayscale(1); opacity: .9; width: 12px; height: 12px; }
+.pcalls-body { padding: 12px; overflow-y: auto; }
+.pcalls-timer-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+.pcalls-timer { font-size: 22px !important; font-weight: 700; font-variant-numeric: tabular-nums; letter-spacing: .5px; }
+.pcalls-status { font-size: 12px !important; padding: 3px 9px; border-radius: 999px; background: #e2e8f0; color: #334155; white-space: nowrap; }
+.pcalls-status.st-answered { background: #dcfce7; color: #166534; }
+.pcalls-status.st-ringing { background: #fef3c7; color: #92400e; }
+.pcalls-status.st-held { background: #dbeafe; color: #1e40af; }
+.pcalls-card { border: 1px solid #e2e8f0; border-radius: 10px; padding: 8px 10px; background: #f8fafc; margin-bottom: 10px; }
+.pcalls-card .name { font-weight: 600; font-size: 14px !important; }
+.pcalls-card .num { font-size: 13px !important; color: #334155; }
+.pcalls-actions { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-bottom: 8px; }
+.pcalls-actions .btn { padding: 6px 4px; white-space: nowrap; }
+.pcalls-actions .btn.active { background: #1d4ed8; color: #fff; border-color: #1d4ed8; }
+.pcalls-panel { border: 1px dashed #cbd5e1; border-radius: 10px; padding: 8px; margin-bottom: 8px; background: #f8fafc; }
+.pcalls-panel .row-tight { display: flex; gap: 6px; }
+.pcalls-panel .row-tight .form-control { flex: 1 1 auto; min-width: 0; }
+.pcalls-dtmf-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.pcalls-dtmf-grid .btn { padding: 7px 0; font-weight: 600; }
+.pcalls-label { display: block; font-size: 12px !important; color: #475569; margin-bottom: 3px; font-weight: 600; }
+.pcalls-note { resize: vertical; min-height: 84px; }
+.pcalls-save-state { font-size: 12px !important; color: #475569; }
+.pcalls-foot { display: flex; gap: 6px; align-items: center; margin-top: 8px; flex-wrap: wrap; }
+.pcalls-foot .btn-end { flex: 1 1 auto; }
+.pcalls-error { background: #fee2e2; color: #991b1b; border-radius: 8px; padding: 6px 8px; font-size: 12px !important; margin-bottom: 8px; display: none; }
+.pcalls-error.is-visible { display: block; }
+.pcalls-meta { font-size: 12px !important; color: #475569; margin-top: 6px; }
+.pcalls-leave-backdrop {
+    position: fixed; inset: 0; z-index: 1080; background: rgba(15,23,42,.5);
+    display: none; align-items: center; justify-content: center; padding: 16px;
+}
+.pcalls-leave-backdrop.is-open { display: flex; }
+.pcalls-leave-box { background: #fff; border-radius: 14px; padding: 18px; max-width: 420px; width: 100%; box-shadow: 0 18px 48px rgba(15,23,42,.35); font-size: 14px; }
+.pcalls-leave-box h6 { font-size: 15px !important; margin: 0 0 8px; font-weight: 700; }
+.pcalls-leave-box p { font-size: 13px !important; margin: 0 0 14px; color: #334155; }
+.pcalls-leave-actions { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; }
+
+/* Liste / detay sayfaları */
+.calls-page .card { border-radius: 14px; }
+.calls-page .quick-dial { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; padding: 10px; }
+.calls-page .search-results { max-height: 220px; overflow-y: auto; margin-top: 8px; }
+.calls-page .search-result { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 6px 8px; border-bottom: 1px solid #e2e8f0; font-size: 13px; }
+.calls-page .search-result:last-child { border-bottom: 0; }
+.calls-page .mini-note { max-width: 260px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.calls-page .metric { font-size: 12px; color: #475569; }
+.calls-page table td, .calls-page table th { font-size: 13px; }
+.calls-page .badge { font-size: 12px; }
+.call-detail-pre { white-space: pre-wrap; word-break: break-word; font-size: 13px; }
+
+@media (max-width: 575.98px) {
+    .pcalls-window { right: 0; left: 0; bottom: 0; width: 100%; max-width: 100%; max-height: 92vh; border-radius: 14px 14px 0 0; }
+    .pcalls-actions { grid-template-columns: repeat(2, 1fr); }
+    .pcalls-pill { right: 10px; bottom: 10px; }
+    .calls-page .mini-note { max-width: 160px; }
+}
+@media (max-width: 340px) {
+    .pcalls-body { padding: 9px; }
+    .pcalls-actions { gap: 4px; }
+    .pcalls-actions .btn { padding: 6px 2px; }
+}
