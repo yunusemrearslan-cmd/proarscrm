@@ -312,7 +312,7 @@ function emailProcessSendQueue(PDO $pdo, int $limit = 5, float $budgetSeconds = 
             'attachments' => $atts,
             'user_id' => (int)$msg['user_id'],
             'reply_to' => (string)$msg['from_email'],
-            'smtp_timeout' => $budgetSeconds > 0 ? max(3, (int)ceil($remaining)) : 0,
+            'smtp_timeout' => $budgetSeconds > 0 ? max(1, (int)floor($remaining)) : 0,
         ]);
         if (!empty($res['ok'])) {
             $status = !empty($res['simulated']) ? 'simulated' : 'sent';

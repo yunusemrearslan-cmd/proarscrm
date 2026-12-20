@@ -200,6 +200,13 @@ try {
     /* 12) HTML -> düz metin */
     t2('HTML gövde düz metne çevrilir', emailHtmlToText('<p>Merhaba<br>Dünya</p>') === "Merhaba\nDünya");
 
+    /* 13) Sayfa açılışı SMTP timeout 5sn bütçeyi aşmaz */
+    t2('Varsayılan SMTP timeout 5sn (10sn değil)', mailSmtpTimeoutSeconds() === 5);
+    $oldEnv = getenv('CRM_SMTP_TIMEOUT');
+    putenv('CRM_SMTP_TIMEOUT=10');
+    t2('CRM_SMTP_TIMEOUT env ile 10sn ayarlanabilir', mailSmtpTimeoutSeconds() === 10);
+    if ($oldEnv === false) putenv('CRM_SMTP_TIMEOUT'); else putenv('CRM_SMTP_TIMEOUT=' . $oldEnv);
+
 } catch (Throwable $e) {
     t2('Test istisnasız tamamlandı', false, $e->getMessage());
 } finally {

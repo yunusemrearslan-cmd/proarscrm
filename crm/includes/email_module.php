@@ -1181,7 +1181,7 @@ function emailSendViaAccount(PDO $pdo, ?array $account, array $opts): array
         $mail->Host = trim((string)$account['smtp_host']);
         $mail->Port = (int)($account['smtp_port'] ?: 587);
         $mail->Timeout = isset($opts['smtp_timeout']) && (int)$opts['smtp_timeout'] > 0
-            ? max(3, min(60, (int)$opts['smtp_timeout']))
+            ? max(1, min(60, (int)$opts['smtp_timeout']))
             : mailSmtpTimeoutSeconds();
         $enc = strtolower((string)($account['smtp_encryption'] ?? ''));
         if ($enc === 'ssl') {

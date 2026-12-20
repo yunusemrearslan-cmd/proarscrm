@@ -70,10 +70,15 @@ function mailSmtpTimeoutSeconds(): int
     if (is_string($env) && trim($env) !== '' && is_numeric(trim($env))) {
         return max(3, min(60, (int)trim($env)));
     }
-    return 10;
+    // Sayfa açılışı 5 saniyelik bütçesini aşmamak için varsayılan 5 saniye.
+    // Ardışık görev (90sn bütçeli) her zaman açık bütçe geçer, bu yüzden
+    // varsayılan timeout yalnızca bütçe geçilmemiş çağrılarda kullanılır.
+    return 5;
 }
 
 /**
+
+
  * Gönderim denemesini mail_outbox'a yazar. Tablo yoksa gönderim durmaz.
  */
 function mailOutboxLog(PDO $db, array $record): void
@@ -305,7 +310,7 @@ function sendMailWithSettings(PDO $db, array $opts): bool
         $mail->Host = $s['smtp_host'];
         $mail->Port = (int)$s['smtp_port'];
         $mail->Timeout = isset($opts['smtp_timeout']) && (int)$opts['smtp_timeout'] > 0
-            ? max(3, min(60, (int)$opts['smtp_timeout']))
+            ? max(1, min(60, (int)$opts['smtp_timeout']))
             : mailSmtpTimeoutSeconds();
 
         $enc = strtolower(trim((string)$s['smtp_encryption']));
