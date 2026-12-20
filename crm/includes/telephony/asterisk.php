@@ -39,8 +39,6 @@ if (!class_exists('AsteriskTelephonyProvider')) {
         /** @return resource|false */
         private function amiConnect(bool $events)
         {
-            $errno = 0;
-            $errstr = '';
             $fp = @stream_socket_client('tcp://' . $this->amiHost() . ':' . $this->amiPort(), $errno, $errstr, 3);
             if (!$fp) {
                 return false;
@@ -62,7 +60,6 @@ if (!class_exists('AsteriskTelephonyProvider')) {
         private function amiReadBlock($fp): string
         {
             $block = '';
-            $started = false;
             while (!feof($fp)) {
                 $line = fgets($fp, 4096);
                 if ($line === false) {
@@ -70,13 +67,12 @@ if (!class_exists('AsteriskTelephonyProvider')) {
                 }
                 $trim = rtrim($line, "\r\n");
                 if ($trim === '') {
-                    if ($started) {
+                    if ($block !== '') {
                         break;
                     }
                     continue;
                 }
                 if (str_contains($trim, ':')) {
-                    $started = true;
                     $block .= $trim . "\n";
                 }
             }
@@ -93,15 +89,14 @@ if (!class_exists('AsteriskTelephonyProvider')) {
             $actionId = 'proars-' . bin2hex(random_bytes(4));
             $msg = 'Action: ' . $action . "\r\nActionID: " . $actionId . "\r\n";
             foreach ($fields as $k => $v) {
-                $msg .= $k . ': ' . str_replace(["\r", "\n"], ' ', (string)$v) . "\r\n";
+                foreach (is_array($v) ? $v : [$v] as $item) {
+                    $msg .= $k . ': ' . str_replace(["\r", "\n"], ' ', (string)$item) . "\r\n";
+                }
             }
             $msg .= "\r\n";
             fwrite($fp, $msg);
-            $blocks = [];
-            $first = $this->amiReadBlock($fp);
-            $blocks[] = $first;
-            $ok = stripos($first, 'Response: Success') !== false;
-            $error = $ok ? null : 'AMI yanıtı başarısız (' . $action . ').';
+            $blocks = [$this->amiReadBlock($fp)];
+            $ok = stripos($blocks[0], 'Response: Success') !== false;
             if ($eventWait > 0) {
                 $deadline = microtime(true) + $eventWait;
                 stream_set_timeout($fp, 1);
@@ -114,7 +109,7 @@ if (!class_exists('AsteriskTelephonyProvider')) {
             }
             @fwrite($fp, "Action: Logoff\r\n\r\n");
             fclose($fp);
-            return ['ok' => $ok, 'blocks' => $blocks, 'error' => $error];
+            return ['ok' => $ok, 'blocks' => $blocks, 'error' => $ok ? null : 'AMI yanıtı başarısız (' . $action . ').'];
         }
 
         private function ariUrl(): string
@@ -153,18 +148,34 @@ if (!class_exists('AsteriskTelephonyProvider')) {
             }
             $data = $raw !== '' ? json_decode($raw, true) : null;
             $ok = $code >= 200 && $code < 300;
-            $error = $ok ? null : ('ARI yanıtı: HTTP ' . $code . (is_array($data) && isset($data['message']) ? ' - ' . $data['message'] : ''));
-            return ['ok' => $ok, 'code' => $code, 'data' => $data, 'error' => $error];
+            return ['ok' => $ok, 'code' => $code, 'data' => $data, 'error' => $ok ? null : ('ARI yanıtı: HTTP ' . $code . (is_array($data) && isset($data['message']) ? ' - ' . $data['message'] : ''))];
         }
 
-        private function cleanChannel(?string $channelId): string
+        private function cleanId(?string $value, string $pattern): string
         {
-            return preg_replace('/[^A-Za-z0-9._\-]/', '', (string)$channelId);
+            return preg_replace($pattern, '', (string)$value);
         }
 
-        private function cleanTarget(string $target): string
+        private function parseAmiBlock(string $block): array
         {
-            return preg_replace('/[^0-9*#+]/', '', $target);
+            $fields = [];
+            foreach (explode("\n", $block) as $line) {
+                $pos = strpos($line, ':');
+                if ($pos !== false) {
+                    $fields[trim(substr($line, 0, $pos))] = trim(substr($line, $pos + 1));
+                }
+            }
+            return $fields;
+        }
+
+        private function ariChannel(string $target, string $appArgs): array
+        {
+            return $this->ari('POST', '/ari/channels', [
+                'endpoint' => 'PJSIP/' . $this->cleanId($target, '/[^0-9*#+]/'),
+                'app' => 'proars-calls',
+                'appArgs' => $appArgs,
+                'callerId' => (string)($this->cfg['caller_id'] ?? '') ?: 'Proars',
+            ]);
         }
 
         public function testConnection(): array
@@ -173,22 +184,20 @@ if (!class_exists('AsteriskTelephonyProvider')) {
                 return ['ok' => false, 'message' => 'AMI kullanıcı/şifre tanımlı değil.'];
             }
             $ami = $this->amiAction('Ping');
-            $amiOk = $ami['ok'];
             $ari = $this->ari('GET', '/ari/asterisk/info');
-            $ariOk = $ari['ok'];
-            if ($amiOk && $ariOk) {
+            if ($ami['ok'] && $ari['ok']) {
                 return ['ok' => true, 'message' => 'AMI ve ARI bağlantısı başarılı (' . $this->amiHost() . ').'];
             }
             $parts = [];
-            $parts[] = 'AMI: ' . ($amiOk ? 'bağlı' : ($ami['error'] ?? 'bağlanamadı'));
-            $parts[] = 'ARI: ' . ($ariOk ? 'bağlı' : ($ari['error'] ?? 'bağlanamadı'));
+            $parts[] = 'AMI: ' . ($ami['ok'] ? 'bağlı' : ($ami['error'] ?? 'bağlanamadı'));
+            $parts[] = 'ARI: ' . ($ari['ok'] ? 'bağlı' : ($ari['error'] ?? 'bağlanamadı'));
             return ['ok' => false, 'message' => implode(' · ', $parts)];
         }
 
         public function originate(string $extension, string $target, string $callerId, array $vars = []): array
         {
-            $ext = preg_replace('/[^0-9A-Za-z_\-]/', '', $extension);
-            $dest = $this->cleanTarget($target);
+            $ext = $this->cleanId($extension, '/[^0-9A-Za-z_\-]/');
+            $dest = $this->cleanId($target, '/[^0-9*#+]/');
             if ($ext === '' || $dest === '') {
                 return ['ok' => false, 'channel_id' => null, 'error' => 'Dahili veya hedef numara eksik.'];
             }
@@ -200,22 +209,22 @@ if (!class_exists('AsteriskTelephonyProvider')) {
                 'CallerID' => $callerId !== '' ? $callerId : $ext,
                 'Async' => 'true',
             ];
-            foreach ($vars as $k => $v) {
-                $key = preg_replace('/[^A-Za-z0-9_]/', '', (string)$k);
-                if ($key !== '') {
-                    $fields['Variable'] = $key . '=' . str_replace(["\r", "\n", ','], ' ', (string)$v);
+            if (!empty($vars)) {
+                $fields['Variable'] = [];
+                foreach ($vars as $k => $v) {
+                    $key = preg_replace('/[^A-Za-z0-9_]/', '', (string)$k);
+                    if ($key !== '') {
+                        $fields['Variable'][] = $key . '=' . str_replace(["\r", "\n", ','], ' ', (string)$v);
+                    }
                 }
             }
             $res = $this->amiAction('Originate', $fields);
-            if (!$res['ok']) {
-                return ['ok' => false, 'channel_id' => null, 'error' => $res['error']];
-            }
-            return ['ok' => true, 'channel_id' => null, 'error' => null];
+            return $res['ok'] ? ['ok' => true, 'channel_id' => null, 'error' => null] : ['ok' => false, 'channel_id' => null, 'error' => $res['error']];
         }
 
         public function hangup(?string $channelId): array
         {
-            $ch = $this->cleanChannel($channelId);
+            $ch = $this->cleanId($channelId, '/[^A-Za-z0-9._\-]/');
             if ($ch === '') {
                 return ['ok' => false, 'error' => 'Kanal kimliği yok.'];
             }
@@ -229,28 +238,28 @@ if (!class_exists('AsteriskTelephonyProvider')) {
 
         public function hold(?string $channelId, bool $hold): array
         {
-            $ch = $this->cleanChannel($channelId);
+            $ch = $this->cleanId($channelId, '/[^A-Za-z0-9._\-]/');
             if ($ch === '') {
                 return ['ok' => false, 'error' => 'Kanal kimliği yok.'];
             }
-            $res = $this->ari($hold ? 'POST' : 'DELETE', '/ari/channels/' . rawurlencode($ch) . '/hold');
+            $res = $this->ari(($hold ? 'POST' : 'DELETE'), '/ari/channels/' . rawurlencode($ch) . '/hold');
             return ['ok' => $res['ok'], 'error' => $res['error']];
         }
 
         public function mute(?string $channelId, bool $mute): array
         {
-            $ch = $this->cleanChannel($channelId);
+            $ch = $this->cleanId($channelId, '/[^A-Za-z0-9._\-]/');
             if ($ch === '') {
                 return ['ok' => false, 'error' => 'Kanal kimliği yok.'];
             }
-            $res = $this->ari($mute ? 'POST' : 'DELETE', '/ari/channels/' . rawurlencode($ch) . '/mute');
+            $res = $this->ari(($mute ? 'POST' : 'DELETE'), '/ari/channels/' . rawurlencode($ch) . '/mute');
             return ['ok' => $res['ok'], 'error' => $res['error']];
         }
 
         public function sendDTMF(?string $channelId, string $digits): array
         {
-            $ch = $this->cleanChannel($channelId);
-            $digits = preg_replace('/[^0-9*#A-D]/', '', strtoupper($digits));
+            $ch = $this->cleanId($channelId, '/[^A-Za-z0-9._\-]/');
+            $digits = $this->cleanId(strtoupper($digits), '/[^0-9*#A-D]/');
             if ($ch === '' || $digits === '') {
                 return ['ok' => false, 'error' => 'Kanal veya tuş bilgisi yok.'];
             }
@@ -260,8 +269,8 @@ if (!class_exists('AsteriskTelephonyProvider')) {
 
         public function blindTransfer(?string $channelId, string $target): array
         {
-            $ch = $this->cleanChannel($channelId);
-            $dest = $this->cleanTarget($target);
+            $ch = $this->cleanId($channelId, '/[^A-Za-z0-9._\-]/');
+            $dest = $this->cleanId($target, '/[^0-9*#+]/');
             if ($ch === '' || $dest === '') {
                 return ['ok' => false, 'error' => 'Kanal veya hedef eksik.'];
             }
@@ -271,16 +280,11 @@ if (!class_exists('AsteriskTelephonyProvider')) {
 
         public function attendedTransferInit(?string $channelId, string $target, array $vars = []): array
         {
-            $dest = $this->cleanTarget($target);
+            $dest = $this->cleanId($target, '/[^0-9*#+]/');
             if ($dest === '') {
                 return ['ok' => false, 'channel_id' => null, 'error' => 'Danışma hedefi eksik.'];
             }
-            $res = $this->ari('POST', '/ari/channels', [
-                'endpoint' => 'PJSIP/' . $dest,
-                'app' => 'proars-calls',
-                'appArgs' => 'consult',
-                'callerId' => (string)($this->cfg['caller_id'] ?? '') ?: 'Proars',
-            ]);
+            $res = $this->ariChannel($dest, 'consult');
             if (!$res['ok']) {
                 return ['ok' => false, 'channel_id' => null, 'error' => $res['error']];
             }
@@ -289,13 +293,13 @@ if (!class_exists('AsteriskTelephonyProvider')) {
 
         public function attendedTransferComplete(?string $channelId, ?string $consultChannelId, string $target): array
         {
-            $ch = $this->cleanChannel($channelId);
-            $dest = $this->cleanTarget($target);
+            $ch = $this->cleanId($channelId, '/[^A-Za-z0-9._\-]/');
+            $dest = $this->cleanId($target, '/[^0-9*#+]/');
             if ($ch === '' || $dest === '') {
                 return ['ok' => false, 'error' => 'Kanal veya hedef eksik.'];
             }
             $res = $this->ari('POST', '/ari/channels/' . rawurlencode($ch) . '/redirect', ['endpoint' => 'PJSIP/' . $dest]);
-            $consult = $this->cleanChannel($consultChannelId);
+            $consult = $this->cleanId($consultChannelId, '/[^A-Za-z0-9._\-]/');
             if ($consult !== '') {
                 $this->ari('DELETE', '/ari/channels/' . rawurlencode($consult));
             }
@@ -304,36 +308,28 @@ if (!class_exists('AsteriskTelephonyProvider')) {
 
         public function attendedTransferCancel(?string $consultChannelId): array
         {
-            $consult = $this->cleanChannel($consultChannelId);
+            $consult = $this->cleanId($consultChannelId, '/[^A-Za-z0-9._\-]/');
             if ($consult === '') {
-                return ['ok' => true, 'error' => null];
+                return ['ok' => false, 'error' => 'Danışma kanalı yok.'];
             }
             $res = $this->ari('DELETE', '/ari/channels/' . rawurlencode($consult));
-            return ['ok' => $res['ok'] || $res['code'] === 404, 'error' => $res['error']];
+            return ['ok' => $res['ok'], 'error' => $res['error']];
         }
 
         public function addCall(?string $channelId, string $target, array $vars = []): array
         {
-            $ch = $this->cleanChannel($channelId);
-            $dest = $this->cleanTarget($target);
+            $ch = $this->cleanId($channelId, '/[^A-Za-z0-9._\-]/');
+            $dest = $this->cleanId($target, '/[^0-9*#+]/');
             if ($ch === '' || $dest === '') {
                 return ['ok' => false, 'channel_id' => null, 'bridge_id' => null, 'error' => 'Kanal veya hedef eksik.'];
             }
-            $bridge = $this->ari('POST', '/ari/bridges', ['type' => 'mixing', 'name' => 'proars-' . $ch]);
-            if (!$bridge['ok']) {
-                return ['ok' => false, 'channel_id' => null, 'bridge_id' => null, 'error' => $bridge['error']];
-            }
+            $bridge = $this->ari('POST', '/ari/bridges', ['type' => 'mixing']);
             $bridgeId = (string)($bridge['data']['id'] ?? '');
             if ($bridgeId === '') {
                 return ['ok' => false, 'channel_id' => null, 'bridge_id' => null, 'error' => 'Köprü oluşturulamadı.'];
             }
             $this->ari('POST', '/ari/bridges/' . rawurlencode($bridgeId) . '/addChannel', ['channel' => $ch]);
-            $new = $this->ari('POST', '/ari/channels', [
-                'endpoint' => 'PJSIP/' . $dest,
-                'app' => 'proars-calls',
-                'appArgs' => 'bridge:' . $bridgeId,
-                'callerId' => (string)($this->cfg['caller_id'] ?? '') ?: 'Proars',
-            ]);
+            $new = $this->ariChannel($dest, 'bridge:' . $bridgeId);
             if (!$new['ok']) {
                 return ['ok' => false, 'channel_id' => null, 'bridge_id' => $bridgeId, 'error' => $new['error']];
             }
@@ -347,10 +343,7 @@ if (!class_exists('AsteriskTelephonyProvider')) {
         public function listActive(): array
         {
             $res = $this->ari('GET', '/ari/channels');
-            if (!$res['ok']) {
-                return ['ok' => false, 'channels' => [], 'error' => $res['error']];
-            }
-            return ['ok' => true, 'channels' => is_array($res['data']) ? $res['data'] : [], 'error' => null];
+            return ['ok' => $res['ok'], 'channels' => is_array($res['data']) ? $res['data'] : [], 'error' => $res['error']];
         }
 
         public function pollEvents(int $waitSeconds = 2): array
@@ -361,13 +354,7 @@ if (!class_exists('AsteriskTelephonyProvider')) {
             }
             $events = [];
             foreach ($res['blocks'] as $block) {
-                $fields = [];
-                foreach (explode("\n", $block) as $line) {
-                    $pos = strpos($line, ':');
-                    if ($pos !== false) {
-                        $fields[trim(substr($line, 0, $pos))] = trim(substr($line, $pos + 1));
-                    }
-                }
+                $fields = $this->parseAmiBlock($block);
                 $eventName = strtolower((string)($fields['Event'] ?? ''));
                 if ($eventName === 'newchannel') {
                     $channel = (string)($fields['Channel'] ?? '');
