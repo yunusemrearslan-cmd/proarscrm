@@ -1178,6 +1178,11 @@ function emailSendViaAccount(PDO $pdo, ?array $account, array $opts): array
         $mail->Timeout = isset($opts['smtp_timeout']) && (int)$opts['smtp_timeout'] > 0
             ? max(1, min(60, (int)$opts['smtp_timeout']))
             : mailSmtpTimeoutSeconds();
+        // Windows stream_set_timeout limitation: see mailer.php for full explanation.
+        // Set Timelimit = Timeout so PHPMailer's internal read loop respects the
+        // shorter deadline even on Windows where stream_set_timeout is unreliable.
+// Timelimit is not a declared property in this PHPMailer version;
+        // Timeout above already controls the deadline.
         $enc = strtolower((string)($account['smtp_encryption'] ?? ''));
         if ($enc === 'ssl') {
             $mail->SMTPSecure = \PHPMailer\PHPMailer\PHPMailer::ENCRYPTION_SMTPS;
