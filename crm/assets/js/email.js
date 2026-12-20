@@ -172,13 +172,6 @@
           var el = composeForm.querySelector('[name="' + name + '"]');
           fd.append(name, el ? el.value : '');
         });
-        // Include selected file attachments so they are sent during autosave
-        var fileInput = composeForm.querySelector('input[name="attachments[]"]');
-        if (fileInput && fileInput.files) {
-          Array.prototype.forEach.call(fileInput.files, function (f) {
-            fd.append('attachments[]', f);
-          });
-        }
         if (composeApp.dataset.embed === '1') fd.append('embed', '1');
         return fd;
       };
@@ -1185,6 +1178,8 @@
   if (list) {
     list.addEventListener('click', function (ev) {
       if (dragJustEnded) { ev.preventDefault(); return; }
+      /* Satır hızlı işlem düğmeleri kendi işini yapar; mail açılmasın. */
+      if (ev.target.closest('[data-quick]')) return;
       var row = ev.target.closest('.mail-row');
       if (!row) return;
       selectMessage(Number(row.dataset.id));
