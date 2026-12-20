@@ -597,9 +597,6 @@ if (!function_exists('callsFormat')) {
         }
         $callId = callsFindCallIdByChannel($pdo, $channel);
         if ($callId <= 0) {
-            $callId = (int)($pdo->query("SELECT id FROM calls WHERE status IN ('ringing','answered','held') AND provider = 'asterisk' ORDER BY id DESC LIMIT 1")->fetchColumn() ?: 0);
-        }
-        if ($callId <= 0) {
             return null;
         }
         $call = callsGet($pdo, $callId);

@@ -186,11 +186,10 @@ if (!function_exists('callsApiOut')) {
             }
             $provider = telephonyProvider();
             $channel = (string)($call['provider_call_id'] ?? '');
-            $needChannel = ['hold', 'unhold', 'mute', 'unmute', 'dtmf', 'transfer_blind', 'transfer_attended', 'transfer_complete', 'transfer_cancel', 'add_call'];
+            $needChannel = ['hold', 'unhold', 'mute', 'unmute', 'dtmf'];
             if (in_array($control, $needChannel, true) && $channel === '' && $provider->name() !== 'mock') {
                 callsApiOut(['ok' => false, 'error' => 'Santral kanalı henüz hazır değil. Lütfen kısa süre sonra tekrar deneyin.'], 409);
             }
-            $target = preg_replace('/[^0-9*#+]/', '', $value);
             $fail = static function (array $res, string $fallback) use ($pdo, $callId, $userId, $control): void {
                 $err = (string)($res['error'] ?? $fallback);
                 callsLogEvent($pdo, $callId, $userId, 'control_failed', $control . ': ' . $err);
