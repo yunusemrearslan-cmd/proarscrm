@@ -136,7 +136,6 @@ register_shutdown_function(function () use ($jobKey, $startedAt, $startTime, &$o
 });
 
 // Run the job script directly (no proc_open, avoids S4U hang)
-ob_start();
 // Suppress only 'constant already defined' warnings during script inclusion.
 // CRM/ITSMA bootstrap scripts redefine constants, causing warnings.
 // Other warnings/notices are NOT suppressed to avoid hiding real errors.
