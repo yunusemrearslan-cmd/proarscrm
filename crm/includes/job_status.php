@@ -41,8 +41,8 @@ function jobStatusDefinitions(): array
             'schedule'    => 'Her 10 dakika',
             'max_age_minutes' => 30,
             'script'      => 'itsm/mail_fetch.php',
-            'args'        => ['--limit=25'],
-            'timeout'     => 120,
+            'args'        => [],
+            'timeout'     => 100,
         ],
         'email_sync' => [
             'name'        => 'E-posta Otomatik Senkronizasyonu',
