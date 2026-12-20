@@ -1,6 +1,6 @@
 <?php
 /** 
- * Global search across customers, quotes, purchase orders, tickets and devices 
+ * Global search across customers, quotes, orders, tickets, calls, emails and devices 
  * Proars CRM 
  */
 require_once __DIR__ . '/../../config/app.php';
@@ -94,6 +94,82 @@ if ($query !== '') {
     }
     }
 
+    // Calls
+    if (canAccessModule('crm.calls', 'view')) {
+    $calls = $pdo->prepare(
+        "SELECT c.id, c.call_no, c.direction, c.status, c.interaction_note, cu.company_name, cu.first_name, cu.last_name
+         FROM calls c
+         LEFT JOIN customers cu ON cu.id = c.customer_id
+         WHERE c.call_no LIKE ?
+            OR c.interaction_note LIKE ?
+            OR cu.company_name LIKE ?
+            OR cu.first_name LIKE ?
+            OR cu.last_name LIKE ?
+         LIMIT 20"
+    );
+    $calls->execute([$like, $like, $like, $like, $like]);
+    foreach ($calls->fetchAll(PDO::FETCH_ASSOC) as $cl) {
+        $dir = ($cl['direction'] === 'inbound') ? 'Gelen' : 'Giden';
+        $custName = trim(($cl['company_name'] ?? '') ?: (($cl['first_name'] ?? '') . ' ' . ($cl['last_name'] ?? '')));
+        $label = ($cl['call_no'] ?? 'Çağrı #' . $cl['id']) . ' (' . $dir . ')' . ($custName ? ' - ' . $custName : '');
+        $results[] = [
+            'module' => 'calls',
+            'id' => $cl['id'],
+            'label' => $label,
+            'link' => BASE_URL . 'modules/calls/detail.php?id=' . $cl['id']
+        ];
+    }
+    }
+
+    // Emails (via mail_links)
+    if (canAccessModule('crm.email', 'view')) {
+    try {
+        $emails = $pdo->prepare(
+            "SELECT m.id, m.subject, m.direction, m.from_name, m.from_email, m.to_emails, m.received_at, m.sent_at, m.created_at
+             FROM mail_messages m
+             WHERE m.deleted_at IS NULL AND m.folder <> 'trash'
+               AND (m.subject LIKE ? OR m.from_name LIKE ? OR m.from_email LIKE ? OR m.to_emails LIKE ?)
+             ORDER BY COALESCE(m.received_at, m.sent_at, m.created_at) DESC
+             LIMIT 20"
+        );
+        $emails->execute([$like, $like, $like, $like]);
+        foreach ($emails->fetchAll(PDO::FETCH_ASSOC) as $em) {
+            $dir = ($em['direction'] === 'out') ? 'Gönderilen' : 'Gelen';
+            $results[] = [
+                'module' => 'emails',
+                'id' => $em['id'],
+                'label' => ($em['subject'] ?: '(konu yok)') . ' (' . $dir . ')',
+                'link' => BASE_URL . 'modules/email/view.php?id=' . $em['id']
+            ];
+        }
+    } catch (Throwable $e) {}
+    }
+
+    // Orders
+    if (canAccessModule('crm.orders', 'view')) {
+    $orders = $pdo->prepare(
+        "SELECT o.id, o.order_no, o.status, c.company_name, c.first_name, c.last_name
+         FROM orders o
+         LEFT JOIN customers c ON c.id = o.customer_id
+         WHERE o.order_no LIKE ?
+            OR c.company_name LIKE ?
+            OR c.first_name LIKE ?
+            OR c.last_name LIKE ?
+         LIMIT 20"
+    );
+    $orders->execute([$like, $like, $like, $like]);
+    foreach ($orders->fetchAll(PDO::FETCH_ASSOC) as $ord) {
+        $custName = trim(($ord['company_name'] ?? '') ?: (($ord['first_name'] ?? '') . ' ' . ($ord['last_name'] ?? '')));
+        $label = ($ord['order_no'] ?? 'Sipariş #' . $ord['id']) . ($custName ? ' - ' . $custName : '');
+        $results[] = [
+            'module' => 'orders',
+            'id' => $ord['id'],
+            'label' => $label,
+            'link' => BASE_URL . 'modules/orders/form.php?id=' . $ord['id']
+        ];
+    }
+    }
+
     // Devices (field_jobs)
     if (canAccessModule('itsm.field', 'view')) {
     $devices = $pdo->prepare(
@@ -124,7 +200,7 @@ if ($query !== '') {
 <div class="page-header">
     <div>
         <h1><i class="bi bi-search me-2"></i>Global Search</h1>
-        <div class="page-subtype">Search across customers, quotes, orders, tickets and devices</div>
+        <div class="page-subtype">Search across customers, quotes, orders, tickets, calls, emails and devices</div>
     </div>
 </div>
 
