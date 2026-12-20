@@ -104,13 +104,23 @@ function jobStatusDefinitions(): array
             'args'        => [],
             'timeout'     => 300,
         ],
+        'sla_breach_queue' => [
+            'name'        => 'SLA İhlal Kuyruğu İşlemci',
+            'description' => 'SLA ihlali tespiti ve e-postalarının kuyruga alınması ve gönderilmesi.',
+            'task_name'   => 'Proars CRM SLA Breach Queue',
+            'schedule'    => 'Her 5 dakika',
+            'max_age_minutes' => 30,
+            'script'      => 'crm/cron/email_sla_queue.php',
+            'args'        => [],
+            'timeout'     => 120,
+        ],
     ];
 }
 
 /** Sağlık panelinde öne çıkan temel zamanlanmış işler. */
 function jobStatusCoreKeys(): array
 {
-    return ['activity_reminders', 'sla_escalations', 'mail_fetch', 'email_sync', 'mail_outbox', 'daily_backup'];
+    return ['activity_reminders', 'sla_escalations', 'mail_fetch', 'email_sync', 'mail_outbox', 'daily_backup', 'sla_breach_queue'];
 }
 
 function jobStatusDir(): string
