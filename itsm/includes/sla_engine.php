@@ -188,7 +188,7 @@ if (!function_exists('itsmMatrixImpactLabels')) {
     {
         $pdo = getDBConnection();
         // Breached ticketteleri önceden bul (UPDATE öncesi) - notification için
-        $breachedStmt = $pdo->prepare("SELECT t.id, u.email AS assignee_email, mgr.email AS manager_email, u.full_name AS assignee_name, mgr.full_name AS manager_name
+        $breachedStmt = $pdo->prepare("SELECT t.id, u.email AS assignee_email, mgr.email AS manager_email
             FROM tickets t
             LEFT JOIN users u ON u.id = t.assigned_user_id
             LEFT JOIN users mgr ON mgr.id = u.manager_id
@@ -201,11 +201,11 @@ if (!function_exists('itsmMatrixImpactLabels')) {
         foreach ($breachedTickets as $ticket) {
             // Atanan kullanıcıya bildirim gönder
             if (!empty($ticket['assignee_email'])) {
-                itsmSendSLAAlert($pdo, $ticket['id'], 'assignee', $ticket['assignee_email'], $ticket['assignee_name']);
+                itsmSendSLAAlert($pdo, $ticket['id'], 'assignee', $ticket['assignee_email']);
             }
             // Yöneticisine bildirim gönder (varsa)
             if (!empty($ticket['manager_email'])) {
-                itsmSendSLAAlert($pdo, $ticket['id'], 'manager', $ticket['manager_email'], $ticket['manager_name']);
+                itsmSendSLAAlert($pdo, $ticket['id'], 'manager', $ticket['manager_email']);
             }
         }
 
@@ -221,7 +221,7 @@ if (!function_exists('itsmMatrixImpactLabels')) {
     }
 
     /** SLA ihlali uyarısı e-postası gönderir (atanan ve yönetici için). */
-    function itsmSendSLAAlert(PDO $pdo, int $ticketId, string $audience, string $email, ?string $name): void
+    function itsmSendSLAAlert(PDO $pdo, int $ticketId, string $audience, string $email): void
     {
         if (!function_exists('sendMailWithSettings')) {
             require_once CRM_PATH . 'includes' . DIRECTORY_SEPARATOR . 'mailer.php';
