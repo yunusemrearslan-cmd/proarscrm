@@ -100,7 +100,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $stmt = $pdo->prepare("UPDATE tickets SET status = ?, resolution = COALESCE(NULLIF(?, ''), resolution),
                                    resolved_at = ?, closed_at = ?, first_response_at = COALESCE(first_response_at, NOW()) WHERE id = ?");
             $stmt->execute([$newStatus, $resolution, $resolvedAt, $closedAt, $id]);
-            itsmSlaHandleStatusChange($pdo, $id, (string)$oldStatus, (string)$newStatus);
+            if ($oldStatus !== $newStatus) {
+                itsmSlaHandleStatusChange($pdo, $id, (string)$oldStatus, (string)$newStatus);
+            }
 
             itsmLogEvent($id, 'status', ($resolution !== '' ? 'Çözüm: ' . $resolution : null),
                 $statusLabels[$oldStatus] ?? $oldStatus, $statusLabels[$newStatus]);
@@ -193,12 +195,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     redirect(ITSM_URL . 'ticket.php?id=' . $id);
 }
 
-itsmMarkBreaches();
-// İhlal işaretinden sonra taze kayıt
-$stmt = $pdo->prepare("SELECT sla_breached FROM tickets WHERE id = ?");
-$stmt->execute([$id]);
-$ticket['sla_breached'] = (int)$stmt->fetchColumn();
-
+// Açık çağrıların ihlal durumu itsmSlaStateV2 içinde ayrıca hesaplanır;
+// kalıcı işaret listelerde ve SLA worker tarafından güncellenir.
 $events = $pdo->prepare("SELECT e.*, u.full_name AS user_name FROM ticket_events e LEFT JOIN users u ON u.id = e.user_id
                          WHERE e.ticket_id = ? ORDER BY e.created_at ASC, e.id ASC");
 $events->execute([$id]);
