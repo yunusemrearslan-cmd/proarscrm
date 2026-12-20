@@ -41,7 +41,7 @@ $__moduleByDir = [
     'activities' => ['crm.activities', 'view'],
     'orders'    => ['crm.orders', 'manage'],
     'purchase'  => ['crm.purchase', 'manage'],
-    'calendar'  => ['crm.calendar', 'manage'],
+    'calendar'  => ['crm.calendar', 'view'],
     'email'     => ['crm.email', 'view'],
 ];
 $__scriptDir = basename(dirname($_SERVER['SCRIPT_NAME'] ?? ''));

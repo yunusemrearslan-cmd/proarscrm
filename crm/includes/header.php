@@ -125,6 +125,7 @@ $roleLabels = ['admin' => 'Yönetici', 'manager' => 'İşletme Yöneticisi', 'us
             </span>
         </a>
 
+        <?php if (empty($isPublicCalendarView)): ?>
         <!-- Mobil toggle -->
         <button class="navbar-toggler border-0" type="button" data-bs-toggle="collapse" data-bs-target="#navbarMain" aria-controls="navbarMain" aria-expanded="false" aria-label="Menüyü aç">
             <span class="navbar-toggler-icon"></span>
@@ -202,11 +203,13 @@ $roleLabels = ['admin' => 'Yönetici', 'manager' => 'İşletme Yöneticisi', 'us
                         <i class="bi bi-grid-3x3-gap"></i> Diğer
                     </a>
                     <ul class="dropdown-menu">
+                        <?php if (canAccessModule('crm.calendar', 'view')): ?>
                         <li>
                             <a class="dropdown-item" href="<?= BASE_URL ?>modules/calendar/index.php">
                                 <i class="bi bi-calendar3 me-2"></i> Takvim
                             </a>
                         </li>
+                        <?php endif; ?>
                         <li>
                             <a class="dropdown-item" href="<?= BASE_URL ?>modules/demo/index.php">
                                 <i class="bi bi-box-arrow-up-right me-2"></i> Demo Takibi
@@ -399,6 +402,7 @@ $roleLabels = ['admin' => 'Yönetici', 'manager' => 'İşletme Yöneticisi', 'us
                 </li>
             </ul>
         </div>
+        <?php endif; ?>
     </div>
 </nav>
 

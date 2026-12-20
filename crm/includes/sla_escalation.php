@@ -22,6 +22,10 @@
 
 use PHPMailer\PHPMailer\PHPMailer;
 
+if (!function_exists('itsmSlaPolicy')) {
+    require_once dirname(__DIR__, 2) . '/itsm/includes/sla_engine.php';
+}
+
 // Ortak gönderim yolu (mail_outbox kaydı dahil).
 require_once __DIR__ . '/mailer.php';
 require_once INCLUDES_PATH . 'functions.php';
@@ -152,8 +156,8 @@ function itsmEscalationSlaSeconds(array $ticket): int
         }
     }
 
-    if (function_exists('itsmSlaMinutes')) {
-        [$response, $resolve] = itsmSlaMinutes((string)($ticket['priority'] ?? 'normal'));
+    if (function_exists('itsmSlaPolicy')) {
+        [$response, $resolve] = itsmSlaPolicy((string)($ticket['priority'] ?? 'normal'));
         return max(60, (int)$resolve * 60);
     }
 

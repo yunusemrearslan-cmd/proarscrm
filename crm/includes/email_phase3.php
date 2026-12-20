@@ -24,7 +24,7 @@ function emailFormatListDate(?string $when): string
 function emailFolderLabelForRow(string $folder, string $customFolder = ''): string
 {
     if ($customFolder !== '') return $customFolder;
-    $labels = [
+    static $labels = [
         'inbox' => 'Gelen Kutusu',
         'sent' => 'Gönderilen',
         'drafts' => 'Taslaklar',
@@ -37,7 +37,7 @@ function emailFolderLabelForRow(string $folder, string $customFolder = ''): stri
  * Tek mail satırı HTML'i. $showFolder=true ise (tüm posta araması) klasör etiketi eklenir.
  * Satır üzerinde hızlı işlemler: yıldız, okundu/okunmadı, taşı, sil.
  */
-function emailRenderMessageRow(array $row, bool $isChild, int $threadCount, int $threadId, array $linkCounts, string $messageFolder, bool $showFolder = false): string
+function emailRenderMessageRow(array $row, bool $isChild, int $threadCount, int $threadId, array $linkCounts, bool $showFolder = false): string
 {
     $isDraft = $row['folder'] === 'drafts';
     $isSent = $row['folder'] === 'sent';
@@ -99,7 +99,7 @@ function emailRenderMessageRow(array $row, bool $isChild, int $threadCount, int 
 }
 
 /** Konuşma gruplarıyla liste satırları. */
-function emailRenderRows(array $rows, array $threadMap, array $linkCounts, string $messageFolder, bool $showFolder = false): string
+function emailRenderRows(array $rows, array $threadMap, array $linkCounts, bool $showFolder = false): string
 {
     if (!$rows) return '';
     $h = '';
@@ -112,11 +112,11 @@ function emailRenderRows(array $rows, array $threadMap, array $linkCounts, strin
         $children = array_values(array_filter($members, static fn($m) => (int)$m['id'] !== (int)$row['id']));
         $threadCount = count($members);
         $h .= '<div class="mail-thread' . ($threadCount > 1 ? ' has-members' : '') . '" data-thread="' . $threadId . '">';
-        $h .= emailRenderMessageRow($row, false, $threadCount, $threadId, $linkCounts, $messageFolder, $showFolder);
+        $h .= emailRenderMessageRow($row, false, $threadCount, $threadId, $linkCounts, $showFolder);
         if ($children) {
             $h .= '<div class="mail-thread-members" hidden>';
             foreach ($children as $child) {
-                $h .= emailRenderMessageRow($child, true, $threadCount, $threadId, $linkCounts, $messageFolder, $showFolder);
+                $h .= emailRenderMessageRow($child, true, $threadCount, $threadId, $linkCounts, $showFolder);
             }
             $h .= '</div>';
         }
