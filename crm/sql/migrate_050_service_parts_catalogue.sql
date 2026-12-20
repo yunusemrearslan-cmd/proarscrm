@@ -6,7 +6,7 @@
 -- -----------------------------------------------------------
 
 -- 1. Back up existing parts_used data (if any) into a temporary column
-ALTER TABLE service_forms ADD COLUMN parts_used_old TEXT NULL AFTER parts_used;
+ALTER TABLE service_forms ADD COLUMN IF NOT EXISTS parts_used_old TEXT NULL AFTER parts_used;
 
 -- 2. Migrate existing free-text parts to JSON format (if there's data)
 --    Format: [{"product_id": ID, "quantity": QTY, "stock_code": "CODE"}, ...]
@@ -31,7 +31,7 @@ MODIFY COLUMN parts_used TEXT NOT NULL DEFAULT '[]';
 UPDATE service_forms SET parts_cost = 0 WHERE parts_cost IS NULL;
 
 -- 7. Clean up temporary column
-ALTER TABLE service_forms DROP COLUMN parts_used_old;
+ALTER TABLE service_forms DROP COLUMN IF EXISTS parts_used_old;
 
 -- Summary:
 -- - parts_used now stores JSON: [{"product_id": 1, "quantity": 2, "stock_code": "ABC"}, ...]

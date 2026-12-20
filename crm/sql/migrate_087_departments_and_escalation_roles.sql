@@ -20,12 +20,46 @@ CREATE TABLE IF NOT EXISTS `departments` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_turkish_ci;
 
 ALTER TABLE `users`
-    ADD COLUMN `department_id` int(10) unsigned DEFAULT NULL AFTER `role`,
-    ADD COLUMN `manager_id` int(10) unsigned DEFAULT NULL AFTER `department_id`,
-    ADD KEY `idx_users_department` (`department_id`),
-    ADD KEY `idx_users_manager` (`manager_id`),
-    ADD CONSTRAINT `fk_users_department` FOREIGN KEY (`department_id`) REFERENCES `departments` (`id`) ON DELETE SET NULL,
-    ADD CONSTRAINT `fk_users_manager` FOREIGN KEY (`manager_id`) REFERENCES `users` (`id`) ON DELETE SET NULL;
+    ADD COLUMN IF NOT EXISTS `department_id` int(10) unsigned DEFAULT NULL AFTER `role`,
+    ADD COLUMN IF NOT EXISTS `manager_id` int(10) unsigned DEFAULT NULL AFTER `department_id`,
+    ADD KEY IF NOT EXISTS `idx_users_department` (`department_id`),
+    ADD KEY IF NOT EXISTS `idx_users_manager` (`manager_id`);
+
+SET @fk_users_department_exists := (
+    SELECT COUNT(*)
+    FROM information_schema.TABLE_CONSTRAINTS
+    WHERE TABLE_SCHEMA = DATABASE()
+      AND TABLE_NAME = 'users'
+      AND CONSTRAINT_NAME = 'fk_users_department'
+);
+
+SET @sql_fk_users_department := IF(
+    @fk_users_department_exists = 0,
+    'ALTER TABLE `users` ADD CONSTRAINT `fk_users_department` FOREIGN KEY (`department_id`) REFERENCES `departments` (`id`) ON DELETE SET NULL',
+    'DO 0'
+);
+
+PREPARE stmt_fk_users_department FROM @sql_fk_users_department;
+EXECUTE stmt_fk_users_department;
+DEALLOCATE PREPARE stmt_fk_users_department;
+
+SET @fk_users_manager_exists := (
+    SELECT COUNT(*)
+    FROM information_schema.TABLE_CONSTRAINTS
+    WHERE TABLE_SCHEMA = DATABASE()
+      AND TABLE_NAME = 'users'
+      AND CONSTRAINT_NAME = 'fk_users_manager'
+);
+
+SET @sql_fk_users_manager := IF(
+    @fk_users_manager_exists = 0,
+    'ALTER TABLE `users` ADD CONSTRAINT `fk_users_manager` FOREIGN KEY (`manager_id`) REFERENCES `users` (`id`) ON DELETE SET NULL',
+    'DO 0'
+);
+
+PREPARE stmt_fk_users_manager FROM @sql_fk_users_manager;
+EXECUTE stmt_fk_users_manager;
+DEALLOCATE PREPARE stmt_fk_users_manager;
 
 INSERT INTO `departments` (`name`, `code`, `description`)
 VALUES ('IT Destek', 'IT', 'IT destek ve servis ekibi')
