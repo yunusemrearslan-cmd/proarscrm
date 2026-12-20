@@ -288,18 +288,21 @@
     document.addEventListener('keydown', function (ev) { if (ev.key === 'Escape') closeRowMoveMenu(); });
   }
 
-  /* ---------------- Arama kapsamı ---------------- */
-  var scopeSel = document.getElementById('searchScope');
-  if (scopeSel) {
-    scopeSel.addEventListener('change', function () {
-      var q = document.getElementById('mailSearch');
-      var url = new URL(window.location.href);
-      if (scopeSel.value === 'all') url.searchParams.set('scope', 'all'); else url.searchParams.delete('scope');
-      url.searchParams.delete('page');
-      if (q && (q.value || '').trim()) url.searchParams.set('q', q.value.trim());
-      window.location.href = url.toString();
-    });
+  /* ---------------- Arama kapsamı (masaüstü select + mobil düğme) ---------------- */
+  function applyScope(value) {
+    var q = document.getElementById('mailSearch');
+    var url = new URL(window.location.href);
+    if (value === 'all') url.searchParams.set('scope', 'all'); else url.searchParams.delete('scope');
+    url.searchParams.delete('page');
+    if (q && (q.value || '').trim()) url.searchParams.set('q', q.value.trim());
+    window.location.href = url.toString();
   }
+  var scopeSel = document.getElementById('searchScope');
+  if (scopeSel) scopeSel.addEventListener('change', function () { applyScope(scopeSel.value); });
+  var scopeBtn = document.getElementById('btnScopeToggle');
+  if (scopeBtn) scopeBtn.addEventListener('click', function () {
+    applyScope(scopeBtn.getAttribute('data-scope') === 'all' ? 'folder' : 'all');
+  });
 
   /* ---------------- Sonsuz kaydırma ---------------- */
   var sentinel = document.getElementById('mailListSentinel');

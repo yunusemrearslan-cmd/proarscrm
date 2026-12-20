@@ -339,6 +339,9 @@ $emailJsVersion = APP_VERSION . '.' . (int)@filemtime(ASSETS_PATH . 'js/email.js
             <i class="bi bi-search"></i>
             <input type="search" id="mailSearch" placeholder="Kime, konu, içerik ara..." aria-label="Posta ara" value="<?= e($q) ?>">
         </div>
+        <button type="button" class="tb-btn tb-scope-toggle<?= $scope === 'all' ? ' is-all' : '' ?>" id="btnScopeToggle" data-scope="<?= e($scope) ?>" title="Arama kapsamı: <?= $scope === 'all' ? 'Tüm posta' : 'Bu klasör' ?>" aria-label="Arama kapsamı: <?= $scope === 'all' ? 'Tüm posta' : 'Bu klasör' ?>. Değiştirmek için dokunun.">
+            <i class="bi <?= $scope === 'all' ? 'bi-collection' : 'bi-folder2' ?>"></i><span class="tb-scope-label"><?= $scope === 'all' ? 'Tümü' : 'Klasör' ?></span>
+        </button>
         <button type="button" class="tb-btn tb-more" id="btnToolbarMore" aria-haspopup="menu" aria-expanded="false" aria-controls="toolbarMoreMenu" aria-label="Diğer işlemler"><i class="bi bi-three-dots"></i></button>
         <div class="toolbar-more-menu" id="toolbarMoreMenu" role="menu" hidden>
             <button type="button" class="tmm-item" data-more="reply" role="menuitem"><i class="bi bi-reply"></i> Yanıtla</button>
