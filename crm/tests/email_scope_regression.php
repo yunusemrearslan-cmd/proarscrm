@@ -157,7 +157,7 @@ try {
 
     // 3) AJAX sayfa uç noktası: scope ve q korunur
     $ajaxFolder = json_decode($http('modules/email/index.php?' . http_build_query([
-        'folder' => 'inbox', 'q' => $token, 'ajax' => '1',
+        'folder' => 'inbox', 'q' => $token, 'scope' => 'folder', 'ajax' => '1',
     ]))['body'], true);
     $check('AJAX klasör kapsamı 50 kayıt döndürür',
         is_array($ajaxFolder) && ($ajaxFolder['ok'] ?? false) === true

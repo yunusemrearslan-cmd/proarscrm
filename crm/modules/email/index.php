@@ -42,7 +42,11 @@ $read = (string)($_GET['read'] ?? '');
 $linked = (string)($_GET['linked'] ?? '');
 $att = (string)($_GET['att'] ?? '');
 $starred = !empty($_GET['starred']);
-$scope = (($_GET['scope'] ?? '') === 'all') ? 'all' : 'folder';
+$scopeFromGet = (string)($_GET['scope'] ?? '');
+$scope = ($scopeFromGet === 'all') ? 'all' : ($scopeFromGet === 'folder' ? 'folder' : (((string)($_COOKIE['mail_search_scope'] ?? '') === 'all') ? 'all' : 'folder'));
+if ($scopeFromGet === 'all' || $scopeFromGet === 'folder') {
+    setcookie('mail_search_scope', $scope, time() + 365 * 86400, '/');
+}
 $attFilename = trim((string)($_GET['att_filename'] ?? ''));
 $dateFrom = trim((string)($_GET['date_from'] ?? ''));
 $dateTo = trim((string)($_GET['date_to'] ?? ''));

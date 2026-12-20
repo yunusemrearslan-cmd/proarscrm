@@ -292,6 +292,7 @@
 
   /* ---------------- Arama kapsamı (masaüstü select + mobil düğme) ---------------- */
   function applyScope(value) {
+    document.cookie = 'mail_search_scope=' + (value === 'all' ? 'all' : 'folder') + '; path=/; max-age=31536000; SameSite=Lax';
     var q = document.getElementById('mailSearch');
     var url = new URL(window.location.href);
     if (value === 'all') url.searchParams.set('scope', 'all'); else url.searchParams.delete('scope');
