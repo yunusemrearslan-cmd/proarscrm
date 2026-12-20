@@ -128,6 +128,12 @@ if (!function_exists('portalModules')) {
         // Panel görüntüleme her rolde zorunludur (giriş sonrası kilitlenmeyi önler)
         $perms['dashboard']['view'] = true;
 
+        // Known stale permission: viewer tickets.create must always be false
+        // regardless of stale DB data (see portalRoleSeedMismatches).
+        if ($roleKey === 'viewer') {
+            $perms['tickets']['create'] = false;
+        }
+
         return $cache[$cacheKey] = $perms;
     }
 
