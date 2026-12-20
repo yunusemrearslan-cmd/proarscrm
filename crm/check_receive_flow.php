@@ -14,14 +14,14 @@
  *   5. invoice_items.match_status stays "unmatched"; the receive trigger
  *      only copies ordered values. The CLI engine sets the match status.
  *
- * The invoice is linked to the first existing order/customer because the
- * invoices table requires those foreign keys.
+ * The invoice is linked only to the purchase order. order_id and customer_id
+ * stay NULL for supplier invoices (migration 126).
  *
  * Run: php crm/check_receive_flow.php
  * Exit code: 0 = all checks passed, 1 = one or more checks failed.
  */
 
-require_once __DIR__ . '/../config/database.php';
+require_once __DIR__ . '/config/database.php';
 
 $pdo = getDBConnection();
 $pdo->setAttribute(PDO::ATTR_DEFAULT_FETCH_MODE, PDO::FETCH_ASSOC);
@@ -50,12 +50,6 @@ $grn = sprintf('GRN-%s-%03d', date('Ymd'), random_int(0, 999));
 $pdo->beginTransaction();
 
 try {
-    // invoices.order_id and invoices.customer_id are NOT NULL foreign keys.
-    $order = $pdo->query("SELECT id, customer_id FROM orders ORDER BY id LIMIT 1")->fetch();
-    if (!$order) {
-        throw new RuntimeException('No existing order/customer found for the temporary invoice.');
-    }
-
     $productName = 'QA Receive Product ' . $suffix;
 
     $stmt = $pdo->prepare(
@@ -89,9 +83,9 @@ try {
         "INSERT INTO invoices
             (invoice_no, order_id, po_id, customer_id, status, match_status,
              payment_status, total_amount, total_vat, total_currency, issue_date, invoice_date)
-         VALUES (?, ?, ?, ?, 'draft', 'unmatched', 'pending', ?, 0, 'TRY', CURDATE(), CURDATE())"
+         VALUES (?, NULL, ?, NULL, 'draft', 'unmatched', 'pending', ?, 0, 'TRY', CURDATE(), CURDATE())"
     );
-    $stmt->execute([$invoiceNo, (int)$order['id'], $poId, (int)$order['customer_id'], $lineTotal]);
+    $stmt->execute([$invoiceNo, $poId, $lineTotal]);
     $invoiceId = (int)$pdo->lastInsertId();
 
     $stmt = $pdo->prepare(

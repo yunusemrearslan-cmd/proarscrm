@@ -626,7 +626,8 @@ ELSE '90+'
                                   END AS age_bucket,
                                   SUM(i.total_amount) as bucket_total
                                FROM invoices i
-                               WHERE i.due_date BETWEEN ? AND ? AND i.status = 'overdue'
+                               WHERE i.customer_id IS NOT NULL
+                                 AND i.due_date BETWEEN ? AND ? AND i.status = 'overdue'
                                GROUP BY i.customer_id, age_bucket");
         $stmt->execute([$from, $to]);
         $ageRows = $stmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
