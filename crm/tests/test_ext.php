@@ -1,0 +1,1 @@
+<?php if (PHP_SAPI !== 'cli') { http_response_code(403); exit('CLI only'); } echo "Extensions:\n"; foreach (get_loaded_extensions() as $e) { echo "  - $e\n"; } echo "Loaded config: " . php_ini_loaded_file() . "\n"; echo "zend_extensions: " . json_encode(zend_extensions ?? []);
