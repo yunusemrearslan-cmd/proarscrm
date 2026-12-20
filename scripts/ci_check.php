@@ -319,6 +319,13 @@ $authCheckSrc = (string)file_get_contents('crm/includes/auth_check.php');
 $criticalPosts = [
     ['file' => 'crm/modules/purchase/invoice.php', 'via' => 'explicit', 'module' => 'crm.purchase', 'level' => 'manage'],
     ['file' => 'crm/modules/purchase/receive.php', 'via' => 'explicit', 'module' => 'crm.purchase', 'level' => 'manage'],
+    ['file' => 'crm/modules/quotes/save.php', 'via' => 'auth_check', 'dir' => 'quotes', 'module' => 'crm.quotes', 'level' => 'view'],
+    ['file' => 'crm/modules/quotes/delete.php', 'via' => 'auth_check', 'dir' => 'quotes', 'module' => 'crm.quotes', 'level' => 'view'],
+    ['file' => 'crm/modules/quotes/status.php', 'via' => 'auth_check', 'dir' => 'quotes', 'module' => 'crm.quotes', 'level' => 'view'],
+    ['file' => 'crm/modules/customers/save.php', 'via' => 'auth_check', 'dir' => 'customers', 'module' => 'crm.customers', 'level' => 'view'],
+    ['file' => 'crm/modules/customers/delete.php', 'via' => 'auth_check', 'dir' => 'customers', 'module' => 'crm.customers', 'level' => 'view'],
+    ['file' => 'crm/modules/orders/save.php', 'via' => 'auth_check', 'dir' => 'orders', 'module' => 'crm.orders', 'level' => 'manage'],
+    ['file' => 'crm/modules/orders/deliver.php', 'via' => 'auth_check', 'dir' => 'orders', 'module' => 'crm.orders', 'level' => 'manage'],
     ['file' => 'crm/modules/purchase/save.php', 'via' => 'auth_check', 'dir' => 'purchase', 'module' => 'crm.purchase', 'level' => 'manage'],
     ['file' => 'crm/modules/products/delete_image.php', 'via' => 'explicit', 'module' => 'crm.products', 'level' => 'manage'],
     ['file' => 'itsm/ticket_new.php', 'via' => 'explicit', 'module' => 'itsm.tickets', 'level' => 'manage'],
