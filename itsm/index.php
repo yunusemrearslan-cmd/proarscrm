@@ -7,7 +7,6 @@ requireModuleAccess('itsm.dashboard', 'view');
 
 $pdo = getDBConnection();
 $pageTitle = 'Servis Paneli';
-itsmMarkBreaches();
 
 // SLA eskalasyonları: oturum açıkken en fazla 10 dakikada bir çalışır
 require_once INCLUDES_PATH . 'sla_escalation.php';

@@ -12,8 +12,6 @@ require_once INCLUDES_PATH . 'report_data.php';
 $pdo = getDBConnection();
 $pageTitle = 'Garanti Yakında Bitecek Cihazlar';
 
-itsmMarkBreaches();
-
 $f = reportFilters($_GET);
 $from = $f['from'];
 $to = $f['to'];

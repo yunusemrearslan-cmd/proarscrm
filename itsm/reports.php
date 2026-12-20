@@ -11,7 +11,6 @@ require_once INCLUDES_PATH . 'report_data.php';
 
 $pdo = getDBConnection();
 $pageTitle = 'Servis Raporları';
-itsmMarkBreaches();
 
 $f = reportFilters($_GET);
 $from = $f['from'];

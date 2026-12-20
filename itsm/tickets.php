@@ -7,7 +7,6 @@ requireModuleAccess('itsm.tickets', 'view');
 
 $pdo = getDBConnection();
 $pageTitle = 'Çağrılar';
-itsmMarkBreaches();
 
 $statusFilter = $_GET['status'] ?? 'open';
 $priorityFilter = $_GET['priority'] ?? '';
