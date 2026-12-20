@@ -21,6 +21,7 @@ if (PHP_SAPI !== 'cli') {
 }
 
 require_once __DIR__ . '/../config/app.php';
+require_once __DIR__ . '/qa_http_helper.php';
 
 if (!function_exists('curl_init')) {
     fwrite(STDERR, "HATA: PHP curl eklentisi gerekli.\n");
@@ -38,174 +39,10 @@ $results = ['pass' => 0, 'fail' => 0, 'failures' => []];
 $cleanedUp = false;
 $cleanupErrors = [];
 
-function calendar_delete_check(string $name, bool $condition, string $detail = ''): void
-{
-    global $results;
-    if ($condition) {
-        $results['pass']++;
-        echo "[PASS] {$name}\n";
-    } else {
-        $results['fail']++;
-        $results['failures'][] = $name . ($detail !== '' ? ' — ' . $detail : '');
-        echo "[FAIL] {$name}" . ($detail !== '' ? " — {$detail}" : '') . "\n";
-    }
-}
-
-function calendar_delete_in_list(array $values): string
-{
-    return implode(',', array_fill(0, count($values), '?'));
-}
-
-function calendar_delete_execute(PDO $pdo, string $sql, array $params = []): void
-{
-    $stmt = $pdo->prepare($sql);
-    $stmt->execute($params);
-}
-
-function calendar_delete_count(PDO $pdo, string $sql, array $params = []): int
-{
-    $stmt = $pdo->prepare($sql);
-    $stmt->execute($params);
-    return (int)$stmt->fetchColumn();
-}
-
-function calendar_delete_cleanup(PDO $pdo): void
-{
-    global $createdUserIds, $createdUsernames, $createdActivityIds, $cookieFiles, $cleanedUp, $cleanupErrors;
-    if ($cleanedUp) {
-        return;
-    }
-    $cleanedUp = true;
-
-    try {
-        $activityIds = array_values(array_filter(array_map('intval', $createdActivityIds)));
-        if ($activityIds) {
-            $in = calendar_delete_in_list($activityIds);
-            calendar_delete_execute($pdo, "DELETE FROM activities WHERE id IN ($in)", $activityIds);
-        }
-
-        $userIds = array_values(array_filter(array_map('intval', $createdUserIds)));
-        if ($userIds) {
-            $in = calendar_delete_in_list($userIds);
-            calendar_delete_execute($pdo, "DELETE FROM user_module_permissions WHERE user_id IN ($in)", $userIds);
-            try {
-                calendar_delete_execute($pdo, "DELETE FROM audit_log WHERE user_id IN ($in) OR (table_name = 'users' AND record_id IN ($in))", array_merge($userIds, $userIds));
-            } catch (Throwable $e) {
-                $cleanupErrors[] = 'audit_log: ' . $e->getMessage();
-            }
-            calendar_delete_execute($pdo, "DELETE FROM users WHERE id IN ($in)", $userIds);
-        }
-
-        if ($createdUsernames) {
-            $in = calendar_delete_in_list($createdUsernames);
-            calendar_delete_execute($pdo, "DELETE FROM login_attempts WHERE username IN ($in)", $createdUsernames);
-        }
-    } catch (Throwable $e) {
-        $cleanupErrors[] = 'temizlik: ' . $e->getMessage();
-        fwrite(STDERR, 'TEMİZLİK HATASI: ' . $e->getMessage() . "
-");
-    }
-
-    foreach ($cookieFiles as $file) {
-        if (is_file($file) && !@unlink($file)) {
-            $cleanupErrors[] = 'çerez silinemedi: ' . basename($file);
-        }
-    }
-}
-
 register_shutdown_function(static function () use ($pdo): void {
     calendar_delete_cleanup($pdo);
 });
 
-final class CalendarDeleteHttp
-{
-    public string $cookieFile;
-
-    public function __construct(private string $base)
-    {
-        $file = tempnam(sys_get_temp_dir(), 'crm_cal_del_qa_');
-        if ($file === false) {
-            throw new RuntimeException('Çerez dosyası oluşturulamadı.');
-        }
-        $this->cookieFile = $file;
-        chmod($this->cookieFile, 0600);
-    }
-
-    /**
-     * @return array{status:int,body:string,location:string,url:string}
-     */
-    public function request(string $method, string $path, array $post = [], bool $follow = false): array
-    {
-        $url = $this->base . ltrim($path, '/');
-        $ch = curl_init($url);
-        if ($ch === false) {
-            throw new RuntimeException('curl başlatılamadı.');
-        }
-        $opts = [
-            CURLOPT_RETURNTRANSFER => true,
-            CURLOPT_HEADER => true,
-            CURLOPT_FOLLOWLOCATION => $follow,
-            CURLOPT_MAXREDIRS => 5,
-            CURLOPT_COOKIEJAR => $this->cookieFile,
-            CURLOPT_COOKIEFILE => $this->cookieFile,
-            CURLOPT_TIMEOUT => 30,
-            CURLOPT_CONNECTTIMEOUT => 5,
-            CURLOPT_USERAGENT => 'ProarsCRM-QA-CalendarDeleteRegression/1.0',
-        ];
-        if ($method === 'POST') {
-            $opts[CURLOPT_POST] = true;
-            $opts[CURLOPT_POSTFIELDS] = http_build_query($post);
-        } else {
-            $opts[CURLOPT_HTTPGET] = true;
-        }
-        curl_setopt_array($ch, $opts);
-        $raw = curl_exec($ch);
-        if ($raw === false) {
-            $err = curl_error($ch);
-            curl_close($ch);
-            throw new RuntimeException("HTTP isteği başarısız: {$method} {$url} — {$err}");
-        }
-        $status = (int)curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
-        $headerSize = (int)curl_getinfo($ch, CURLINFO_HEADER_SIZE);
-        $effectiveUrl = (string)curl_getinfo($ch, CURLINFO_EFFECTIVE_URL);
-        curl_close($ch);
-        $headers = substr($raw, 0, $headerSize);
-        $body = substr($raw, $headerSize);
-        $location = '';
-        if (preg_match_all('/^Location:\s*(.+)$/mi', $headers, $lm)) {
-            $location = trim((string)end($lm[1]));
-        }
-        return ['status' => $status, 'body' => $body, 'location' => $location, 'url' => $effectiveUrl];
-    }
-
-    public function csrf(string $html): string
-    {
-        if (preg_match_all('/<input\b[^>]*>/i', $html, $tags)) {
-            foreach ($tags[0] as $tag) {
-                if (preg_match('/\bname=["\']csrf_token["\']/i', $tag)
-                    && preg_match('/\bvalue=["\']([^"\']*)["\']/i', $tag, $m)) {
-                    return html_entity_decode($m[1], ENT_QUOTES | ENT_HTML5, 'UTF-8');
-                }
-            }
-        }
-        return '';
-    }
-
-    public function login(string $username, string $password): void
-    {
-        $page = $this->request('GET', 'index.php');
-        $csrf = $this->csrf($page['body']);
-        $res = $this->request('POST', 'index.php', [
-            'csrf_token' => $csrf,
-            'username' => $username,
-            'password' => $password,
-        ], true);
-        $loginPath = (string)(parse_url($res['url'], PHP_URL_PATH) ?: '');
-        if ($res['status'] !== 200 || str_ends_with($loginPath, '/index.php')) {
-            throw new RuntimeException("QA kullanıcısı ile giriş yapılamadı: {$username}");
-        }
-    }
-}
 
 try {
     $probe = curl_init($baseUrl . 'index.php');
@@ -450,3 +287,4 @@ if ($results['fail'] > 0) {
     exit(1);
 }
 exit(0);
+
