@@ -176,6 +176,14 @@ if (!function_exists('callsOutcomes')) {
     {
         return $scope === 'itsm' ? 'itsm.calls' : 'crm.calls';
     }
+
+    /** Asterisk kanal kimliğine göre çağrı id'sini döndürür (0 = yok). */
+    function callsFindCallIdByChannel(PDO $pdo, string $channel): int
+    {
+        $stmt = $pdo->prepare("SELECT id FROM calls WHERE provider = 'asterisk' AND provider_call_id = ? LIMIT 1");
+        $stmt->execute([$channel]);
+        return (int)($stmt->fetchColumn() ?: 0);
+    }
 }
 
 if (!function_exists('callsCreate')) {
@@ -551,9 +559,7 @@ if (!function_exists('callsFormat')) {
             return null;
         }
         if ($type === 'incoming') {
-            $stmt = $pdo->prepare('SELECT id FROM calls WHERE provider = ? AND provider_call_id = ? LIMIT 1');
-            $stmt->execute(['asterisk', $channel]);
-            $existing = (int)($stmt->fetchColumn() ?: 0);
+            $existing = callsFindCallIdByChannel($pdo, $channel);
             if ($existing > 0) {
                 return $existing;
             }
@@ -589,9 +595,7 @@ if (!function_exists('callsFormat')) {
             }
             return $callId;
         }
-        $stmt = $pdo->prepare('SELECT id FROM calls WHERE provider = ? AND provider_call_id = ? LIMIT 1');
-        $stmt->execute(['asterisk', $channel]);
-        $callId = (int)($stmt->fetchColumn() ?: 0);
+        $callId = callsFindCallIdByChannel($pdo, $channel);
         if ($callId <= 0) {
             $callId = (int)($pdo->query("SELECT id FROM calls WHERE status IN ('ringing','answered','held') AND provider = 'asterisk' ORDER BY id DESC LIMIT 1")->fetchColumn() ?: 0);
         }
