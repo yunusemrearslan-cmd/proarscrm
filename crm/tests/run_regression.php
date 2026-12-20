@@ -46,6 +46,11 @@ $tests = [
         'script' => __DIR__ . DIRECTORY_SEPARATOR . 'email_scope_regression.php',
         'http'   => true,
     ],
+    'email_attachment_cleanup' => [
+        'label'  => 'E-posta ek temizliği: kalıcı silmede ek dosyaları temizlenir',
+        'script' => __DIR__ . DIRECTORY_SEPARATOR . 'email_attachment_cleanup_regression.php',
+        'http'   => false,
+    ],
     'email_task' => [
         'label'  => 'E-posta görevi oluşturma yetkisi: manage oluşturur, view kart/form görmez ve POST 403',
         'script' => __DIR__ . DIRECTORY_SEPARATOR . 'email_task_permission_regression.php',
@@ -164,7 +169,7 @@ $allFlag = false;
 $selected = [];
 // E-posta regresyon paketi: güvenlik testi + görev oluşturma yetkisi testi.
 $packages = [
-    'email' => ['email', 'email_task'],
+    'email' => ['email', 'email_task', 'email_attachment_cleanup'],
 ];
 foreach ($args as $arg) {
     if ($arg === 'all') {
