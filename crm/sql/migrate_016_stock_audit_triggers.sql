@@ -20,8 +20,16 @@ AFTER UPDATE ON purchase_orders
 FOR EACH ROW
 BEGIN
     -- Orijinal mantık: sadece status 'received' olduğunda ve
-    -- previous status 'received' değilse stoku tam miktarla artır
-    IF NEW.status = 'received' AND OLD.status <> 'received' THEN
+    -- previous status 'received' değilse stoku tam miktarla artır.
+    -- Ek güvenlik: stock_movements tablosunda bu PO için zaten
+    -- bir kayıt varsa (received -> confirmed -> received senaryosu
+    -- dahil) tekrar stok ekleme ve hareket kaydı oluşturma.
+    IF NEW.status = 'received' AND OLD.status <> 'received' AND NOT EXISTS (
+        SELECT 1 FROM stock_movements
+        WHERE reference_type = 'purchase_order'
+          AND reference_id = NEW.id
+        LIMIT 1
+    ) THEN
         -- Stoku artır: tüm PO kalemlerinin miktarı
         UPDATE products p
         INNER JOIN (
