@@ -1,4 +1,9 @@
-function calendar_delete_check(string $name, bool $condition, string $detail = ''): void
+<?php
+/**
+ * Proars CRM - HTTP regresyon testleri için ortak yardımcılar.
+ */
+
+function qa_http_check(string $name, bool $condition, string $detail = ''): void
 {
     global $results;
     if ($condition) {
@@ -11,25 +16,25 @@ function calendar_delete_check(string $name, bool $condition, string $detail = '
     }
 }
 
-function calendar_delete_in_list(array $values): string
+function qa_http_in_list(array $values): string
 {
     return implode(',', array_fill(0, count($values), '?'));
 }
 
-function calendar_delete_execute(PDO $pdo, string $sql, array $params = []): void
+function qa_http_execute(PDO $pdo, string $sql, array $params = []): void
 {
     $stmt = $pdo->prepare($sql);
     $stmt->execute($params);
 }
 
-function calendar_delete_count(PDO $pdo, string $sql, array $params = []): int
+function qa_http_count(PDO $pdo, string $sql, array $params = []): int
 {
     $stmt = $pdo->prepare($sql);
     $stmt->execute($params);
     return (int)$stmt->fetchColumn();
 }
 
-function calendar_delete_cleanup(PDO $pdo): void
+function qa_http_cleanup(PDO $pdo): void
 {
     global $createdUserIds, $createdUsernames, $createdActivityIds, $cookieFiles, $cleanedUp, $cleanupErrors;
     if ($cleanedUp) {
@@ -40,25 +45,44 @@ function calendar_delete_cleanup(PDO $pdo): void
     try {
         $activityIds = array_values(array_filter(array_map('intval', $createdActivityIds)));
         if ($activityIds) {
-            $in = calendar_delete_in_list($activityIds);
-            calendar_delete_execute($pdo, "DELETE FROM activities WHERE id IN ($in)", $activityIds);
+            $in = qa_http_in_list($activityIds);
+            qa_http_execute($pdo, "DELETE FROM activities WHERE id IN ($in)", $activityIds);
         }
 
         $userIds = array_values(array_filter(array_map('intval', $createdUserIds)));
         if ($userIds) {
-            $in = calendar_delete_in_list($userIds);
-            calendar_delete_execute($pdo, "DELETE FROM user_module_permissions WHERE user_id IN ($in)", $userIds);
+            $in = qa_http_in_list($userIds);
             try {
-                calendar_delete_execute($pdo, "DELETE FROM audit_log WHERE user_id IN ($in) OR (table_name = 'users' AND record_id IN ($in))", array_merge($userIds, $userIds));
+                $msgStmt = $pdo->prepare("SELECT id FROM mail_messages WHERE user_id IN ($in)");
+                $msgStmt->execute($userIds);
+                $msgIds = array_values(array_filter(array_map('intval', $msgStmt->fetchAll(PDO::FETCH_COLUMN))));
+                if ($msgIds) {
+                    $min = qa_http_in_list($msgIds);
+                    qa_http_execute($pdo, "DELETE FROM mail_links WHERE message_id IN ($min)", $msgIds);
+                }
+                qa_http_execute($pdo, "DELETE FROM mail_links WHERE created_by IN ($in)", $userIds);
+                if ($activityIds) {
+                    $inA = qa_http_in_list($activityIds);
+                    qa_http_execute($pdo, "DELETE FROM mail_links WHERE entity_type = 'activity' AND entity_id IN ($inA)", $activityIds);
+                    qa_http_execute($pdo, "DELETE FROM activities WHERE id IN ($inA)", $activityIds);
+                }
+                qa_http_execute($pdo, "DELETE FROM activities WHERE user_id IN ($in)", $userIds);
+                qa_http_execute($pdo, "DELETE FROM mail_messages WHERE user_id IN ($in)", $userIds);
+            } catch (Throwable $e) {
+                $cleanupErrors[] = 'mail: ' . $e->getMessage();
+            }
+            qa_http_execute($pdo, "DELETE FROM user_module_permissions WHERE user_id IN ($in)", $userIds);
+            try {
+                qa_http_execute($pdo, "DELETE FROM audit_log WHERE user_id IN ($in) OR (table_name = 'users' AND record_id IN ($in))", array_merge($userIds, $userIds));
             } catch (Throwable $e) {
                 $cleanupErrors[] = 'audit_log: ' . $e->getMessage();
             }
-            calendar_delete_execute($pdo, "DELETE FROM users WHERE id IN ($in)", $userIds);
+            qa_http_execute($pdo, "DELETE FROM users WHERE id IN ($in)", $userIds);
         }
 
         if ($createdUsernames) {
-            $in = calendar_delete_in_list($createdUsernames);
-            calendar_delete_execute($pdo, "DELETE FROM login_attempts WHERE username IN ($in)", $createdUsernames);
+            $in = qa_http_in_list($createdUsernames);
+            qa_http_execute($pdo, "DELETE FROM login_attempts WHERE username IN ($in)", $createdUsernames);
         }
     } catch (Throwable $e) {
         $cleanupErrors[] = 'temizlik: ' . $e->getMessage();
@@ -73,13 +97,13 @@ function calendar_delete_cleanup(PDO $pdo): void
     }
 }
 
-final class CalendarDeleteHttp
+final class QaHttpClient
 {
     public string $cookieFile;
 
     public function __construct(private string $base)
     {
-        $file = tempnam(sys_get_temp_dir(), 'crm_cal_del_qa_');
+        $file = tempnam(sys_get_temp_dir(), 'qa_http_');
         if ($file === false) {
             throw new RuntimeException('Çerez dosyası oluşturulamadı.');
         }
@@ -106,7 +130,7 @@ final class CalendarDeleteHttp
             CURLOPT_COOKIEFILE => $this->cookieFile,
             CURLOPT_TIMEOUT => 30,
             CURLOPT_CONNECTTIMEOUT => 5,
-            CURLOPT_USERAGENT => 'ProarsCRM-QA-CalendarDeleteRegression/1.0',
+            CURLOPT_USERAGENT => 'ProarsCRM-QA-HttpRegression/1.0',
         ];
         if ($method === 'POST') {
             $opts[CURLOPT_POST] = true;

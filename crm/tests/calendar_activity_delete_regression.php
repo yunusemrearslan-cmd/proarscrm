@@ -40,7 +40,7 @@ $cleanedUp = false;
 $cleanupErrors = [];
 
 register_shutdown_function(static function () use ($pdo): void {
-    calendar_delete_cleanup($pdo);
+    qa_http_cleanup($pdo);
 });
 
 
@@ -55,12 +55,12 @@ try {
         exit(2);
     }
 
-    calendar_delete_check('crm.activities ve crm.calendar modülleri etkin',
+    qa_http_check('crm.activities ve crm.calendar modülleri etkin',
         (bool)$pdo->query("SELECT 1 FROM app_modules WHERE module_key = 'crm.activities' AND is_enabled = 1")->fetchColumn()
         && (bool)$pdo->query("SELECT 1 FROM app_modules WHERE module_key = 'crm.calendar' AND is_enabled = 1")->fetchColumn());
 
     $calendarJs = (string)file_get_contents(__DIR__ . '/../assets/js/calendar.js');
-    calendar_delete_check('Takvim Sil butonu yüklenme göstergesi içeriyor',
+    qa_http_check('Takvim Sil butonu yüklenme göstergesi içeriyor',
         str_contains($calendarJs, 'Yükleniyor...') && str_contains($calendarJs, 'spinner-border-sm'));
 
     $makeUser = static function (string $label, array $permissions) use ($pdo, $suffix, &$createdUserIds, &$createdUsernames): array {
@@ -110,8 +110,8 @@ try {
     $forbiddenActivityId = $insertActivity($manageUser['id'], $forbiddenTitle, 2);
     $deleteActivityId = $insertActivity($manageUser['id'], $deleteTitle, 3);
 
-    $httpManage = new CalendarDeleteHttp($baseUrl);
-    $httpView = new CalendarDeleteHttp($baseUrl);
+    $httpManage = new QaHttpClient($baseUrl);
+    $httpView = new QaHttpClient($baseUrl);
     $cookieFiles[] = $httpManage->cookieFile;
     $cookieFiles[] = $httpView->cookieFile;
     $httpManage->login($manageUser['username'], $manageUser['password']);
@@ -123,7 +123,7 @@ try {
         $page = $httpManage->request('GET', 'modules/calendar/index.php');
         return $httpManage->csrf($page['body']);
     };
-    calendar_delete_check('manage kullanıcı takvimi açar ve silinecek aktiviteyi görür',
+    qa_http_check('manage kullanıcı takvimi açar ve silinecek aktiviteyi görür',
         $manageCalendar['status'] === 200
         && str_contains($manageCalendar['body'], $deleteTitle)
         && str_contains($manageCalendar['body'], $forbiddenTitle),
@@ -134,7 +134,7 @@ try {
         'csrf_token' => $invalidCsrf,
         'activity_id' => 0,
     ], true);
-    calendar_delete_check('Geçersiz aktivite id için mesaj verir',
+    qa_http_check('Geçersiz aktivite id için mesaj verir',
         $invalidPost['status'] === 200
         && str_contains($invalidPost['body'], 'Geçersiz aktivite kaydı.'),
         'durum=' . $invalidPost['status']);
@@ -145,7 +145,7 @@ try {
         'csrf_token' => $nonexistentCsrf,
         'activity_id' => $nonexistentActivityId,
     ], true);
-    calendar_delete_check('Olmayan aktivite için mesaj verir',
+    qa_http_check('Olmayan aktivite için mesaj verir',
         $nonexistentPost['status'] === 200
         && str_contains($nonexistentPost['body'], 'Aktivite bulunamadı.'),
         'durum=' . $nonexistentPost['status']);
@@ -156,7 +156,7 @@ try {
         'activity_id' => $forbiddenActivityId,
     ]);
     $forbiddenRow = $activityState($forbiddenActivityId);
-    calendar_delete_check('view kullanıcı salt okunur takvimde silme isteğinde 403 alır ve kayıt silinmez',
+    qa_http_check('view kullanıcı salt okunur takvimde silme isteğinde 403 alır ve kayıt silinmez',
         $viewCalendar['status'] === 200
         && !str_contains($viewCalendar['body'], 'id="eventForm"')
         && !str_contains($viewCalendar['body'], 'mDeleteActivityForm')
@@ -172,7 +172,7 @@ try {
     ]);
     $csrfRow = $activityState($csrfActivityId);
     $locationPath = $redirectPath($noCsrfPost);
-    calendar_delete_check('CSRF jetonu olmayan silme isteği reddedilir ve kayıt silinmez',
+    qa_http_check('CSRF jetonu olmayan silme isteği reddedilir ve kayıt silinmez',
         $noCsrfPost['status'] === 302
         && str_ends_with($locationPath, '/modules/calendar/index.php')
         && ($csrfRow['status'] ?? '') === 'pending'
@@ -183,7 +183,7 @@ try {
         WHERE table_name = 'activities' AND action = 'delete' AND record_id IN (?, ?)");
     $failedAuditStmt->execute([$forbiddenActivityId, $csrfActivityId]);
     $failedAuditCount = (int)$failedAuditStmt->fetchColumn();
-    calendar_delete_check('Başarısız silme istekleri denetim kaydı oluşturmaz',
+    qa_http_check('Başarısız silme istekleri denetim kaydı oluşturmaz',
         $failedAuditCount === 0,
         'denetim=' . $failedAuditCount);
 
@@ -195,7 +195,7 @@ try {
     ]);
     $deletedRow = $activityState($deleteActivityId);
     $deleteLocationPath = $redirectPath($deletePost);
-    calendar_delete_check('manage kullanıcı geçerli CSRF ile aktiviteyi siler',
+    qa_http_check('manage kullanıcı geçerli CSRF ile aktiviteyi siler',
         $manageCsrf !== ''
         && $deletePost['status'] === 302
         && str_ends_with($deleteLocationPath, '/modules/calendar/index.php')
@@ -206,7 +206,7 @@ try {
     // Silinen kayıt takvim görünümünden kalkmış olmalı; diğer kayıtlar kalmalı.
     // Bu kontrol ikinci silme isteğinden ÖNCE yapılmalıdır; ikinci istek flash mesajı tüketir.
     $afterDelete = $httpManage->request('GET', 'modules/calendar/index.php');
-    calendar_delete_check('Silinen aktivite takvimden kalkar, diğer aktiviteler kalır',
+    qa_http_check('Silinen aktivite takvimden kalkar, diğer aktiviteler kalır',
         $afterDelete['status'] === 200
         && !str_contains($afterDelete['body'], $deleteTitle)
         && str_contains($afterDelete['body'], $csrfTitle)
@@ -223,7 +223,7 @@ try {
     $auditOld = json_decode((string)($auditRow['old_values'] ?? ''), true);
     $auditOld = is_array($auditOld) ? $auditOld : [];
     $auditTime = !empty($auditRow['created_at']) ? strtotime((string)$auditRow['created_at']) : false;
-    calendar_delete_check('Takvimden silme denetim kaydına kim, zaman ve aktivite bilgisiyle yazılır',
+    qa_http_check('Takvimden silme denetim kaydına kim, zaman ve aktivite bilgisiyle yazılır',
         $auditRow !== []
         && (int)$auditRow['user_id'] === $manageUser['id']
         && $auditRow['module_key'] === 'crm.activities'
@@ -241,33 +241,33 @@ try {
         'csrf_token' => $alreadyCsrf,
         'activity_id' => $deleteActivityId,
     ], true);
-    calendar_delete_check('Zaten silinmiş aktivite için mesaj verir',
+    qa_http_check('Zaten silinmiş aktivite için mesaj verir',
         $alreadyPost['status'] === 200
         && str_contains($alreadyPost['body'], 'Bu aktivite zaten silinmiş.'),
         'durum=' . $alreadyPost['status']);
 } catch (Throwable $e) {
-    calendar_delete_check('Test çalıştırma hatası', false, $e->getMessage());
+    qa_http_check('Test çalıştırma hatası', false, $e->getMessage());
 } finally {
-    calendar_delete_cleanup($pdo);
+    qa_http_cleanup($pdo);
 }
 
 // Temizlik doğrulaması
 $left = 0;
 $leftChecks = [];
 if ($createdActivityIds) {
-    $leftChecks[] = ['activities', "id IN (" . calendar_delete_in_list($createdActivityIds) . ")", $createdActivityIds];
+    $leftChecks[] = ['activities', "id IN (" . qa_http_in_list($createdActivityIds) . ")", $createdActivityIds];
 }
 if ($createdUserIds) {
-    $userIn = calendar_delete_in_list($createdUserIds);
+    $userIn = qa_http_in_list($createdUserIds);
     $leftChecks[] = ['users', "id IN ($userIn)", $createdUserIds];
     $leftChecks[] = ['user_module_permissions', "user_id IN ($userIn)", $createdUserIds];
     $leftChecks[] = ['audit_log', "user_id IN ($userIn)", $createdUserIds];
 }
 if ($createdUsernames) {
-    $leftChecks[] = ['login_attempts', "username IN (" . calendar_delete_in_list($createdUsernames) . ")", $createdUsernames];
+    $leftChecks[] = ['login_attempts', "username IN (" . qa_http_in_list($createdUsernames) . ")", $createdUsernames];
 }
 foreach ($leftChecks as [$table, $where, $params]) {
-    $left += calendar_delete_count($pdo, "SELECT COUNT(*) FROM {$table} WHERE {$where}", $params);
+    $left += qa_http_count($pdo, "SELECT COUNT(*) FROM {$table} WHERE {$where}", $params);
 }
 $cookieLeft = 0;
 foreach ($cookieFiles as $file) {
@@ -275,8 +275,8 @@ foreach ($cookieFiles as $file) {
         $cookieLeft++;
     }
 }
-calendar_delete_check('Geçici QA kullanıcı, aktivite ve çerezler temizlendi', $left === 0 && $cookieLeft === 0, 'kalan kayıt=' . $left . ' çerez=' . $cookieLeft);
-calendar_delete_check('Temizlik hatasız tamamlandı', $cleanupErrors === [], implode('; ', array_slice($cleanupErrors, 0, 3)));
+qa_http_check('Geçici QA kullanıcı, aktivite ve çerezler temizlendi', $left === 0 && $cookieLeft === 0, 'kalan kayıt=' . $left . ' çerez=' . $cookieLeft);
+qa_http_check('Temizlik hatasız tamamlandı', $cleanupErrors === [], implode('; ', array_slice($cleanupErrors, 0, 3)));
 
 echo "\nSonuç: {$results['pass']} geçti, {$results['fail']} başarısız.\n";
 if ($results['fail'] > 0) {

@@ -89,8 +89,9 @@ final class CallsHttp {
         curl_close($ch);
         return ['status' => $status, 'headers' => substr($raw, 0, $hs), 'body' => substr($raw, $hs), 'url' => $eff];
     }
-    public function csrf(string $html): string {
-        if (preg_match('/"csrf":"([0-9a-f]{16,})"/', $html, $m)) { return $m[1]; }
+    public function csrf(string $html): string
+    {
+        // Form jetonu (ana oturum) varsa önce onu al; widget ayrı çağrı jetonu taşır.
         if (preg_match_all('/<input\b[^>]*>/i', $html, $tags)) {
             foreach ($tags[0] as $tag) {
                 if (preg_match('/name=["\']csrf_token["\']/i', $tag) && preg_match('/value=["\']([^"\']*)["\']/i', $tag, $m)) {
@@ -98,6 +99,12 @@ final class CallsHttp {
                 }
             }
         }
+        if (preg_match('/"csrf":"([0-9a-f]{16,})"/', $html, $m)) { return $m[1]; }
+        return '';
+    }
+    public function callsCsrf(string $html): string
+    {
+        if (preg_match('/"csrf":"([0-9a-f]{16,})"/', $html, $m)) { return $m[1]; }
         return '';
     }
     public function login(string $username, string $password, string $base): void {
@@ -123,11 +130,11 @@ try {
     $apiUrl = $baseUrl . 'modules/calls/api.php';
     $itsmApiUrl = $itsmUrl . 'calls_api.php';
 
-    $makeUser = static function (string $label, array $perms) use ($pdo, $suffix, &$created): array {
+    $makeUser = static function (string $label, array $perms, string $role = 'user') use ($pdo, $suffix, &$created): array {
         $username = "qa_calls_{$label}_{$suffix}";
         $password = 'Qa!' . bin2hex(random_bytes(8));
-        $pdo->prepare("INSERT INTO users (username, email, password, full_name, role, is_active) VALUES (?, ?, ?, ?, 'user', 1)")
-            ->execute([$username, "{$username}@example.invalid", password_hash($password, PASSWORD_DEFAULT), "QA Cagri {$label}"]);
+        $pdo->prepare("INSERT INTO users (username, email, password, full_name, role, is_active) VALUES (?, ?, ?, ?, ?, 1)")
+            ->execute([$username, "{$username}@example.invalid", password_hash($password, PASSWORD_DEFAULT), "QA Cagri {$label}", $role]);
         $id = (int)$pdo->lastInsertId();
         $created['users'][] = $id; $created['usernames'][] = $username;
         $perm = $pdo->prepare('INSERT INTO user_module_permissions (user_id, module_key, access) VALUES (?, ?, ?)');
@@ -138,6 +145,8 @@ try {
     $view = $makeUser('view', ['crm.calls' => 'view', 'itsm.calls' => 'view']);
     $none = $makeUser('none', ['crm.activities' => 'view']);
     $manage2 = $makeUser('manage2', ['crm.calls' => 'manage']);
+    $ticketOnly = $makeUser('ticketonly', ['itsm.tickets' => 'view']);
+    $admin = $makeUser('admin', [], 'admin');
 
     $phone = '0533' . str_pad((string)random_int(1000000, 9999999), 7, '0', STR_PAD_LEFT);
     $custName = 'QA Cagri Musteri ' . $suffix;
@@ -150,10 +159,14 @@ try {
     $hView = new CallsHttp($baseUrl); $cookies[] = $hView->cookieFile;
     $hNone = new CallsHttp($baseUrl); $cookies[] = $hNone->cookieFile;
     $hManage2 = new CallsHttp($baseUrl); $cookies[] = $hManage2->cookieFile;
+    $hTicketOnly = new CallsHttp($baseUrl); $cookies[] = $hTicketOnly->cookieFile;
+    $hAdmin = new CallsHttp($baseUrl); $cookies[] = $hAdmin->cookieFile;
     $hManage->login($manage['username'], $manage['password'], $baseUrl);
     $hView->login($view['username'], $view['password'], $baseUrl);
     $hNone->login($none['username'], $none['password'], $baseUrl);
     $hManage2->login($manage2['username'], $manage2['password'], $baseUrl);
+    $hTicketOnly->login($ticketOnly['username'], $ticketOnly['password'], $baseUrl);
+    $hAdmin->login($admin['username'], $admin['password'], $baseUrl);
     ck('QA kullanıcıları CRM oturumu açabildi', true);
 
     // Yetkisiz kullanıcı: crm.calls / itsm.calls varsayılan kapalı
@@ -181,8 +194,8 @@ try {
     // Manage kullanıcısı: sayfa, widget, JS ve ayar erişimi
     $r = $hManage->req('GET', 'modules/calls/index.php');
     ck('Manage kullanıcısı CRM Çağrı Merkezi 200', $r['status'] === 200 && str_contains($r['body'], 'id="callQuickDial"'));
-    $pageToken = $hManage->csrf($r['body']);
-    ck('Widget yapılandırması CSRF jetonu içerir', $pageToken !== '');
+    $pageToken = $hManage->callsCsrf($r['body']);
+    ck('Widget yapılandırması çağrı CSRF jetonu içerir', $pageToken !== '');
     ck('Yüzen çağrı penceresi konteyneri sayfada', str_contains($r['body'], 'id="pcallsWindow"') || str_contains($r['body'], 'pcalls-window'));
     $js = $hManage->req('GET', $baseUrl . 'assets/js/calls.js');
     ck('Çağrı JS yüklenir', $js['status'] === 200 && str_contains($js['body'], 'ProarsCalls'));
@@ -254,6 +267,10 @@ try {
     ck('Çağrı interaction_note alanı güncel notu taşır', ($dbCall['interaction_note'] ?? '') === $note2);
     $actRow = $pdo->query('SELECT * FROM activities WHERE id = ' . $actId)->fetch(PDO::FETCH_ASSOC) ?: [];
     ck('Aktivite güncel notu içerir', str_contains(json_encode($actRow, JSON_UNESCAPED_UNICODE), $note2));
+    $r = apiPost($hManage, $apiUrl, ['action' => 'note', 'call_id' => $callId, 'body' => '   '], $pageToken);
+    $noteRows = $pdo->prepare('SELECT body FROM call_notes WHERE call_id = ?'); $noteRows->execute([$callId]);
+    $blankNotes = $noteRows->fetchAll(PDO::FETCH_COLUMN);
+    ck('Boş not mevcut notu sıfırlamaz', $r['status'] === 200 && !empty($r['json']['note']['unchanged']) && count($blankNotes) === 1 && $blankNotes[0] === $note2);
 
     // 4. Kapanış durumu (çağrı sürerken de kaydedilir)
     $r = apiPost($hManage, $apiUrl, ['action' => 'outcome', 'call_id' => $callId, 'outcome_id' => $outcomeId], $pageToken);
@@ -308,14 +325,32 @@ try {
     $r = apiPost($hManage2, $apiUrl, ['action' => 'poll', 'call_id' => $callId], $token2);
     ck('Diğer ajan poll ile başkasının çağrısını göremez', $r['status'] === 200 && is_array($r['json']) && array_key_exists('call', $r['json']) && $r['json']['call'] === null);
 
+    // Atanmamış çağrı havuzu ve üstlenme
+    $poolCall = callsCreate($pdo, ['direction' => 'inbound', 'provider' => 'mock', 'provider_call_id' => 'qa-pool-' . $suffix, 'from_number' => '05331110022', 'to_number' => '101', 'status' => 'ringing'], 0);
+    $poolId = (int)($poolCall['id'] ?? 0);
+    if ($poolId > 0) { $created['calls'][] = $poolId; }
+    $r = apiPost($hManage, $apiUrl, ['action' => 'poll', 'call_id' => $poolId], $pageToken);
+    ck('Atanmamış çağrı havuzda görünür', $poolId > 0 && $r['status'] === 200 && (int)($r['json']['call']['id'] ?? 0) === $poolId);
+    $r = apiPost($hManage, $apiUrl, ['action' => 'claim', 'call_id' => $poolId], $pageToken);
+    ck('Ajan atanmamış çağrıyı üstlenir', $r['status'] === 200 && (int)($r['json']['call']['agent_user_id'] ?? 0) === $manage['id']);
+    $r = apiPost($hManage2, $apiUrl, ['action' => 'claim', 'call_id' => $poolId], $token2);
+    ck('Başka ajan üstlenilmiş çağrıyı alamaz (409)', $r['status'] === 409, "HTTP {$r['status']}");
+    $r = apiPost($hManage, $apiUrl, ['action' => 'end', 'call_id' => $poolId], $pageToken);
+
     // 7. Sonlandırma (kapanış durumu ile) ve sonrası
+    $r = apiPost($hManage, $apiUrl, ['action' => 'end', 'call_id' => $callId, 'outcome_id' => 99999999], $pageToken);
+    $still = callsGet($pdo, $callId) ?: [];
+    ck('Geçersiz kapanış durumuyla bitirme reddedilir, çağrı sürer', $r['status'] === 422 && empty($r['json']['ok']) && ($still['status'] ?? '') !== 'ended', "HTTP {$r['status']}");
     $r = apiPost($hManage, $apiUrl, ['action' => 'end', 'call_id' => $callId, 'outcome_id' => $outcomeId], $pageToken);
     ck('Çağrı sonlandırılır', $r['status'] === 200 && ($r['json']['call']['status'] ?? '') === 'ended' && !empty($r['json']['call']['ended_at']));
     $dbCall = callsGet($pdo, $callId) ?? [];
     $actRow = $pdo->query('SELECT * FROM activities WHERE id = ' . $actId)->fetch(PDO::FETCH_ASSOC) ?: [];
     ck('Sonlanan çağrı aktivitesi tamamlanır', ($actRow['status'] ?? '') === 'completed' && !empty($actRow['completed_at']), (string)($actRow['status'] ?? ''));
     $r = apiPost($hManage, $apiUrl, ['action' => 'note', 'call_id' => $callId, 'body' => 'sonradan not'], $pageToken);
-    ck('Sonlanmış çağrının notu değiştirilemez (409)', $r['status'] === 409, "HTTP {$r['status']}");
+    ck('Sonlanmış çağrıya kısa süre içinde not yazılır', $r['status'] === 200 && ($r['json']['call']['interaction_note'] ?? '') === 'sonradan not', "HTTP {$r['status']}");
+    $pdo->prepare('UPDATE calls SET ended_at = DATE_SUB(NOW(), INTERVAL 20 MINUTE) WHERE id = ?')->execute([$callId]);
+    $r = apiPost($hManage, $apiUrl, ['action' => 'note', 'call_id' => $callId, 'body' => 'geç not'], $pageToken);
+    ck('Süre geçince sonlanmış çağrı notu reddedilir (409)', $r['status'] === 409, "HTTP {$r['status']}");
     $r = apiPost($hManage, $apiUrl, ['action' => 'control', 'call_id' => $callId, 'control' => 'hold'], $pageToken);
     ck('Sonlanmış çağrıya kontrol uygulanamaz (409)', $r['status'] === 409, "HTTP {$r['status']}");
 
@@ -360,6 +395,7 @@ try {
     $r = $hManage->req('GET', $itsmUrl . 'ticket_new.php?call_id=' . $icallId);
     ck('ticket_new çağrıdan ön dolgu yapar', $r['status'] === 200 && str_contains($r['body'], 'name="call_id" value="' . $icallId . '"')
         && str_contains($r['body'], 'Telefon çağrısı') && str_contains($r['body'], 'ITSM ön notu ' . $suffix));
+    ck('ticket_new sayfasında kaçış dizisi metni görünmez', !str_contains($r['body'], '\n<div class="page-header">'));
     $ticketToken = $hManage->csrf($r['body']);
     $subject = 'QA Cagri Talep ' . $suffix;
     $r = $hManage->req('POST', $itsmUrl . 'ticket_new.php', [
@@ -387,6 +423,46 @@ try {
     ck('ITSM talep sayfası Bağlı Aramalar kartında çağrıyı gösterir', $r['status'] === 200
         && str_contains($r['body'], 'Bağlı Aramalar') && str_contains($r['body'], (string)($icall['call_no'] ?? ''))
         && str_contains($r['body'], 'data-call-start="1"'));
+    $r = $hTicketOnly->req('GET', $itsmUrl . 'ticket.php?id=' . $ticketId);
+    ck('itsm.calls görünümü olmayan kullanıcı Bağlı Aramalar kartını görmez', $r['status'] === 200
+        && !str_contains($r['body'], 'Bağlı Aramalar') && !str_contains($r['body'], (string)($icall['call_no'] ?? '')));
+
+    // 13. Kullanıcı silme devri: çağrı kaydı ve not korunur
+    $ownCall = callsCreate($pdo, ['direction' => 'outbound', 'provider' => 'mock', 'to_number' => '05330001122', 'agent_user_id' => $manage2['id'], 'status' => 'ringing'], $manage2['id']);
+    $ownId = (int)($ownCall['id'] ?? 0);
+    if ($ownId > 0) { $created['calls'][] = $ownId; }
+    callsSaveNote($pdo, $ownId, $manage2['id'], 'Devir notu ' . $suffix);
+    $transferred = callsTransferOwnership($pdo, $manage2['id'], $manage['id']);
+    $ownAfter = callsGet($pdo, $ownId) ?: [];
+    $noteCount = (int)$pdo->query("SELECT COUNT(*) FROM call_notes WHERE call_id = {$ownId}")->fetchColumn();
+    ck('Silinen kullanıcının çağrısı devredilir, not korunur', (int)($ownAfter['agent_user_id'] ?? 0) === $manage['id'] && $noteCount === 1 && (int)($transferred['calls'] ?? 0) >= 1);
+
+    // 14. Kullanıcı dahilisi benzersizliği
+    $uniqExt = '9' . substr($suffix, 0, 6);
+    $pdo->prepare('DELETE FROM user_telephony WHERE extension = ?')->execute([$uniqExt]);
+    $pdo->prepare('INSERT INTO user_telephony (user_id, extension) VALUES (?, ?)')->execute([$manage['id'], $uniqExt]);
+    $dupBlocked = false;
+    try {
+        $pdo->prepare('INSERT INTO user_telephony (user_id, extension) VALUES (?, ?)')->execute([$manage2['id'], $uniqExt]);
+    } catch (PDOException $e) {
+        $dupBlocked = ((int)($e->errorInfo[1] ?? 0) === 1062);
+    }
+    $pdo->prepare('DELETE FROM user_telephony WHERE extension = ?')->execute([$uniqExt]);
+    ck('Kullanıcı dahilisi benzersizdir', $dupBlocked);
+
+    // 15. Bağlantı testi formdaki değerleri kullanır, ayarı kaydetmez
+    $savedBefore = (string)$pdo->query("SELECT COALESCE((SELECT setting_value FROM settings WHERE setting_key = 'telephony_provider' LIMIT 1), '')")->fetchColumn();
+    $adminPage = $hAdmin->req('GET', 'modules/calls/settings.php');
+    $adminToken = $hAdmin->csrf($adminPage['body']);
+    ck('Admin santral ayarları sayfasını açar', $adminPage['status'] === 200 && $adminToken !== '');
+    $r = $hAdmin->req('POST', 'modules/calls/settings.php', [
+        'csrf_token' => $adminToken, 'action' => 'test_connection', 'provider' => 'asterisk', 'enabled' => '1',
+        'ami_host' => '127.0.0.1', 'ami_port' => '1', 'ami_user' => '', 'ari_url' => '', 'ari_user' => '', 'context' => 'from-internal',
+    ]);
+    $afterTest = $hAdmin->req('GET', 'modules/calls/settings.php');
+    $savedAfter = (string)$pdo->query("SELECT COALESCE((SELECT setting_value FROM settings WHERE setting_key = 'telephony_provider' LIMIT 1), '')")->fetchColumn();
+    ck('Bağlantı testi formdaki değerlerle çalışır ve ayarı kaydetmez', $r['status'] === 302
+        && str_contains($afterTest['body'], 'AMI kullanıcı/şifre tanımlı değil') && $savedBefore === $savedAfter);
 } catch (Throwable $e) {
     ck('Test istisnası', false, $e->getMessage());
 } finally {

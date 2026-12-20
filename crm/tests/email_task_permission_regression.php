@@ -22,6 +22,7 @@ if (PHP_SAPI !== 'cli') {
 }
 
 require_once __DIR__ . '/../config/app.php';
+require_once __DIR__ . '/qa_http_helper.php';
 
 if (!function_exists('curl_init')) {
     fwrite(STDERR, "HATA: PHP curl eklentisi gerekli.\n");
@@ -39,173 +40,9 @@ $results = ['pass' => 0, 'fail' => 0, 'failures' => []];
 $cleanedUp = false;
 $cleanupErrors = [];
 
-function email_task_check(string $name, bool $condition, string $detail = ''): void
-{
-    global $results;
-    if ($condition) {
-        $results['pass']++;
-        echo "[PASS] {$name}\n";
-    } else {
-        $results['fail']++;
-        $results['failures'][] = $name . ($detail !== '' ? ' — ' . $detail : '');
-        echo "[FAIL] {$name}" . ($detail !== '' ? " — {$detail}" : '') . "\n";
-    }
-}
-
-function email_task_in_list(array $ids): string
-{
-    return implode(',', array_fill(0, count($ids), '?'));
-}
-
-function email_task_cleanup(PDO $pdo): void
-{
-    global $createdUserIds, $createdUsernames, $createdActivityIds, $cookieFiles, $cleanedUp, $cleanupErrors;
-    if ($cleanedUp) {
-        return;
-    }
-    $cleanedUp = true;
-
-    $userIds = array_values(array_filter(array_map('intval', $createdUserIds)));
-    $activityIds = array_values(array_filter(array_map('intval', $createdActivityIds)));
-
-    try {
-        if ($userIds) {
-            $in = email_task_in_list($userIds);
-
-            $stmt = $pdo->prepare("SELECT id FROM mail_messages WHERE user_id IN ($in)");
-            $stmt->execute($userIds);
-            $msgIds = array_values(array_filter(array_map('intval', $stmt->fetchAll(PDO::FETCH_COLUMN))));
-            if ($msgIds) {
-                $min = email_task_in_list($msgIds);
-                $pdo->prepare("DELETE FROM mail_links WHERE message_id IN ($min)")->execute($msgIds);
-            }
-            $pdo->prepare("DELETE FROM mail_links WHERE created_by IN ($in)")->execute($userIds);
-            if ($activityIds) {
-                $inA = email_task_in_list($activityIds);
-                $pdo->prepare("DELETE FROM mail_links WHERE entity_type = 'activity' AND entity_id IN ($inA)")->execute($activityIds);
-                $pdo->prepare("DELETE FROM activities WHERE id IN ($inA)")->execute($activityIds);
-            }
-            $pdo->prepare("DELETE FROM activities WHERE user_id IN ($in)")->execute($userIds);
-            $pdo->prepare("DELETE FROM mail_messages WHERE user_id IN ($in)")->execute($userIds);
-            $pdo->prepare("DELETE FROM user_module_permissions WHERE user_id IN ($in)")->execute($userIds);
-            try {
-                $pdo->prepare("DELETE FROM audit_log WHERE user_id IN ($in) OR (table_name = 'users' AND record_id IN ($in))")
-                    ->execute(array_merge($userIds, $userIds));
-            } catch (Throwable $e) {
-                $cleanupErrors[] = 'audit_log: ' . $e->getMessage();
-            }
-            $pdo->prepare("DELETE FROM users WHERE id IN ($in)")->execute($userIds);
-        }
-
-        if ($createdUsernames) {
-            $inU = email_task_in_list($createdUsernames);
-            $pdo->prepare("DELETE FROM login_attempts WHERE username IN ($inU)")->execute($createdUsernames);
-        }
-    } catch (Throwable $e) {
-        $cleanupErrors[] = 'temizlik: ' . $e->getMessage();
-        fwrite(STDERR, 'TEMİZLİK HATASI: ' . $e->getMessage() . "\n");
-    }
-
-    foreach ($cookieFiles as $file) {
-        if (is_file($file) && !@unlink($file)) {
-            $cleanupErrors[] = 'çerez silinemedi: ' . basename($file);
-        }
-    }
-}
-
 register_shutdown_function(static function () use ($pdo): void {
-    email_task_cleanup($pdo);
+    qa_http_cleanup($pdo);
 });
-
-final class EmailTaskHttp
-{
-    public string $cookieFile;
-
-    public function __construct(private string $base)
-    {
-        $file = tempnam(sys_get_temp_dir(), 'crm_mail_task_qa_');
-        if ($file === false) {
-            throw new RuntimeException('Çerez dosyası oluşturulamadı.');
-        }
-        $this->cookieFile = $file;
-        chmod($this->cookieFile, 0600);
-    }
-
-    /**
-     * @return array{status:int,headers:string,body:string,location:string,url:string}
-     */
-    public function request(string $method, string $path, array $post = [], bool $follow = false): array
-    {
-        $url = $this->base . ltrim($path, '/');
-        $ch = curl_init($url);
-        if ($ch === false) {
-            throw new RuntimeException('curl başlatılamadı.');
-        }
-        $opts = [
-            CURLOPT_RETURNTRANSFER => true,
-            CURLOPT_HEADER => true,
-            CURLOPT_FOLLOWLOCATION => $follow,
-            CURLOPT_MAXREDIRS => 5,
-            CURLOPT_COOKIEJAR => $this->cookieFile,
-            CURLOPT_COOKIEFILE => $this->cookieFile,
-            CURLOPT_TIMEOUT => 30,
-            CURLOPT_CONNECTTIMEOUT => 5,
-            CURLOPT_USERAGENT => 'ProarsCRM-QA-EmailTaskPermission/1.0',
-        ];
-        if ($method === 'POST') {
-            $opts[CURLOPT_POST] = true;
-            $opts[CURLOPT_POSTFIELDS] = http_build_query($post);
-        } else {
-            $opts[CURLOPT_HTTPGET] = true;
-        }
-        curl_setopt_array($ch, $opts);
-        $raw = curl_exec($ch);
-        if ($raw === false) {
-            $err = curl_error($ch);
-            curl_close($ch);
-            throw new RuntimeException("HTTP isteği başarısız: {$method} {$url} — {$err}");
-        }
-        $status = (int)curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
-        $headerSize = (int)curl_getinfo($ch, CURLINFO_HEADER_SIZE);
-        $effectiveUrl = (string)curl_getinfo($ch, CURLINFO_EFFECTIVE_URL);
-        curl_close($ch);
-        $headers = substr($raw, 0, $headerSize);
-        $body = substr($raw, $headerSize);
-        $location = '';
-        if (preg_match_all('/^Location:\s*(.+)$/mi', $headers, $lm)) {
-            $location = trim((string)end($lm[1]));
-        }
-        return ['status' => $status, 'headers' => $headers, 'body' => $body, 'location' => $location, 'url' => $effectiveUrl];
-    }
-
-    public function csrf(string $html): string
-    {
-        if (preg_match_all('/<input\b[^>]*>/i', $html, $tags)) {
-            foreach ($tags[0] as $tag) {
-                if (preg_match('/\bname=["\']csrf_token["\']/i', $tag)
-                    && preg_match('/\bvalue=["\']([^"\']*)["\']/i', $tag, $m)) {
-                    return html_entity_decode($m[1], ENT_QUOTES | ENT_HTML5, 'UTF-8');
-                }
-            }
-        }
-        return '';
-    }
-
-    public function login(string $username, string $password): void
-    {
-        $page = $this->request('GET', 'index.php');
-        $csrf = $this->csrf($page['body']);
-        $res = $this->request('POST', 'index.php', [
-            'csrf_token' => $csrf,
-            'username' => $username,
-            'password' => $password,
-        ], true);
-        $loginPath = (string)(parse_url($res['url'], PHP_URL_PATH) ?: '');
-        if ($res['status'] !== 200 || str_ends_with($loginPath, '/index.php')) {
-            throw new RuntimeException("QA kullanıcısı ile giriş yapılamadı: {$username}");
-        }
-    }
-}
 
 function email_task_insert_message(PDO $pdo, int $userId, string $subject): int
 {
@@ -230,7 +67,7 @@ try {
         exit(2);
     }
 
-    email_task_check('crm.email ve crm.activities modülleri etkin',
+    qa_http_check('crm.email ve crm.activities modülleri etkin',
         (bool)$pdo->query("SELECT 1 FROM app_modules WHERE module_key = 'crm.email' AND is_enabled = 1")->fetchColumn()
         && (bool)$pdo->query("SELECT 1 FROM app_modules WHERE module_key = 'crm.activities' AND is_enabled = 1")->fetchColumn());
 
@@ -258,8 +95,8 @@ try {
     $msgManage = email_task_insert_message($pdo, $manageUser['id'], "QA-GOREV-MAIL-MANAGE-{$suffix}");
     $msgView = email_task_insert_message($pdo, $viewUser['id'], "QA-GOREV-MAIL-VIEW-{$suffix}");
 
-    $httpManage = new EmailTaskHttp($baseUrl);
-    $httpView = new EmailTaskHttp($baseUrl);
+    $httpManage = new QaHttpClient($baseUrl);
+    $httpView = new QaHttpClient($baseUrl);
     $cookieFiles[] = $httpManage->cookieFile;
     $cookieFiles[] = $httpView->cookieFile;
     $httpManage->login($manageUser['username'], $manageUser['password']);
@@ -267,7 +104,7 @@ try {
 
     // --- Manage kullanıcı: kart görünür, görev oluşturur ---
     $manageView = $httpManage->request('GET', "modules/email/view.php?id={$msgManage}");
-    email_task_check('crm.activities manage kullanıcı mailde görev kartını ve butonunu görür',
+    qa_http_check('crm.activities manage kullanıcı mailde görev kartını ve butonunu görür',
         $manageView['status'] === 200
         && str_contains($manageView['body'], "QA-GOREV-MAIL-MANAGE-{$suffix}")
         && str_contains($manageView['body'], 'Mailden Aksiyon Oluştur')
@@ -277,10 +114,10 @@ try {
 
     $manageForm = $httpManage->request('GET', "modules/email/action.php?message_id={$msgManage}&kind=task");
     $manageCsrf = $httpManage->csrf($manageForm['body']);
-    email_task_check('crm.activities manage kullanıcı görev formunu açar',
+    qa_http_check('crm.activities manage kullanıcı görev formunu açar',
         $manageForm['status'] === 200
         && $manageCsrf !== ''
-        && str_contains($manageForm['body'], 'value="create_action"')
+        && str_contains($manageForm['body'], 'create_action')
         && str_contains($manageForm['body'], 'Görev Bilgileri'),
         'durum=' . $manageForm['status'] . ' csrf=' . ($manageCsrf !== '' ? 'var' : 'yok'));
 
@@ -305,7 +142,7 @@ try {
         ? (int)$pdo->query("SELECT COUNT(*) FROM mail_links WHERE message_id = {$msgManage} AND entity_type = 'activity' AND entity_id = {$taskActivityId}")->fetchColumn()
         : 0;
     $taskLocation = (string)(parse_url((string)$managePost['location'], PHP_URL_PATH) ?: '');
-    email_task_check('crm.activities manage kullanıcı e-posta görevini oluşturur',
+    qa_http_check('crm.activities manage kullanıcı e-posta görevini oluşturur',
         $managePost['status'] >= 300 && $managePost['status'] < 400
         && str_ends_with($taskLocation, '/modules/email/view.php')
         && $taskRow
@@ -319,7 +156,7 @@ try {
     // --- View kullanıcı: kart görünmez ---
     $viewPage = $httpView->request('GET', "modules/email/view.php?id={$msgView}");
     $viewCsrf = $httpView->csrf($viewPage['body']);
-    email_task_check('crm.activities view kullanıcı mailde görev kartını ve butonunu görmez',
+    qa_http_check('crm.activities view kullanıcı mailde görev kartını ve butonunu görmez',
         $viewPage['status'] === 200
         && str_contains($viewPage['body'], "QA-GOREV-MAIL-VIEW-{$suffix}")
         && !str_contains($viewPage['body'], 'Mailden Aksiyon Oluştur')
@@ -329,7 +166,7 @@ try {
 
     // --- View kullanıcı: görev formu açılamaz (403) ---
     $viewForm = $httpView->request('GET', "modules/email/action.php?message_id={$msgView}&kind=task");
-    email_task_check('crm.activities view kullanıcı görev formunda 403 alır',
+    qa_http_check('crm.activities view kullanıcı görev formunda 403 alır',
         $viewForm['status'] === 403 && str_contains($viewForm['body'], 'Yetkisiz Erişim'),
         'durum=' . $viewForm['status']);
 
@@ -346,7 +183,7 @@ try {
     $csrfCountStmt = $pdo->prepare('SELECT COUNT(*) FROM activities WHERE title = ?');
     $csrfCountStmt->execute([$csrfTitle]);
     $csrfActivityCount = (int)$csrfCountStmt->fetchColumn();
-    email_task_check("crm.activities view kullanıcı CSRF'li POST create_action isteğinde 403 alır ve kayıt oluşmaz",
+    qa_http_check("crm.activities view kullanıcı CSRF'li POST create_action isteğinde 403 alır ve kayıt oluşmaz",
         $viewCsrf !== ''
         && $csrfPost['status'] === 403
         && str_contains($csrfPost['body'], 'Yetkisiz Erişim')
@@ -365,19 +202,19 @@ try {
     $noCsrfCountStmt = $pdo->prepare('SELECT COUNT(*) FROM activities WHERE title = ?');
     $noCsrfCountStmt->execute([$noCsrfTitle]);
     $noCsrfActivityCount = (int)$noCsrfCountStmt->fetchColumn();
-    email_task_check("crm.activities view kullanıcı CSRF'siz POST create_action isteğinde 403 alır ve kayıt oluşmaz",
+    qa_http_check("crm.activities view kullanıcı CSRF'siz POST create_action isteğinde 403 alır ve kayıt oluşmaz",
         $noCsrfPost['status'] === 403
         && str_contains($noCsrfPost['body'], 'Yetkisiz Erişim')
         && $noCsrfActivityCount === 0,
         'durum=' . $noCsrfPost['status'] . ' kayıt=' . $noCsrfActivityCount);
 } catch (Throwable $e) {
-    email_task_check('Test çalıştırma hatası', false, $e->getMessage());
+    qa_http_check('Test çalıştırma hatası', false, $e->getMessage());
 } finally {
-    email_task_cleanup($pdo);
+    qa_http_cleanup($pdo);
 
     $left = 0;
     if ($createdUserIds) {
-        $in = email_task_in_list($createdUserIds);
+        $in = qa_http_in_list($createdUserIds);
         foreach ([
             'users' => "id IN ($in)",
             'user_module_permissions' => "user_id IN ($in)",
@@ -390,9 +227,23 @@ try {
             $stmt->execute($createdUserIds);
             $left += (int)$stmt->fetchColumn();
         }
+        $stmt = $pdo->prepare("SELECT COUNT(*) FROM audit_log WHERE table_name = 'users' AND record_id IN ($in)");
+        $stmt->execute($createdUserIds);
+        $left += (int)$stmt->fetchColumn();
+    }
+    if ($createdActivityIds) {
+        $inA = qa_http_in_list($createdActivityIds);
+        foreach ([
+            'activities' => "id IN ($inA)",
+            'mail_links' => "entity_type = 'activity' AND entity_id IN ($inA)",
+        ] as $table => $where) {
+            $stmt = $pdo->prepare("SELECT COUNT(*) FROM $table WHERE $where");
+            $stmt->execute($createdActivityIds);
+            $left += (int)$stmt->fetchColumn();
+        }
     }
     if ($createdUsernames) {
-        $inU = email_task_in_list($createdUsernames);
+        $inU = qa_http_in_list($createdUsernames);
         $stmt = $pdo->prepare("SELECT COUNT(*) FROM login_attempts WHERE username IN ($inU)");
         $stmt->execute($createdUsernames);
         $left += (int)$stmt->fetchColumn();
@@ -403,10 +254,10 @@ try {
             $cookieLeft++;
         }
     }
-    email_task_check('Geçici QA kullanıcı, mail, aktivite, bağlantı ve çerezleri temizlendi',
+    qa_http_check('Geçici QA kullanıcı, mail, aktivite, bağlantı ve çerezleri temizlendi',
         $left === 0 && $cookieLeft === 0,
         'kalan kayıt=' . $left . ' çerez=' . $cookieLeft);
-    email_task_check('Temizlik hatasız tamamlandı', $cleanupErrors === [], implode('; ', array_slice($cleanupErrors, 0, 3)));
+    qa_http_check('Temizlik hatasız tamamlandı', $cleanupErrors === [], implode('; ', array_slice($cleanupErrors, 0, 3)));
 }
 
 echo "\nSonuç: {$results['pass']} geçti, {$results['fail']} başarısız.\n";

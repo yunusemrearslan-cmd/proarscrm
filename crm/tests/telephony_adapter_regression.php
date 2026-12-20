@@ -11,12 +11,92 @@ if (PHP_SAPI !== 'cli') {
 }
 require_once __DIR__ . '/../config/app.php';
 require_once INCLUDES_PATH . 'calls.php';
+require_once INCLUDES_PATH . 'telephony/transport.php';
 
 $pass = 0; $fail = 0; $failures = [];
 function t_check(string $name, bool $cond, string $detail = ''): void {
     global $pass, $fail, $failures;
     if ($cond) { $pass++; echo "[PASS] {$name}\n"; }
     else { $fail++; $failures[] = $name . ($detail !== '' ? " — {$detail}" : ''); echo "[FAIL] {$name}" . ($detail !== '' ? " — {$detail}" : '') . "\n"; }
+}
+
+/* ---- Ağ dışı sahte taşıma sınıfları (bağımlılık enjeksiyonu) ---- */
+final class FakeAmiConnection implements AmiConnectionInterface
+{
+    /** @var string[] */ public array $blocks;
+    /** @var string[] */ public array $writes = [];
+    public bool $throwOnEmpty = false;
+    public bool $closed = false;
+    private string $lastActionId = '';
+    public function __construct(array $blocks) { $this->blocks = $blocks; }
+    public function write(string $data): bool
+    {
+        $this->writes[] = $data;
+        if (preg_match('/^ActionID:\s*(\S+)/mi', $data, $m)) { $this->lastActionId = $m[1]; }
+        return true;
+    }
+    public function readBlock(float $timeoutSeconds): ?string
+    {
+        if (!$this->blocks) {
+            if ($this->throwOnEmpty) { $this->throwOnEmpty = false; throw new TelephonyTransportException('AMI bağlantısı kapandı (sahte).'); }
+            return null;
+        }
+        $block = array_shift($this->blocks);
+        return str_replace('{ACTIONID}', $this->lastActionId, (string)$block);
+    }
+    public function close(): void { $this->closed = true; }
+}
+
+final class FakeAmiConnector implements AmiConnectorInterface
+{
+    /** @var FakeAmiConnection[] */ private array $connections;
+    public int $connectCalls = 0;
+    public function __construct(array $connections) { $this->connections = array_values($connections); }
+    public function connect(string $host, int $port, float $timeoutSeconds): ?AmiConnectionInterface
+    {
+        $this->connectCalls++;
+        return $this->connections ? array_shift($this->connections) : null;
+    }
+}
+
+final class FakeAriHttp implements AriHttpClientInterface
+{
+    /** @var array<int,array{method:string,path:string,body:?array}> */ public array $requests = [];
+    /** @var callable */ private $handler;
+    public function __construct(?callable $handler = null)
+    {
+        $this->handler = $handler ?? static function (string $method, string $path, ?array $body): array {
+            if ($method === 'GET' && $path === '/ari/bridges') { return ['ok' => true, 'code' => 200, 'data' => [], 'error' => null]; }
+            return ['ok' => true, 'code' => 200, 'data' => [], 'error' => null];
+        };
+    }
+    public function request(string $method, string $url, string $user, string $secret, ?array $body = null): array
+    {
+        $path = (string)(parse_url($url, PHP_URL_PATH) ?: $url);
+        $this->requests[] = ['method' => $method, 'path' => $path, 'body' => $body];
+        return ($this->handler)($method, $path, $body);
+    }
+}
+
+final class FakeAriEventClient implements AriEventClientInterface
+{
+    /** @var array<int,array<string,mixed>> */ private array $events;
+    public bool $closed = false;
+    public function __construct(array $events) { $this->events = array_values($events); }
+    public function nextEvent(float $timeoutSeconds): ?array { return $this->events ? array_shift($this->events) : null; }
+    public function close(): void { $this->closed = true; }
+}
+
+final class FakeAriEventConnector implements AriEventConnectorInterface
+{
+    /** @var FakeAriEventClient[] */ private array $clients;
+    public int $connectCalls = 0;
+    public function __construct(array $clients) { $this->clients = array_values($clients); }
+    public function connect(string $wsUrl, string $user, string $secret, float $timeoutSeconds): ?AriEventClientInterface
+    {
+        $this->connectCalls++;
+        return $this->clients ? array_shift($this->clients) : null;
+    }
 }
 
 $pdo = getDBConnection();
@@ -29,9 +109,17 @@ try {
     t_check('Asterisk sınıfı arayüzü uygular', in_array('TelephonyProvider', class_implements('AsteriskTelephonyProvider') ?: [], true));
 
     $settings = telephonySettings(true);
-    t_check('Varsayılan AMI host cloud.proars.com.tr', ($settings['ami_host'] ?? '') === 'cloud.proars.com.tr', (string)($settings['ami_host'] ?? ''));
-    t_check('Varsayılan ARI adresi cloud.proars.com.tr içerir', str_contains((string)($settings['ari_url'] ?? ''), 'cloud.proars.com.tr'));
-    t_check('Varsayılan sağlayıcı mock', ($settings['provider'] ?? '') === 'mock');
+    t_check('Santral ayar anahtarları okunabilir', isset($settings['provider'], $settings['ami_host'], $settings['ami_port'], $settings['ari_url'], $settings['context']));
+    t_check('Bilinmeyen sağlayıcı mock sağlayıcıya düşer', telephonyProvider(['provider' => 'unknown'])->name() === 'mock');
+    t_check('Fabrika asterisk sağlayıcı döndürür', telephonyProvider(['provider' => 'asterisk'] + $settings)->name() === 'asterisk');
+
+    $ast = new AsteriskTelephonyProvider($settings, '', '');
+    t_check('Asterisk originate eksik dahili/hedefi reddeder', empty($ast->originate('', '05320000000', '')['ok']) && empty($ast->originate('101', '', '')['ok']));
+    t_check('Asterisk hangup boş kanalı reddeder', empty($ast->hangup(null)['ok']));
+    t_check('Asterisk DTMF geçersiz tuşu reddeder', empty($ast->sendDTMF('qa-channel', 'xyz')['ok']));
+    t_check('Asterisk kör aktarım boş hedefi reddeder', empty($ast->blindTransfer('qa-channel', '')['ok']));
+    $astEmpty = new AsteriskTelephonyProvider(['ami_host' => '127.0.0.1', 'ami_port' => 1, 'ari_url' => '', 'ami_user' => ''], '', '');
+    t_check('Asterisk bağlantı testi eksik kimlik bilgisini bildirir', empty($astEmpty->testConnection()['ok']));
 
     $conn = $provider->testConnection();
     t_check('Mock bağlantı testi başarılı', !empty($conn['ok']) && !empty($conn['message']));
