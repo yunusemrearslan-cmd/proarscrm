@@ -11,6 +11,8 @@ require_once INCLUDES_PATH . 'auth_check.php';
 requireModuleAccess('crm.purchase', 'manage');
 
 $pdo = getDBConnection();
+$listUrl = BASE_URL . 'modules/purchase/invoice.php';
+$invoiceStatuses = ['draft' => 'Taslak', 'sent' => 'Gönderildi', 'paid' => 'Ödendi', 'cancelled' => 'İptal'];
 
 $poId = (int)($_GET['po_id'] ?? 0);
 $po = null;
@@ -46,16 +48,24 @@ $status = 'draft';
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (!validateCSRFToken()) {
         setFlashMessage('Güvenlik doğrulaması başarısız. Sayfayı yenileyip tekrar deneyin.', 'danger');
-        redirect(BASE_URL . 'modules/purchase/invoice.php');
+        redirect($listUrl);
     }
 
     $invoiceNo = trim($_POST['invoice_no'] ?? '');
     $statusInput = trim($_POST['status'] ?? '');
-    $status = in_array($statusInput, ['draft', 'posted', 'paid', 'cancelled'], true) ? $statusInput : 'draft';
+    $status = isset($invoiceStatuses[$statusInput]) ? $statusInput : 'draft';
 
     if ($invoiceNo === '') {
         setFlashMessage('Faktür numarası zorunludur.', 'danger');
-        redirect(BASE_URL . 'modules/purchase/invoice.php');
+        redirect($listUrl);
+    }
+    if (mb_strlen($invoiceNo) > 20) {
+        setFlashMessage('Fatura numarası en fazla 20 karakter olabilir.', 'danger');
+        redirect($listUrl);
+    }
+    if ($poId <= 0 || !$po || !$poItem) {
+        setFlashMessage('Fatura oluşturmak için geçerli bir sipariş ve kalem bulunamadı.', 'danger');
+        redirect($listUrl);
     }
 
     // Fatura satırı: PO'nun ilk kalemi
@@ -75,26 +85,26 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $invStmt = $pdo->prepare(
             "INSERT INTO invoices
                 (invoice_no, po_id, customer_id, status, match_status,
-                 payment_status, total_amount, total_vat, total_currency,
+                 payment_status, total_amount, total_vat, grand_total, total_currency,
                  issue_date, invoice_date, due_date, notes, created_at, updated_at)
              VALUES
                 (?, ?, NULL, ?, 'unmatched', 'pending',
-                 ?, ?, 'TRY', CURDATE(), CURDATE(), DATE_ADD(CURDATE(), INTERVAL 30 DAY),
+                 ?, ?, ?, 'TRY', CURDATE(), CURDATE(), DATE_ADD(CURDATE(), INTERVAL 30 DAY),
                  '', NOW(), NOW())"
         );
-        $invStmt->execute([$invoiceNo, $poId, $status, $lineSubtotal, $lineVat]);
+        $invStmt->execute([$invoiceNo, $poId, $status, $lineSubtotal, $lineVat, $lineTotal]);
 
         $invoiceId = (int)$pdo->lastInsertId();
 
         $itemStmt = $pdo->prepare(
             "INSERT INTO invoice_items
                 (invoice_id, po_item_id, product_id, stock_code, product_name,
-                 ordered_quantity, ordered_unit_price, ordered_currency,
+                 ordered_quantity, ordered_unit_price, ordered_currency, ordered_line_total,
                  invoiced_quantity, invoiced_unit_price, invoiced_currency,
                  invoiced_line_total, quantity_variance, amount_variance, match_status,
                  created_at, updated_at)
              VALUES
-                (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW(), NOW())"
+                (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW(), NOW())"
         );
         $itemStmt->execute([
             $invoiceId,
@@ -105,6 +115,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $quantity,
             $unitPrice,
             'TRY',
+            $lineSubtotal,
             $quantity,
             $unitPrice,
             'TRY',
@@ -124,7 +135,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         setFlashMessage('Faktür kaydedilemedi.', 'danger');
     }
 
-    redirect(BASE_URL . 'modules/purchase/invoice.php' . ($poId > 0 ? '?po_id=' . $poId : ''));
+    redirect($listUrl . ($poId > 0 ? '?po_id=' . $poId : ''));
 }
 
 // -----------------------------------------------------------------
@@ -146,7 +157,7 @@ require_once INCLUDES_PATH . 'header.php';
         <div class="page-subtitle">Teslim alınan satın alma siparişi için fatura</div>
     </div>
     <?php if ($poId > 0): ?>
-    <a href="<?= e(BASE_URL . 'modules/purchase/invoice.php') ?>" class="btn btn-outline-secondary"><i class="bi bi-arrow-left me-1"></i>Fatura Listesi</a>
+    <a href="<?= e($listUrl) ?>" class="btn btn-outline-secondary"><i class="bi bi-arrow-left me-1"></i>Fatura Listesi</a>
     <?php endif; ?>
 </div>
 
@@ -183,15 +194,14 @@ require_once INCLUDES_PATH . 'header.php';
                         <div class="mb-3">
                             <label class="form-label" for="invoiceStatus">Durum</label>
                             <select class="form-select" id="invoiceStatus" name="status">
-                                <option value="draft" <?= $status === 'draft' ? 'selected' : '' ?>>Taslak</option>
-                                <option value="posted" <?= $status === 'posted' ? 'selected' : '' ?>>Gönderildi</option>
-                                <option value="paid" <?= $status === 'paid' ? 'selected' : '' ?>>Ödendi</option>
-                                <option value="cancelled" <?= $status === 'cancelled' ? 'selected' : '' ?>>İptal</option>
+                                <?php foreach ($invoiceStatuses as $value => $label): ?>
+                                <option value="<?= e($value) ?>" <?= $status === $value ? 'selected' : '' ?>><?= e($label) ?></option>
+                                <?php endforeach; ?>
                             </select>
                         </div>
                     </div>
                     <div class="card-body border-top d-flex flex-wrap gap-2 justify-content-end">
-                        <a href="<?= e(BASE_URL . 'modules/purchase/invoice.php') ?>" class="btn btn-outline-secondary">İptal</a>
+                        <a href="<?= e($listUrl) ?>" class="btn btn-outline-secondary">İptal</a>
                         <button type="submit" class="btn btn-primary"><i class="bi bi-check-lg me-1"></i>Kaydet</button>
                     </div>
                 </form>
@@ -218,7 +228,7 @@ require_once INCLUDES_PATH . 'header.php';
                             <td><?= e($r['supplier_name'] ?? '') ?></td>
                             <td><?= $r['order_date'] ? date('d.m.Y', strtotime($r['order_date'])) : '' ?></td>
                             <td class="text-end">
-                                <a href="<?= e(BASE_URL . 'modules/purchase/invoice.php?po_id=' . $r['id']) ?>" class="btn btn-sm btn-outline-primary"><i class="bi bi-receipt me-1"></i>Faktür Oluştur</a>
+                                <a href="<?= e($listUrl . '?po_id=' . $r['id']) ?>" class="btn btn-sm btn-outline-primary"><i class="bi bi-receipt me-1"></i>Faktür Oluştur</a>
                             </td>
                         </tr>
                     <?php endforeach; endif; ?>

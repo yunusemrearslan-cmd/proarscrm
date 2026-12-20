@@ -5,7 +5,7 @@
  * useful when "column doesn't exist" errors appear.
  * ----------------------------------------------------------- */
 
-require_once __DIR__ . '/../../config/app.php';
+require_once __DIR__ . '/../config/app.php';
 startSecureSession();
 require_once INCLUDES_PATH . 'auth_check.php';
 requireModuleAccess('crm.purchase');

@@ -23,7 +23,7 @@ $db_name = 'proars_crm';
 $php_version = phpversion();
 
 // ── Purchase module files checksum ──────────────────────────────
-$module_dir = __DIR__;
+$module_dir = dirname(__DIR__) . '/modules/purchase';
 $purchase_files = glob("$module_dir/*.php");
 $checksums = [];
 foreach ($purchase_files as $f) {
