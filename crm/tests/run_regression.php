@@ -56,6 +56,21 @@ $tests = [
         'script' => __DIR__ . DIRECTORY_SEPARATOR . 'email_sync_regression.php',
         'http'   => false,
     ],
+    'email_page_load_guard' => [
+        'label'  => 'E-posta sayfa acilisi guard regresyon testi: SMTP timeout/kilit butcesi',
+        'script' => __DIR__ . DIRECTORY_SEPARATOR . 'email_page_load_guard_regression.php',
+        'http'   => false,
+    ],
+    'calls' => [
+        'label'  => 'Çağrı modülü: yetki, CSRF, sahiplik, arama/not/kapanış, kontroller, aktarma, ITSM bağlama',
+        'script' => __DIR__ . DIRECTORY_SEPARATOR . 'calls_regression.php',
+        'http'   => true,
+    ],
+    'telephony' => [
+        'label'  => 'Santral adapter katmanı: mock sağlayıcı, şifreli ayarlar, gelen arama olayı işleme',
+        'script' => __DIR__ . DIRECTORY_SEPARATOR . 'telephony_adapter_regression.php',
+        'http'   => false,
+    ],
     'calendar_delete' => [
         'label'  => 'Takvimden aktivite silme: manage/view yetkisi, CSRF ve takvimden kalkma',
         'script' => __DIR__ . DIRECTORY_SEPARATOR . 'calendar_activity_delete_regression.php',
