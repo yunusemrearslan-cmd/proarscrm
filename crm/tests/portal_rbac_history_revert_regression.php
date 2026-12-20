@@ -265,7 +265,7 @@ try {
     $rollbackMatrix = $beforeRollback;
     $rollbackMatrix['viewer']['tickets']['create'] = empty($rollbackMatrix['viewer']['tickets']['create']);
     if ($rollbackMatrix === $beforeRollback) {
-        $rollbackMatrix['editor']['quotes']['approve'] = empty($rollbackMatrix['editor']['quotes']['approve']);
+        $rollbackMatrix['editor']['tickets']['manage'] = empty($rollbackMatrix['editor']['tickets']['manage']);
     }
     portalApplyRolePermissionMatrix($pdo, $rollbackMatrix);
     $pdo->rollBack();

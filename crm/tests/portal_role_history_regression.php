@@ -357,7 +357,7 @@ try {
     $modifiedMatrix = $originalPermissionMatrix;
     $modifiedMatrix['viewer']['tickets']['create'] = empty($modifiedMatrix['viewer']['tickets']['create']);
     if ($modifiedMatrix === $originalPermissionMatrix) {
-        $modifiedMatrix['editor']['quotes']['approve'] = empty($modifiedMatrix['editor']['quotes']['approve']);
+        $modifiedMatrix['editor']['tickets']['manage'] = empty($modifiedMatrix['editor']['tickets']['manage']);
     }
 
     $rolesPage = $client->request('GET', 'modules/settings/portal_roles.php');
@@ -415,7 +415,7 @@ try {
     $staleMatrix = $originalPermissionMatrix;
     $staleMatrix['viewer']['tickets']['create'] = empty($staleMatrix['viewer']['tickets']['create']);
     if ($staleMatrix === $originalPermissionMatrix) {
-        $staleMatrix['editor']['quotes']['approve'] = empty($staleMatrix['editor']['quotes']['approve']);
+        $staleMatrix['editor']['tickets']['manage'] = empty($staleMatrix['editor']['tickets']['manage']);
     }
     $rolesPage = $client->request('GET', 'modules/settings/portal_roles.php');
     $csrf = $client->csrfFrom($rolesPage['body']);

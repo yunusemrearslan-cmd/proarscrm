@@ -55,7 +55,7 @@ try {
 
     // Bayat varsayılanları ve yöneticinin özelleştirdiği bir izni kur.
     $pdo->prepare("UPDATE portal_role_capabilities SET allowed = 1 WHERE role_key = 'viewer' AND module_key = 'tickets' AND capability_key = 'create'")->execute();
-    $pdo->prepare("UPDATE portal_role_capabilities SET allowed = 0 WHERE role_key = 'admin' AND module_key = 'quotes' AND capability_key = 'approve'")->execute();
+    $pdo->prepare("UPDATE portal_role_capabilities SET allowed = 0 WHERE role_key = 'admin' AND module_key = 'tickets' AND capability_key = 'manage'")->execute();
     $pdo->exec("UPDATE portal_roles SET label = 'Görüntüleyici' WHERE role_key = 'viewer'");
 
     foreach ($statements as $statement) {
@@ -63,7 +63,7 @@ try {
     }
 
     qa_mig123_check('Bayat viewer tickets.create satırı 0 olur', $readCapability('viewer', 'tickets', 'create') === 0);
-    qa_mig123_check('Özelleştirilmiş admin izni korunur', $readCapability('admin', 'quotes', 'approve') === 0);
+    qa_mig123_check('Özelleştirilmiş admin izni korunur', $readCapability('admin', 'tickets', 'manage') === 0);
     qa_mig123_check('Eski viewer etiketi varsayılanla düzeltilir', (string)$pdo->query("SELECT label FROM portal_roles WHERE role_key = 'viewer'")->fetchColumn() === 'Görüntüleme');
 } catch (Throwable $e) {
     qa_mig123_check('Migration 123 çalıştırılabildi', false, $e->getMessage());

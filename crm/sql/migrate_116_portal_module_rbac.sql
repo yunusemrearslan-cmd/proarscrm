@@ -58,8 +58,7 @@ SET @sql_copy_actions := IF(
      SELECT p.`role_key`, p.`section_key`, c.cap, 1
      FROM `portal_role_permissions` p
      JOIN (
-         SELECT ''quotes'' AS module_key, ''approve'' AS cap
-         UNION ALL SELECT ''tickets'', ''create''
+         SELECT ''tickets'' AS module_key, ''create'' AS cap
          UNION ALL SELECT ''tickets'', ''update''
          UNION ALL SELECT ''profile'', ''update''
      ) c ON c.module_key = p.`section_key`
@@ -74,8 +73,6 @@ DEALLOCATE PREPARE stmt_copy_actions;
 INSERT IGNORE INTO `portal_role_capabilities` (`role_key`, `module_key`, `capability_key`, `allowed`) VALUES
     ('admin',  'dashboard', 'view',    1),
     ('admin',  'quotes',    'view',    1),
-    ('admin',  'quotes',    'approve', 1),
-    ('admin',  'quotes',    'manage',  1),
     ('admin',  'orders',    'view',    1),
     ('admin',  'tickets',   'view',    1),
     ('admin',  'tickets',   'create',  1),
@@ -86,8 +83,6 @@ INSERT IGNORE INTO `portal_role_capabilities` (`role_key`, `module_key`, `capabi
     ('admin',  'profile',   'update',  1),
     ('editor', 'dashboard', 'view',    1),
     ('editor', 'quotes',    'view',    1),
-    ('editor', 'quotes',    'approve', 0),
-    ('editor', 'quotes',    'manage',  0),
     ('editor', 'orders',    'view',    1),
     ('editor', 'tickets',   'view',    1),
     ('editor', 'tickets',   'create',  1),
@@ -98,8 +93,6 @@ INSERT IGNORE INTO `portal_role_capabilities` (`role_key`, `module_key`, `capabi
     ('editor', 'profile',   'update',  1),
     ('viewer', 'dashboard', 'view',    1),
     ('viewer', 'quotes',    'view',    1),
-    ('viewer', 'quotes',    'approve', 0),
-    ('viewer', 'quotes',    'manage',  0),
     ('viewer', 'orders',    'view',    1),
     ('viewer', 'tickets',   'view',    1),
     ('viewer', 'tickets',   'create',  0),

@@ -51,27 +51,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && !isset($_POST['ticket_action'])) {
     $newCompany = trim((string)($_POST['company_name'] ?? ''));
     $newEmail = trim((string)($_POST['email'] ?? ''));
 
-    // Validate full name
+    // Validate full name (yazma yok; önce doğrulama)
     if ($newFullName === '') {
         $profileErrors['full_name'] = 'İsim zorunludur.';
     } elseif (strlen($newFullName) < 3) {
         $profileErrors['full_name'] = 'İsim en az 3 karakter olmalıdır.';
-    } else {
-        $pdo->prepare('UPDATE portal_users SET full_name = ?, updated_at = NOW() WHERE id = ?')
-            ->execute([$newFullName, (int)$user['id']]);
-        $fullName = $newFullName;
     }
 
     // Validate company name (optional but if provided, min 2 chars)
     if ($newCompany !== '' && strlen($newCompany) < 2) {
         $profileErrors['company_name'] = 'Firma adı en az 2 karakter olmalıdır.';
-    } elseif ($newCompany !== '' && $newCompany !== $company) {
-        $pdo->prepare('UPDATE customers SET company_name = ? WHERE id = ?')
-            ->execute([$newCompany, $customerId]);
-        $company = $newCompany;
     }
 
-    // Validate email (optional format check)
+    // Validate email (optional format check) - önce tamamlanmalı
     if ($newEmail !== '') {
         if (!filter_var($newEmail, FILTER_VALIDATE_EMAIL)) {
             $profileErrors['email'] = 'Geçersiz e-posta formatı.';
@@ -81,15 +73,27 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && !isset($_POST['ticket_action'])) {
             $check->execute([$newEmail, (int)$user['id']]);
             if ($check->fetch()) {
                 $profileErrors['email'] = 'Bu e-posta zaten kullanımda.';
-            } else {
-                $pdo->prepare('UPDATE portal_users SET email = ?, updated_at = NOW() WHERE id = ?')
-                    ->execute([$newEmail, (int)$user['id']]);
-                $email = $newEmail;
             }
         }
     }
 
+    // Doğrulama başarılıysa yaz; başarısızsa isim/firma DB'ye yazılmaz.
     if (empty($profileErrors)) {
+        if ($newFullName !== '' && $newFullName !== $fullName) {
+            $pdo->prepare('UPDATE portal_users SET full_name = ?, updated_at = NOW() WHERE id = ?')
+                ->execute([$newFullName, (int)$user['id']]);
+            $fullName = $newFullName;
+        }
+        if ($newCompany !== '' && $newCompany !== $company) {
+            $pdo->prepare('UPDATE customers SET company_name = ? WHERE id = ?')
+                ->execute([$newCompany, $customerId]);
+            $company = $newCompany;
+        }
+        if ($newEmail !== '' && $newEmail !== $email) {
+            $pdo->prepare('UPDATE portal_users SET email = ?, updated_at = NOW() WHERE id = ?')
+                ->execute([$newEmail, (int)$user['id']]);
+            $email = $newEmail;
+        }
         setFlashMessage('Profil bilgileriniz güncellendi.', 'success');
         redirect('profile.php');
     }

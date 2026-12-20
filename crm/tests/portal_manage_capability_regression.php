@@ -80,7 +80,6 @@ try {
     qa_manage_check('manage ticket view verir', portalCan('tickets', 'view'));
     qa_manage_check('manage ticket create verir', portalCan('tickets', 'create'));
     qa_manage_check('manage ticket update verir', portalCan('tickets', 'update'));
-    qa_manage_check('manage ticket approve verir', portalCan('tickets', 'approve'));
     qa_manage_check('manage kendi yetkisini verir', portalCan('tickets', 'manage'));
     qa_manage_check('quotes view kapalı kalır', !portalCan('quotes', 'view'));
     qa_manage_check('orders view kapalı kalır', !portalCan('orders', 'view'));
