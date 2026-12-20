@@ -86,4 +86,23 @@ export const SCREENS = [
     ],
   },
   { name: 'role-portal-email-accounts', label: 'E-posta Hesap Ayarları', path: 'modules/email/accounts.php' },
+  {
+    name: 'email-index',
+    label: 'E-posta Listesi',
+    path: 'modules/email/index.php',
+    actions: [
+      { waitMs: 500 },
+      { evaluate: "var buttons = document.querySelectorAll('[data-move-folder],[data-folder-action]'); if (buttons.length > 0) { buttons[0].scrollIntoView({block: 'center'}); }" }',
+      { evaluate: "document.querySelector('input[name="search"]').scrollIntoView({block: 'center'});" }',
+    ],
+  },
+  {
+    name: 'email-compose',
+    label: 'E-posta Yazdır',
+    path: 'modules/email/compose.php',
+    actions: [
+      { waitMs: 500 },
+      { evaluate: "document.querySelector('[data-attach-btn]').scrollIntoView({block: 'center'});" }',
+    ],
+  },
 ];
