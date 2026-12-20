@@ -172,6 +172,13 @@
           var el = composeForm.querySelector('[name="' + name + '"]');
           fd.append(name, el ? el.value : '');
         });
+        // Include selected file attachments so they are sent during autosave
+        var fileInput = composeForm.querySelector('input[name="attachments[]"]');
+        if (fileInput && fileInput.files) {
+          Array.prototype.forEach.call(fileInput.files, function (f) {
+            fd.append('attachments[]', f);
+          });
+        }
         if (composeApp.dataset.embed === '1') fd.append('embed', '1');
         return fd;
       };
@@ -1270,7 +1277,13 @@
     if (f.q) parts.push('Kelime: ' + f.q);
     if (f.from) parts.push('Gönderen: ' + f.from);
     if (f.date_from || f.date_to) parts.push('Tarih: ' + (f.date_from || '…') + ' – ' + (f.date_to || '…'));
-    if (f.att === '0') parts.push('Eksiz'); else if (f.att_filename) parts.push('Ek dosyası: ' + f.att_filename); else if (f.att === '1') parts.push('Ekli');
+    // Backward compat: old saved searches stored a filename in 'att'
+    var attVal = (f.att || '');
+    var attFile = f.att_filename || '';
+    if (attVal && attVal !== '0' && attVal !== '1') { attFile = attFile || attVal; attVal = ''; }
+    if (attVal === '0') parts.push('Eksiz');
+    else if (attFile) parts.push('Ek dosyası: ' + attFile);
+    else if (attVal === '1') parts.push('Ekli');
     if (f.linked) {
       var sel = document.getElementById('advLinked');
       var opt = sel ? sel.querySelector('option[value="' + String(f.linked).replace(/"/g, '\\"') + '"]') : null;
