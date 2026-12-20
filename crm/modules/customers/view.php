@@ -156,6 +156,7 @@ require_once INCLUDES_PATH . 'header.php';
     <div>
         <a href="portal.php?customer_id=<?= $customer['id'] ?>" class="btn btn-outline-secondary"><i class="bi bi-person-badge me-1"></i>Portal Erişimi</a>
         <a href="form.php?id=<?= $customer['id'] ?>" class="btn btn-outline-secondary"><i class="bi bi-pencil me-1"></i>Düzenle</a>
+        <a href="360.php?id=<?= $id ?>" class="btn btn-outline-primary"><i class="bi bi-person-circle me-1"></i>360 Görünüm</a>
         <a href="index.php" class="btn btn-app"><i class="bi bi-arrow-left me-1"></i>Listeye Dön</a>
     </div>
 </div>
