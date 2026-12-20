@@ -68,7 +68,7 @@ try {
             'status'     => $o['status'] ?? 'pending',
             'amount'     => $o['grand_total'] ?? 0,
             'currency'   => $o['currency'] ?? 'TRY',
-            'link'       => BASE_URL . 'modules/orders/view.php?id=' . $o['id'],
+            'link'       => BASE_URL . 'modules/orders/form.php?id=' . $o['id'],
             'meta'       => '',
         ];
     }

@@ -91,6 +91,11 @@ $tests = [
         'script' => __DIR__ . DIRECTORY_SEPARATOR . 'asterisk_ami_variables_regression.php',
         'http'   => false,
     ],
+    'supplier_invoice_null_handling' => [
+        'label'  => 'Tedarikçi faturası null değer işleme regresyon testi',
+        'script' => __DIR__ . DIRECTORY_SEPARATOR . 'supplier_invoice_null_handling_regression.php',
+        'http'   => false,
+    ],
     'calendar_delete' => [
         'label'  => 'Takvimden aktivite silme: manage/view yetkisi, CSRF ve takvimden kalkma',
         'script' => __DIR__ . DIRECTORY_SEPARATOR . 'calendar_activity_delete_regression.php',
@@ -99,6 +104,16 @@ $tests = [
     'calendar_permission' => [
         'label'  => 'Takvim ve aktivite none/view/manage HTTP yetki: buton görünürlüğü, 403/405, CSRF',
         'script' => __DIR__ . DIRECTORY_SEPARATOR . 'calendar_activity_permission_http_regression.php',
+        'http'   => true,
+    ],
+    'customer_360' => [
+        'label'  => 'Müşteri 360 görünüm sayfası yükleme ve deep link çözümlenmesi',
+        'script' => __DIR__ . DIRECTORY_SEPARATOR . 'customer_360_regression.php',
+        'http'   => true,
+    ],
+    'global_search' => [
+        'label'  => 'Global arama sayfası yükleme ve deep link çözümlenmesi',
+        'script' => __DIR__ . DIRECTORY_SEPARATOR . 'global_search_regression.php',
         'http'   => true,
     ],
     'dashboard' => [
