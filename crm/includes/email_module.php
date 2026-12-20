@@ -1379,7 +1379,7 @@ function emailSyncAccount(PDO $pdo, array $account, ?int $fallbackUserId = null,
         return ['ok' => false, 'new' => 0, 'error' => 'Hesap bulunamadı.', 'status' => 'Hata: Hesap bulunamadı.', 'last_checked_at' => null, 'retries' => 0];
     }
     if (!is_file($imapClientFile)) {
-        $pdo->prepare('UPDATE mail_accounts SET last_checked_at = NOW(), last_status = ?, updated_at = NOW() WHERE id = ?')
+        $pdo->prepare('UPDATE mail_accounts SET last_checked_at = NOW(), last_status = ?, error_count = error_count + 1, updated_at = NOW() WHERE id = ?')
             ->execute(['Hata: IMAP istemcisi bulunamadı.', $accountId]);
         return ['ok' => false, 'new' => 0, 'error' => 'IMAP istemcisi bulunamadı.', 'status' => 'Hata: IMAP istemcisi bulunamadı.', 'last_checked_at' => date('Y-m-d H:i:s'), 'retries' => 0];
     }
@@ -1408,14 +1408,14 @@ function emailSyncAccount(PDO $pdo, array $account, ?int $fallbackUserId = null,
     for ($attempt = 0; $attempt <= $maxRetries; $attempt++) {
         $elapsed = microtime(true) - $start;
         if ($elapsed > $perAccountTimeout) {
-            $pdo->prepare('UPDATE mail_accounts SET last_checked_at = NOW(), last_status = ?, updated_at = NOW() WHERE id = ?')
+            $pdo->prepare('UPDATE mail_accounts SET last_checked_at = NOW(), last_status = ?, error_count = error_count + 1, updated_at = NOW() WHERE id = ?')
                 ->execute(['Hata: Zaman aşıma (hesap sınırı aşıldı)', $accountId]);
             return ['ok' => false, 'new' => 0, 'error' => 'Zaman aşıma: hesap işlenemedi', 'status' => 'Hata: Zaman aşıma', 'last_checked_at' => date('Y-m-d H:i:s'), 'retries' => $retryCount];
         }
         if ($attempt > 0) {
             $remaining = $start + $perAccountTimeout - microtime(true);
             if ($remaining <= 0) {
-                $pdo->prepare('UPDATE mail_accounts SET last_checked_at = NOW(), last_status = ?, updated_at = NOW() WHERE id = ?')
+                $pdo->prepare('UPDATE mail_accounts SET last_checked_at = NOW(), last_status = ?, error_count = error_count + 1, updated_at = NOW() WHERE id = ?')
                     ->execute(['Hata: Zaman aşıma (hesap sınırı aşıldı)', $accountId]);
                 return ['ok' => false, 'new' => 0, 'error' => 'Zaman aşıma: hesap işlenemedi', 'status' => 'Hata: Zaman aşıma', 'last_checked_at' => date('Y-m-d H:i:s'), 'retries' => $retryCount];
             }
@@ -1457,7 +1457,7 @@ function emailSyncAccount(PDO $pdo, array $account, ?int $fallbackUserId = null,
             try { $client->logout(); } catch (Throwable $ignored) {}
 
             $status = 'Senkronize edildi: ' . $totalNew . ' yeni mail' . $sentNote;
-            $pdo->prepare('UPDATE mail_accounts SET last_uid = ?, uidvalidity = ?, last_sent_uid = ?, sent_uidvalidity = ?, last_checked_at = NOW(), last_status = ?, updated_at = NOW() WHERE id = ?')
+            $pdo->prepare('UPDATE mail_accounts SET last_uid = ?, uidvalidity = ?, last_sent_uid = ?, sent_uidvalidity = ?, last_checked_at = NOW(), last_status = ?, error_count = 0, updated_at = NOW() WHERE id = ?')
                 ->execute([(int)$inbox['last_uid'], (int)$inbox['uidvalidity'], $sentLastUid, $sentUidValidity, mb_substr($status, 0, 255), $accountId]);
 
             return ['ok' => true, 'new' => $totalNew, 'error' => '', 'status' => $status, 'last_checked_at' => date('Y-m-d H:i:s'), 'retries' => $retryCount];
@@ -1470,7 +1470,7 @@ function emailSyncAccount(PDO $pdo, array $account, ?int $fallbackUserId = null,
                 $secrets = [(string)($plainAccount['password'] ?? ''), (string)($plainAccount['smtp_password'] ?? '')];
                 $err = $timedOut ? 'Zaman aşıma: hesap işlenemedi (' . $perAccountTimeout . 's)' : secretScrub(mb_substr($e->getMessage(), 0, 180), $secrets);
                 try {
-                    $pdo->prepare('UPDATE mail_accounts SET last_checked_at = NOW(), last_status = ?, updated_at = NOW() WHERE id = ?')
+                    $pdo->prepare('UPDATE mail_accounts SET last_checked_at = NOW(), last_status = ?, error_count = error_count + 1, updated_at = NOW() WHERE id = ?')
                         ->execute(['Hata: ' . $err, $accountId]);
                 } catch (Throwable $ignored) {}
                 return ['ok' => false, 'new' => 0, 'error' => $err, 'status' => 'Hata: ' . $err, 'last_checked_at' => date('Y-m-d H:i:s'), 'retries' => $retryCount];

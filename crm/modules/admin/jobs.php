@@ -184,7 +184,7 @@ require_once INCLUDES_PATH . 'header.php';
 $mailAccounts = [];
 try {
     $pdo = getDBConnection();
-    $accStmt = $pdo->query('SELECT id, name, host, is_active, last_checked_at, last_status FROM mail_accounts ORDER BY is_active DESC, id ASC');
+    $accStmt = $pdo->query('SELECT id, name, host, is_active, last_checked_at, last_status, error_count FROM mail_accounts ORDER BY is_active DESC, id ASC');
     $mailAccounts = $accStmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
 } catch (Throwable $e) {
     $mailAccounts = [];
@@ -205,6 +205,7 @@ try {
                     <th>Durum</th>
                     <th>Son Senkronizasyon</th>
                     <th>Son Durum / Hata</th>
+                    <th>Hata Sayısı</th>
                 </tr>
             </thead>
             <tbody>
@@ -240,6 +241,12 @@ try {
                                     <?= e(mb_substr($lastStatus, 0, 200)) ?>
                                 </div>
                             <?php endif; ?>
+                        </td>
+                        <td class="small text-center" data-label="Hata Sayısı">
+                            <?php $errCount = (int)($acc['error_count'] ?? 0); ?>
+                            <span class="<?= $errCount > 0 ? 'text-danger fw-semibold' : 'text-muted' ?>">
+                                <?= $errCount ?>
+                            </span>
                         </td>
                     </tr>
                 <?php endforeach; ?>
