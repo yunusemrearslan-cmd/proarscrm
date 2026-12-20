@@ -137,13 +137,14 @@ register_shutdown_function(function () use ($jobKey, $startedAt, $startTime, &$o
 
 // Run the job script directly (no proc_open, avoids S4U hang)
 ob_start();
-// Capture and suppress all warnings/notices during script inclusion.// CRM/ITSMA bootstrap scripts redefine constants, causing warnings.
+// Suppress only 'constant already defined' warnings during script inclusion.
+// CRM/ITSMA bootstrap scripts redefine constants, causing warnings.
+// Other warnings/notices are NOT suppressed to avoid hiding real errors.
 $warningSuppressionHandler = function (int $level, string $message) {
-    // Suppress only: undefined constant, constant redefinition, and notice    $suppressable = [E_WARNING, E_NOTICE, E_DEPRECATED];
-    if (in_array($level, $suppressable)) {
-        return true; // suppress
+    if ($level === E_WARNING && str_contains($message, 'Constant') && str_contains($message, 'already defined')) {
+        return true; // suppress only constant redefinition warnings
     }
-    // Call default handler for other errors
+    // Call default handler for all other errors/warnings
     return false;
 };
 set_error_handler($warningSuppressionHandler);
