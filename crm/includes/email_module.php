@@ -1193,9 +1193,10 @@ function emailSendViaAccount(PDO $pdo, ?array $account, array $opts): array
             $mail->SMTPAutoTLS = false;
         }
         $authType = (string)($account['auth_type'] ?? 'password');
-        $smtpUser = trim((string)($account['smtp_username'] ?? ''));
-        if ($smtpUser === '') {
+        if (array_key_exists('smtp_username', $account) && $account['smtp_username'] === null) {
             $smtpUser = trim((string)($account['username'] ?? ''));
+        } else {
+            $smtpUser = trim((string)($account['smtp_username'] ?? ''));
         }
         if ($authType === 'oauth') {
             $token = null;

@@ -286,7 +286,7 @@ function sendMailWithSettings(PDO $db, array $opts): bool
             $s['smtp_host']       = $acct['smtp_host'];
             $s['smtp_port']       = (int)($acct['smtp_port'] ?: 587);
             $s['smtp_encryption'] = trim((string)($acct['smtp_encryption'] ?? ''));
-            $s['smtp_username']   = trim((string)($acct['smtp_username'] ?? ''));
+            $s['smtp_username']   = $acct['smtp_username']; // keep null vs empty distinction
             $s['smtp_password']   = secretDecrypt((string)($acct['smtp_password'] ?? ''));
             $s['mail_from_email'] = trim((string)($acct['smtp_from_email'] ?? ''));
             $s['auth_type']       = (string)($acct['auth_type'] ?? 'password');
@@ -319,7 +319,11 @@ function sendMailWithSettings(PDO $db, array $opts): bool
         }
 
         $authType = (string)($s['auth_type'] ?? 'password');
-        $smtpUser = $s['smtp_username'] !== '' ? $s['smtp_username'] : trim((string)($s['account']['username'] ?? ''));
+        if ($s['smtp_username'] === null) {
+            $smtpUser = trim((string)($s['account']['username'] ?? ''));
+        } else {
+            $smtpUser = trim((string)$s['smtp_username']);
+        }
         if ($authType === 'oauth' && !empty($s['account'])) {
             $token = null;
             if (function_exists('emailOAuthAccessToken')) {
