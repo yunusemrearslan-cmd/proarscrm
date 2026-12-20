@@ -3,7 +3,7 @@ if (PHP_SAPI !== 'cli') { http_response_code(403); exit('CLI only'); }
 require __DIR__ . '/../config/app.php';
 $pdo = getDBConnection();
 try {
-    $rows = $pdo->query("SELECT filename, applied_at FROM migrations ORDER BY applied_at DESC, filename DESC")->fetchAll(PDO::FETCH_ASSOC);
+    $rows = $pdo->query("SELECT filename, applied_at FROM schema_migrations ORDER BY applied_at DESC, filename DESC")->fetchAll(PDO::FETCH_ASSOC);
     $appliedMigrations = [];
     foreach ($rows as $row) {
         $appliedMigrations[(string)$row[filename]] = (string)$row[applied_at];

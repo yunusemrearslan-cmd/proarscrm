@@ -6,51 +6,41 @@ if (PHP_SAPI !== 'cli') {
     exit;
 }
 /**
- * crm/sql/run_migration.php – SQL migration runner that handles
- * MySQL‑CLI DELIMITER directives so that PDO::exec() can run
- * multistatement triggers/procedures.
+ * crm/sql/run_migration.php - idempotent SQL migration runner.
  *
- * Successful first runs are recorded in the `migrations` table
- * (filename, MD5 checksum, applied_at). A re-run reports the existing
- * ledger row and skips execution unless --force is given. A failed run
- * is not recorded. --dry-run changes neither schema nor ledger.
+ * Tracks applied migrations in the `schema_migrations` table (filename,
+ * MD5 checksum, applied_at). Re-running an already applied migration is
+ * a no-op unless --force is given. A failed run is not recorded.
+ * --dry-run prints what would run without changing schema or ledger.
+ * `status` (or --status) lists applied and pending migrations.
  *
  * Usage:
- *   php crm/sql/run_migration.php crm/sql/migrate_016_stock_audit_triggers.sql
- *   php crm/sql/run_migration.php <file> --dry-run
- *   php crm/sql/run_migration.php <file> --ignore-errors
- *   php crm/sql/run_migration.php <file> --force
+ *   php crm/sql/run_migration.php status
+ *   php crm/sql/run_migration.php <file.sql> [--dry-run] [--ignore-errors] [--force]
+ *   php crm/sql/run_migration.php --all [--dry-run] [--ignore-errors] [--force]
  */
 
 $file   = null;
 $dryRun = false;
 $ignore = false;
 $force  = false;
+$all    = false;
+$status = false;
 
 foreach (array_slice($argv, 1) as $arg) {
-    if ($arg === '--dry-run')   $dryRun = true;
+    if ($arg === '--dry-run')        $dryRun = true;
     elseif ($arg === '--ignore-errors') $ignore = true;
-    elseif ($arg === '--force') $force = true;
-    elseif ($file === null)       $file = $arg;
-}
-
-if ($file === null || !is_file($file) || !is_readable($file)) {
-    fwrite(STDERR, "Kullanım: php crm/sql/run_migration.php <dosya.sql> [--dry-run] [--ignore-errors] [--force]\n");
-    exit(2);
+    elseif ($arg === '--force')      $force = true;
+    elseif ($arg === '--all')        $all = true;
+    elseif ($arg === 'status' || $arg === '--status') $status = true;
+    elseif ($file === null && !str_starts_with($arg, '--')) $file = $arg;
 }
 
 require_once __DIR__ . '/../config/app.php';
 $pdo = getDBConnection();
 $pdo->exec('SET NAMES utf8mb4');
 
-$migrationName = basename($file);
-$checksum = md5_file($file);
-if ($checksum === false) {
-    fwrite(STDERR, "Migration checksum could not be read: $file\n");
-    exit(1);
-}
-
-if (!$dryRun) {
+if (!$dryRun || $status) {
     try {
         crm_ensure_ledger($pdo);
     } catch (PDOException $e) {
@@ -59,99 +49,197 @@ if (!$dryRun) {
     }
 }
 
-$ledger = crm_ledger_row($pdo, $migrationName);
+// ---- status command ----
+if ($status) {
+    crm_print_status($pdo);
+    exit(0);
+}
 
-$statements = crm_split_sql((string)file_get_contents($file));
+$migrationFiles = crm_pending_files($pdo);
 
-printf("Dosya: %s\nİfade sayısı: %d%s\n\n", $file, count($statements), $dryRun ? ' (dry-run)' : '');
-
-if ($ledger) {
-    printf("[ledger] already applied: %s\n", $migrationName);
-    printf("         applied_at: %s\n", $ledger['applied_at'] ?? 'unknown');
-    printf("         checksum:   %s\n", ($ledger['checksum'] ?? '') !== '' ? $ledger['checksum'] : '(none)');
-    if (!hash_equals((string)($ledger['checksum'] ?? ''), (string)$checksum)) {
-        printf("[ledger] warning: file checksum changed since it was applied.\n");
-    }
-
-    if (!$force) {
-        printf("[ledger] skipped. Use --force to run it again.\n");
+// ---- --all: run every pending migration in order ----
+if ($all) {
+    $targets = $migrationFiles;
+    if ($dryRun) {
+        printf("Pending migrations: %d%s\n\n", count($targets), ' (dry-run)');
+        foreach ($targets as $f) {
+            printf("  %s\n", basename($f));
+        }
         exit(0);
     }
-
-    printf("[ledger] --force set; running again.\n\n");
+    $anyFailed = false;
+    foreach ($targets as $target) {
+        printf("=== %s ===\n", basename($target));
+        $rc = crm_run_one($pdo, $target, $dryRun, $ignore, $force);
+        if ($rc !== 0) { $anyFailed = true; }
+        echo "\n";
+    }
+    exit($anyFailed ? 1 : 0);
 }
 
-$ok = 0;
-$failed = 0;
+// ---- single file ----
+if ($file === null || !is_file($file) || !is_readable($file)) {
+    fwrite(STDERR, "Kullanım: php crm/sql/run_migration.php <dosya.sql|status|--all> [--dry-run] [--ignore-errors] [--force]\n");
+    exit(2);
+}
 
-foreach ($statements as $index => $statement) {
-    $label = crm_statement_label($statement);
-    $no    = $index + 1;
+$rc = crm_run_one($pdo, $file, $dryRun, $ignore, $force);
+exit($rc);
+
+/* ------------------------------------------------------------------ */
+
+function crm_run_one(PDO $pdo, string $file, bool $dryRun, bool $ignore, bool $force): int
+{
+    $migrationName = basename($file);
+    $checksum = md5_file($file);
+    if ($checksum === false) {
+        fwrite(STDERR, "Migration checksum could not be read: $file\n");
+        return 1;
+    }
+
+    $ledger = crm_ledger_row($pdo, $migrationName);
+    $statements = crm_split_sql((string)file_get_contents($file));
+
+    printf("Dosya: %s\nİfade sayısı: %d%s\n\n", $file, count($statements), $dryRun ? ' (dry-run)' : '');
+
+    if ($ledger) {
+        printf("[ledger] already applied: %s\n", $migrationName);
+        printf("         applied_at: %s\n", $ledger['applied_at'] ?? 'unknown');
+        printf("         checksum:   %s\n", ($ledger['checksum'] ?? '') !== '' ? $ledger['checksum'] : '(none)');
+        if (!hash_equals((string)($ledger['checksum'] ?? ''), (string)$checksum)) {
+            printf("[ledger] warning: file checksum changed since it was applied.\n");
+        }
+        if (!$force && !$dryRun) {
+            printf("[ledger] skipped. Use --force to run it again.\n");
+            return 0;
+        }
+        if ($force) {
+            printf("[ledger] --force set; running again.\n\n");
+        }
+    }
+
+    $ok = 0;
+    $failed = 0;
+
+    foreach ($statements as $index => $statement) {
+        $label = crm_statement_label($statement);
+        $no    = $index + 1;
+
+        if ($dryRun) {
+            printf("[%02d] %s\n", $no, $label);
+            $ok++; continue;
+        }
+
+        try {
+            $pdo->exec($statement);
+            printf("[ok]   [%02d] %s\n", $no, $label);
+            $ok++;
+        } catch (PDOException $e) {
+            $failed++;
+            printf("[FAIL] [%02d] %s\n       %s\n", $no, $label, $e->getMessage());
+            if (!$ignore) {
+                printf("\nDurduruldu: %d başarılı, %d hatalı.\n", $ok, $failed);
+                return 1;
+            }
+        }
+    }
+
+    printf("\nSonuç: %d başarılı, %d hatalı.\n", $ok, $failed);
 
     if ($dryRun) {
-        printf("[%02d] %s\n", $no, $label);
-        $ok++; continue;
+        printf("[ledger] dry-run; not recorded.\n");
+    } elseif ($failed === 0) {
+        try {
+            if ($ledger) {
+                $ledgerStmt = $pdo->prepare(
+                    "UPDATE `schema_migrations` SET `checksum` = ? WHERE `filename` = ?"
+                );
+                $ledgerStmt->execute([$checksum, $migrationName]);
+                printf(
+                    "[ledger] forced re-run recorded for %s; applied_at kept: %s.\n",
+                    $migrationName,
+                    $ledger['applied_at'] ?? 'unknown'
+                );
+            } else {
+                $ledgerStmt = $pdo->prepare(
+                    "INSERT INTO `schema_migrations` (`filename`, `checksum`, `applied_at`)
+                     VALUES (?, ?, CURRENT_TIMESTAMP)
+                     ON DUPLICATE KEY UPDATE `checksum` = VALUES(`checksum`)"
+                );
+                $ledgerStmt->execute([$checksum, $migrationName]);
+                printf("[ledger] recorded %s (checksum: %s).\n", $migrationName, $checksum);
+            }
+        } catch (PDOException $e) {
+            fwrite(STDERR, "Migration ledger write failed: " . $e->getMessage() . "\n");
+            return 1;
+        }
+    } else {
+        printf("[ledger] not recorded: %d statement(s) failed.\n", $failed);
     }
 
-    try {
-        $pdo->exec($statement);
-        printf("[ok]   [%02d] %s\n", $no, $label);
-        $ok++;
-    } catch (PDOException $e) {
-        $failed++;
-        printf("[FAIL] [%02d] %s\n       %s\n", $no, $label, $e->getMessage());
-        if (!$ignore) {
-            printf("\nDurduruldu: %d başarılı, %d hatalı.\n", $ok, $failed);
-            exit(1);
-        }
-    }
+    return $failed > 0 ? 1 : 0;
 }
 
-printf("\nSonuç: %d başarılı, %d hatalı.\n", $ok, $failed);
-
-if ($dryRun) {
-    printf("[ledger] dry-run; not recorded.\n");
-} elseif ($failed === 0) {
+function crm_pending_files(PDO $pdo): array
+{
+    $files = glob(__DIR__ . '/migrate_*.sql') ?: [];
+    sort($files, SORT_NATURAL);
+    $applied = [];
     try {
-        if ($ledger) {
-            // Keep the first applied_at. A forced re-run only refreshes the
-            // checksum so the ledger shows the file that was last executed.
-            $ledgerStmt = $pdo->prepare(
-                "UPDATE `migrations` SET `checksum` = ? WHERE `filename` = ?"
-            );
-            $ledgerStmt->execute([$checksum, $migrationName]);
-            printf(
-                "[ledger] forced re-run recorded for %s; applied_at kept: %s.\n",
-                $migrationName,
-                $ledger['applied_at'] ?? 'unknown'
-            );
+        $rows = $pdo->query('SELECT filename FROM schema_migrations')->fetchAll(PDO::FETCH_COLUMN);
+        foreach ($rows as $r) { $applied[(string)$r] = true; }
+    } catch (Throwable $e) {
+        $applied = [];
+    }
+    $pending = [];
+    foreach ($files as $f) {
+        if (!isset($applied[basename($f)])) {
+            $pending[] = $f;
+        }
+    }
+    return $pending;
+}
+
+function crm_print_status(PDO $pdo): void
+{
+    $files = glob(__DIR__ . '/migrate_*.sql') ?: [];
+    sort($files, SORT_NATURAL);
+    $applied = [];
+    try {
+        $rows = $pdo->query('SELECT filename, checksum, applied_at FROM schema_migrations ORDER BY filename')->fetchAll(PDO::FETCH_ASSOC);
+        foreach ($rows as $r) {
+            $applied[(string)$r['filename']] = $r;
+        }
+    } catch (Throwable $e) {
+        $applied = [];
+    }
+
+    echo "Migration status:\n";
+    echo str_repeat('-', 70) . "\n";
+    printf("%-45s %-10s %s\n", 'Migration', 'State', 'Applied at');
+    echo str_repeat('-', 70) . "\n";
+    $pendingCount = 0;
+    foreach ($files as $f) {
+        $name = basename($f);
+        if (isset($applied[$name])) {
+            printf("%-45s %-10s %s\n", $name, 'applied', (string)($applied[$name]['applied_at'] ?? ''));
         } else {
-            $ledgerStmt = $pdo->prepare(
-                "INSERT INTO `migrations` (`filename`, `checksum`, `applied_at`)
-                 VALUES (?, ?, CURRENT_TIMESTAMP)
-                 ON DUPLICATE KEY UPDATE `checksum` = VALUES(`checksum`)"
-            );
-            $ledgerStmt->execute([$migrationName, $checksum]);
-            printf("[ledger] recorded %s (checksum: %s).\n", $migrationName, $checksum);
+            printf("%-45s %-10s %s\n", $name, 'pending', '');
+            $pendingCount++;
         }
-    } catch (PDOException $e) {
-        fwrite(STDERR, "Migration ledger write failed: " . $e->getMessage() . "\n");
-        exit(1);
     }
-} else {
-    printf("[ledger] not recorded: %d statement(s) failed.\n", $failed);
+    echo str_repeat('-', 70) . "\n";
+    printf("Total: %d files, %d applied, %d pending.\n", count($files), count($files) - $pendingCount, $pendingCount);
 }
-
-exit($failed > 0 ? 1 : 0);
 
 /**
- * Create the ledger and upgrade an older table that has no checksum or
- * applied_at column. This keeps an existing ledger usable.
+ * Create the schema_migrations ledger and upgrade older tables.
+ * Also migrates any rows from the legacy `migrations` table.
  */
 function crm_ensure_ledger(PDO $pdo): void
 {
     $pdo->exec("
-        CREATE TABLE IF NOT EXISTS `migrations` (
+        CREATE TABLE IF NOT EXISTS `schema_migrations` (
             `filename` varchar(255) NOT NULL,
             `checksum` varchar(64) NOT NULL,
             `applied_at` timestamp NULL DEFAULT current_timestamp(),
@@ -159,17 +247,28 @@ function crm_ensure_ledger(PDO $pdo): void
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_turkish_ci
     ");
 
-    $columns = $pdo->query('SHOW COLUMNS FROM `migrations`')->fetchAll(PDO::FETCH_COLUMN, 0);
+    $columns = $pdo->query('SHOW COLUMNS FROM `schema_migrations`')->fetchAll(PDO::FETCH_COLUMN, 0);
     if (!in_array('checksum', $columns, true)) {
-        $pdo->exec("ALTER TABLE `migrations` ADD COLUMN `checksum` varchar(64) NOT NULL DEFAULT '' AFTER `filename`");
+        $pdo->exec("ALTER TABLE `schema_migrations` ADD COLUMN `checksum` varchar(64) NOT NULL DEFAULT '' AFTER `filename`");
     }
     if (!in_array('applied_at', $columns, true)) {
-        $pdo->exec("ALTER TABLE `migrations` ADD COLUMN `applied_at` timestamp NULL DEFAULT current_timestamp()");
+        $pdo->exec("ALTER TABLE `schema_migrations` ADD COLUMN `applied_at` timestamp NULL DEFAULT current_timestamp()");
     }
 
-    // Seed the ledger on a fresh install so the runner knows which
-    // migrations the schema dump already includes (e.g. migration 126).
-    $count = (int)$pdo->query('SELECT COUNT(*) FROM `migrations`')->fetchColumn();
+    // Copy any rows from the legacy `migrations` table.
+    try {
+        $legacyExists = $pdo->query("SHOW TABLES LIKE 'migrations'")->fetchColumn();
+        if ($legacyExists) {
+            $pdo->exec("INSERT IGNORE INTO `schema_migrations` (`filename`, `checksum`, `applied_at`)
+                        SELECT `filename`, `checksum`, `applied_at` FROM `migrations`");
+        }
+    } catch (Throwable $e) {
+        // ignore
+    }
+
+    // Seed on a fresh install so the runner knows which migrations the
+    // schema dump already includes.
+    $count = (int)$pdo->query('SELECT COUNT(*) FROM `schema_migrations`')->fetchColumn();
     if ($count === 0) {
         foreach (glob(__DIR__ . '/migrate_*.sql') as $migrationFile) {
             $migrationName = basename($migrationFile);
@@ -178,7 +277,7 @@ function crm_ensure_ledger(PDO $pdo): void
                 continue;
             }
             $seedStmt = $pdo->prepare(
-                "INSERT IGNORE INTO `migrations` (`filename`, `checksum`, `applied_at`)
+                "INSERT IGNORE INTO `schema_migrations` (`filename`, `checksum`, `applied_at`)
                  VALUES (?, ?, CURRENT_TIMESTAMP)"
             );
             $seedStmt->execute([$migrationName, $migrationChecksum]);
@@ -193,7 +292,7 @@ function crm_ledger_row(PDO $pdo, string $filename): ?array
 {
     try {
         $stmt = $pdo->prepare(
-            'SELECT `filename`, `checksum`, `applied_at` FROM `migrations` WHERE `filename` = ?'
+            'SELECT `filename`, `checksum`, `applied_at` FROM `schema_migrations` WHERE `filename` = ?'
         );
         $stmt->execute([$filename]);
         $row = $stmt->fetch(PDO::FETCH_ASSOC);
@@ -203,10 +302,7 @@ function crm_ledger_row(PDO $pdo, string $filename): ?array
     }
 }
 
-/**
- * Find the next delimiter outside quotes and comments.
- * Returns the byte offset, or null when the buffer has no full statement.
- */
+/** Find the next delimiter outside quotes and comments. */
 function crm_find_delimiter(string $buffer, string $delimiter): ?int
 {
     $len = strlen($buffer);
@@ -260,13 +356,7 @@ function crm_find_delimiter(string $buffer, string $delimiter): ?int
     return null;
 }
 
-/**
- * Split an SQL file into single statements.
- * Handles the MySQL CLI DELIMITER change and respects
- * single-line (--) and block comments.
- *
- * @return string[]
- */
+/** Split an SQL file into single statements. */
 function crm_split_sql(string $sql): array
 {
     $sql = str_replace(["\r\n", "\r"], "\n", $sql);
@@ -277,7 +367,6 @@ function crm_split_sql(string $sql): array
     $out       = [];
 
     foreach ($lines as $line) {
-        //----- DELIMITER yönergesi -----
         if (preg_match('/^\s*DELIMITER\s+(\S+)\s*$/i', $line, $m)) {
             $delimiter = $m[1];
             continue;
@@ -285,7 +374,6 @@ function crm_split_sql(string $sql): array
 
         $buffer .= $line . "\n";
 
-        //----- delimited chunk'ları ayıkla -----
         while (($pos = crm_find_delimiter($buffer, $delimiter)) !== null) {
             $chunk = trim(substr($buffer, 0, $pos));
             $buffer = substr($buffer, $pos + strlen($delimiter));
@@ -304,14 +392,12 @@ function crm_split_sql(string $sql): array
     return $out;
 }
 
-/** yorumdan ibaret parça mı? */
 function crm_is_comment_only(string $chunk): bool
 {
     $stripped = preg_replace('~\s*(?://[^\n]*|/\*.*?\*/)~', '', $chunk);
     return trim($stripped) === '';
 }
 
-/** Ifadeyi kısa etiketle */
 function crm_statement_label(string $statement): string
 {
     foreach (explode("\n", $statement) as $line) {

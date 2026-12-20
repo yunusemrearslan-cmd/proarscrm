@@ -2,7 +2,7 @@
 if (PHP_SAPI !== 'cli') { http_response_code(403); exit('CLI only'); }
 require __DIR__ . '/../config/app.php';
 $pdo = getDBConnection();
-$rows = $pdo->query("SELECT filename FROM migrations ORDER BY filename")->fetchAll(PDO::FETCH_COLUMN);
+$rows = $pdo->query("SELECT filename FROM schema_migrations ORDER BY filename")->fetchAll(PDO::FETCH_COLUMN);
 $applied = $rows;
 $migrationFiles = glob(BASE_PATH . "sql/migrate_*.sql");
 $migrationFileNames = array_map("basename", $migrationFiles);
