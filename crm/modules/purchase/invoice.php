@@ -84,11 +84,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
         $invStmt = $pdo->prepare(
             "INSERT INTO invoices
-                (invoice_no, po_id, order_id, customer_id, status, match_status,
+                (invoice_no, po_id, status, match_status,
                  payment_status, total_amount, total_vat, grand_total, total_currency,
                  issue_date, invoice_date, due_date, notes, created_at, updated_at)
              VALUES
-                (?, ?, NULL, NULL, ?, 'unmatched', 'pending',
+                (?, ?, ?, 'unmatched', 'pending',
                  ?, ?, ?, 'TRY', CURDATE(), CURDATE(), DATE_ADD(CURDATE(), INTERVAL 30 DAY),
                  '', NOW(), NOW())"
         );

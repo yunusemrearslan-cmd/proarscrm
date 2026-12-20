@@ -588,7 +588,7 @@ function buildReceivablesAgingReportData(PDO $pdo, array $f): array {
         [$from, $to] = [$to, $from];
     }
 
-    $where = ["i.due_date BETWEEN ? AND ?", "i.status = ?"];
+    $where = ["i.customer_id IS NOT NULL", "i.due_date BETWEEN ? AND ?", "i.status = ?"];
     $params = [$from, $to, "overdue"];
 
     try {

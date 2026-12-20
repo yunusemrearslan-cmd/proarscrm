@@ -81,9 +81,9 @@ try {
 
     $stmt = $pdo->prepare(
         "INSERT INTO invoices
-            (invoice_no, order_id, po_id, customer_id, status, match_status,
+            (invoice_no, po_id, status, match_status,
              payment_status, total_amount, total_vat, total_currency, issue_date, invoice_date)
-         VALUES (?, NULL, ?, NULL, 'draft', 'unmatched', 'pending', ?, 0, 'TRY', CURDATE(), CURDATE())"
+         VALUES (?, ?, 'draft', 'unmatched', 'pending', ?, 0, 'TRY', CURDATE(), CURDATE())"
     );
     $stmt->execute([$invoiceNo, $poId, $lineTotal]);
     $invoiceId = (int)$pdo->lastInsertId();
