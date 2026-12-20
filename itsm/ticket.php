@@ -211,8 +211,8 @@ $statusBadges = itsmStatusBadges();
 $priorityLabels = itsmPriorityLabels();
 $priorityBadges = itsmPriorityBadges();
 $channelLabels = itsmChannelLabels();
-  $eventLabels = ['create' => 'Oluşturuldu', 'note' => 'Not', 'status' => 'Durum', 'assign' => 'Atama', 'mail' => 'Mail', 'time' => 'Süre', 'resolve' => 'Çözüm', 'escalation' => 'Eskalasyon'];
-  $slaState = itsmSlaStateV2($ticket);
+$eventLabels = ['create' => 'Oluşturuldu', 'note' => 'Not', 'status' => 'Durum', 'assign' => 'Atama', 'mail' => 'Mail', 'time' => 'Süre', 'resolve' => 'Çözüm', 'escalation' => 'Eskalasyon'];
+$slaState = itsmSlaStateV2($ticket);
   $escalationOverview = itsmEscalationOverview($pdo, $ticket);
 
 $linkedCalls = [];
