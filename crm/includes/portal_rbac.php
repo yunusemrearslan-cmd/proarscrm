@@ -125,20 +125,12 @@ if (!function_exists('portalModules')) {
         // If DB has a stale value that differs from the seed default,
         // use the seed default to prevent future drift between PHP defaults and SQL seed.
         $seed = portalRoleSeedDefaults();
-        $knownStale = ['viewer.tickets.create'];
-        foreach ($knownStale as $key) {
+        foreach (portalKnownStalePermissions() as $key) {
             [$rKey, $mKey, $cKey] = explode('.', $key, 3);
-            if ($rKey !== $roleKey) {
+            if ($rKey !== $roleKey || !isset($seed[$key]) || !isset($perms[$mKey][$cKey])) {
                 continue;
             }
-            if (!isset($seed[$key]) || !isset($perms[$mKey][$cKey])) {
-                continue;
-            }
-            $seedValue = (bool)$seed[$key];
-            // Use seed as fallback: if DB value differs from seed, use seed
-            if ($perms[$mKey][$cKey] !== $seedValue) {
-                $perms[$mKey][$cKey] = $seedValue;
-            }
+            $perms[$mKey][$cKey] = (bool)$seed[$key];
         }
 
         return $perms;
@@ -636,6 +628,18 @@ if (!function_exists('portalRoleSeedDefaults')) {
     }
 }
 
+if (!function_exists('portalKnownStalePermissions')) {
+    /** Bilinen bayat portal rol yetkileri listesi.
+     * Bu yetkilerde DB değeri seed varsayılanından farklıysa seed kullanılır.
+     * Tek kaynak: portalRoleSeedMismatches ve portalRolePermissions burayı kullanır.
+     * @return string[]
+     */
+    function portalKnownStalePermissions(): array
+    {
+        return ['viewer.tickets.create'];
+    }
+}
+
 if (!function_exists('portalRoleSeedMismatches')) {
     /** Bilinen bayat portal rol yetkilerini migrate_116 tohumu ile karşılaştırır.
      * Diğer farklar yönetici özelleştirmesi olabilir; onları işaretlemez.
@@ -643,7 +647,7 @@ if (!function_exists('portalRoleSeedMismatches')) {
      */
     function portalRoleSeedMismatches(PDO $pdo): array
     {
-        $knownStale = ['viewer.tickets.create'];
+        $knownStale = portalKnownStalePermissions();
         $seed = portalRoleSeedDefaults();
         $actual = [];
         foreach ($pdo->query('SELECT role_key, module_key, capability_key, allowed FROM portal_role_capabilities') as $row) {
