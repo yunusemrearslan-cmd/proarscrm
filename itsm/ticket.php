@@ -137,16 +137,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             ]);
         }
 
-        $isWaitingCustomer = $newStatus === 'waiting_customer';
-        $isInProgress = $newStatus === 'in_progress';
-        if ($isWaitingCustomer || $isInProgress) {
-            itsmTicketNotify($pdo, $id, 'status_changed', [
-                'old_status' => $oldStatus,
-                'new_status' => $newStatus,
-                'actor_user_id' => (int)($_SESSION['user_id'] ?? 0),
-            ]);
-        }
-
         setFlashMessage('Çağrı durumu güncellendi: ' . $statusLabels[$newStatus], 'success');
         redirect(ITSM_URL . 'ticket.php?id=' . $id);
     }
