@@ -42,7 +42,7 @@ $pdo->exec('SET NAMES utf8mb4');
 
 if (!$dryRun || $status) {
     try {
-        crm_ensure_ledger($pdo);
+        crm_ensure_schema_migrations($pdo);
     } catch (PDOException $e) {
         fwrite(STDERR, "Migration ledger error: " . $e->getMessage() . "\n");
         exit(1);
@@ -55,7 +55,7 @@ if ($status) {
     exit(0);
 }
 
-$migrationFiles = crm_pending_files($pdo);
+$migrationFiles = crm_pending_migration_files($pdo);
 
 // ---- --all: run every pending migration in order ----
 if ($all) {
@@ -97,7 +97,7 @@ function crm_run_one(PDO $pdo, string $file, bool $dryRun, bool $ignore, bool $f
         return 1;
     }
 
-    $ledger = crm_ledger_row($pdo, $migrationName);
+    $ledger = crm_schema_migration_row($pdo, $migrationName);
     $statements = crm_split_sql((string)file_get_contents($file));
 
     printf("Dosya: %s\nİfade sayısı: %d%s\n\n", $file, count($statements), $dryRun ? ' (dry-run)' : '');
@@ -180,10 +180,16 @@ function crm_run_one(PDO $pdo, string $file, bool $dryRun, bool $ignore, bool $f
     return $failed > 0 ? 1 : 0;
 }
 
-function crm_pending_files(PDO $pdo): array
+function crm_migration_files(): array
 {
     $files = glob(__DIR__ . '/migrate_*.sql') ?: [];
     sort($files, SORT_NATURAL);
+    return $files;
+}
+
+function crm_pending_migration_files(PDO $pdo): array
+{
+    $files = crm_migration_files();
     $applied = [];
     try {
         $rows = $pdo->query('SELECT filename FROM schema_migrations')->fetchAll(PDO::FETCH_COLUMN);
@@ -202,8 +208,7 @@ function crm_pending_files(PDO $pdo): array
 
 function crm_print_status(PDO $pdo): void
 {
-    $files = glob(__DIR__ . '/migrate_*.sql') ?: [];
-    sort($files, SORT_NATURAL);
+    $files = crm_migration_files();
     $applied = [];
     try {
         $rows = $pdo->query('SELECT filename, checksum, applied_at FROM schema_migrations ORDER BY filename')->fetchAll(PDO::FETCH_ASSOC);
@@ -236,7 +241,7 @@ function crm_print_status(PDO $pdo): void
  * Create the schema_migrations ledger and upgrade older tables.
  * Also migrates any rows from the legacy `migrations` table.
  */
-function crm_ensure_ledger(PDO $pdo): void
+function crm_ensure_schema_migrations(PDO $pdo): void
 {
     $pdo->exec("
         CREATE TABLE IF NOT EXISTS `schema_migrations` (
@@ -270,7 +275,7 @@ function crm_ensure_ledger(PDO $pdo): void
     // schema dump already includes.
     $count = (int)$pdo->query('SELECT COUNT(*) FROM `schema_migrations`')->fetchColumn();
     if ($count === 0) {
-        foreach (glob(__DIR__ . '/migrate_*.sql') as $migrationFile) {
+        foreach (crm_migration_files() as $migrationFile) {
             $migrationName = basename($migrationFile);
             $migrationChecksum = md5_file($migrationFile);
             if ($migrationChecksum === false) {
@@ -288,7 +293,7 @@ function crm_ensure_ledger(PDO $pdo): void
 /**
  * Return one ledger row, or null when the table or row is absent.
  */
-function crm_ledger_row(PDO $pdo, string $filename): ?array
+function crm_schema_migration_row(PDO $pdo, string $filename): ?array
 {
     try {
         $stmt = $pdo->prepare(
