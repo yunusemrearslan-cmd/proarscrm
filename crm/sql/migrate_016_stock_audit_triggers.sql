@@ -19,12 +19,11 @@ CREATE TRIGGER tr_purchase_orders_after_update
 AFTER UPDATE ON purchase_orders
 FOR EACH ROW
 BEGIN
-    -- Orijinal mantık: sadece status 'received' olduğunda ve
-    -- previous status 'received' değilse stoku tam miktarla artır.
-    -- Ek güvenlik: stock_movements tablosunda bu PO için zaten
-    -- bir kayıt varsa (received -> confirmed -> received senaryosu
-    -- dahil) tekrar stok ekleme ve hareket kaydı oluşturma.
-    IF NEW.status = 'received' AND OLD.status <> 'received' AND NOT EXISTS (
+    -- Stok sadece PO 'received' durumuna geçtiğinde ve henüz
+    -- bu PO için stok hareketi kaydı yokken eklenir.
+    -- Bu koşul, received->confirmed->received senaryosunda
+    -- ikinci kez stok eklenmesini engeller.
+    IF NEW.status = 'received' AND NOT EXISTS (
         SELECT 1 FROM stock_movements
         WHERE reference_type = 'purchase_order'
           AND reference_id = NEW.id
