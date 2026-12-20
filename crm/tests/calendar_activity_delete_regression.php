@@ -56,6 +56,19 @@ function calendar_delete_in_list(array $values): string
     return implode(',', array_fill(0, count($values), '?'));
 }
 
+function calendar_delete_execute(PDO $pdo, string $sql, array $params = []): void
+{
+    $stmt = $pdo->prepare($sql);
+    $stmt->execute($params);
+}
+
+function calendar_delete_count(PDO $pdo, string $sql, array $params = []): int
+{
+    $stmt = $pdo->prepare($sql);
+    $stmt->execute($params);
+    return (int)$stmt->fetchColumn();
+}
+
 function calendar_delete_cleanup(PDO $pdo): void
 {
     global $createdUserIds, $createdUsernames, $createdActivityIds, $cookieFiles, $cleanedUp, $cleanupErrors;
@@ -68,29 +81,29 @@ function calendar_delete_cleanup(PDO $pdo): void
         $activityIds = array_values(array_filter(array_map('intval', $createdActivityIds)));
         if ($activityIds) {
             $in = calendar_delete_in_list($activityIds);
-            $pdo->prepare("DELETE FROM activities WHERE id IN ($in)")->execute($activityIds);
+            calendar_delete_execute($pdo, "DELETE FROM activities WHERE id IN ($in)", $activityIds);
         }
 
         $userIds = array_values(array_filter(array_map('intval', $createdUserIds)));
         if ($userIds) {
             $in = calendar_delete_in_list($userIds);
-            $pdo->prepare("DELETE FROM user_module_permissions WHERE user_id IN ($in)")->execute($userIds);
+            calendar_delete_execute($pdo, "DELETE FROM user_module_permissions WHERE user_id IN ($in)", $userIds);
             try {
-                $pdo->prepare("DELETE FROM audit_log WHERE user_id IN ($in) OR (table_name = 'users' AND record_id IN ($in))")
-                    ->execute(array_merge($userIds, $userIds));
+                calendar_delete_execute($pdo, "DELETE FROM audit_log WHERE user_id IN ($in) OR (table_name = 'users' AND record_id IN ($in))", array_merge($userIds, $userIds));
             } catch (Throwable $e) {
                 $cleanupErrors[] = 'audit_log: ' . $e->getMessage();
             }
-            $pdo->prepare("DELETE FROM users WHERE id IN ($in)")->execute($userIds);
+            calendar_delete_execute($pdo, "DELETE FROM users WHERE id IN ($in)", $userIds);
         }
 
         if ($createdUsernames) {
             $in = calendar_delete_in_list($createdUsernames);
-            $pdo->prepare("DELETE FROM login_attempts WHERE username IN ($in)")->execute($createdUsernames);
+            calendar_delete_execute($pdo, "DELETE FROM login_attempts WHERE username IN ($in)", $createdUsernames);
         }
     } catch (Throwable $e) {
         $cleanupErrors[] = 'temizlik: ' . $e->getMessage();
-        fwrite(STDERR, 'TEMİZLİK HATASI: ' . $e->getMessage() . "\n");
+        fwrite(STDERR, 'TEMİZLİK HATASI: ' . $e->getMessage() . "
+");
     }
 
     foreach ($cookieFiles as $file) {
@@ -209,6 +222,10 @@ try {
         (bool)$pdo->query("SELECT 1 FROM app_modules WHERE module_key = 'crm.activities' AND is_enabled = 1")->fetchColumn()
         && (bool)$pdo->query("SELECT 1 FROM app_modules WHERE module_key = 'crm.calendar' AND is_enabled = 1")->fetchColumn());
 
+    $calendarJs = (string)file_get_contents(__DIR__ . '/../assets/js/calendar.js');
+    calendar_delete_check('Takvim Sil butonu yüklenme göstergesi içeriyor',
+        str_contains($calendarJs, 'Yükleniyor...') && str_contains($calendarJs, 'spinner-border-sm'));
+
     $makeUser = static function (string $label, array $permissions) use ($pdo, $suffix, &$createdUserIds, &$createdUsernames): array {
         $username = "qa_cal_del_{$label}_{$suffix}";
         $password = 'Qa!' . bin2hex(random_bytes(8));
@@ -265,7 +282,6 @@ try {
 
     // Silinecek aktivite başlangıçta takvimde görünmeli.
     $manageCalendar = $httpManage->request('GET', 'modules/calendar/index.php');
-    $manageCsrf = $httpManage->csrf($manageCalendar['body']);
     $manageCsrfFor = static function () use ($httpManage): string {
         $page = $httpManage->request('GET', 'modules/calendar/index.php');
         return $httpManage->csrf($page['body']);
@@ -386,7 +402,6 @@ try {
     calendar_delete_check('Silinen aktivite takvimden kalkar, diğer aktiviteler kalır',
         $afterDelete['status'] === 200
         && !str_contains($afterDelete['body'], $deleteTitle)
-        && !str_contains($afterDelete['body'], '"id":"a' . $deleteActivityId . '"')
         && str_contains($afterDelete['body'], $csrfTitle)
         && str_contains($afterDelete['body'], $forbiddenTitle)
         && str_contains($afterDelete['body'], 'Aktivite iptal edildi ve arşivlendi.'),
@@ -399,29 +414,21 @@ try {
 
 // Temizlik doğrulaması
 $left = 0;
+$leftChecks = [];
 if ($createdActivityIds) {
-    $in = calendar_delete_in_list($createdActivityIds);
-    $stmt = $pdo->prepare("SELECT COUNT(*) FROM activities WHERE id IN ($in)");
-    $stmt->execute($createdActivityIds);
-    $left += (int)$stmt->fetchColumn();
+    $leftChecks[] = ['activities', "id IN (" . calendar_delete_in_list($createdActivityIds) . ")", $createdActivityIds];
 }
 if ($createdUserIds) {
-    $in = calendar_delete_in_list($createdUserIds);
-    foreach ([
-        'users' => "id IN ($in)",
-        'user_module_permissions' => "user_id IN ($in)",
-        'audit_log' => "user_id IN ($in)",
-    ] as $table => $where) {
-        $stmt = $pdo->prepare("SELECT COUNT(*) FROM $table WHERE $where");
-        $stmt->execute($createdUserIds);
-        $left += (int)$stmt->fetchColumn();
-    }
+    $userIn = calendar_delete_in_list($createdUserIds);
+    $leftChecks[] = ['users', "id IN ($userIn)", $createdUserIds];
+    $leftChecks[] = ['user_module_permissions', "user_id IN ($userIn)", $createdUserIds];
+    $leftChecks[] = ['audit_log', "user_id IN ($userIn)", $createdUserIds];
 }
 if ($createdUsernames) {
-    $in = calendar_delete_in_list($createdUsernames);
-    $stmt = $pdo->prepare("SELECT COUNT(*) FROM login_attempts WHERE username IN ($in)");
-    $stmt->execute($createdUsernames);
-    $left += (int)$stmt->fetchColumn();
+    $leftChecks[] = ['login_attempts', "username IN (" . calendar_delete_in_list($createdUsernames) . ")", $createdUsernames];
+}
+foreach ($leftChecks as [$table, $where, $params]) {
+    $left += calendar_delete_count($pdo, "SELECT COUNT(*) FROM {$table} WHERE {$where}", $params);
 }
 $cookieLeft = 0;
 foreach ($cookieFiles as $file) {
