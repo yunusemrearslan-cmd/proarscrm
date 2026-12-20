@@ -351,6 +351,7 @@ try {
         'denetim=' . $failedAuditCount);
 
     // manage kullanıcı: geçerli CSRF ile silme başarılı olur.
+    $manageCsrf = $manageCsrfFor();
     $deletePost = $httpManage->request('POST', 'modules/calendar/delete_event.php', [
         'csrf_token' => $manageCsrf,
         'activity_id' => $deleteActivityId,
@@ -364,6 +365,17 @@ try {
         && ($deletedRow['status'] ?? '') === 'cancelled'
         && !empty($deletedRow['deleted_at']),
         'durum=' . $deletePost['status'] . ' durum_alani=' . ($deletedRow['status'] ?? 'yok') . ' deleted_at=' . ($deletedRow['deleted_at'] ?? 'boş'));
+
+    // Silinen kayıt takvim görünümünden kalkmış olmalı; diğer kayıtlar kalmalı.
+    // Bu kontrol ikinci silme isteğinden ÖNCE yapılmalıdır; ikinci istek flash mesajı tüketir.
+    $afterDelete = $httpManage->request('GET', 'modules/calendar/index.php');
+    calendar_delete_check('Silinen aktivite takvimden kalkar, diğer aktiviteler kalır',
+        $afterDelete['status'] === 200
+        && !str_contains($afterDelete['body'], $deleteTitle)
+        && str_contains($afterDelete['body'], $csrfTitle)
+        && str_contains($afterDelete['body'], $forbiddenTitle)
+        && str_contains($afterDelete['body'], 'Aktivite iptal edildi ve arşivlendi.'),
+        'durum=' . $afterDelete['status']);
 
     $auditStmt = $pdo->prepare("SELECT user_id, module_key, table_name, record_id, action, old_values, created_at
         FROM audit_log
@@ -396,16 +408,6 @@ try {
         $alreadyPost['status'] === 200
         && str_contains($alreadyPost['body'], 'Bu aktivite zaten silinmiş.'),
         'durum=' . $alreadyPost['status']);
-
-    // Silinen kayıt takvim görünümünden kalkmış olmalı; diğer kayıtlar kalmalı.
-    $afterDelete = $httpManage->request('GET', 'modules/calendar/index.php');
-    calendar_delete_check('Silinen aktivite takvimden kalkar, diğer aktiviteler kalır',
-        $afterDelete['status'] === 200
-        && !str_contains($afterDelete['body'], $deleteTitle)
-        && str_contains($afterDelete['body'], $csrfTitle)
-        && str_contains($afterDelete['body'], $forbiddenTitle)
-        && str_contains($afterDelete['body'], 'Aktivite iptal edildi ve arşivlendi.'),
-        'durum=' . $afterDelete['status']);
 } catch (Throwable $e) {
     calendar_delete_check('Test çalıştırma hatası', false, $e->getMessage());
 } finally {

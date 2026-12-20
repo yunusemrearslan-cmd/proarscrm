@@ -42,6 +42,10 @@ if ($tokenMode) {
 
 // Token geçersizse veya yoksa oturum moduna düş.
 if ($subscriptionData === null) {
+    if ($tokenMode) {
+        // Geçersiz token: oturum moduna düşme, erişim reddedilir.
+        redirect(BASE_URL . 'index.php');
+    }
     $tokenMode = false;
     startSecureSession();
     if (!isLoggedIn()) {
@@ -230,8 +234,7 @@ $canViewCustomers = $canManageActivities && $calendarCan('crm.customers', 'view'
 
 // --- Aktiviteler ---
 if ($canViewActivities) {
-$actStmt = $pdo->query(
-    "SELECT a.id, a.activity_no, a.activity_type, a.title, a.description, a.notes,
+$actSql = "SELECT a.id, a.activity_no, a.activity_type, a.title, a.description, a.notes,
             a.due_date, a.start_time, a.end_time, a.status,
             u.full_name AS owner_name,
             c.company_name, c.first_name, c.last_name
@@ -240,9 +243,15 @@ $actStmt = $pdo->query(
      LEFT JOIN customers c ON c.id = a.customer_id
      WHERE a.deleted_at IS NULL
        AND a.status <> 'cancelled'
-       AND a.due_date IS NOT NULL
-     ORDER BY a.due_date ASC, a.start_time ASC, a.id ASC"
-);
+       AND a.due_date IS NOT NULL";
+$actParams = [];
+if ($tokenMode && $subscriptionData !== null) {
+    $actSql .= " AND a.user_id = ?";
+    $actParams[] = (int)$subscriptionData['user_id'];
+}
+$actSql .= " ORDER BY a.due_date ASC, a.start_time ASC, a.id ASC";
+$actStmt = $pdo->prepare($actSql);
+$actStmt->execute($actParams);
 foreach ($actStmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
     $noteParts = [];
     if (trim((string)$row['description']) !== '') {

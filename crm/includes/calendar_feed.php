@@ -85,7 +85,7 @@ if (!function_exists('calendarSubscriptionFromToken')) {
             'allowed_type' => (string)$row['allowed_type'],
             'user_role' => (string)$row['role'],
         ];
-        return calendarUserCan($subscription, 'crm.calendar', 'manage') ? $subscription : false;
+        return calendarUserCan($subscription, 'crm.calendar', 'view') ? $subscription : false;
     }
 }
 
