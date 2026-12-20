@@ -57,7 +57,27 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 
     if ($action === 'test_connection') {
-        $result = telephonyProvider(telephonySettings(true))->testConnection();
+        $providerName = in_array($_POST['provider'] ?? '', ['mock', 'asterisk'], true) ? (string)$_POST['provider'] : 'mock';
+        $testSettings = [
+            'provider' => $providerName,
+            'enabled' => isset($_POST['enabled']) ? '1' : '0',
+            'ami_host' => trim((string)($_POST['ami_host'] ?? '')) ?: 'cloud.proars.com.tr',
+            'ami_port' => (string)max(1, min(65535, (int)($_POST['ami_port'] ?? 5038) ?: 5038)),
+            'ami_user' => trim((string)($_POST['ami_user'] ?? '')),
+            'ari_url' => rtrim(trim((string)($_POST['ari_url'] ?? '')), '/'),
+            'ari_user' => trim((string)($_POST['ari_user'] ?? '')),
+            'ws_url' => trim((string)($_POST['ws_url'] ?? '')),
+            'caller_id' => trim((string)($_POST['caller_id'] ?? '')),
+            'context' => trim((string)($_POST['context'] ?? '')) ?: 'from-internal',
+            'inbound_extensions' => '',
+        ];
+        $amiPlain = !empty($_POST['clear_ami_secret'])
+            ? ''
+            : (trim((string)($_POST['ami_secret'] ?? '')) !== '' ? trim((string)$_POST['ami_secret']) : telephonySecret('ami_secret'));
+        $ariPlain = !empty($_POST['clear_ari_secret'])
+            ? ''
+            : (trim((string)($_POST['ari_secret'] ?? '')) !== '' ? trim((string)$_POST['ari_secret']) : telephonySecret('ari_secret'));
+        $result = telephonyProvider($testSettings, $amiPlain, $ariPlain)->testConnection();
         setFlashMessage($result['message'] ?? ($result['ok'] ? 'Bağlantı başarılı.' : 'Bağlantı kurulamadı.'), $result['ok'] ? 'success' : 'warning');
         redirect(BASE_URL . 'modules/calls/settings.php');
     }
@@ -108,6 +128,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if (!$chk->fetchColumn()) {
             setFlashMessage('Kullanıcı bulunamadı.', 'danger');
             redirect(BASE_URL . 'modules/calls/settings.php#extensions');
+        }
+        if ($extension !== '') {
+            $dupExt = $pdo->prepare('SELECT user_id FROM user_telephony WHERE extension = ? AND user_id <> ? LIMIT 1');
+            $dupExt->execute([$extension, $targetUserId]);
+            if ($dupExt->fetchColumn()) {
+                setFlashMessage('Bu dahili başka bir kullanıcıya atanmış.', 'danger');
+                redirect(BASE_URL . 'modules/calls/settings.php#extensions');
+            }
         }
         $exists = $pdo->prepare('SELECT user_id FROM user_telephony WHERE user_id = ? LIMIT 1');
         $exists->execute([$targetUserId]);

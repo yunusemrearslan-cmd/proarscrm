@@ -44,7 +44,9 @@ $eventLabels = [
     'outcome' => 'Kapanış durumu', 'link' => 'Kayıt bağlantısı', 'ended' => 'Çağrı sonlandı',
     'transfer_blind' => 'Kör aktarım', 'transfer_consult' => 'Danışma araması', 'transfer_complete' => 'Danışmalı aktarım',
     'transfer_cancel' => 'Danışma iptali', 'add_call' => 'İlave arama', 'ticket_created' => 'ITSM çağrısı oluşturuldu',
-    'originate_failed' => 'Arama başlatılamadı', 'control_failed' => 'İşlem hatası',
+    'originate_failed' => 'Arama başlatılamadı', 'control_failed' => 'İşlem hatası', 'claimed' => 'Çağrı üstlenildi',
+    'recovered' => 'Otomatik kapatıldı', 'transfer_consult_ready' => 'Danışma hedefi cevaplandı',
+    'add_call_ready' => 'İlave arama cevaplandı',
 ];
 $num = $call['direction'] === 'inbound' ? $call['from_number'] : $call['to_number'];
 $linkedLabels = callsAllowedLinkTypes();

@@ -7,7 +7,10 @@
 if (!isset($callsWidgetScope, $callsWidgetApiUrl) || empty($_SESSION['user_id'])) {
     return;
 }
-$callsWidgetToken = generateCSRFToken();
+if (!function_exists('callsCsrfToken')) {
+    require_once __DIR__ . '/calls.php';
+}
+$callsWidgetToken = callsCsrfToken();
 $callsAssetBase = defined('CRM_URL') ? CRM_URL : BASE_URL;
 $callsWidgetCss = $callsAssetBase . 'assets/css/calls.css?v=' . APP_VERSION . '.' . (int)@filemtime(dirname(__DIR__) . '/assets/css/calls.css');
 $callsWidgetJs = $callsAssetBase . 'assets/js/calls.js?v=' . APP_VERSION . '.' . (int)@filemtime(dirname(__DIR__) . '/assets/js/calls.js');
@@ -40,11 +43,12 @@ $callsWidgetJs = $callsAssetBase . 'assets/js/calls.js?v=' . APP_VERSION . '.' .
 
         <div class="pcalls-actions" id="pcallsActions">
             <button type="button" class="btn btn-success btn-sm" id="pcallsAnswer" style="display:none;"><i class="bi bi-telephone-inbound me-1"></i>Cevapla</button>
+            <button type="button" class="btn btn-warning btn-sm" id="pcallsClaim" style="display:none;"><i class="bi bi-person-check me-1"></i>Üstlen</button>
             <button type="button" class="btn btn-outline-primary btn-sm" id="pcallsHold"><i class="bi bi-pause-circle me-1"></i>Beklet</button>
             <button type="button" class="btn btn-outline-primary btn-sm" id="pcallsMute"><i class="bi bi-mic-mute me-1"></i>Sessiz</button>
-            <button type="button" class="btn btn-outline-primary btn-sm" id="pcallsDtmfBtn"><i class="bi bi-grid-3x3-gap me-1"></i>Tuşlar</button>
-            <button type="button" class="btn btn-outline-primary btn-sm" id="pcallsTransferBtn"><i class="bi bi-arrow-left-right me-1"></i>Aktar</button>
-            <button type="button" class="btn btn-outline-primary btn-sm" id="pcallsAddBtn"><i class="bi bi-person-plus me-1"></i>İlave Ara</button>
+            <button type="button" class="btn btn-outline-primary btn-sm" id="pcallsDtmfBtn" aria-expanded="false" aria-controls="pcallsDtmfPanel"><i class="bi bi-grid-3x3-gap me-1"></i>Tuşlar</button>
+            <button type="button" class="btn btn-outline-primary btn-sm" id="pcallsTransferBtn" aria-expanded="false" aria-controls="pcallsTransferPanel"><i class="bi bi-arrow-left-right me-1"></i>Aktar</button>
+            <button type="button" class="btn btn-outline-primary btn-sm" id="pcallsAddBtn" aria-expanded="false" aria-controls="pcallsAddPanel"><i class="bi bi-person-plus me-1"></i>İlave Ara</button>
         </div>
 
         <div class="pcalls-panel" id="pcallsDtmfPanel" style="display:none;">
@@ -90,6 +94,7 @@ $callsWidgetJs = $callsAssetBase . 'assets/js/calls.js?v=' . APP_VERSION . '.' .
 
         <div class="mb-1">
             <label class="pcalls-label" for="pcallsNote">Görüşme notu <span class="pcalls-save-state" id="pcallsSaveState">—</span></label>
+            <div class="pcalls-save-state mb-1" id="pcallsNoteHint"></div>
             <textarea class="form-control pcalls-note" id="pcallsNote" rows="4" maxlength="20000" placeholder="Görüşme notunu buraya yazın; otomatik kaydedilir..."></textarea>
         </div>
 

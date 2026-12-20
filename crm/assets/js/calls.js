@@ -9,7 +9,8 @@
     var state = {
         call: null, hidden: false, dirty: false, saving: false, saveTimer: null,
         tickTimer: null, pollTimer: null, muted: false, consult: false,
-        pendingAction: null, allowLeave: false, lastNote: '', outcomesSig: ''
+        pendingAction: null, allowLeave: false, lastNote: '', outcomesSig: '', lastFocus: null,
+        timerCall: null, elapsedBase: 0, elapsedAt: 0, clockOffset: 0, saveRetryTimer: null
     };
     var STATUS = { ringing: 'Aranıyor', answered: 'Görüşmede', held: 'Beklemede', ended: 'Sonlandı' };
 
@@ -48,17 +49,19 @@
         var h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), s = sec % 60;
         return (h > 0 ? pad(h) + ':' : '') + pad(m) + ':' + pad(s);
     }
-    function parseTime(str) {
-        if (!str) { return 0; }
-        var t = Date.parse(String(str).replace(' ', 'T'));
-        return isNaN(t) ? 0 : t;
+    function syncTimer(c) {
+        state.elapsedBase = Number(c.elapsed_seconds || 0);
+        state.elapsedAt = Date.now();
+        if (c.server_time) {
+            var serverTs = Date.parse(c.server_time);
+            if (!isNaN(serverTs)) { state.clockOffset = serverTs - Date.now(); }
+        }
     }
     function elapsed() {
         var c = state.call;
         if (!c) { return 0; }
         if (c.status === 'ended') { return c.duration_seconds || 0; }
-        var base = parseTime(c.answered_at || c.started_at);
-        return base ? Math.max(0, (Date.now() - base) / 1000) : 0;
+        return Math.max(0, state.elapsedBase + ((Date.now() + state.clockOffset) - state.elapsedAt) / 1000);
     }
     function updateTimer() {
         var c = state.call;
@@ -103,6 +106,8 @@
         st.textContent = c.direction === 'inbound' && c.status === 'ringing' ? 'Gelen arama' : (STATUS[c.status] || c.status);
         st.className = 'pcalls-status st-' + c.status;
         $('pcallsAnswer').style.display = (c.direction === 'inbound' && c.status === 'ringing') ? '' : 'none';
+        $('pcallsClaim').style.display = (!ended && !c.agent_user_id) ? '' : 'none';
+        $('pcallsClaim').disabled = ended;
         var holdBtn = $('pcallsHold');
         holdBtn.innerHTML = c.status === 'held' ? '<i class="bi bi-play-circle me-1"></i>Devam Et' : '<i class="bi bi-pause-circle me-1"></i>Beklet';
         holdBtn.classList.toggle('active', c.status === 'held');
@@ -120,13 +125,21 @@
         $('pcallsEndLabel').textContent = ended ? 'Pencereyi Kapat' : (c.status === 'ringing' ? 'Aramayı İptal Et' : 'Çağrıyı Bitir');
         $('pcallsEnd').className = 'btn btn-sm btn-end ' + (ended ? 'btn-secondary' : 'btn-danger');
         var note = $('pcallsNote');
-        if (!ended) { note.disabled = false; }
-        else { note.disabled = true; }
+        var noteEditable = c.note_editable !== false && (!ended || c.note_editable === true);
+        note.disabled = !noteEditable;
+        var hint = $('pcallsNoteHint');
+        if (hint) {
+            hint.textContent = ended ? (noteEditable ? 'Çağrı bitti; not kısa süre daha düzenlenebilir.' : 'Çağrı sonlandı; not artık düzenlenemez.') : '';
+        }
         if (!state.dirty && document.activeElement !== note && note.value !== (c.interaction_note || '')) {
             note.value = c.interaction_note || '';
         }
         if (!ended) {
             $('pcallsOutcome').value = c.outcome_id ? String(c.outcome_id) : '0';
+        }
+        if (c !== state.timerCall) {
+            syncTimer(c);
+            state.timerCall = c;
         }
         updateTimer();
     }
@@ -153,12 +166,16 @@
         if (!call) { return; }
         var switched = !state.call || state.call.id !== call.id;
         if (switched) {
+            state.timerCall = null;
             state.dirty = false;
             state.muted = false;
             state.consult = false;
             $('pcallsDtmfPanel').style.display = 'none';
             $('pcallsTransferPanel').style.display = 'none';
             $('pcallsAddPanel').style.display = 'none';
+            $('pcallsDtmfBtn').setAttribute('aria-expanded', 'false');
+            $('pcallsTransferBtn').setAttribute('aria-expanded', 'false');
+            $('pcallsAddBtn').setAttribute('aria-expanded', 'false');
             $('pcallsNote').value = call.interaction_note || '';
             state.lastNote = call.interaction_note || '';
             $('pcallsSaveState').textContent = '—';
@@ -168,16 +185,21 @@
     }
     function showLeaveConfirm(action) {
         state.pendingAction = action;
+        state.lastFocus = document.activeElement;
         $('pcallsLeaveBackdrop').classList.add('is-open');
+        $('pcallsLeaveStay').focus();
     }
     function hideLeaveConfirm() {
         state.pendingAction = null;
         $('pcallsLeaveBackdrop').classList.remove('is-open');
+        var prev = state.lastFocus;
+        state.lastFocus = null;
+        if (prev && typeof prev.focus === 'function') { try { prev.focus(); } catch (e) {} }
     }
     function saveNote() {
         var c = state.call;
         var note = $('pcallsNote');
-        if (!c || c.status === 'ended') { return Promise.resolve(); }
+        if (!c || c.note_editable === false) { return Promise.resolve(); }
         var body = note.value;
         if (body === state.lastNote) {
             state.dirty = false;
@@ -186,22 +208,34 @@
         }
         if (state.saving) { return Promise.resolve(); }
         state.saving = true;
+        var failed = false;
+        clearTimeout(state.saveRetryTimer);
         $('pcallsSaveState').textContent = 'Kaydediliyor...';
         return api('note', { call_id: c.id, body: body }).then(function (res) {
             state.lastNote = res.note.body;
+            if (res.note.unchanged) { note.value = res.note.body; }
             if (c.id === state.call.id) { state.call.interaction_note = res.note.body; }
-            if ($('pcallsNote').value === res.note.body) {
+            if (note.value === res.note.body) {
                 state.dirty = false;
                 var d = new Date();
                 $('pcallsSaveState').textContent = 'Kaydedildi ' + pad(d.getHours()) + ':' + pad(d.getMinutes()) + ':' + pad(d.getSeconds());
+            } else {
+                state.dirty = true;
             }
             return res;
         }).catch(function (err) {
+            failed = true;
             $('pcallsSaveState').textContent = 'Kaydedilemedi';
             showError(err.message);
+            if (state.dirty && state.call && state.call.note_editable !== false) {
+                clearTimeout(state.saveRetryTimer);
+                state.saveRetryTimer = setTimeout(function () { if (state.dirty) { saveNote(); } }, 3000);
+            }
         }).then(function (r) {
             state.saving = false;
-            if (state.dirty && c.id === state.call.id) { return saveNote(); }
+            if (!failed && state.dirty && c.id === state.call.id && state.call.note_editable !== false) {
+                return saveNote();
+            }
             return r;
         });
     }
@@ -209,14 +243,18 @@
         state.dirty = true;
         $('pcallsSaveState').textContent = 'Yazılıyor...';
         clearTimeout(state.saveTimer);
-        state.saveTimer = setTimeout(saveNote, 800);
+        clearTimeout(state.saveRetryTimer);
+        state.saveTimer = setTimeout(function () { saveNote(); }, 800);
     }
     function runControl(control, value) {
         if (!state.call) { return; }
         clearError();
         api('control', { call_id: state.call.id, control: control, value: value || '' }).then(function (res) {
             if (state.call && res.call.id === state.call.id) { state.call = res.call; render(); }
-        }).catch(function (err) { showError(err.message); });
+        }).catch(function (err) {
+            if (control === 'mute' || control === 'unmute') { state.muted = !state.muted; render(); }
+            showError(err.message);
+        });
     }
     function runTransfer(action, value) {
         if (!state.call) { return; }
@@ -246,6 +284,22 @@
             if (res.call) { setCall(res.call); openWindow(); }
         }).catch(function (err) { showError(err.message); });
     }
+    function claimCall() {
+        if (!state.call) { return; }
+        clearError();
+        api('claim', { call_id: state.call.id }).then(function (res) {
+            state.call = res.call;
+            state.timerCall = null;
+            render();
+        }).catch(function (err) { showError(err.message); });
+    }
+    function togglePanel(panelId, btnId) {
+        var p = $(panelId);
+        var btn = $(btnId);
+        var open = p.style.display === 'none';
+        p.style.display = open ? '' : 'none';
+        if (btn) { btn.setAttribute('aria-expanded', open ? 'true' : 'false'); }
+    }
     function endOrClose() {
         var c = state.call;
         if (!c) { hideWindow(); return; }
@@ -262,12 +316,22 @@
                 $('pcallsAddPanel').style.display = 'none';
             }).catch(function (err) { showError(err.message); });
         };
-        if (state.dirty) { clearTimeout(state.saveTimer); saveNote().then(finish); } else { finish(); }
+        if (state.dirty) {
+            clearTimeout(state.saveTimer);
+            saveNote().then(function () {
+                if (state.dirty) {
+                    showError('Görüşme notu kaydedilemedi. Çağrıyı bitirmeden önce tekrar deneyin.');
+                    return;
+                }
+                finish();
+            });
+        } else { finish(); }
     }
 
     /* ---- Olay bağlamaları ---- */
     $('pcallsPill').addEventListener('click', openWindow);
     $('pcallsAnswer').addEventListener('click', function () { runControl('answer'); });
+    $('pcallsClaim').addEventListener('click', claimCall);
     $('pcallsHold').addEventListener('click', function () {
         if (!state.call) { return; }
         runControl(state.call.status === 'held' ? 'unhold' : 'hold');
@@ -277,18 +341,9 @@
         runControl(state.muted ? 'mute' : 'unmute');
         render();
     });
-    $('pcallsDtmfBtn').addEventListener('click', function () {
-        var p = $('pcallsDtmfPanel');
-        p.style.display = p.style.display === 'none' ? '' : 'none';
-    });
-    $('pcallsTransferBtn').addEventListener('click', function () {
-        var p = $('pcallsTransferPanel');
-        p.style.display = p.style.display === 'none' ? '' : 'none';
-    });
-    $('pcallsAddBtn').addEventListener('click', function () {
-        var p = $('pcallsAddPanel');
-        p.style.display = p.style.display === 'none' ? '' : 'none';
-    });
+    $('pcallsDtmfBtn').addEventListener('click', function () { togglePanel('pcallsDtmfPanel', 'pcallsDtmfBtn'); });
+    $('pcallsTransferBtn').addEventListener('click', function () { togglePanel('pcallsTransferPanel', 'pcallsTransferBtn'); });
+    $('pcallsAddBtn').addEventListener('click', function () { togglePanel('pcallsAddPanel', 'pcallsAddBtn'); });
     $('pcallsSendDtmf').addEventListener('click', function () {
         var input = $('pcallsDtmfInput');
         if (!input.value) { return; }
@@ -342,6 +397,23 @@
         hideLeaveConfirm();
         if (typeof action === 'function') { action(); }
     });
+    document.addEventListener('keydown', function (ev) {
+        var backdrop = $('pcallsLeaveBackdrop');
+        if (!backdrop.classList.contains('is-open')) { return; }
+        if (ev.key === 'Escape') {
+            ev.preventDefault();
+            hideLeaveConfirm();
+            return;
+        }
+        if (ev.key === 'Tab') {
+            var focusables = backdrop.querySelectorAll('button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])');
+            if (!focusables.length) { return; }
+            var first = focusables[0];
+            var last = focusables[focusables.length - 1];
+            if (ev.shiftKey && document.activeElement === first) { ev.preventDefault(); last.focus(); }
+            else if (!ev.shiftKey && document.activeElement === last) { ev.preventDefault(); first.focus(); }
+        }
+    });
     document.addEventListener('click', function (ev) {
         var startBtn = ev.target.closest ? ev.target.closest('[data-call-start]') : null;
         if (startBtn) {
@@ -388,6 +460,13 @@
                     state.call = res.call;
                     render();
                 }
+            } else if (state.call) {
+                clearTimeout(state.saveTimer);
+                clearTimeout(state.saveRetryTimer);
+                state.call = null;
+                state.dirty = false;
+                state.timerCall = null;
+                hideWindow();
             }
         }).catch(function () { /* geçici ağ hatalarını sessiz geç */ });
     }
