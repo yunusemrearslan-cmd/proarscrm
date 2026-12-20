@@ -320,11 +320,12 @@ function emailProcessSendQueue(PDO $pdo, int $limit = 5, float $budgetSeconds = 
             $attRow = $pdo->prepare('SELECT attempts FROM mail_send_queue WHERE id = ?');
             $attRow->execute([$qid]);
             $attempts = (int)($attRow->fetchColumn() ?: 1);
-            $maxAttempts = 4; // 1 ilk deneme + 3 yeniden deneme
+            $maxAttempts = emailRetryMaxAttempts(); // env: CRM_MAIL_RETRY_MAX (varsayılan 4)
             $transient = emailIsTransientSmtpError($err);
             if ($transient && $attempts < $maxAttempts) {
-                // Üstel geri çekilme: 60s, 120s, 240s
-                $delay = 60 * (1 << ($attempts - 1));
+                // Üstel geri çekilme: base * 2^(attempts-1)
+                $base = emailRetryBaseDelaySeconds(); // env: CRM_MAIL_RETRY_BASE_DELAY (varsayılan 60)
+                $delay = $base * (1 << ($attempts - 1));
                 $pdo->prepare("UPDATE mail_send_queue SET status = 'queued', send_after = DATE_ADD(NOW(), INTERVAL ? SECOND), error = ?, updated_at = NOW() WHERE id = ?")
                     ->execute([$delay, $err, $qid]);
                 $pdo->prepare("UPDATE mail_messages SET send_status = 'queued', updated_at = NOW() WHERE id = ?")->execute([$mid]);
@@ -371,6 +372,30 @@ function emailAcquireSendQueueLock()
         return null;
     }
     return null;
+}
+
+/**
+ * Kuyruk yeniden deneme sayısı üst sınırı (env: CRM_MAIL_RETRY_MAX).
+ */
+function emailRetryMaxAttempts(): int
+{
+    $env = getenv('CRM_MAIL_RETRY_MAX');
+    if (is_string($env) && trim($env) !== '' && is_numeric(trim($env))) {
+        return max(1, min(10, (int)trim($env)));
+    }
+    return 4;
+}
+
+/**
+ * Kuyruk yeniden deneme temel gecikmesi (saniye) (env: CRM_MAIL_RETRY_BASE_DELAY).
+ */
+function emailRetryBaseDelaySeconds(): int
+{
+    $env = getenv('CRM_MAIL_RETRY_BASE_DELAY');
+    if (is_string($env) && trim($env) !== '' && is_numeric(trim($env))) {
+        return max(10, min(600, (int)trim($env)));
+    }
+    return 60;
 }
 
 /**
