@@ -55,6 +55,12 @@ if (!function_exists('appModules')) {
             return 'manage';
         }
 
+        // Çağrı merkezi modülleri varsayılan olarak kapalıdır; yalnız admin
+        // tarafından yetkilendirilen kullanıcılar kullanabilir (Admin Kontrol).
+        if (in_array($moduleKey, ['crm.calls', 'itsm.calls'], true)) {
+            return 'none';
+        }
+
         $isItsm = str_starts_with($moduleKey, 'itsm.');
         $adminOnly = in_array($moduleKey, ['crm.reports', 'crm.users', 'crm.settings', 'crm.audit', 'crm.integrations', 'crm.commission', 'crm.kvkk'], true);
 
@@ -134,6 +140,7 @@ if (!function_exists('appModules')) {
         $pages = [
             'itsm.dashboard' => '',
             'itsm.tickets'   => 'tickets.php',
+            'itsm.calls'     => 'calls.php',
             'itsm.devices'   => 'devices.php',
             'itsm.field'     => 'jobs.php',
             'itsm.reports'   => 'reports.php',

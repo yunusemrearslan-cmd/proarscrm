@@ -215,7 +215,17 @@ require_once INCLUDES_PATH . 'header.php';
                 <table class="table table-borderless table-sm mb-0">
                     <tr>
                         <th style="width: 100px;" class="text-muted">Telefon:</th>
-                        <td><?= e($customer['phone'] ?? '-') ?></td>
+                        <td>
+                            <?= e($customer['phone'] ?? '-') ?>
+                            <?php if (!empty($customer['phone']) && canAccessModule('crm.calls', 'manage')): ?>
+                            <button type="button" class="btn btn-sm btn-outline-primary ms-2" data-call-start="1"
+                                    data-call-customer="<?= (int)$customer['id'] ?>"
+                                    data-call-phone="<?= e($customer['phone']) ?>"
+                                    data-call-name="<?= e(getCustomerDisplayName($customer)) ?>">
+                                <i class="bi bi-telephone me-1"></i>Ara
+                            </button>
+                            <?php endif; ?>
+                        </td>
                     </tr>
                     <tr>
                         <th class="text-muted">E-Posta:</th>

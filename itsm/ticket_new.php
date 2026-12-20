@@ -12,16 +12,34 @@ $devices = $pdo->query("SELECT id, customer_id, brand, model, serial_no FROM cus
 $categories = $pdo->query("SELECT id, name FROM ticket_categories WHERE is_active = 1 ORDER BY sort_order")->fetchAll();
 $assignableUsers = itsmAssignableUsers();
 
+$prefillCallId = (int)($_GET['call_id'] ?? $_POST['call_id'] ?? 0);
+$prefillCall = null;
+if ($prefillCallId > 0 && canAccessModule('itsm.calls', 'view')) {
+    try {
+        require_once INCLUDES_PATH . 'calls.php';
+        $prefillCall = callsGet($pdo, $prefillCallId);
+        if (!$prefillCall || !callsCanAccess($prefillCall, (int)($_SESSION['user_id'] ?? 0), (string)($_SESSION['user_role'] ?? 'user'))) {
+            $prefillCall = null;
+            $prefillCallId = 0;
+        }
+    } catch (Throwable $e) {
+        $prefillCall = null;
+        $prefillCallId = 0;
+    }
+} elseif ($prefillCallId > 0) {
+    $prefillCallId = 0;
+}
+
 $errors = [];
 $form = [
-    'customer_id' => (int)($_POST['customer_id'] ?? ($_GET['customer_id'] ?? 0)),
+    'customer_id' => (int)($_POST['customer_id'] ?? ($_GET['customer_id'] ?? ($prefillCall['customer_id'] ?? 0))),
     'device_id' => (int)($_POST['device_id'] ?? ($_GET['device_id'] ?? 0)),
     'category_id' => (int)($_POST['category_id'] ?? 0),
     'priority' => $_POST['priority'] ?? 'normal',
     'channel' => $_POST['channel'] ?? 'phone',
     'assigned_user_id' => (int)($_POST['assigned_user_id'] ?? 0),
-    'subject' => trim($_POST['subject'] ?? ''),
-    'description' => trim($_POST['description'] ?? ''),
+    'subject' => trim($_POST['subject'] ?? ($prefillCall ? ('Telefon çağrısı · ' . ($prefillCall['customer_name'] ?: ($prefillCall['from_number'] ?: 'Müşteri'))) : '')),
+    'description' => trim($_POST['description'] ?? ($prefillCall ? (string)($prefillCall['interaction_note'] ?? '') : '')),
 ];
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
@@ -83,6 +101,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         ]);
         $ticketId = (int)$pdo->lastInsertId();
 
+        if ($prefillCallId > 0 && $prefillCall && (int)$prefillCall['customer_id'] === (int)$form['customer_id']) {
+            $linkedType = ($prefillCall['linked_type'] ?? 'none') === 'none' ? 'ticket' : (string)$prefillCall['linked_type'];
+            $linkedId = $linkedType === 'ticket' ? $ticketId : (int)($prefillCall['linked_id'] ?? 0);
+            $pdo->prepare('UPDATE calls SET ticket_id = ?, linked_type = ?, linked_id = ?, updated_at = NOW() WHERE id = ?')
+                ->execute([$ticketId, $linkedType, $linkedId ?: null, $prefillCallId]);
+            callsLogEvent($pdo, $prefillCallId, (int)$_SESSION['user_id'], 'ticket_created', 'ITSM çağrısı oluşturuldu: ' . $ticketNo, ['ticket_id' => $ticketId]);
+            callsSyncActivity($pdo, $prefillCallId);
+        }
+
         itsmLogEvent($ticketId, 'create', 'Çağrı oluşturuldu. Öncelik: ' . (itsmPriorityLabels()[$form['priority']] ?? $form['priority']));
         if ($form['assigned_user_id'] > 0) {
             itsmLogEvent($ticketId, 'assign', 'Çağrı oluşturulurken atandı.', null, (string)$form['assigned_user_id']);
@@ -120,6 +147,7 @@ require_once __DIR__ . '/includes/header.php';
 
 <form method="POST" class="row g-4">
     <?= csrfField() ?>
+    <input type="hidden" name="call_id" value="<?= (int)$prefillCallId ?>">
     <div class="col-lg-8">
         <div class="card">
             <div class="card-header"><i class="bi bi-info-circle me-2"></i>Talep Bilgileri</div>

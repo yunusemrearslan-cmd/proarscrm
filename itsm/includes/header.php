@@ -101,6 +101,13 @@ try {
                 </li>
                 <?php endif; ?>
                 <?php endif; ?>
+                <?php if (canAccessModule('itsm.calls')): ?>
+                <li class="nav-item">
+                    <a class="nav-link <?= in_array($currentFile, ['calls.php', 'call.php'], true) ? 'active' : '' ?>" href="<?= ITSM_URL ?>calls.php">
+                        <i class="bi bi-telephone"></i> Çağrı Merkezi
+                    </a>
+                </li>
+                <?php endif; ?>
                 <?php if (canAccessModule('itsm.devices')): ?>
                 <li class="nav-item">
                     <a class="nav-link <?= in_array($currentFile, ['devices.php', 'device.php', 'device_form.php'], true) ? 'active' : '' ?>" href="<?= ITSM_URL ?>devices.php">

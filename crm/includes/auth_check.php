@@ -43,6 +43,7 @@ $__moduleByDir = [
     'purchase'  => ['crm.purchase', 'manage'],
     'calendar'  => ['crm.calendar', 'view'],
     'email'     => ['crm.email', 'view'],
+    'calls'     => ['crm.calls', 'view'],
 ];
 $__scriptDir = basename(dirname($_SERVER['SCRIPT_NAME'] ?? ''));
 if (isset($__moduleByDir[$__scriptDir])) {

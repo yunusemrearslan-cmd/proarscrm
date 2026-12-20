@@ -148,6 +148,13 @@ $roleLabels = ['admin' => 'Yönetici', 'manager' => 'İşletme Yöneticisi', 'us
                         <i class="bi bi-people"></i> Müşteriler
                     </a>
                 </li>
+                <?php if (canAccessModule('crm.calls', 'view')): ?>
+                <li class="nav-item">
+                    <a class="nav-link <?= $currentDir === 'calls' ? 'active' : '' ?>" href="<?= BASE_URL ?>modules/calls/index.php">
+                        <i class="bi bi-telephone"></i> Çağrı Merkezi
+                    </a>
+                </li>
+                <?php endif; ?>
                 <li class="nav-item dropdown">
                     <a class="nav-link dropdown-toggle <?= $currentDir === 'purchase' ? 'active' : '' ?>" href="#" role="button" data-bs-toggle="dropdown" aria-expanded="false">
                         <i class="bi bi-cart3"></i> Satın Alma

@@ -42,5 +42,13 @@
 <script src="<?= ASSETS_URL ?>js/mail_notifications.js?v=<?= APP_VERSION . '.' . (int)@filemtime(ASSETS_PATH . 'js/mail_notifications.js') ?>"></script>
 <?php endif; ?>
 
+<?php if (!empty($_SESSION['user_id']) && canAccessModule('crm.calls', 'manage')): ?>
+<?php
+$callsWidgetScope = 'crm';
+$callsWidgetApiUrl = BASE_URL . 'modules/calls/api.php';
+require INCLUDES_PATH . 'calls_widget.php';
+?>
+<?php endif; ?>
+
 </body>
 </html>
