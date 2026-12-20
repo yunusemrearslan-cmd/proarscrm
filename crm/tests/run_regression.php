@@ -71,6 +71,11 @@ $tests = [
         'script' => __DIR__ . DIRECTORY_SEPARATOR . 'email_outbox_regression.php',
         'http'   => false,
     ],
+    'email_retry' => [
+        'label'  => 'E-posta kuyruk retry / backoff / stuck recovery',
+        'script' => __DIR__ . DIRECTORY_SEPARATOR . 'email_retry_regression.php',
+        'http'   => false,
+    ],
     'calls' => [
         'label'  => 'Çağrı modülü: yetki, CSRF, sahiplik, arama/not/kapanış, kontroller, aktarma, ITSM bağlama',
         'script' => __DIR__ . DIRECTORY_SEPARATOR . 'calls_regression.php',
@@ -79,6 +84,11 @@ $tests = [
     'telephony' => [
         'label'  => 'Santral adapter katmanı: mock sağlayıcı, şifreli ayarlar, gelen arama olayı işleme',
         'script' => __DIR__ . DIRECTORY_SEPARATOR . 'telephony_adapter_regression.php',
+        'http'   => false,
+    ],
+    'asterisk_ami_variables' => [
+        'label'  => 'Asterisk AMI Originate çoklu kanal değişkeni gönderimi',
+        'script' => __DIR__ . DIRECTORY_SEPARATOR . 'asterisk_ami_variables_regression.php',
         'http'   => false,
     ],
     'calendar_delete' => [
