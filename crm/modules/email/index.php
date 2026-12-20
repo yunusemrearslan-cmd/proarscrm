@@ -171,7 +171,7 @@ try {
         header('Content-Type: application/json; charset=UTF-8');
         echo json_encode([
             'ok' => true,
-            'html' => emailRenderRows($rows, $threadMap, $linkCounts, $folder, $scope === 'all'),
+            'html' => emailRenderRows($rows, $threadMap, $linkCounts, $scope === 'all'),
             'page' => $page,
             'hasMore' => $page < $totalPages,
             'nextPage' => $page + 1,
@@ -287,9 +287,6 @@ $mailConfig = [
         'list' => BASE_URL . 'modules/email/index.php',
     ],
     'syncInterval' => $syncInterval,
-    'starred' => $starred,
-    'scope' => $scope,
-    'folderLabels' => ['inbox' => 'Gelen Kutusu', 'sent' => 'Gönderilen', 'drafts' => 'Taslaklar', 'trash' => 'Çöp Kutusu'],
     'sendDelay' => emailSendDelaySeconds(),
 ];
 
@@ -580,7 +577,7 @@ $emailJsVersion = APP_VERSION . '.' . (int)@filemtime(ASSETS_PATH . 'js/email.js
                         <?php endif; ?>
                     </div>
                 <?php else: ?>
-                <?= emailRenderRows($rows, $threadMap, $linkCounts, $folder, $scope === 'all') ?>
+                <?= emailRenderRows($rows, $threadMap, $linkCounts, $scope === 'all') ?>
             </div>
                     <?php if ($page < $totalPages): ?><a class="btn btn-sm btn-outline-secondary" href="<?= e($buildUrl(['page' => $page + 1])) ?>">Sonraki</a><?php endif; ?>
                 </div>
