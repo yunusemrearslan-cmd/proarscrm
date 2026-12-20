@@ -10,7 +10,6 @@
   var cfgEl = document.getElementById('mailConfig');
   var cfg = cfgEl ? JSON.parse(cfgEl.textContent) : null;
 
-  function ready(fn) { if (document.readyState !== 'loading') fn(); else document.addEventListener('DOMContentLoaded', fn); }
   function icon(name) { var i = document.createElement('i'); i.className = 'bi ' + name; return i; }
   function toast(msg, type) {
     var t = document.getElementById('mailToast');
@@ -25,10 +24,12 @@
     clearTimeout(toast._t);
     toast._t = setTimeout(function () { t.classList.remove('is-visible'); }, 3200);
   }
-  function postJson(url, data, csrf) {
+  function postJson(url, data) {
     var body = new URLSearchParams();
     Object.keys(data).forEach(function (k) { body.append(k, data[k]); });
-    body.append('csrf_token', csrf || (cfg ? cfg.csrf : '') || '');
+    body.append('csrf_token', cfg.csrf || '');
+    /* action.php JSON yanıtı için ajax alanını ister. */
+    body.append('ajax', '1');
     return fetch(url, {
       method: 'POST',
       credentials: 'same-origin',
@@ -170,6 +171,12 @@
   /* ---------------- Satır hızlı işlemleri ---------------- */
   var list = document.getElementById('mailList');
   var moveMenu = null;
+  function removeRow(row) {
+    if (!row) return;
+    var thread = row.closest('.mail-thread');
+    if (thread && thread.querySelectorAll('.mail-row').length <= 1) thread.remove();
+    else row.remove();
+  }
   function closeRowMoveMenu() {
     if (moveMenu && moveMenu.parentNode) moveMenu.parentNode.removeChild(moveMenu);
     moveMenu = null;
@@ -212,17 +219,13 @@
     menu.addEventListener('click', function (ev) {
       var b = ev.target.closest('[data-move-target]');
       if (!b) return;
-      var idNum = id;
       closeRowMoveMenu();
-      postJson(cfg.urls.action, { action: 'move_message', message_id: String(idNum), target_folder: b.getAttribute('data-move-target') }, cfg.csrf)
+      postJson(cfg.urls.action, { action: 'move_message', message_id: String(id), target_folder: b.getAttribute('data-move-target') })
         .then(function (d) {
           if (d.csrf_token) cfg.csrf = d.csrf_token;
           if (!d.ok) { toast(d.error || 'Mail taşınamadı.', 'error'); return; }
           toast(d.message || 'Mail taşındı.', 'success');
-          var row = list.querySelector('.mail-row[data-id="' + idNum + '"]');
-          var thread = row ? row.closest('.mail-thread') : null;
-          if (thread && thread.querySelectorAll('.mail-row').length <= 1) thread.remove();
-          else if (row) row.remove();
+          removeRow(list.querySelector('.mail-row[data-id="' + id + '"]'));
         });
     });
   }
@@ -240,48 +243,41 @@
       if (act === 'delete') {
         openFolderModal({ title: 'Maili Sil', desc: 'Mail çöp kutusuna taşınsın mı?', confirmOnly: true, confirmText: 'Sil', danger: true, icon: 'bi-trash3' }).then(function (res) {
           if (res === null) return;
-          postJson(cfg.urls.action, { action: 'delete', message_id: String(id) }, cfg.csrf).then(function (d) {
+          postJson(cfg.urls.action, { action: 'delete', message_id: String(id) }).then(function (d) {
             if (d.csrf_token) cfg.csrf = d.csrf_token;
             if (!d.ok) { toast(d.error || 'Mail silinemedi.', 'error'); return; }
             toast(d.message || 'Mail çöp kutusuna taşındı.', 'success');
-            var thread = row ? row.closest('.mail-thread') : null;
-            if (thread && thread.querySelectorAll('.mail-row').length <= 1) thread.remove();
-            else if (row) row.remove();
+            removeRow(row);
           }).catch(function () { toast('Mail silinemedi.', 'error'); });
         });
         return;
       }
       if (act === 'star') {
-        postJson(cfg.urls.action, { action: 'star', message_id: String(id) }, cfg.csrf).then(function (d) {
+        postJson(cfg.urls.action, { action: 'star', message_id: String(id) }).then(function (d) {
           if (d.csrf_token) cfg.csrf = d.csrf_token;
           if (!d.ok) { toast(d.error || 'Yıldız değiştirilemedi.', 'error'); return; }
-          if (row) {
-            row.classList.toggle('is-starred', !!d.is_starred);
-            var flag = row.querySelector('.mr-flag i');
-            if (flag) flag.className = d.is_starred ? 'bi bi-star-fill' : 'bi bi-star';
-            btn.classList.toggle('is-on', !!d.is_starred);
-            btn.setAttribute('aria-pressed', d.is_starred ? 'true' : 'false');
-            var bi = btn.querySelector('i');
-            if (bi) bi.className = d.is_starred ? 'bi bi-star-fill' : 'bi bi-star';
-          }
+          var starred = !!d.is_starred;
+          row.classList.toggle('is-starred', starred);
+          btn.classList.toggle('is-on', starred);
+          btn.setAttribute('aria-pressed', starred ? 'true' : 'false');
+          [btn.querySelector('i'), row.querySelector('.mr-flag i')].forEach(function (ic) {
+            if (ic) ic.className = starred ? 'bi bi-star-fill' : 'bi bi-star';
+          });
         });
         return;
       }
       if (act === 'read') {
-        var unread = btn.getAttribute('data-read') === '1';
-        postJson(cfg.urls.action, { action: unread ? 'mark_unread' : 'mark_read', message_id: String(id) }, cfg.csrf).then(function (d) {
+        var makeUnread = btn.getAttribute('data-read') === '1';
+        postJson(cfg.urls.action, { action: makeUnread ? 'mark_unread' : 'mark_read', message_id: String(id) }).then(function (d) {
           if (d.csrf_token) cfg.csrf = d.csrf_token;
           if (!d.ok) { toast(d.error || 'İşaretlenemedi.', 'error'); return; }
-          if (row) {
-            var nowUnread = unread;
-            row.classList.toggle('is-unread', nowUnread);
-            btn.setAttribute('data-read', nowUnread ? '0' : '1');
-            var lbl = nowUnread ? 'Okundu işaretle' : 'Okunmadı işaretle';
-            btn.setAttribute('title', lbl);
-            btn.setAttribute('aria-label', lbl);
-            var ic = btn.querySelector('i');
-            if (ic) ic.className = nowUnread ? 'bi bi-envelope-open' : 'bi bi-envelope';
-          }
+          row.classList.toggle('is-unread', makeUnread);
+          btn.setAttribute('data-read', makeUnread ? '0' : '1');
+          var lbl = makeUnread ? 'Okundu işaretle' : 'Okunmadı işaretle';
+          btn.setAttribute('title', lbl);
+          btn.setAttribute('aria-label', lbl);
+          var ic = btn.querySelector('i');
+          if (ic) ic.className = makeUnread ? 'bi bi-envelope-open' : 'bi bi-envelope';
           toast(d.message || 'Güncellendi.', 'info');
         });
       }
@@ -348,7 +344,6 @@
 
   /* ---------------- Compose küçültme (parent tarafı) ---------------- */
   var composeOverlay = document.getElementById('composeOverlay');
-  var composeWrap = composeOverlay ? composeOverlay.querySelector('.compose-frame-wrap') : null;
   function setComposeMinimized(min) {
     if (!composeOverlay) return;
     composeOverlay.classList.toggle('is-minimized', !!min);
@@ -358,18 +353,8 @@
     }
   }
   window.addEventListener('message', function (ev) {
-    var d = ev.data;
-    if (d === 'mail-compose-minimize') setComposeMinimized(true);
-    else if (d === 'mail-compose-restore') setComposeMinimized(false);
-    else if (d === 'mail-compose-toggle-min') {
-      var min = !(composeOverlay && composeOverlay.classList.contains('is-minimized'));
-      setComposeMinimized(min);
-    } else if (d === 'mail-compose-close') {
-      if (composeOverlay) {
-        composeOverlay.classList.remove('is-open', 'is-minimized');
-        var fr = document.getElementById('composeFrame');
-        if (fr) fr.src = 'about:blank';
-      }
+    if (ev.data === 'mail-compose-toggle-min') {
+      setComposeMinimized(!(composeOverlay && composeOverlay.classList.contains('is-minimized')));
     }
   });
 
@@ -460,14 +445,14 @@
       toast(msg, 'error');
     }
     function addFiles(files) {
-      var list = Array.prototype.slice.call(files || []);
-      if (!list.length) return;
+      var picked = Array.prototype.slice.call(files || []);
+      if (!picked.length) return;
       var total = 0;
       Array.prototype.forEach.call(fileInput.files || [], function (f) { total += f.size; });
       pendingFiles.forEach(function (f) { total += f.size; });
       var accepted = [];
-      for (var i = 0; i < list.length; i++) {
-        var f = list[i];
+      for (var i = 0; i < picked.length; i++) {
+        var f = picked[i];
         var ext = (f.name.split('.').pop() || '').toLowerCase();
         if (BLOCKED.indexOf(ext) !== -1) { fileError('"' + f.name + '" güvenlik nedeniyle eklenemez (.' + ext + ').'); continue; }
         if (f.size > MAX_FILE) { fileError('"' + f.name + '" 5 MB sınırını aşıyor (' + (f.size / 1048576).toFixed(1) + ' MB).'); continue; }
@@ -518,7 +503,4 @@
     }
   }
 
-  ready(function () {
-    if (!app || !cfg) initCompose();
-  });
 })();
