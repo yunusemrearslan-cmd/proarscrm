@@ -413,13 +413,15 @@ function emailPurgeMessage(PDO $pdo, int $messageId): bool
 
 /**
  * Yetim ek dosyalarını temizler: DB'de referansı olmayan disk dosyalarını siler.
- * @return int silinen dosya sayısı
+ *
+ * @param bool $dryRun true ise dosyaları silmez, sadece listeler (önizleme).
+ * @return array{count: int, files: string[]} silinen/bulunan dosya sayısı ve yolları.
  */
-function emailCleanupOrphanAttachments(PDO $pdo): int
+function emailCleanupOrphanAttachments(PDO $pdo, bool $dryRun = false): array
 {
-    $count = 0;
+    $files = [];
     $uploadDir = emailAttachmentStorageDir();
-    if ($uploadDir === '' || !is_dir($uploadDir)) return 0;
+    if ($uploadDir === '' || !is_dir($uploadDir)) return ['count' => 0, 'files' => []];
     // DB'deki tüm file_path değerlerini topla
     $referenced = [];
     try {
@@ -428,7 +430,7 @@ function emailCleanupOrphanAttachments(PDO $pdo): int
         $rows = $pdo->query('SELECT file_path FROM mail_copy_attachments WHERE file_path IS NOT NULL AND file_path <> ""')->fetchAll(PDO::FETCH_COLUMN);
         foreach ($rows as $p) $referenced[(string)$p] = true;
     } catch (Throwable $e) {
-        return 0;
+        return ['count' => 0, 'files' => []];
     }
     // Diskteki dosyaları tara
     $iterator = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($uploadDir, FilesystemIterator::SKIP_DOTS));
@@ -437,11 +439,13 @@ function emailCleanupOrphanAttachments(PDO $pdo): int
         $relative = str_replace($uploadDir . DIRECTORY_SEPARATOR, '', $file->getPathname());
         $relative = str_replace(DIRECTORY_SEPARATOR, '/', $relative);
         if (!isset($referenced[$relative])) {
-            @unlink($file->getPathname());
-            $count++;
+            $files[] = $relative;
+            if (!$dryRun) {
+                @unlink($file->getPathname());
+            }
         }
     }
-    return $count;
+    return ['count' => count($files), 'files' => $files];
 }
 
 /** Bekleyen gönderimi iptal eder (geri al). */

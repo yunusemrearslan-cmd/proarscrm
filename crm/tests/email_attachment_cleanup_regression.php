@@ -60,7 +60,7 @@ try {
     $orphanAbs = emailAttachmentAbsolutePath($orphanRel);
     t('Yetim dosya oluşturuldu', is_file($orphanAbs));
     $cleaned = emailCleanupOrphanAttachments($pdo);
-    t('Yetim dosya temizlendi', !is_file($orphanAbs) && $cleaned >= 1);
+    t('Yetim dosya temizlendi', !is_file($orphanAbs) && $cleaned['count'] >= 1);
 
     // 6) emailBulkAction purge yolu testi
     $pdo->prepare("INSERT INTO mail_messages (user_id, folder, direction, from_email, subject, body_text, body_html, snippet, send_status, created_at, updated_at) VALUES (?, 'trash', 'in', 'qa@example.invalid', ?, 'QA', '<p>QA</p>', 'QA', 'none', NOW(), NOW())")
