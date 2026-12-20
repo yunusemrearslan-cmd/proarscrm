@@ -349,10 +349,6 @@ function emailAcquireSendQueueLock()
         fclose($lock);
         return null;
     }
-    // Kilit alındı; zaman damgası yaz.
-    ftruncate($lock, 0);
-    fwrite($lock, (string)time());
-    fflush($lock);
     return $lock;
 }
 
@@ -414,10 +410,6 @@ function emailProcessSendQueueOnPageLoad(PDO $pdo, int $limit = 1, float $budget
     }
 }
 
-/**
- * Bir mesajı kalıcı olarak siler: ekleri (DB + disk), bağlantıları ve mesajı.
- * Tüm kalıcı silme yolları bu fonksiyonu kullanmalıdır.
- */
 /**
  * Bir mesaja kaynak olan mail_copies (ve ekleri) temizler.
  * Tablo yoksa sessizce geçer.
