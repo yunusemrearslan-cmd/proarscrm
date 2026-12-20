@@ -5,48 +5,120 @@
   // Fallback: her durumda proarsMailNotify tanimli olsun.
   window.proarsMailNotify = { refresh: function () {} };
   var cfgEl = document.getElementById('mailNotifyConfig');
-  if (!cfgEl) {
-    // Config henüz DOM'da yoksa bir sonraki tick'te tekrar dene
-    setTimeout(function () {
-      try {
-        var el = document.getElementById('mailNotifyConfig');
-        if (el) {
-          var c = JSON.parse(el.textContent || '{}');
-          if (c && c.url) {
-            var uid = Number(c.userId || 0);
-            try { localStorage.setItem('proars_mail_last_id_' + uid, '0'); } catch (e) {}
-          }
-        }
-      } catch (e) {}
-    }, 0);
-    return;
+  var cfg = {};
+  if (cfgEl) {
+    try { cfg = JSON.parse(cfgEl.textContent || '{}'); } catch (e) { cfg = {}; }
   }
-  var cfg;
-  try { cfg = JSON.parse(cfgEl.textContent || '{}'); } catch (e) { window.proarsMailNotify = { refresh: function () {} }; return; }
-  if (!cfg.url) { window.proarsMailNotify = { refresh: function () {} }; return; }
 
   var userId = Number(cfg.userId || 0);
   var storageKey = 'proars_mail_last_id_' + userId;
+  var silentHoursCache = null;
   var panelOpen = false;
   var stateData = null;
   var toggleBtn = document.getElementById('mailNotifyToggle');
   var panel = null;
 
-  function readStored() {
+  // Pruning ayarları: maksimum girdi sayısı ve eski girişler için gün sayısı threshold
+  var MAX_STORED_IDS = 50;
+  var PRUNE_DAYS = 30;
+
+  // localStorage'a kaydedilen ID'ler zaman damgası ile birlikte
+  function readStoredIds() {
     try {
       var raw = localStorage.getItem(storageKey);
-      if (raw === null) return 0;
-      var n = Number(raw);
-      return isFinite(n) && n >= 0 ? Math.floor(n) : 0;
-    } catch (e) { return 0; }
+      if (raw === null) return [];
+      var ids = JSON.parse(raw);
+      if (!Array.isArray(ids)) return [ids];
+      var now = Date.now();
+      var cutoff = PRUNE_DAYS * 24 * 60 * 60 * 1000;
+      var filtered = ids.filter(function (entry) {
+        return (now - entry.timestamp) < cutoff;
+      });
+      if (filtered.length > MAX_STORED_IDS) {
+        filtered = filtered.slice(-MAX_STORED_IDS);
+      }
+      return filtered;
+    } catch (e) { return []; }
   }
-  function writeStored(v) {
-    try { localStorage.setItem(storageKey, String(v)); } catch (e) {}
+
+  function writeStoredIds(ids) {
+    try { localStorage.setItem(storageKey, JSON.stringify(ids)); } catch (e) {}
   }
-  // Ensure storage is initialized to 0 before first poll
-  writeStored(0);
+
+  // Basit lastID okuma: en yeni ID
+  function readLastId() {
+    var ids = readStoredIds();
+    if (ids.length === 0) return 0;
+    var lastEntry = ids[ids.length - 1];
+    if (typeof lastEntry === 'number') return lastEntry;
+    return Number(lastEntry.id || 0);
+  }
+
+  // Ensure storage is initialized before first poll; do not overwrite a pre-set 0
+  var rawStored = localStorage.getItem(storageKey);
+  if (rawStored === null) {
+    writeStoredIds([]);
+  }
+  // Web Locks feature detection: just check if API exists (do not await here)
+  var lockSupported = false;
+  try {
+    if (navigator.locks && typeof navigator.locks.request === 'function') {
+      lockSupported = true;
+    }
+  } catch (e) { lockSupported = false; }
+
+  // Guarded refresh: Web Locks first, localStorage fallback, poll always runs.
+  // Lock is best-effort: never blocks refresh, failures disable Web Locks for future calls.
+  async function guardedRefresh() {
+    var pollRan = false;
+
+    // Try Web Locks first (best-effort, with 5s timeout)
+    if (lockSupported) {
+      try {
+        await Promise.race([
+          navigator.locks.request('proarsMailRefresh', async function (lock) {
+            await poll();
+            pollRan = true;
+          }),
+          new Promise(function (resolve, reject) {
+            setTimeout(function () { reject(new Error('lock timeout')); }, 15000);
+          })
+        ]);
+        return; // poll already ran inside lock
+      } catch (e) {
+        // Lock failed or timed out: disable for future calls, fall through
+        lockSupported = false;
+        if (pollRan) return;
+      }
+    }
+
+    // Fallback: localStorage timestamp lock (best-effort)
+    // Only run poll if no other tab is currently holding the lock
+    try {
+      var lsKey = 'proarsMailRefreshLock_' + userId;
+      var ls = localStorage.getItem(lsKey);
+      var now = Date.now();
+      var lockHeld = ls && (now - parseInt(ls) < 15000);
+      if (!lockHeld) {
+        localStorage.setItem(lsKey, now);
+        // Always run poll if it hasn't already (lock failure never prevents refresh)
+        if (!pollRan) {
+          try { await poll(); } catch (e) {}
+        }
+        // Clean up localStorage lock (best-effort)
+        try { localStorage.removeItem(lsKey); } catch (e) {}
+      }
+      // else: another tab holds the lock, skip poll to avoid duplicates
+    } catch (e) {
+      // On error, still try to poll
+      if (!pollRan) {
+        try { await poll(); } catch (e) {}
+      }
+    }
+  }
+
   // Erken baslatma: IIFE erken donse bile proarsMailNotify hazir olsun.
-  window.proarsMailNotify = { refresh: poll };
+  window.proarsMailNotify = { refresh: guardedRefresh };
 
   function safeMailUrl(raw) {
     var fallback = cfg.inboxUrl || '#';
@@ -68,6 +140,7 @@
   function badgeText(n) { n = Number(n || 0); return n > 99 ? '99+' : String(n); }
 
   function readSilentSettings() {
+    if (silentHoursCache !== null) return silentHoursCache;
     try {
       var raw = localStorage.getItem('proars_mail_notify_settings_' + userId);
       if (raw) {
@@ -77,11 +150,27 @@
           var sm = parseInt((s.silentStart || '22:00').split(':')[1], 10);
           var eh = parseInt((s.silentEnd || '07:00').split(':')[0], 10);
           var em = parseInt((s.silentEnd || '07:00').split(':')[1], 10);
-          return [{ start: sh + sm / 60, end: eh + em / 60 }];
+          var result = [{ start: sh + sm / 60, end: eh + em / 60 }];
+          silentHoursCache = result;
+          return result;
         }
       }
     } catch (e) {}
-    return cfg.silentHours || [];
+    silentHoursCache = cfg.silentHours || [];
+    return silentHoursCache;
+  }
+
+  function readNotificationSettings() {
+    try {
+      var raw = localStorage.getItem('proars_mail_notify_settings_' + userId);
+      if (raw) return JSON.parse(raw);
+    } catch (e) {}
+    return {
+      notifyNewMail: true,
+      notifySyncStatus: true,
+      notifyErrors: true,
+      browserToasts: true
+    };
   }
 
   function isSilentHour() {
@@ -194,6 +283,9 @@
   function showBrowserNotification(mails) {
     if (!canBrowserNotify() || Notification.permission !== 'granted') return;
     if (isSilentHour()) return;
+    var settings = readNotificationSettings();
+    if (!settings.notifyNewMail) return;
+    if (settings.browserToasts) return;  // Let showToast handle it
     var latest = mails[0] || null;
     if (!latest) return;
     var from = mailSender(latest);
@@ -214,8 +306,9 @@
   function showToast(mails) {
     if (!mails || !mails.length) return;
     if (isSilentHour()) return;
-    var old = document.querySelector('.mail-notify-toast');
-    if (old) old.remove();
+    var settings = readNotificationSettings();
+    if (settings.browserToasts) return;  // Let showBrowserNotification handle it
+    if (!settings.notifySyncStatus && !settings.notifyErrors) return;
     var latest = mails[0];
     var box = document.createElement('div');
     box.className = 'mail-notify-toast';
@@ -273,10 +366,21 @@
   function claimFresh(data) {
     var latest = Number(data.latest_id || 0) || 0;
     var mails = Array.isArray(data.mails) ? data.mails : [];
-    var last = readStored();
+    var last = readLastId();
     if (latest <= last) return [];
     var fresh = mails.filter(function (m) { return Number(m && m.id || 0) > last; });
-    writeStored(latest);
+    // Son ID'yi kaydet (pruning ile birlikte)
+    var stored = readStoredIds();
+    // Aynı ID'yi ekleme (tekil)
+    var already = stored.some(function (e) { return e.id == latest; });
+    if (!already) {
+      stored.push({ id: latest, timestamp: Date.now() });
+      // Maksimum sayiya kadar kisa\'
+      if (stored.length > MAX_STORED_IDS) {
+        stored = stored.slice(-MAX_STORED_IDS);
+      }
+      writeStoredIds(stored);
+    }
     return fresh;
   }
 
