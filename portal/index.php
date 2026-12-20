@@ -38,13 +38,23 @@ $primary = (string)getSetting('theme_primary_color', '#2563eb');
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="robots" content="noindex,nofollow">
+    <link rel="icon" href="data:,">
     <title>Giriş · <?= e($company) ?></title>
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
     <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
     <style>
+        :root { --portal-primary: <?= e($primary) ?>; }
         body { background: #f4f6fb; }
-        .login-card { max-width: 420px; margin: 8vh auto 0; border: 1px solid #e5eaf3; box-shadow: 0 10px 30px rgba(15, 23, 42, .08); }
-        .brand-mark { color: <?= e($primary) ?>; }
+        .text-muted { color: #475569 !important; }
+        .login-card { width: calc(100% - 24px); max-width: 420px; margin: 8vh auto 0; border: 1px solid #e5eaf3; box-shadow: 0 10px 30px rgba(15, 23, 42, .08); }
+        .brand-mark { color: var(--portal-primary); }
+        .btn-primary {
+            --bs-btn-bg: var(--portal-primary);
+            --bs-btn-border-color: var(--portal-primary);
+            --bs-btn-hover-bg: var(--portal-primary);
+            --bs-btn-hover-border-color: var(--portal-primary);
+        }
+        .btn-primary:hover { filter: brightness(0.93); }
     </style>
 </head>
 <body>
@@ -71,7 +81,7 @@ $primary = (string)getSetting('theme_primary_color', '#2563eb');
                 <label class="form-label" for="password">Parola</label>
                 <input type="password" class="form-control" id="password" name="password" required>
             </div>
-            <button type="submit" class="btn w-100 text-white" style="background: <?= e($primary) ?>;">
+            <button type="submit" class="btn btn-primary w-100">
                 <i class="bi bi-box-arrow-in-right me-1"></i>Giriş yap
             </button>
         </form>

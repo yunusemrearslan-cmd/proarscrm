@@ -91,23 +91,7 @@ $canAddNote = portalCan('tickets', 'update');
 $eventLabels = ['create' => 'Oluşturuldu', 'note' => 'Not', 'status' => 'Durum', 'assign' => 'Atama', 'mail' => 'Mail', 'time' => 'Süre', 'resolve' => 'Çözüm', 'escalation' => 'Eskalasyon', 'field' => 'Saha', 'relation' => 'İlişki', 'ai' => 'AI', 'sla' => 'SLA'];
 ?>
 
-<!DOCTYPE html>
-<html lang="tr">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title><?= e($ticket['ticket_no']) ?> · Proars CRM</title>
-    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
-    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
-    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
-    <style>
-        body { background: #f4f6fb; }
-        .note-row:hover { background: #e2e6ea; }
-        .status-card .badge { font-size: 80%; padding: 4px 8px; }
-    </style>
-</head>
-<body>
-<?php portalHeader($ticket['subject'], 'ticket_detail'); ?>
+<?php portalHeader($ticket['ticket_no'], 'tickets'); ?>
 
 <div class="container pb-4">
     <div class="row g-4">
@@ -157,7 +141,7 @@ $eventLabels = ['create' => 'Oluşturuldu', 'note' => 'Not', 'status' => 'Durum'
             <!-- Notes card -->
             <div class="card mb-4">
                 <div class="card-header d-flex justify-content-between align-items-center">
-                    <i class="bi bi-card-text me-2"></i>Notlar
+                    <span><i class="bi bi-card-text me-2"></i>Notlar</span>
                     <span class="small text-muted">Toplam: <?= count($notes) ?> not</span>
                 </div>
                 <div class="card-body">
@@ -198,7 +182,7 @@ $eventLabels = ['create' => 'Oluşturuldu', 'note' => 'Not', 'status' => 'Durum'
                                 <textarea name="message" class="form-control" rows="2" placeholder="Notunuzu yazın..." required></textarea>
                             </div>
                             <div class="col-12">
-                                <button class="btn btn-primary w-100 small" type="submit"><i class="bi bi-send me-1"></i>Not Ekle</button>
+                                <button class="btn btn-primary w-100" type="submit"><i class="bi bi-send me-1"></i>Not Ekle</button>
                             </div>
                         </div>
                     </form>
@@ -209,7 +193,7 @@ $eventLabels = ['create' => 'Oluşturuldu', 'note' => 'Not', 'status' => 'Durum'
             <!-- Events/Status changes card -->
             <div class="card">
                 <div class="card-header d-flex justify-content-between align-items-center">
-                    <i class="bi bi-clock-history me-2"></i>Tarih Çizelgesi
+                    <span><i class="bi bi-clock-history me-2"></i>Tarih Çizelgesi</span>
                     <span class="small text-muted"><?= count($events) ?> kayıt</span>
                 </div>
                 <div class="card-body p-0">

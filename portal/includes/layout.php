@@ -54,11 +54,30 @@ function portalHeader(string $title, string $active = ''): void
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="robots" content="noindex,nofollow">
+    <link rel="icon" href="data:,">
     <title><?= e($title) ?> · <?= e($company) ?></title>
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
     <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
     <style>
+        :root { --portal-primary: <?= e($primary) ?>; }
         body { background: #f4f6fb; }
+        a { color: #1d4ed8; }
+        a:hover { color: #1e40af; }
+        .text-muted { color: #475569 !important; }
+        .text-warning { color: #92400e !important; }
+        .text-success { color: #166534 !important; }
+        .text-danger { color: #b91c1c !important; }
+        .badge { font-size: 12px !important; }
+        .badge.bg-light { background: #eef2f7 !important; color: #334155 !important; }
+        .btn-primary {
+            --bs-btn-bg: var(--portal-primary);
+            --bs-btn-border-color: var(--portal-primary);
+            --bs-btn-hover-bg: var(--portal-primary);
+            --bs-btn-hover-border-color: var(--portal-primary);
+            --bs-btn-active-bg: var(--portal-primary);
+            --bs-btn-active-border-color: var(--portal-primary);
+        }
+        .btn-primary:hover { filter: brightness(0.93); }
         .portal-nav { background: #fff; border-bottom: 1px solid #e5eaf3; }
         .portal-nav .nav-link { color: #475569; font-weight: 500; }
         .portal-nav .nav-link.active { color: <?= e($primary) ?>; border-bottom: 2px solid <?= e($primary) ?>; }
@@ -68,7 +87,7 @@ function portalHeader(string $title, string $active = ''): void
         }
         .card { border: 1px solid #e5eaf3; box-shadow: 0 1px 2px rgba(15, 23, 42, .04); }
         .kpi-value { font-size: 1.85rem; font-weight: 700; line-height: 1.1; }
-        .portal-footer { color: #64748b; font-size: .82rem; }
+        .portal-footer { color: #475569; font-size: .82rem; }
     </style>
 </head>
 <body>
