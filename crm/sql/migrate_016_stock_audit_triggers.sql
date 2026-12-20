@@ -13,6 +13,7 @@
 -- stock_movements per line item). This trigger remains as a safety
 -- net for full-PO receipts via the status change path.
 -- ------------------------------------------------------------
+DELIMITER //
 DROP TRIGGER IF EXISTS tr_purchase_orders_after_update;
 CREATE TRIGGER tr_purchase_orders_after_update
 AFTER UPDATE ON purchase_orders
@@ -46,7 +47,6 @@ BEGIN
           AND poi.product_id IS NOT NULL;
     END IF;
 END//
-
 -- ------------------------------------------------------------
 -- Note: Per-partial-delivery stock increases are handled in
 -- receive.php directly (incrementing received_quantity per line
@@ -54,3 +54,4 @@ END//
 -- This trigger ensures full-PO receipts (status -> 'received') also
 -- increase stock correctly via the status-change path.
 -- ------------------------------------------------------------
+DELIMITER ;
