@@ -936,6 +936,7 @@ function emailAttachments(PDO $pdo, int $messageId): array
         $stmt->execute([$messageId]);
         return $stmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
     } catch (Throwable $e) {
+        error_log('[email-attachments] ' . $e->getMessage());
         return [];
     }
 }
