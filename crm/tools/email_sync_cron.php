@@ -24,9 +24,13 @@ if (!$results) {
     exit(0);
 }
 $failed = 0;
+$totalRetries = 0;
 foreach ($results as $r) {
-    $retryInfo = !empty($r['retries']) ? ' (yeniden deneme: ' . (int)$r['retries'] . ')' : '';
+    $retryCount = (int)($r['retries'] ?? 0);
+    $totalRetries += $retryCount;
+    $retryInfo = !empty($r['retries']) ? ' (yeniden deneme: ' . $retryCount . ')' : '';
     echo ($r['ok'] ? '[OK] ' : '[FAIL] ') . $r['name'] . ': ' . $r['status'] . $retryInfo . "\n";
     if (!$r['ok']) $failed++;
 }
+echo 'RETRY_COUNT: ' . $totalRetries . "\n";
 exit($failed > 0 ? 1 : 0);

@@ -109,6 +109,12 @@ register_shutdown_function(function () use ($jobKey, $startedAt, $startTime, &$o
         $error = '';
     }
 
+    // Extract retry_count from output (e.g. RETRY_COUNT: 3 from email_sync cron)
+    $retryCount = 0;
+    if (preg_match('/RETRY_COUNT:\s*(\d+)/', $combined, $m)) {
+        $retryCount = (int)$m[1];
+    }
+
     $finishedAt = date('Y-m-d H:i:s');
     $duration = round(microtime(true) - $startTime, 2);
 
@@ -121,6 +127,7 @@ register_shutdown_function(function () use ($jobKey, $startedAt, $startTime, &$o
         'message' => $message,
         'error' => $error,
         'output' => $combined,
+        'retry_count' => $retryCount,
     ]);
 
     if ($combined !== '') {
