@@ -367,6 +367,76 @@ foreach ($criticalPosts as $spec) {
 check('critical POST actions require CSRF + module permission', $postErrors === [], $postErrors ? implode('; ', array_slice($postErrors, 0, 4)) : count($criticalPosts) . ' endpoint(s)');
 
 // ---------------------------------------------------------------------
+// 5) Static checks: duplicate API routes and unused helper files
+// ---------------------------------------------------------------------
+echo "\n=== 5. Static checks ===\n";
+
+// 5a) Duplicate API route cases
+$routeFile = 'api/routes.php';
+$routeDupes = [];
+if (is_file($routeFile)) {
+    $routeSrc = (string)file_get_contents($routeFile);
+    preg_match_all("/case\s+'([^']+)':/", $routeSrc, $routeMatches);
+    $seenRoutes = [];
+    foreach ($routeMatches[1] as $routeName) {
+        if (isset($seenRoutes[$routeName])) {
+            $routeDupes[] = $routeName;
+        }
+        $seenRoutes[$routeName] = true;
+    }
+}
+check('no duplicate API route cases', $routeDupes === [], $routeDupes ? implode(', ', $routeDupes) : count($seenRoutes) . ' route(s)');
+
+// 5b) Unused helper files in crm/includes/
+$helperFiles = glob('crm/includes/*.php') ?: [];
+// Build a corpus of all other tracked files' contents for reference checks.
+$corpusFiles = [];
+$rii = new RecursiveIteratorIterator(new RecursiveDirectoryIterator('.', FilesystemIterator::SKIP_DOTS));
+foreach ($rii as $file) {
+    if (!$file->isFile()) {
+        continue;
+    }
+    $path = $file->getPathname();
+    if (!str_ends_with($path, '.php')) {
+        continue;
+    }
+    // Skip the helper file's own directory listing noise: include everything.
+    $corpusFiles[] = ltrim(str_replace('\\', '/', $path), './');
+}
+$corpusFiles = array_values(array_unique($corpusFiles));
+$corpus = '';
+foreach ($corpusFiles as $cf) {
+    if (!is_file($cf)) {
+        continue;
+    }
+    $corpus .= "\n" . (string)file_get_contents($cf);
+}
+
+$unusedHelpers = [];
+foreach ($helperFiles as $helperPath) {
+    $helperName = basename($helperPath);
+    // Count references in files OTHER than itself.
+    $refs = 0;
+    foreach ($corpusFiles as $cf) {
+        if (!is_file($cf)) {
+            continue;
+        }
+        if (realpath($cf) === realpath($helperPath)) {
+            continue;
+        }
+        $content = (string)file_get_contents($cf);
+        if (str_contains($content, $helperName)) {
+            $refs++;
+            break;
+        }
+    }
+    if ($refs === 0) {
+        $unusedHelpers[] = $helperName;
+    }
+}
+check('no unused helper files in crm/includes/', $unusedHelpers === [], $unusedHelpers ? implode(', ', $unusedHelpers) : count($helperFiles) . ' helper(s) checked');
+
+// ---------------------------------------------------------------------
 // Summary
 // ---------------------------------------------------------------------
 echo "\n=== Summary ===\n";
