@@ -1,17 +1,18 @@
 @echo off
 setlocal EnableExtensions
 
-:: Proars CRM - Windows Task Scheduler setup for scheduled jobs
-:: Creates or updates a scheduled task using the local PHP and deploy paths.
+:: Proars CRM - Scheduled task setup for any job
+:: Creates or updates a scheduled task using configured PHP and deploy paths.
 :: The task uses the S4U logon type (no stored password),
-:: so it also runs while the user is signed out. Run from an elevated Command Prompt.
-::
+:: so it also runs while the user is signed out.
+:: Run this script from an elevated Command Prompt to create tasks.
+
 :: Optional overrides (environment variables):
 ::   CRM_PHP, CRM_DEPLOY_ROOT, CRM_TASK_NAME, CRM_JOB_KEY, CRM_SCHEDULE_MINUTES, CRM_SCHEDULE_TIME, CRM_RUN_USER
-::
+
 :: Dry run (checks paths and prints the command without changing the task):
 ::   Windows_Scheduler_Setup.bat --dry-run
-::
+
 :: Details: docs\BACKGROUND_JOBS.md
 
 if not defined CRM_PHP set "CRM_PHP=C:\tools\php83\php.exe"
@@ -32,8 +33,6 @@ if "%IS_DAILY%"=="1" if "%CRM_SCHEDULE_TIME%"=="" if /I "%CRM_JOB_KEY%"=="daily_
 if "%IS_DAILY%"=="1" if "%CRM_SCHEDULE_TIME%"=="" if /I "%CRM_JOB_KEY%"=="duplicate_invoice_check" set "CRM_SCHEDULE_TIME=03:00"
 
 set "CRM_WRAPPER=%CRM_DEPLOY_ROOT%\bin\run_job.php"
-set "CRM_APP=%CRM_DEPLOY_ROOT%\crm\config\app.php"
-set "CRM_STATUS=%CRM_DEPLOY_ROOT%\crm\storage\job_status\%CRM_JOB_KEY%.json"
 set "DRY_RUN=0"
 if /I "%~1"=="--dry-run" set "DRY_RUN=1"
 
@@ -62,14 +61,11 @@ if not exist "%CRM_WRAPPER%" (
     echo Copy bin\run_job.php from the repository to %CRM_DEPLOY_ROOT%\bin\run_job.php
     exit /b 1
 )
-if not exist "%CRM_APP%" (
-    echo [ERROR] CRM config not found: %CRM_APP%
+if not exist "%CRM_DEPLOY_ROOT%\crm\config\app.php" (
+    echo [ERROR] CRM config not found: %CRM_DEPLOY_ROOT%\crm\config\app.php
     echo Set CRM_DEPLOY_ROOT to the deploy root that contains crm\ and bin\
     exit /b 1
 )
-
-:: Quotes inside /TR are escaped for schtasks.
-set "TASK_CMD=\"%CRM_PHP%\" \"%CRM_WRAPPER%\" %CRM_JOB_KEY%"
 
 echo Command:
 echo   "%CRM_PHP%" "%CRM_WRAPPER%" %CRM_JOB_KEY%
@@ -77,18 +73,18 @@ echo.
 
 if "%DRY_RUN%"=="1" (
     if "%IS_DAILY%"=="1" (
-        echo [DRY RUN] schtasks /Create /TN "%CRM_TASK_NAME%" /SC DAILY /ST %CRM_SCHEDULE_TIME% /TR "%TASK_CMD%" /RU "%CRM_RUN_USER%" /NP /F
+        echo [DRY RUN] schtasks /Create /TN "%CRM_TASK_NAME%" /SC DAILY /ST %CRM_SCHEDULE_TIME% /TR "\"%CRM_PHP%\" \"%CRM_WRAPPER%\" %CRM_JOB_KEY%" /RU "%CRM_RUN_USER%" /NP /F
     ) else (
-        echo [DRY RUN] schtasks /Create /TN "%CRM_TASK_NAME%" /SC MINUTE /MO %CRM_SCHEDULE_MINUTES% /TR "%TASK_CMD%" /RU "%CRM_RUN_USER%" /NP /F
+        echo [DRY RUN] schtasks /Create /TN "%CRM_TASK_NAME%" /SC MINUTE /MO %CRM_SCHEDULE_MINUTES% /TR "\"%CRM_PHP%\" \"%CRM_WRAPPER%\" %CRM_JOB_KEY%" /RU "%CRM_RUN_USER%" /NP /F
     )
     echo [DRY RUN] No scheduled task was changed.
     exit /b 0
 )
 
 if "%IS_DAILY%"=="1" (
-    schtasks /Create /TN "%CRM_TASK_NAME%" /SC DAILY /ST %CRM_SCHEDULE_TIME% /TR "%TASK_CMD%" /RU "%CRM_RUN_USER%" /NP /F
+    schtasks /Create /TN "%CRM_TASK_NAME%" /SC DAILY /ST %CRM_SCHEDULE_TIME% /TR "\"%CRM_PHP%\" \"%CRM_WRAPPER%\" %CRM_JOB_KEY%" /RU "%CRM_RUN_USER%" /NP /F
 ) else (
-    schtasks /Create /TN "%CRM_TASK_NAME%" /SC MINUTE /MO %CRM_SCHEDULE_MINUTES% /TR "%TASK_CMD%" /RU "%CRM_RUN_USER%" /NP /F
+    schtasks /Create /TN "%CRM_TASK_NAME%" /SC MINUTE /MO %CRM_SCHEDULE_MINUTES% /TR "\"%CRM_PHP%\" \"%CRM_WRAPPER%\" %CRM_JOB_KEY%" /RU "%CRM_RUN_USER%" /NP /F
 )
 if errorlevel 1 (
     echo.
@@ -102,8 +98,6 @@ echo Run whether user is signed in or not: Yes (S4U)
 echo.
 echo Manual run:
 echo   schtasks /Run /TN "%CRM_TASK_NAME%"
-echo Status file:
-echo   %CRM_STATUS%
 echo.
 echo Verify:
 echo   schtasks /Query /TN "%CRM_TASK_NAME%" /V /FO LIST
