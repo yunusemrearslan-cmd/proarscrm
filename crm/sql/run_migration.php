@@ -166,6 +166,24 @@ function crm_ensure_ledger(PDO $pdo): void
     if (!in_array('applied_at', $columns, true)) {
         $pdo->exec("ALTER TABLE `migrations` ADD COLUMN `applied_at` timestamp NULL DEFAULT current_timestamp()");
     }
+
+    // Seed the ledger on a fresh install so the runner knows which
+    // migrations the schema dump already includes (e.g. migration 126).
+    $count = (int)$pdo->query('SELECT COUNT(*) FROM `migrations`')->fetchColumn();
+    if ($count === 0) {
+        foreach (glob(__DIR__ . '/migrate_*.sql') as $migrationFile) {
+            $migrationName = basename($migrationFile);
+            $migrationChecksum = md5_file($migrationFile);
+            if ($migrationChecksum === false) {
+                continue;
+            }
+            $seedStmt = $pdo->prepare(
+                "INSERT IGNORE INTO `migrations` (`filename`, `checksum`, `applied_at`)
+                 VALUES (?, ?, CURRENT_TIMESTAMP)"
+            );
+            $seedStmt->execute([$migrationName, $migrationChecksum]);
+        }
+    }
 }
 
 /**

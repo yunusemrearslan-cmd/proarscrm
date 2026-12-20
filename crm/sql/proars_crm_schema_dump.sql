@@ -632,9 +632,9 @@ DROP TABLE IF EXISTS `invoices`;
 CREATE TABLE `invoices` (
   `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
   `invoice_no` varchar(20) NOT NULL,
-  `order_id` int(10) unsigned NOT NULL,
+  `order_id` int(10) unsigned DEFAULT NULL,
   `po_id` int(10) unsigned DEFAULT NULL,
-  `customer_id` int(10) unsigned NOT NULL,
+  `customer_id` int(10) unsigned DEFAULT NULL,
   `status` enum('draft','sent','paid','partial','overdue','cancelled') DEFAULT 'draft',
   `match_status` varchar(32) DEFAULT NULL,
   `payment_status` varchar(16) NOT NULL DEFAULT 'pending',
