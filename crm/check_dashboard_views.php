@@ -10,7 +10,7 @@
  */
 
 // Include database config for getDBConnection()
-require_once __DIR__ . '/config/database.php';
+require_once __DIR__ . '/../config/database.php';
 $pdo = getDBConnection();
 $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
 
@@ -68,7 +68,7 @@ foreach ($requiredColumns as $viewName => $cols) {
 // 2️⃣  Validate purchaseDashboardPayload returns expected array structure
 echo "\n=== purchaseDashboardPayload Structure Validation ===\n";
 // Include the dashboard_data payload-building logic (minimal - just check array keys exist)
-require_once __DIR__ . '/modules/purchase/dashboard_data.php';
+require_once __DIR__ . '/../modules/purchase/dashboard_data.php';
 
 // Minimal payload check: verify $payload is an array with expected top-level keys
 // We can't call purchaseDashboardPayload() directly because poStatuses() is internal,

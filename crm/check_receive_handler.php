@@ -38,7 +38,7 @@ if (($argv[1] ?? '') === '--child') {
     }
 
     ob_start();
-    require __DIR__ . '/config/app.php';
+    require __DIR__ . '/../config/app.php';
 
     // The working copy's functions.php is incomplete. These stubs cover only
     // the auth/CSRF gate; the receive transaction is the real handler code.
@@ -87,7 +87,7 @@ if (($argv[1] ?? '') === '--child') {
     ];
 
     try {
-        require __DIR__ . '/modules/purchase/receive.php';
+        require __DIR__ . '/../modules/purchase/receive.php';
         $code = 3; // Handler returned without its usual redirect.
     } catch (SmokeRedirect $e) {
         $code = 0;
@@ -104,7 +104,7 @@ if (($argv[1] ?? '') === '--child') {
 /* ------------------------------------------------------------------ */
 /* Parent mode: setup, invoke child, assert, clean up.                */
 /* ------------------------------------------------------------------ */
-require_once __DIR__ . '/config/database.php';
+require_once __DIR__ . '/../config/database.php';
 
 $pdo = getDBConnection();
 $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
@@ -230,7 +230,7 @@ if ($setupOk) {
     $engineExit = 0;
     exec(
         escapeshellarg(PHP_BINARY)
-        . ' ' . escapeshellarg(__DIR__ . '/modules/purchase/workflow/three_way_match.php')
+        . ' ' . escapeshellarg(__DIR__ . '/../modules/purchase/workflow/three_way_match.php')
         . ' --invoice=' . $invoiceId . ' 2>&1',
         $engineOutput,
         $engineExit

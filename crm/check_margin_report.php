@@ -18,7 +18,7 @@ if (PHP_SAPI !== 'cli') {
     exit("This check must run from the CLI.\n");
 }
 
-require_once __DIR__ . '/config/app.php';
+require_once __DIR__ . '/../config/app.php';
 require_once INCLUDES_PATH . 'report_data.php';
 
 $pdo = getDBConnection();
@@ -163,7 +163,7 @@ try {
             : 'missing customer row'
     );
 
-    $root = dirname(__DIR__);
+    $root = dirname(__DIR__, 2);
     $port = freePort(8180);
     $prependFile = tempnam(sys_get_temp_dir(), 'proars_margin_prepend_');
     $serverLog = tempnam(sys_get_temp_dir(), 'proars_margin_server_');

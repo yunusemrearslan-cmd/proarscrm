@@ -14,7 +14,7 @@ if (PHP_SAPI !== 'cli') {
     exit("This check must run from the CLI.\n");
 }
 
-require_once __DIR__ . '/config/app.php';
+require_once __DIR__ . '/../config/app.php';
 
 $pdo = getDBConnection();
 $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
@@ -34,7 +34,7 @@ function check(string $label, bool $ok, string $detail = ''): void
 function runMatch(int $invoiceId, bool $dryRun): array
 {
     $command = escapeshellarg(PHP_BINARY)
-        . ' ' . escapeshellarg(__DIR__ . '/modules/purchase/workflow/three_way_match.php')
+        . ' ' . escapeshellarg(__DIR__ . '/../modules/purchase/workflow/three_way_match.php')
         . ' --invoice=' . $invoiceId
         . ($dryRun ? ' --dry-run' : '')
         . ' 2>&1';

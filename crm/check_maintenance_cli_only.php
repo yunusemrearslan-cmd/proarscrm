@@ -63,7 +63,7 @@ function freePort(int $start): int
 }
 
 try {
-    $root = dirname(__DIR__);
+    $root = dirname(__DIR__, 2);
     $port = freePort(8190);
     $serverLog = tempnam(sys_get_temp_dir(), 'proars_cli_server_');
 

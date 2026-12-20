@@ -21,7 +21,7 @@
  * Exit code: 0 = all checks passed, 1 = one or more checks failed.
  */
 
-require_once __DIR__ . '/config/database.php';
+require_once __DIR__ . '/../config/database.php';
 
 $pdo = getDBConnection();
 $pdo->setAttribute(PDO::ATTR_DEFAULT_FETCH_MODE, PDO::FETCH_ASSOC);

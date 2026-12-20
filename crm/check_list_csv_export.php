@@ -14,7 +14,7 @@ if (PHP_SAPI !== 'cli') {
     exit("This check must run from the CLI.\n");
 }
 
-require_once __DIR__ . '/config/app.php';
+require_once __DIR__ . '/../config/app.php';
 
 $passed = 0;
 $failed = 0;
@@ -246,7 +246,7 @@ try {
         throw new RuntimeException('An active admin user is required.');
     }
 
-    $root = dirname(__DIR__);
+    $root = dirname(__DIR__, 2);
     $port = freePort(8170);
     $prependFile = tempnam(sys_get_temp_dir(), 'proars_csv_prepend_');
     $serverLog = tempnam(sys_get_temp_dir(), 'proars_csv_server_');
