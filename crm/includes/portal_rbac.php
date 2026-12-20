@@ -103,13 +103,6 @@ if (!function_exists('portalModules')) {
      */
     function portalRolePermissions(PDO $pdo, string $roleKey): array
     {
-        $cache = &$GLOBALS['__portal_role_permission_cache'];
-        $cache = is_array($cache) ? $cache : [];
-        $cacheKey = spl_object_id($pdo) . ':' . $roleKey;
-        if (isset($cache[$cacheKey])) {
-            return $cache[$cacheKey];
-        }
-
         $perms = portalDefaultRolePermissions();
         try {
             $stmt = $pdo->prepare('SELECT module_key, capability_key, allowed FROM portal_role_capabilities WHERE role_key = ?');
@@ -128,7 +121,7 @@ if (!function_exists('portalModules')) {
         // Panel görüntüleme her rolde zorunludur (giriş sonrası kilitlenmeyi önler)
         $perms['dashboard']['view'] = true;
 
-        return $cache[$cacheKey] = $perms;
+        return $perms;
     }
 
     /** Oturumdaki portal kullanıcısını ve rolünü portal_users tablosundan yükler
@@ -323,8 +316,6 @@ if (!function_exists('portalModules')) {
             error_log('portal_role_capabilities kaydedilemedi: ' . $e->getMessage());
 
             return 0;
-        } finally {
-            unset($GLOBALS['__portal_role_permission_cache']);
         }
     }
 
