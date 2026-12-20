@@ -10,7 +10,12 @@ $userId = emailCurrentUserId();
 
 $messageId = (int)($_POST['message_id'] ?? $_GET['message_id'] ?? 0);
 $folderActions = ['folder_add', 'folder_rename', 'folder_delete', 'folder_reorder', 'saved_search_save', 'saved_search_delete'];
-$noMessageAction = $_SERVER['REQUEST_METHOD'] === 'POST' && in_array((string)($_POST['action'] ?? ''), $folderActions, true);
+$requestedAction = (string)($_POST['action'] ?? '');
+$noMessageAction = $_SERVER['REQUEST_METHOD'] === 'POST' && in_array($requestedAction, $folderActions, true);
+// GET aksiyon formudur; POST'ta yalnız create_action aktivite yönetim yetkisi ister.
+if ($_SERVER['REQUEST_METHOD'] === 'GET' || $requestedAction === 'create_action') {
+    requireModuleAccess('crm.activities', 'manage');
+}
 $msg = $noMessageAction ? null : emailFindVisibleMessage($pdo, $messageId);
 if (!$noMessageAction && !$msg) {
     setFlashMessage('Mail bulunamadı veya erişim yetkiniz yok.', 'danger');
@@ -39,7 +44,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         setFlashMessage('Güvenlik doğrulaması başarısız. Sayfayı yenileyip tekrar deneyin.', 'danger');
         redirect($viewUrl);
     }
-    $action = (string)($_POST['action'] ?? '');
+    $action = $requestedAction;
 
     if ($action === 'link_add') {
         $type = (string)($_POST['entity_type'] ?? '');
@@ -88,7 +93,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 
     if ($action === 'create_action') {
-        requireModuleAccess('crm.activities', 'manage');
         $kind = (string)($_POST['kind'] ?? '');
         if (!isset($kindTypes[$kind])) {
             setFlashMessage('Geçersiz aksiyon türü.', 'danger');
@@ -540,7 +544,6 @@ $kind = (string)($_GET['kind'] ?? 'task');
 if (!isset($kindTypes[$kind])) {
     redirect($viewUrl);
 }
-requireModuleAccess('crm.activities', 'manage');
 
 $suggest = emailExtractSuggestions($msg);
 $titleSuggestion = $kindLabels[$kind] . ': ' . $suggest['title'];
