@@ -149,7 +149,33 @@ try {
     error_log("[email_sla_queue] Quote follow-up reminder fatal error: " . $e->getMessage());
 }
 
-// === 4. SLA uyarı ve ihlal tespiti ===
+// === 4. Kuyruktaki SLA e-postalarını gönder ===
+try {
+    $queuedStmt = $pdo->prepare("SELECT id, to_emails, subject, body FROM mail_outbox WHERE status = 'queued' AND context = 'itsm' ORDER BY created_at ASC LIMIT 10");
+    $queuedStmt->execute();
+    $queuedEmails = $queuedStmt->fetchAll(PDO::FETCH_ASSOC);
+    foreach ($queuedEmails as $qe) {
+        try {
+            $sent = sendMailWithSettings($pdo, [
+                'to'              => $qe['to_emails'],
+                'subject'         => $qe['subject'],
+                'body'            => $qe['body'],
+                'context'         => 'itsm',
+                'related_type'    => 'ticket',
+                'related_id'      => 0,
+                'user_id'         => 0,
+                'resend_outbox_id' => (int)$qe['id'],
+            ]);
+            error_log("[sla_email_queue] " . ($sent ? 'Sent' : 'Failed') . " queued SLA email id=" . $qe['id']);
+        } catch (Throwable $e) {
+            error_log("[sla_email_queue] Error sending queued SLA email id=" . $qe['id'] . ": " . $e->getMessage());
+        }
+    }
+} catch (Throwable $e) {
+    error_log("[email_sla_queue] SLA email queue processing fatal error: " . $e->getMessage());
+}
+
+// === 5. SLA uyarı ve ihlal tespiti ===
 try {
     itsmMarkSlaWarnings();
     error_log("[email_sla_queue] SLA warning check completed");
