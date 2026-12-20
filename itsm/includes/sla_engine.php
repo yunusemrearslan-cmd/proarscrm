@@ -332,50 +332,6 @@ if (!function_exists('itsmMatrixImpactLabels')) {
         }
     }
 
-    /** SLA ihlali e-postasını mail_outbox'a kuyruğa alır (gönderim zamanlanmış işçici ile yapılır). */
-    function itsmQueueSLAAlert(PDO $pdo, int $ticketId, string $audience, string $email): void
-    {
-        if (!function_exists('itsmTicketNotificationLoad')) {
-            require_once ITSM_PATH . 'includes' . DIRECTORY_SEPARATOR . 'ticket_notifications.php';
-        }
-        $ticket = itsmTicketNotificationLoad($pdo, $ticketId);
-        if (!$ticket) {
-            return;
-        }
-        $priorityLabels = itsmPriorityLabels();
-        $priority = $priorityLabels[$ticket['priority']] ?? (string)$ticket['priority'];
-        $statusLabels = itsmStatusLabels();
-        $status = $statusLabels[$ticket['status']] ?? (string)$ticket['status'];
-        $url = ITSM_URL . 'ticket.php?id=' . (int)$ticket['id'];
-        $subject = '[' . $ticket['ticket_no'] . '] SLA SURESİ AŞILDI - ' . $ticket['subject'];
-        $plain = "SLA süresi aşıldı: " . $ticket['ticket_no'] . " (" . $ticket['subject'] . ")\n\n";
-        $plain .= 'Öncelik: ' . $priority . "\n";
-        $plain .= 'Durum: ' . $status . "\n";
-        $plain .= 'Çözüm SLA tarihi: ' . ($ticket['resolve_due_at'] ? formatDate($ticket['resolve_due_at'], 'd.m.Y H:i') : 'Bilinmiyor') . "\n";
-        $plain .= 'Çağrıyı kontrol et: ' . $url . "\n\n";
-        $html = '<p><strong>SLA süresi aşıldı</strong></p>'
-            . '<p><strong>Çağrı:</strong> ' . $ticket['ticket_no'] . ' - ' . $ticket['subject'] . '</p>'
-            . '<p><strong>Öncelik:</strong> ' . $priority . '</p>'
-            . '<p><strong>Durum:</strong> ' . $status . '</p>'
-            . '<p><strong>Çözüm SLA tarihi:</strong> ' . ($ticket['resolve_due_at'] ? formatDate($ticket['resolve_due_at'], 'd.m.Y H:i') : 'Bilinmiyor') . '</p>'
-            . '<p><a href="' . $url . '">Çağrıyı aç</a></p>'
-            . '<p style="color:#777;font-size:12px;">Bu e-posta otomatik gönderilmiştir.</p>';
-
-        try {
-            $pdo->prepare("INSERT INTO mail_outbox (to_emails, subject, body, status, context, related_type, related_id, user_id, created_at) VALUES (?, ?, ?, 'queued', 'itsm', 'ticket', ?, 0, NOW())")
-                ->execute([$email, $subject, $html, $ticketId]);
-        } catch (Throwable $e) {
-            error_log('[itsmQueueSLAAlert] Queue insert error: ' . $e->getMessage());
-        }
-
-        $label = $audience === 'assignee' ? 'Atanan' : 'Yönetici';
-        try {
-            itsmLogEvent($ticketId, 'mail', $label . ' SLA ihlal e-postası kuyruğa alındı (' . $email . ')');
-        } catch (Throwable $e) {
-            // Log error is non-critical
-        }
-    }
-
     /** sla_events günlüğü (aynı olayı tekrar yazmaz). */
     function itsmSlaLogEvent(PDO $pdo, int $ticketId, string $eventType, ?string $detail = null): void
     {
