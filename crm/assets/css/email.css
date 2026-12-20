@@ -1119,6 +1119,7 @@
    3. faz: kısayol paneli, mobil araç çubuğu, hızlı işlemler,
    sonsuz kaydırma, klasör modalı, küçültülmüş compose
    ============================================================ */
+.mail-scope-wrap { flex: 0 0 auto; }
 .mail-scope-select {
     border: 1px solid #cbd5e1;
     border-radius: 7px;
@@ -1126,10 +1127,10 @@
     color: #0f172a;
     font-size: 12px;
     padding: 5px 4px;
+    height: 38px;
+    width: 100%;
     max-width: 104px;
 }
-.mail-scope-wrap { flex: 0 0 auto; }
-.mail-scope-select { height: 38px; width: 100%; }
 .tb-help { flex: 0 0 auto; width: 38px; padding: 0; justify-content: center; }
 .tb-more { display: none; flex: 0 0 auto; }
 
@@ -1145,7 +1146,6 @@
     box-shadow: 0 12px 32px rgba(15, 23, 42, .18);
     padding: 6px;
 }
-.toolbar-more-menu[hidden] { display: none; }
 .tmm-item {
     display: flex; align-items: center; gap: 8px;
     width: 100%; border: 0; background: transparent;
@@ -1189,7 +1189,6 @@
     }
     .mail-row .mr-flag { display: none; }
     .mail-row:hover .mr-main, .mail-row:focus-within .mr-main, .mail-row.is-selected .mr-main { padding-right: 0; }
-    .mail-row .mr-main { min-width: 0; }
 }
 
 .mr-move-menu {
@@ -1224,13 +1223,11 @@
 .sc-note { margin: 14px 0 0; font-size: 12px; color: #64748b; }
 
 .fm-desc { font-size: 13px; color: #475569; margin: 0 0 10px; }
-.fm-desc[hidden] { display: none; }
 .fm-field { display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: #0f172a; }
 .fm-field[hidden] { display: none; }
 .fm-field input { border: 1px solid #cbd5e1; border-radius: 8px; padding: 9px 10px; font-size: 14px; }
 .fm-field input:focus { outline: 2px solid #93c5fd; border-color: #3b82f6; }
 .fm-error { margin: 10px 0 0; font-size: 13px; color: #b91c1c; background: #fef2f2; border: 1px solid #fecaca; border-radius: 8px; padding: 8px 10px; }
-.fm-error[hidden] { display: none; }
 
 /* Compose: sürükle-bırak + küçültme */
 #mailComposeApp.is-dragover { outline: 2px dashed #3b82f6; outline-offset: -6px; }
@@ -1247,7 +1244,6 @@
     margin: 6px 12px 0; padding: 8px 10px; font-size: 13px;
     background: #fef2f2; border: 1px solid #fecaca; color: #991b1b; border-radius: 8px;
 }
-.compose-drop-error[hidden] { display: none; }
 .compose-head-actions { display: flex; align-items: center; gap: 4px; }
 
 #composeOverlay.is-minimized {
@@ -1268,7 +1264,6 @@
     border: 1px solid #cbd5e1;
     overflow: hidden;
 }
-#composeOverlay.is-minimized .compose-frame-wrap iframe { border-radius: 12px; }
 
 @media (max-width: 767px) {
     .tb-mobile-hide { display: none !important; }
