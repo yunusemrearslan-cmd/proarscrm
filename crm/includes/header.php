@@ -114,6 +114,7 @@ $roleLabels = ['admin' => 'Yönetici', 'manager' => 'İşletme Yöneticisi', 'us
 <body<?= !empty($bodyClass) ? ' class="' . e($bodyClass) . '"' : '' ?>>
 
 <!-- Üst Navbar (camsı) -->
+<?php if (empty($isPublicCalendarView)): ?>
 <nav class="navbar navbar-expand-lg app-navbar sticky-top" id="mainNavbar">
     <div class="container-fluid px-3 px-lg-4">
         <!-- Marka -->
@@ -125,7 +126,6 @@ $roleLabels = ['admin' => 'Yönetici', 'manager' => 'İşletme Yöneticisi', 'us
             </span>
         </a>
 
-        <?php if (empty($isPublicCalendarView)): ?>
         <!-- Mobil toggle -->
         <button class="navbar-toggler border-0" type="button" data-bs-toggle="collapse" data-bs-target="#navbarMain" aria-controls="navbarMain" aria-expanded="false" aria-label="Menüyü aç">
             <span class="navbar-toggler-icon"></span>
@@ -409,9 +409,9 @@ $roleLabels = ['admin' => 'Yönetici', 'manager' => 'İşletme Yöneticisi', 'us
                 </li>
             </ul>
         </div>
-        <?php endif; ?>
     </div>
 </nav>
+<?php endif; ?>
 
 <!-- Ana İçerik -->
 <main class="main-content">
