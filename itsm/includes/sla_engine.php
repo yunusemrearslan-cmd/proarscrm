@@ -1,0 +1,286 @@
+<?php
+/**
+ * Proars IT SM - Dinamik SLA ve Öncelik Motoru
+ *
+ * - Etki (Impact 1-3) x Aciliyet (Urgency 1-3) matrisi öncelik üretir.
+ * - SLA süreleri önceliğe göre `sla_policies` tablosundan okunur ve
+ *   çalışma saatleri (business hours) üzerinden hesaplanır.
+ * - Çalışma saatleri ayarları: itsm_sla_working_days, itsm_sla_working_hours,
+ *   itsm_sla_holidays (mevcut eskalasyon ayarlarıyla aynı anahtarlar).
+ * - Duraklatan durumlar: waiting_customer, waiting_vendor (üçüncü taraf).
+ * - Tüm olaylar `sla_events` tablosuna yazılır; işlemler idempotenttir.
+ */
+
+if (!function_exists('itsmMatrixImpactLabels')) {
+
+    function itsmMatrixImpactLabels(): array
+    {
+        return [1 => 'Düşük', 2 => 'Orta', 3 => 'Yüksek'];
+    }
+
+    function itsmMatrixUrgencyLabels(): array
+    {
+        return [1 => 'Düşük', 2 => 'Orta', 3 => 'Yüksek'];
+    }
+
+    /** 3x3 matrisi DB'den okur; [impact][urgency] => priority */
+    function itsmPriorityMatrixRaw(): array
+    {
+        static $cache = null;
+        if ($cache !== null) {
+            return $cache;
+        }
+        $default = [
+            '3-3' => 'critical', '3-2' => 'high', '3-1' => 'normal',
+            '2-3' => 'high', '2-2' => 'normal', '2-1' => 'low',
+            '1-3' => 'normal', '1-2' => 'low', '1-1' => 'low',
+        ];
+        $cache = $default;
+        try {
+            $matrix = [];
+            foreach (getDBConnection()->query("SELECT impact, urgency, priority FROM itsm_priority_matrix")->fetchAll(PDO::FETCH_ASSOC) as $row) {
+                $matrix[((int)$row['impact']) . '-' . ((int)$row['urgency'])] = $row['priority'];
+            }
+            if (count($matrix) >= 9) {
+                $cache = $matrix;
+            }
+        } catch (Throwable $e) {
+            // Tablo yoksa varsayılan matris
+        }
+        return $cache;
+    }
+
+    function itsmMatrixPriority(int $impact, int $urgency): string
+    {
+        $impact = max(1, min(3, $impact));
+        $urgency = max(1, min(3, $urgency));
+        $matrix = itsmPriorityMatrixRaw();
+        return $matrix[$impact . '-' . $urgency] ?? 'normal';
+    }
+
+    /** Çalışma saatleri ayarları */
+    function itsmSlaWorkHours(): array
+    {
+        $days = array_values(array_filter(array_map('intval', explode(',', (string)getSetting('itsm_sla_working_days', '1,2,3,4,5'))), static fn($d) => $d >= 1 && $d <= 7));
+        if (!$days) {
+            $days = [1, 2, 3, 4, 5];
+        }
+        $hoursRaw = (string)getSetting('itsm_sla_working_hours', '09:00-17:00');
+        $parts = explode('-', $hoursRaw);
+        $start = preg_match('/^\d{2}:\d{2}$/', trim($parts[0] ?? '')) ? trim($parts[0]) : '09:00';
+        $end = preg_match('/^\d{2}:\d{2}$/', trim($parts[1] ?? '')) ? trim($parts[1]) : '17:00';
+        if ($end <= $start) {
+            $end = '17:00';
+        }
+        $holidays = array_values(array_filter(array_map('trim', explode(',', (string)getSetting('itsm_sla_holidays', '')))));
+        return ['days' => $days, 'start' => $start, 'end' => $end, 'holidays' => $holidays];
+    }
+
+    /**
+     * Başlangıç zamanına iş dakikaları ekler. Başlangıç iş saati dışındaysa
+     * sayaç bir sonraki iş saati başlangıcından itibaren işler.
+     */
+    function itsmSlaAddBusinessMinutes(int $startTs, int $minutes): int
+    {
+        if ($minutes <= 0) {
+            return $startTs;
+        }
+        $wh = itsmSlaWorkHours();
+        [$sh, $sm] = array_map('intval', explode(':', $wh['start']));
+        [$eh, $em] = array_map('intval', explode(':', $wh['end']));
+        $dayStartSec = $sh * 3600 + $sm * 60;
+        $dayEndSec = $eh * 3600 + $em * 60;
+
+        $remaining = $minutes * 60;
+        $day = strtotime(date('Y-m-d', $startTs) . ' 00:00:00');
+        $cursor = $startTs;
+        $guard = 0;
+        while ($remaining > 0 && $guard < 400) {
+            $guard++;
+            $isWorkDay = in_array((int)date('N', $day), $wh['days'], true) && !in_array(date('Y-m-d', $day), $wh['holidays'], true);
+            if (!$isWorkDay) {
+                $day += 86400;
+                $cursor = $day;
+                continue;
+            }
+            $bStart = $day + $dayStartSec;
+            $bEnd = $day + $dayEndSec;
+            if ($cursor < $bStart) {
+                $cursor = $bStart;
+            }
+            if ($cursor >= $bEnd) {
+                $day += 86400;
+                $cursor = $day;
+                continue;
+            }
+            $available = $bEnd - $cursor;
+            if ($remaining <= $available) {
+                $cursor += $remaining;
+                $remaining = 0;
+                break;
+            }
+            $remaining -= $available;
+            $day += 86400;
+            $cursor = $day;
+        }
+        return $cursor;
+    }
+
+    /** Öncelik için SLA politikası: [response_minutes, resolve_minutes] */
+    function itsmSlaPolicy(string $priority): array
+    {
+        static $cache = null;
+        if ($cache === null) {
+            $cache = [];
+            try {
+                foreach (getDBConnection()->query("SELECT priority, response_minutes, resolve_minutes FROM sla_policies")->fetchAll(PDO::FETCH_ASSOC) as $row) {
+                    $cache[$row['priority']] = [max(1, (int)$row['response_minutes']), max(1, (int)$row['resolve_minutes'])];
+                }
+            } catch (Throwable $e) {
+                $cache = [];
+            }
+        }
+        return $cache[$priority] ?? [240, 1440];
+    }
+
+    /** Öncelik ve başlangıç zamanına göre iş saatlerine uygun SLA bitişleri döndürür. */
+    function itsmSlaComputeDue(string $priority, int $startTs): array
+    {
+        [$responseMin, $resolveMin] = itsmSlaPolicy($priority);
+        return [
+            date('Y-m-d H:i:s', itsmSlaAddBusinessMinutes($startTs, $responseMin)),
+            date('Y-m-d H:i:s', itsmSlaAddBusinessMinutes($startTs, $resolveMin)),
+        ];
+    }
+
+    /** Tamamlanan ve sürmekte olan duraklama süresi (saniye). */
+    function itsmSlaPausedSeconds(array $ticket, ?int $now = null): int
+    {
+        $paused = max(0, (int)($ticket['sla_paused_seconds'] ?? 0));
+        $pausedAt = $ticket['sla_paused_at'] ?? null;
+        if ($pausedAt) {
+            $start = strtotime((string)$pausedAt);
+            if ($start !== false) {
+                $paused += max(0, ($now ?? time()) - $start);
+            }
+        }
+
+        return $paused;
+    }
+
+    function itsmDurationText(int $seconds): string
+    {
+        $minutes = (int)round($seconds / 60);
+        if ($minutes < 60) {
+            return $minutes . ' dk';
+        }
+        $hours = intdiv($minutes, 60);
+        if ($hours < 24) {
+            return $hours . ' sa';
+        }
+        return intdiv($hours, 24) . ' gün ' . ($hours % 24) . ' sa';
+    }
+
+    /** Süresi geçmiş açık çağrıları ihlal olarak işaretler. */
+    function itsmMarkBreaches(): void
+    {
+        try {
+            getDBConnection()->exec("UPDATE tickets SET sla_breached = 1
+                                     WHERE sla_breached = 0 AND resolve_due_at IS NOT NULL AND resolve_due_at < NOW()
+                                       AND sla_paused_at IS NULL
+                                       AND status NOT IN ('resolved','closed','cancelled')");
+        } catch (Throwable $e) {
+            // Tablo yoksa sessiz geç
+        }
+    }
+
+    /** sla_events günlüğü (aynı olayı tekrar yazmaz). */
+    function itsmSlaLogEvent(PDO $pdo, int $ticketId, string $eventType, ?string $detail = null): void
+    {
+        try {
+            $st = $pdo->prepare("SELECT id FROM sla_events WHERE ticket_id = ? AND event_type = ? AND COALESCE(detail, '') = ? LIMIT 1");
+            $st->execute([$ticketId, $eventType, (string)$detail]);
+            if ($st->fetchColumn()) {
+                return;
+            }
+            $pdo->prepare("INSERT INTO sla_events (ticket_id, event_type, detail) VALUES (?, ?, ?)")
+                ->execute([$ticketId, $eventType, $detail]);
+        } catch (Throwable $e) {
+            error_log('[itsm-sla-event] ' . $e->getMessage());
+        }
+    }
+
+    /**
+     * Durum değişiminde SLA sayacını duraklatır/devam ettirir; biten çağrıda açık duraklamayı kapatır.
+     */
+    function itsmSlaHandleStatusChange(PDO $pdo, int $ticketId, string $oldStatus, string $newStatus): void
+    {
+        try {
+            $st = $pdo->prepare("SELECT id, status, sla_paused_at, sla_paused_seconds, response_due_at, resolve_due_at FROM tickets WHERE id = ?");
+            $st->execute([$ticketId]);
+            $row = $st->fetch(PDO::FETCH_ASSOC);
+            if (!$row) {
+                return;
+            }
+            $pauseStatuses = ['waiting_customer', 'waiting_vendor'];
+            $wasPaused = !empty($row['sla_paused_at']);
+
+            if (in_array($newStatus, $pauseStatuses, true) && !$wasPaused) {
+                $pdo->prepare("UPDATE tickets SET sla_paused_at = NOW() WHERE id = ?")->execute([$ticketId]);
+                itsmSlaLogEvent($pdo, $ticketId, 'paused', $newStatus);
+                return;
+            }
+
+            if ($wasPaused && !in_array($newStatus, $pauseStatuses, true)) {
+                $pausedSec = max(0, (int)$pdo->query("SELECT GREATEST(0, TIMESTAMPDIFF(SECOND, sla_paused_at, NOW())) FROM tickets WHERE id = " . (int)$ticketId)->fetchColumn());
+                $pdo->prepare("UPDATE tickets
+                                  SET sla_paused_seconds = sla_paused_seconds + ?,
+                                      response_due_at = DATE_ADD(response_due_at, INTERVAL ? SECOND),
+                                      resolve_due_at = DATE_ADD(resolve_due_at, INTERVAL ? SECOND),
+                                      sla_paused_at = NULL
+                                WHERE id = ? AND sla_paused_at IS NOT NULL")
+                    ->execute([$pausedSec, $pausedSec, $pausedSec, $ticketId]);
+                itsmSlaLogEvent($pdo, $ticketId, 'resumed', $oldStatus . '→' . $newStatus . ' (+' . $pausedSec . 'sn)');
+            }
+        } catch (Throwable $e) {
+            error_log('[itsm-sla-pause] ' . $e->getMessage());
+        }
+    }
+
+    /**
+     * SLA durumu: [etiket, bootstrap renk, alt metin, durum kodu]
+     * durum kodu: on_time | approaching | breached | paused | closed
+     */
+    function itsmSlaStateV2(array $ticket, ?int $now = null): array
+    {
+        $now = $now ?? time();
+        $status = (string)($ticket['status'] ?? '');
+        $isClosed = !empty($ticket['resolved_at']) || in_array($status, ['resolved', 'closed', 'cancelled'], true);
+        if ($isClosed) {
+            if (!empty($ticket['sla_breached']) || !empty($ticket['sla_response_breached'])) {
+                return ['SLA ihlali ile kapandı', 'danger', '', 'breached'];
+            }
+            return ['SLA içinde kapandı', 'success', '', 'closed'];
+        }
+        if (!empty($ticket['sla_paused_at'])) {
+            $paused = itsmSlaPausedSeconds($ticket, $now);
+            return ['SLA duraklatıldı', 'secondary', $paused > 0 ? itsmDurationText($paused) . ' bekliyor' : 'Beklemede', 'paused'];
+        }
+        $due = $ticket['resolve_due_at'] ?? null;
+        if (!$due) {
+            return ['SLA tanımsız', 'secondary', '', 'none'];
+        }
+        $diff = strtotime((string)$due) - $now;
+        if ($diff < 0) {
+            return ['SLA ihlal edildi', 'danger', itsmDurationText(abs($diff)) . ' gecikme', 'breached'];
+        }
+        $warnPct = max(1, min(99, (int)getSetting('itsm_sla_warn_pct', '80')));
+        $created = !empty($ticket['created_at']) ? strtotime((string)$ticket['created_at']) : $now;
+        $total = max(1, strtotime((string)$due) - $created);
+        $elapsedPct = (($now - $created) / $total) * 100;
+        if (!empty($ticket['sla_warned_at']) || $elapsedPct >= $warnPct || $diff <= 7200) {
+            return ['SLA yaklaşıyor', 'warning', 'Kalan ' . itsmDurationText($diff) . ' · ' . formatDate((string)$due, 'd.m.Y H:i'), 'approaching'];
+        }
+        return ['SLA zamanında', 'success', 'Kalan ' . itsmDurationText($diff) . ' · ' . formatDate((string)$due, 'd.m.Y H:i'), 'on_time'];
+    }
+}

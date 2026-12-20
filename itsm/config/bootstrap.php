@@ -47,6 +47,7 @@ require_once CRM_PATH . 'config' . DIRECTORY_SEPARATOR . 'database.php';
 require_once CRM_PATH . 'includes' . DIRECTORY_SEPARATOR . 'functions.php';
 require_once CRM_PATH . 'includes' . DIRECTORY_SEPARATOR . 'permissions.php';
 require_once ITSM_PATH . 'includes' . DIRECTORY_SEPARATOR . 'helpers.php';
+require_once ITSM_PATH . 'includes' . DIRECTORY_SEPARATOR . 'sla_engine.php';
 
 // CRM'in composer bağımlılıkları (Dompdf, PHPMailer) IT SM için tek yerden yüklenir.
 require_once CRM_PATH . 'vendor/autoload.php';

@@ -17,19 +17,17 @@ $itsmHelpers = [
             'kb.php', 'kb_form.php', 'kb_view.php',
         ],
     ],
-    'sla_engine.php' => [
-        'probe' => 'itsmMatrixImpactLabels',
-        'pages' => [
-            'index.php', 'tickets.php', 'ticket.php', 'ticket_new.php',
-            'problems.php', 'problem_form.php', 'problem_view.php',
-            'change_form.php', 'change_view.php', 'cmdb_view.php',
-            'device.php', 'settings.php', 'mail_accounts.php', 'mail_fetch.php', 'sla_worker.php',
-        ],
-    ],
-    // ai_service.php ihtiyaç duyduğunda ai_client.php dosyasını kendisi yükler.
+    // ai_service.php ihtiyaç duyduğunda ai_client.php ve module_helpers.php dosyalarını kendisi yükler.
     'ai_client.php' => [
         'probe' => 'itsmAiSettings',
         'pages' => ['settings.php'],
+    ],
+    'ai_service.php' => [
+        'probe' => 'itsmAiClassifyTicket',
+        'pages' => [
+            'ai_assist.php', 'ai_classify.php',
+            'problem_view.php', 'change_view.php', 'cmdb_view.php', 'kb_view.php',
+        ],
     ],
 ];
 
