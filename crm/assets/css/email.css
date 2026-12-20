@@ -1133,8 +1133,7 @@
 }
 .tb-help { flex: 0 0 auto; width: 38px; padding: 0; justify-content: center; }
 .tb-more { display: none; flex: 0 0 auto; }
-.mail-toolbar .tb-scope-toggle { display: none; flex: 0 0 auto; gap: 4px; padding: 0 10px; }
-.mail-toolbar .tb-scope-toggle .tb-scope-label { font-size: 12px; }
+.mail-toolbar .tb-scope-toggle { display: none; }
 .tb-scope-toggle.is-all { background: #eef2ff; border-color: #bfdbfe; color: #1e40af; }
 
 .toolbar-more-menu {
@@ -1275,7 +1274,7 @@
     .toolbar-more-menu { right: 8px; left: 8px; min-width: 0; }
     .mail-toolbar { position: relative; flex-wrap: wrap; }
     .mail-toolbar .tb-scope-toggle { display: inline-flex; width: auto; padding: 0 6px; justify-content: center; gap: 3px; }
-    .mail-toolbar .tb-scope-toggle .tb-scope-label { display: inline; font-size: 11px; }
+    .mail-toolbar .tb-scope-toggle .tb-scope-label { font-size: 11px; }
     .mail-search { order: 11; flex: 0 0 100%; width: 100%; min-width: 0; max-width: none; margin-left: 0; }
     .mail-toolbar .mail-scope-wrap { display: none; }
     .shortcut-grid { grid-template-columns: 1fr; }
