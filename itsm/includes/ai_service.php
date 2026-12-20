@@ -66,7 +66,7 @@ if (!function_exists('itsmAiClassifyTicket')) {
             }
         }
         $department = isset($data['department']) ? trim((string)$data['department']) : '';
-        if ($department !== '' && itsmDepartments() && !in_array($department, $deptNames, true)) {
+        if ($department !== '' && !in_array($department, $deptNames, true)) {
             $ci = array_filter($deptNames, static fn($n) => mb_strtolower($n, 'UTF-8') === mb_strtolower($department, 'UTF-8'));
             $department = $ci ? array_values($ci)[0] : '';
         }

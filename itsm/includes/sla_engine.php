@@ -235,7 +235,7 @@ if (!function_exists('itsmMatrixImpactLabels')) {
             }
 
             if ($wasPaused && !in_array($newStatus, $pauseStatuses, true)) {
-                $pausedSec = max(0, (int)$pdo->query("SELECT GREATEST(0, TIMESTAMPDIFF(SECOND, sla_paused_at, NOW())) FROM tickets WHERE id = " . (int)$ticketId)->fetchColumn());
+                $pausedSec = max(0, itsmSlaPausedSeconds($row) - (int)($row['sla_paused_seconds'] ?? 0));
                 $pdo->prepare("UPDATE tickets
                                   SET sla_paused_seconds = sla_paused_seconds + ?,
                                       response_due_at = DATE_ADD(response_due_at, INTERVAL ? SECOND),

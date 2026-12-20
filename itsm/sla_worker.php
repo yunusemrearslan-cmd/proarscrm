@@ -101,25 +101,25 @@ foreach ($tickets as $t) {
 
         // 2) Duraklatma tutarlılığı
         $inPause = in_array($t['status'], $pauseStatuses, true);
-        if ($inPause && empty($t['sla_paused_at'])) {
+        $paused = !empty($t['sla_paused_at']);
+        if ($inPause && !$paused) {
             if (!$dryRun) {
                 $pdo->prepare("UPDATE tickets SET sla_paused_at = NOW() WHERE id = ? AND sla_paused_at IS NULL")->execute([$id]);
                 itsmSlaLogEvent($pdo, $id, 'paused', $t['status']);
             }
             $summary['paused']++;
             $say("[$id] paused ({$t['status']})");
+        }
+        if ($inPause) {
             continue; // duraklatılan çağrıda ihlal/uyarı değerlendirilmez
         }
-        if (!$inPause && !empty($t['sla_paused_at'])) {
+        if ($paused) {
             if (!$dryRun) {
                 itsmSlaHandleStatusChange($pdo, $id, (string)$t['status'], (string)$t['status']);
             }
             $summary['resumed']++;
             $say("[$id] resumed");
             continue;
-        }
-        if (!empty($t['sla_paused_at'])) {
-            continue; // hâlâ duraklamada
         }
 
         // 3) Yaklaşan SLA uyarısı
