@@ -137,49 +137,6 @@ if (!function_exists('itsmTicketTypeLabels')) {
         }
     }
 
-    /** İlişkili kayıtları (problem / change) çağrı üzerinden getirir. */
-    function itsmTicketRelations(PDO $pdo, int $ticketId): array
-    {
-        $out = ['problems' => [], 'changes' => [], 'kb' => [], 'cmdb' => null];
-        try {
-            $st = $pdo->prepare("SELECT p.id, p.problem_no, p.title, p.status, p.is_known_error
-                                 FROM problems p
-                                 JOIN problem_tickets pt ON pt.problem_id = p.id
-                                 WHERE pt.ticket_id = ?
-                                 UNION
-                                 SELECT p.id, p.problem_no, p.title, p.status, p.is_known_error
-                                 FROM problems p
-                                 JOIN tickets t ON t.problem_id = p.id
-                                 WHERE t.id = ?");
-            $st->execute([$ticketId, $ticketId]);
-            $out['problems'] = $st->fetchAll(PDO::FETCH_ASSOC);
-
-            $st = $pdo->prepare("SELECT c.id, c.change_no, c.title, c.status, c.change_type
-                                 FROM changes c
-                                 JOIN tickets t ON t.id = ?
-                                 WHERE c.id = t.change_id OR c.ticket_id = t.id
-                                 ORDER BY c.id DESC");
-            $st->execute([$ticketId]);
-            $out['changes'] = $st->fetchAll(PDO::FETCH_ASSOC);
-
-            $st = $pdo->prepare("SELECT a.id, a.article_no, a.title, l.link_type
-                                 FROM kb_links l JOIN kb_articles a ON a.id = l.article_id
-                                 WHERE l.entity_type = 'ticket' AND l.entity_id = ?
-                                 ORDER BY a.title");
-            $st->execute([$ticketId]);
-            $out['kb'] = $st->fetchAll(PDO::FETCH_ASSOC);
-
-            $st = $pdo->prepare("SELECT ci.id, ci.ci_no, ci.name, ci.ci_type
-                                 FROM tickets t JOIN cmdb_items ci ON ci.id = t.cmdb_item_id
-                                 WHERE t.id = ?");
-            $st->execute([$ticketId]);
-            $out['cmdb'] = $st->fetch(PDO::FETCH_ASSOC) ?: null;
-        } catch (Throwable $e) {
-            error_log('[itsm-relations] ' . $e->getMessage());
-        }
-        return $out;
-    }
-
     /** Departman listesi (users.department_id → departments). */
     function itsmDepartments(): array
     {
