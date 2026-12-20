@@ -108,8 +108,21 @@ CREATE TABLE IF NOT EXISTS `user_telephony` (
 ALTER TABLE `activities`
     ADD COLUMN IF NOT EXISTS `call_id` INT UNSIGNED NULL DEFAULT NULL AFTER `linked_id`;
 
-ALTER TABLE `activities`
-    MODIFY COLUMN `linked_type` ENUM('quote','order','customer','product','purchase_order','manual','ticket') NOT NULL DEFAULT 'manual';
+SET @activities_linked_type_col_exists := (
+    SELECT COUNT(*)
+    FROM information_schema.COLUMNS
+    WHERE TABLE_SCHEMA = DATABASE()
+      AND TABLE_NAME = 'activities'
+      AND COLUMN_NAME = 'linked_type'
+);
+SET @sql_activities_linked_type_modify := IF(
+    @activities_linked_type_col_exists > 0,
+    "ALTER TABLE `activities` MODIFY COLUMN `linked_type` ENUM('quote','order','customer','product','purchase_order','manual','ticket') NOT NULL DEFAULT 'manual'",
+    'DO 0'
+);
+PREPARE stmt_activities_linked_type_modify FROM @sql_activities_linked_type_modify;
+EXECUTE stmt_activities_linked_type_modify;
+DEALLOCATE PREPARE stmt_activities_linked_type_modify;
 
 -- Modül kataloğu: çağrı modülü (varsayılan kapalı; admin yetkilendirir)
 INSERT INTO `app_modules` (`module_key`, `label`, `scope`, `sort_order`, `is_enabled`)

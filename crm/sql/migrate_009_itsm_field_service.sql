@@ -99,4 +99,18 @@ ALTER TABLE `tickets` ADD INDEX IF NOT EXISTS `idx_t_device` (`device_id`);
 ALTER TABLE `service_forms` ADD COLUMN IF NOT EXISTS `parts_cost` DECIMAL(12,2) NOT NULL DEFAULT 0 AFTER `parts_used`;
 
 -- ticket_events type kolonu güncellenir (zaten varsa değişmez)
-ALTER TABLE `ticket_events` MODIFY COLUMN `type` ENUM('create','note','status','assign','mail','time','resolve','field') NOT NULL DEFAULT 'note';
+SET @ticket_events_type_col_exists := (
+    SELECT COUNT(*)
+    FROM information_schema.COLUMNS
+    WHERE TABLE_SCHEMA = DATABASE()
+      AND TABLE_NAME = 'ticket_events'
+      AND COLUMN_NAME = 'type'
+);
+SET @sql_ticket_events_type_modify := IF(
+    @ticket_events_type_col_exists > 0,
+    "ALTER TABLE `ticket_events` MODIFY COLUMN `type` ENUM('create','note','status','assign','mail','time','resolve','field') NOT NULL DEFAULT 'note'",
+    'DO 0'
+);
+PREPARE stmt_ticket_events_type_modify FROM @sql_ticket_events_type_modify;
+EXECUTE stmt_ticket_events_type_modify;
+DEALLOCATE PREPARE stmt_ticket_events_type_modify;

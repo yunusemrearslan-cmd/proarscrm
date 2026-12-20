@@ -12,9 +12,24 @@ ALTER TABLE `mail_messages`
     ADD COLUMN IF NOT EXISTS `thread_id` BIGINT(20) UNSIGNED NULL DEFAULT NULL AFTER `refs`,
     ADD COLUMN IF NOT EXISTS `is_answered` TINYINT(1) NOT NULL DEFAULT 0 AFTER `is_starred`,
     ADD COLUMN IF NOT EXISTS `is_forwarded` TINYINT(1) NOT NULL DEFAULT 0 AFTER `is_answered`,
-    MODIFY COLUMN `send_status` ENUM('none','queued','sent','simulated','failed') NOT NULL DEFAULT 'none',
     ADD KEY IF NOT EXISTS `idx_mail_thread` (`user_id`, `thread_id`),
     ADD KEY IF NOT EXISTS `idx_mail_starred` (`user_id`, `is_starred`);
+
+SET @mail_messages_send_status_col_exists := (
+    SELECT COUNT(*)
+    FROM information_schema.COLUMNS
+    WHERE TABLE_SCHEMA = DATABASE()
+      AND TABLE_NAME = 'mail_messages'
+      AND COLUMN_NAME = 'send_status'
+);
+SET @sql_mail_messages_send_status_modify := IF(
+    @mail_messages_send_status_col_exists > 0,
+    "ALTER TABLE `mail_messages` MODIFY COLUMN `send_status` ENUM('none','queued','sent','simulated','failed') NOT NULL DEFAULT 'none'",
+    'DO 0'
+);
+PREPARE stmt_mail_messages_send_status_modify FROM @sql_mail_messages_send_status_modify;
+EXECUTE stmt_mail_messages_send_status_modify;
+DEALLOCATE PREPARE stmt_mail_messages_send_status_modify;
 
 ALTER TABLE `mail_accounts`
     ADD COLUMN IF NOT EXISTS `signature_html` TEXT NULL DEFAULT NULL AFTER `smtp_from_email`,

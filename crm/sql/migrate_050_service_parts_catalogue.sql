@@ -17,8 +17,21 @@ SET parts_used_old = parts_used;
 -- 3. Replace parts_used column with JSON type
 --    We'll keep it as TEXT but enforce JSON validity with a check constraint (MySQL 8+)
 --    Format expected: [{"product_id": int, "quantity": int, "stock_code": varchar(50)}, ...]
-ALTER TABLE service_forms
-MODIFY COLUMN parts_used TEXT NOT NULL DEFAULT '[]';
+SET @service_forms_parts_used_col_exists := (
+    SELECT COUNT(*)
+    FROM information_schema.COLUMNS
+    WHERE TABLE_SCHEMA = DATABASE()
+      AND TABLE_NAME = 'service_forms'
+      AND COLUMN_NAME = 'parts_used'
+);
+SET @sql_service_forms_parts_used_modify := IF(
+    @service_forms_parts_used_col_exists > 0,
+    'ALTER TABLE service_forms MODIFY COLUMN parts_used TEXT NOT NULL DEFAULT ''[]''',
+    'DO 0'
+);
+PREPARE stmt_service_forms_parts_used_modify FROM @sql_service_forms_parts_used_modify;
+EXECUTE stmt_service_forms_parts_used_modify;
+DEALLOCATE PREPARE stmt_service_forms_parts_used_modify;
 
 -- 4. Add constraint to ensure valid JSON (MySQL 8+ syntax; adjust if needed)
 --    For MySQL 5.x, we'll rely on application-level validation

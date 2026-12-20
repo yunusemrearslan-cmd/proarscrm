@@ -453,22 +453,27 @@ foreach ($migrationSqlFiles as $migrationSqlPath) {
         if ($migrationTrimmed === '') {
             continue;
         }
-        if (!preg_match('/\bADD\s+(COLUMN|INDEX|KEY|CONSTRAINT|FOREIGN\s+KEY)\b/i', $migrationTrimmed)) {
+        $isAdd = (bool)preg_match('/\bADD\s+(COLUMN|INDEX|KEY|CONSTRAINT|FOREIGN\s+KEY)\b/i', $migrationTrimmed);
+        $isDropColumn = (bool)preg_match('/\bDROP\s+COLUMN\b/i', $migrationTrimmed);
+        $isModifyColumn = (bool)preg_match('/\bMODIFY\s+COLUMN\b/i', $migrationTrimmed);
+        if (!$isAdd && !$isDropColumn && !$isModifyColumn) {
             continue;
         }
-        // Inline guard: ADD ... IF NOT EXISTS / IF EXISTS
+        // Inline guard: ADD ... IF NOT EXISTS / IF EXISTS ; DROP COLUMN ... IF EXISTS
         if (preg_match('/\bIF\s+(NOT\s+)?EXISTS\b/i', $migrationTrimmed)) {
             continue;
         }
-        // Guarded via PREPARE string: the ALTER is inside single quotes
-        // (information_schema existence check wraps it).
-        if (preg_match("/'[^']*ADD\s+(COLUMN|INDEX|KEY|CONSTRAINT|FOREIGN\s+KEY)[^']*'/i", $migrationTrimmed)) {
+        // Guarded via PREPARE string: the ALTER is inside quotes
+        // (information_schema existence check wraps it). Accept single or double quotes.
+        $guardedByQuotes = preg_match("/'[^']*(ADD|DROP\s+COLUMN|MODIFY\s+COLUMN)[^']*'/i", $migrationTrimmed)
+            || preg_match('/"[^"]*(ADD|DROP\s+COLUMN|MODIFY\s+COLUMN)[^"]*"/i', $migrationTrimmed);
+        if ($guardedByQuotes) {
             continue;
         }
         $unguardedAlterAdds[] = basename($migrationSqlPath) . ':' . ($migrationLineNo + 1);
     }
 }
-check('no unguarded ALTER TABLE ADD in migrations', $unguardedAlterAdds === [], $unguardedAlterAdds ? implode(', ', array_slice($unguardedAlterAdds, 0, 10)) : count($migrationSqlFiles) . ' migration(s) checked');
+check('no unguarded ALTER TABLE ADD/DROP/MODIFY in migrations', $unguardedAlterAdds === [], $unguardedAlterAdds ? implode(', ', array_slice($unguardedAlterAdds, 0, 10)) : count($migrationSqlFiles) . ' migration(s) checked');
 
 // ---------------------------------------------------------------------
 // Summary
