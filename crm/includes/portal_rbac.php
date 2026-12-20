@@ -96,6 +96,48 @@ if (!function_exists('portalModules')) {
         return $defaults;
     }
 
+    /** Eski kayıtlarda boş kalan rolü güvenli varsayılana eşler.
+     * @param string $roleKey
+     * @return string
+     */
+    function portalNormalizeRoleKey(string $roleKey): string
+    {
+        $roleKey = trim($roleKey);
+        return $roleKey === '' ? 'viewer' : $roleKey;
+    }
+
+    /** Yetki tablosu yoksa veya boşsa yerleşik roller için güvenli varsayılanlar.
+     * @param string $roleKey
+     * @return array<string, array<string, bool>>
+     */
+    function portalFallbackRolePermissions(string $roleKey): array
+    {
+        $perms = portalDefaultRolePermissions();
+        $roleKey = portalNormalizeRoleKey($roleKey);
+        if (!isset(portalRoleCatalog()[$roleKey])) {
+            return $perms;
+        }
+        if ($roleKey === 'admin') {
+            foreach ($perms as $moduleKey => $caps) {
+                foreach (array_keys($caps) as $capabilityKey) {
+                    $perms[$moduleKey][$capabilityKey] = true;
+                }
+            }
+            return $perms;
+        }
+        foreach ($perms as $moduleKey => $caps) {
+            if (isset($caps['view'])) {
+                $perms[$moduleKey]['view'] = true;
+            }
+        }
+        if ($roleKey === 'editor') {
+            $perms['tickets']['create'] = true;
+            $perms['tickets']['update'] = true;
+            $perms['profile']['update'] = true;
+        }
+        return $perms;
+    }
+
     /** Rol bazlı modül yetki matrisini döndürür
      * @param PDO $pdo
      * @param string $roleKey
@@ -103,11 +145,14 @@ if (!function_exists('portalModules')) {
      */
     function portalRolePermissions(PDO $pdo, string $roleKey): array
     {
+        $roleKey = portalNormalizeRoleKey($roleKey);
         $perms = portalDefaultRolePermissions();
+        $loaded = 0;
         try {
             $stmt = $pdo->prepare('SELECT module_key, capability_key, allowed FROM portal_role_capabilities WHERE role_key = ?');
             $stmt->execute([$roleKey]);
             foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
+                $loaded++;
                 $moduleKey = (string)$row['module_key'];
                 $capability = (string)$row['capability_key'];
                 if (isset($perms[$moduleKey][$capability])) {
@@ -115,7 +160,12 @@ if (!function_exists('portalModules')) {
                 }
             }
         } catch (Throwable $e) {
-            // Tablo yoksa varsayılanlarla devam et
+            // Tablo yoksa güvenli varsayılanlarla devam et
+        }
+
+        if ($loaded === 0) {
+            // Eski kurulumda kayıt yoksa yerleşik rolleri kilitleme; özel roller kapalı kalır.
+            $perms = portalFallbackRolePermissions($roleKey);
         }
 
         // Panel görüntüleme her rolde zorunludur (giriş sonrası kilitlenmeyi önler)
@@ -136,12 +186,23 @@ if (!function_exists('portalModules')) {
             return $cache[$userId];
         }
 
-        $stmt = $pdo->prepare("SELECT pu.id, pu.customer_id, pu.email, pu.full_name, pu.role, pu.is_active,
-                                      c.company_name, c.first_name, c.last_name, c.email AS customer_email
-                               FROM portal_users pu
-                               LEFT JOIN customers c ON c.id = pu.customer_id
-                               WHERE pu.id = ? AND pu.is_active = 1 LIMIT 1");
-        $stmt->execute([$userId]);
+        $sql = "SELECT pu.id, pu.customer_id, pu.email, pu.full_name, pu.role, pu.is_active,
+                       c.company_name, c.first_name, c.last_name, c.email AS customer_email
+                FROM portal_users pu
+                LEFT JOIN customers c ON c.id = pu.customer_id
+                WHERE pu.id = ? AND pu.is_active = 1 LIMIT 1";
+        try {
+            $stmt = $pdo->prepare($sql);
+            $stmt->execute([$userId]);
+        } catch (Throwable $e) {
+            // migrate_115 öncesi kurulum: role sütunu yoksa eski kullanıcıları kilitleme.
+            $stmt = $pdo->prepare("SELECT pu.id, pu.customer_id, pu.email, pu.full_name, 'editor' AS role, pu.is_active,
+                                          c.company_name, c.first_name, c.last_name, c.email AS customer_email
+                                   FROM portal_users pu
+                                   LEFT JOIN customers c ON c.id = pu.customer_id
+                                   WHERE pu.id = ? AND pu.is_active = 1 LIMIT 1");
+            $stmt->execute([$userId]);
+        }
         $user = $stmt->fetch(PDO::FETCH_ASSOC);
 
         return $cache[$userId] = $user ?: null;
@@ -163,7 +224,12 @@ if (!function_exists('portalModules')) {
         if (!$user) {
             return false;
         }
-        $perms = portalRolePermissions($pdo, (string)($user['role'] ?? ''));
+        $roleKey = portalNormalizeRoleKey((string)($user['role'] ?? ''));
+        // Viewer rolü ticket oluşturamaz; bu kural eski/bayat DB değerinden bağımsızdır.
+        if ($roleKey === 'viewer' && $moduleKey === 'tickets' && $capabilityKey === 'create') {
+            return false;
+        }
+        $perms = portalRolePermissions($pdo, $roleKey);
         if (!empty($perms[$moduleKey][$capabilityKey])) {
             return true;
         }
@@ -174,11 +240,6 @@ if (!function_exists('portalModules')) {
             && in_array($capabilityKey, $module['capabilities'], true)
             && in_array('manage', $module['capabilities'], true)) {
             return !empty($perms[$moduleKey]['manage']);
-        }
-
-        // Viewer rolü ticket oluşturamaz; bu kural DB değerinden bağımsızdır.
-        if ($moduleKey === 'tickets' && $capabilityKey === 'create' && (string)($user['role'] ?? '') === 'viewer') {
-            return false;
         }
 
         return false;
@@ -193,6 +254,13 @@ if (!function_exists('portalModules')) {
     {
         $userId = (int)($_SESSION['portal_user_id'] ?? 0);
         if ($userId <= 0) {
+            header('Location: index.php');
+            exit;
+        }
+        $user = portalSessionUser(getDBConnection(), $userId);
+        if (!$user) {
+            // Silinmiş veya pasif hesabın eski oturumu 403'e takılmasın; oturumu temizle.
+            unset($_SESSION['portal_user_id'], $_SESSION['portal_customer_id'], $_SESSION['portal_name']);
             header('Location: index.php');
             exit;
         }
@@ -214,11 +282,6 @@ if (!function_exists('portalModules')) {
                 . '<p>Bu işlem için yetkiniz bulunmuyor.</p>'
                 . '<a class="btn btn-primary" href="dashboard.php">Panele Dön</a>'
                 . '</div></body></html>';
-            exit;
-        }
-        $user = portalSessionUser(getDBConnection(), $userId);
-        if (!$user) {
-            header('Location: index.php');
             exit;
         }
         return $user;
