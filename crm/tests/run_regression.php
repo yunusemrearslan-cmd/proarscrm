@@ -96,6 +96,11 @@ $tests = [
         'script' => __DIR__ . DIRECTORY_SEPARATOR . 'calendar_activity_delete_regression.php',
         'http'   => true,
     ],
+    'calendar_permission' => [
+        'label'  => 'Takvim ve aktivite none/view/manage HTTP yetki: buton görünürlüğü, 403/405, CSRF',
+        'script' => __DIR__ . DIRECTORY_SEPARATOR . 'calendar_activity_permission_http_regression.php',
+        'http'   => true,
+    ],
     'dashboard' => [
         'label'  => 'Dashboard HTTP ve PHP hata kontrolü',
         'script' => __DIR__ . DIRECTORY_SEPARATOR . 'dashboard_regression.php',

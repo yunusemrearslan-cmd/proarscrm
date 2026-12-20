@@ -287,6 +287,16 @@ try {
     $httpView->login($viewUser['username'], $viewUser['password']);
     $httpNone->login($noneUser['username'], $noneUser['password']);
 
+    // none kullanıcı: takvim sayfasında 403, delete_event POST'te 403.
+    $noneCalendar = $httpNone->request('GET', 'modules/calendar/index.php');
+    calendar_delete_check('none kullanıcı takvim sayfasında 403 alır',
+        $noneCalendar['status'] === 403 && str_contains($noneCalendar['body'], 'Yetkisiz Erişim'),
+        'durum=' . $noneCalendar['status']);
+    $nonePost = $httpNone->request('POST', 'modules/calendar/delete_event.php', ['activity_id' => 0]);
+    calendar_delete_check('none kullanıcı delete_event POST istekte 403 alır',
+        $nonePost['status'] === 403 && str_contains($nonePost['body'], 'Yetkisiz Erişim'),
+        'durum=' . $nonePost['status']);
+
     // Silinecek aktivite başlangıçta takvimde görünmeli.
     $manageCalendar = $httpManage->request('GET', 'modules/calendar/index.php');
     $manageCsrfFor = static function () use ($httpManage): string {
@@ -297,6 +307,14 @@ try {
         $manageCalendar['status'] === 200
         && str_contains($manageCalendar['body'], $deleteTitle)
         && str_contains($manageCalendar['body'], $forbiddenTitle),
+        'durum=' . $manageCalendar['status']);
+
+    calendar_delete_check('manage kullanıcı takvim sayfasında yönetim butonları görünür',
+        $manageCalendar['status'] === 200
+        && str_contains($manageCalendar['body'], 'id="btnNewTop"')
+        && str_contains($manageCalendar['body'], 'id="panel-form"')
+        && str_contains($manageCalendar['body'], 'id="mDeleteActivityForm"')
+        && str_contains($manageCalendar['body'], 'id="mNewBtn"'),
         'durum=' . $manageCalendar['status']);
 
     $invalidCsrf = $manageCsrfFor();
@@ -320,6 +338,12 @@ try {
         && str_contains($nonexistentPost['body'], 'Aktivite bulunamadı.'),
         'durum=' . $nonexistentPost['status']);
 
+    // 405: yazma ucu GET istekleri.
+    $manageGet = $httpManage->request('GET', 'modules/calendar/delete_event.php');
+    calendar_delete_check('manage kullanıcı yazma ucu GET istekte 405 alır',
+        $manageGet['status'] === 405 && str_contains($manageGet['body'], 'Method not allowed'),
+        'durum=' . $manageGet['status']);
+
     // view kullanıcı: salt okunur takvim; yönetim formu yok, silme isteği 403.
     $viewCalendar = $httpView->request('GET', 'modules/calendar/index.php');
     $viewPost = $httpView->request('POST', 'modules/calendar/delete_event.php', [
@@ -328,8 +352,11 @@ try {
     $forbiddenRow = $activityState($forbiddenActivityId);
     calendar_delete_check('view kullanıcı salt okunur takvimde silme isteğinde 403 alır ve kayıt silinmez',
         $viewCalendar['status'] === 200
+        && !str_contains($viewCalendar['body'], 'id="btnNewTop"')
+        && !str_contains($viewCalendar['body'], 'id="panel-form"')
+        && !str_contains($viewCalendar['body'], 'id="mDeleteActivityForm"')
+        && !str_contains($viewCalendar['body'], 'id="mNewBtn"')
         && !str_contains($viewCalendar['body'], 'id="eventForm"')
-        && !str_contains($viewCalendar['body'], 'mDeleteActivityForm')
         && $viewPost['status'] === 403
         && str_contains($viewPost['body'], 'Yetkisiz Erişim')
         && ($forbiddenRow['status'] ?? '') === 'pending'
