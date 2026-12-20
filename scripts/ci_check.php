@@ -31,14 +31,17 @@ chdir($root);
 $baseRef = getenv('CI_BASE_REF');
 $baseRef = is_string($baseRef) ? trim($baseRef) : '';
 $lintAll = false;
+$runRegression = false;
 
 foreach (array_slice($argv, 1) as $arg) {
     if ($arg === '--all') {
         $lintAll = true;
+    } elseif ($arg === '--regression') {
+        $runRegression = true;
     } elseif (str_starts_with($arg, '--base=')) {
         $baseRef = trim(substr($arg, 7));
     } elseif ($arg === '--help' || $arg === '-h') {
-        echo "Usage: php scripts/ci_check.php [--base=<git-ref>] [--all]\n";
+        echo "Usage: php scripts/ci_check.php [--base=<git-ref>] [--all] [--regression]\n";
         exit(0);
     } else {
         fwrite(STDERR, "Unknown option: {$arg}\n");
@@ -474,6 +477,21 @@ foreach ($migrationSqlFiles as $migrationSqlPath) {
     }
 }
 check('no unguarded ALTER TABLE ADD/DROP/MODIFY in migrations', $unguardedAlterStatements === [], $unguardedAlterStatements ? implode(', ', array_slice($unguardedAlterStatements, 0, 10)) : count($migrationSqlFiles) . ' migration(s) checked');
+
+if ($runRegression) {
+    echo "\n=== 6. Regression suite ===\n";
+    $regressionCmd = 'php ' . escapeshellarg('crm/tests/run_regression.php');
+    $regressionOutput = [];
+    $regressionExit = 0;
+    exec($regressionCmd . ' 2>&1', $regressionOutput, $regressionExit);
+    // Print a short tail of the output for context.
+    $tail = array_slice($regressionOutput, -8);
+    foreach ($tail as $line) {
+        echo $line . "\n";
+    }
+    $regressionOk = ($regressionExit === 0);
+    check('regression suite (run_regression.php)', $regressionOk, $regressionOk ? 'all test files passed' : 'exit code ' . $regressionExit);
+}
 
 // ---------------------------------------------------------------------
 // Summary

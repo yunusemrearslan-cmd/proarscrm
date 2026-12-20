@@ -26,3 +26,47 @@ jobs:
         env:
           CI_BASE_REF: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: php scripts/ci_check.php
+
+  regression:
+    runs-on: ubuntu-latest
+    services:
+      mysql:
+        image: mariadb:10.11
+        env:
+          MARIADB_ROOT_PASSWORD: root
+          MARIADB_DATABASE: proars_crm
+          MARIADB_USER: proars_app
+          MARIADB_PASSWORD: proars_app
+        ports:
+          - 3307:3306
+        options: >-
+          --health-cmd="mariadb-admin ping"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=5
+    steps:
+      - name: Check out code
+        uses: actions/checkout@v4
+
+      - name: Set up PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          coverage: none
+
+      - name: Import schema
+        run: |
+          mysql -h 127.0.0.1 -P 3307 -u root -proot proars_crm < crm/sql/proars_crm_schema_fresh.sql
+
+      - name: Run migrations
+        run: php crm/sql/run_migration.php --all
+
+      - name: Start web server
+        run: |
+          php -S 127.0.0.1:8080 -t . > /tmp/server.log 2>&1 &
+          sleep 2
+
+      - name: Run regression suite
+        env:
+          CRM_TEST_BASE_URL: http://127.0.0.1:8080/crm/
+        run: php scripts/ci_check.php --regression
