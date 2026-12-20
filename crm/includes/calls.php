@@ -231,13 +231,13 @@ if (!function_exists('callsCreate')) {
         $title = callsActivityTitle($call);
         $linked = callsActivityLink($call);
         $startedTs = strtotime((string)$call['started_at']) ?: time();
-            $activityUser = ((int)($call['agent_user_id'] ?? 0)) ?: $userId;
-    if ($activityUser <= 0) {
-        $activityUser = (int)$pdo->query("SELECT id FROM users WHERE is_active = 1 ORDER BY (role = 'admin') DESC, id ASC LIMIT 1")->fetchColumn();
-    }
-    if ($activityUser <= 0) {
-        return 0;
-    }
+        $activityUser = ((int)($call['agent_user_id'] ?? 0)) ?: $userId;
+        if ($activityUser <= 0) {
+            $activityUser = (int)$pdo->query("SELECT id FROM users WHERE is_active = 1 ORDER BY (role = 'admin') DESC, id ASC LIMIT 1")->fetchColumn();
+        }
+        if ($activityUser <= 0) {
+            return 0;
+        }
     $stmt = $pdo->prepare("INSERT INTO activities
             (activity_no, activity_type, title, description, linked_type, linked_id, call_id, user_id, due_date, start_time, end_time,
              status, completed_at, notes, billable, rate, customer_id, created_at, updated_at)
