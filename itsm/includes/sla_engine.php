@@ -229,7 +229,7 @@ if (!function_exists('itsmMatrixImpactLabels')) {
             $wasPaused = !empty($row['sla_paused_at']);
 
             if (in_array($newStatus, $pauseStatuses, true) && !$wasPaused) {
-                $pdo->prepare("UPDATE tickets SET sla_paused_at = NOW() WHERE id = ?")->execute([$ticketId]);
+                $pdo->prepare("UPDATE tickets SET sla_paused_at = NOW() WHERE id = ? AND sla_paused_at IS NULL")->execute([$ticketId]);
                 itsmSlaLogEvent($pdo, $ticketId, 'paused', $newStatus);
                 return;
             }
@@ -277,7 +277,10 @@ if (!function_exists('itsmMatrixImpactLabels')) {
         if ($diff < 0) {
             return ['SLA ihlal edildi', 'danger', itsmDurationText(abs($diff)) . ' gecikme', 'breached'];
         }
-        $warnPct = max(1, min(99, (int)getSetting('itsm_sla_warn_pct', '80')));
+        static $warnPct = null;
+        if ($warnPct === null) {
+            $warnPct = max(1, min(99, (int)getSetting('itsm_sla_warn_pct', '80')));
+        }
         $created = !empty($ticket['created_at']) ? strtotime((string)$ticket['created_at']) : $now;
         $total = max(1, strtotime((string)$due) - $created);
         $elapsedPct = (($now - $created) / $total) * 100;
