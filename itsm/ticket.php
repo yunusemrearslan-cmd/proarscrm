@@ -216,13 +216,16 @@ $slaState = itsmSlaStateV2($ticket);
 $escalationOverview = itsmEscalationOverview($pdo, $ticket);
 
 $linkedCalls = [];
+$canSeeLinkedCalls = canAccessModule('itsm.calls', 'view');
 try {
-    require_once INCLUDES_PATH . 'calls.php';
-    $lcStmt = $pdo->prepare("SELECT c.*, co.label AS outcome_label, co.badge AS outcome_badge
-        FROM calls c LEFT JOIN call_outcomes co ON co.id = c.outcome_id
-        WHERE c.ticket_id = ? ORDER BY c.id DESC");
-    $lcStmt->execute([$id]);
-    $linkedCalls = $lcStmt->fetchAll(PDO::FETCH_ASSOC);
+    if ($canSeeLinkedCalls) {
+        require_once INCLUDES_PATH . 'calls.php';
+        $lcStmt = $pdo->prepare("SELECT c.*, co.label AS outcome_label, co.badge AS outcome_badge
+            FROM calls c LEFT JOIN call_outcomes co ON co.id = c.outcome_id
+            WHERE c.ticket_id = ? ORDER BY c.id DESC");
+        $lcStmt->execute([$id]);
+        $linkedCalls = $lcStmt->fetchAll(PDO::FETCH_ASSOC);
+    }
 } catch (Throwable $e) {
     $linkedCalls = [];
 }
@@ -283,6 +286,7 @@ require_once __DIR__ . '/includes/header.php';
             </div>
         </div>
 
+        <?php if ($canSeeLinkedCalls): ?>
         <div class="card mb-4">
             <div class="card-header"><i class="bi bi-telephone me-2"></i>Bağlı Aramalar</div>
             <div class="card-body p-0">
@@ -310,6 +314,7 @@ require_once __DIR__ . '/includes/header.php';
                 <?php endif; ?>
             </div>
         </div>
+        <?php endif; ?>
 
         <div class="card mb-4">
             <div class="card-header"><i class="bi bi-clock-history me-2"></i>Zaman Çizelgesi</div>

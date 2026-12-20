@@ -30,6 +30,17 @@ $stmt->execute([$id]);
 $participants = $stmt->fetchAll(PDO::FETCH_ASSOC);
 $statusLabels = ['ringing' => 'Aranıyor', 'answered' => 'Görüşmede', 'held' => 'Beklemede', 'ended' => 'Sonlandı'];
 $statusBadges = ['ringing' => 'warning text-dark', 'answered' => 'success', 'held' => 'info', 'ended' => 'secondary'];
+$eventLabels = [
+    'created' => 'Kayıt oluşturuldu', 'dialing' => 'Arama başlatıldı', 'incoming' => 'Gelen arama',
+    'answered' => 'Cevaplandı', 'hold' => 'Bekletme', 'unhold' => 'Bekletmeden alındı',
+    'mute' => 'Sessiz alındı', 'unmute' => 'Sessizden çıkarıldı', 'dtmf' => 'Tuş takımı', 'note' => 'Görüşme notu',
+    'outcome' => 'Kapanış durumu', 'link' => 'Kayıt bağlantısı', 'ended' => 'Çağrı sonlandı',
+    'transfer_blind' => 'Kör aktarım', 'transfer_consult' => 'Danışma araması', 'transfer_complete' => 'Danışmalı aktarım',
+    'transfer_cancel' => 'Danışma iptali', 'add_call' => 'İlave arama', 'ticket_created' => 'ITSM çağrısı oluşturuldu',
+    'originate_failed' => 'Arama başlatılamadı', 'control_failed' => 'İşlem hatası', 'claimed' => 'Çağrı üstlenildi',
+    'recovered' => 'Otomatik kapatıldı', 'transfer_consult_ready' => 'Danışma hedefi cevaplandı',
+    'add_call_ready' => 'İlave arama cevaplandı',
+];
 $num = $call['direction'] === 'inbound' ? $call['from_number'] : $call['to_number'];
 $pageTitle = 'Çağrı ' . $call['call_no'];
 require_once __DIR__ . '/includes/header.php';
@@ -87,8 +98,8 @@ require_once __DIR__ . '/includes/header.php';
         <?php if ($participants): ?>
         <div class="card mb-4">
             <div class="card-header"><i class="bi bi-people me-2"></i>Aktarma / İlave Arama Katılımcıları</div>
-            <div class="card-body p-0"><div class="table-responsive"><table class="table table-sm mb-0"><thead><tr><th>Rol</th><th>Numara / Dahili</th><th>Katılım</th></tr></thead><tbody>
-            <?php foreach ($participants as $p): ?><tr><td><?= e(['transfer' => 'Aktarılan', 'consult' => 'Danışma', 'third' => 'İlave katılımcı'][$p['role']] ?? $p['role']) ?></td><td><?= e($p['number'] ?: '—') ?></td><td class="small text-muted"><?= formatDate($p['joined_at'], 'd.m.Y H:i:s') ?></td></tr><?php endforeach; ?>
+            <div class="card-body p-0"><div class="table-responsive"><table class="table table-sm mb-0"><thead><tr><th>Rol</th><th>Numara / Dahili</th><th>Katılım</th><th>Ayrılma</th></tr></thead><tbody>
+            <?php foreach ($participants as $p): ?><tr><td><?= e(['transfer' => 'Aktarılan', 'consult' => 'Danışma', 'third' => 'İlave katılımcı'][$p['role']] ?? $p['role']) ?></td><td><?= e($p['number'] ?: '—') ?></td><td class="small text-muted"><?= formatDate($p['joined_at'], 'd.m.Y H:i:s') ?></td><td class="small text-muted"><?= $p['left_at'] ? formatDate($p['left_at'], 'd.m.Y H:i:s') : '—' ?></td></tr><?php endforeach; ?>
             </tbody></table></div></div>
         </div>
         <?php endif; ?>
@@ -98,7 +109,7 @@ require_once __DIR__ . '/includes/header.php';
                 <?php foreach ($events as $ev): ?>
                 <div class="d-flex gap-3 mb-2">
                     <div class="small text-muted text-nowrap" style="min-width:130px;"><?= formatDate($ev['created_at'], 'd.m.Y H:i:s') ?></div>
-                    <div><span class="fw-semibold small"><?= e($ev['event_type']) ?></span><?php if (!empty($ev['user_name'])): ?><span class="small text-muted"> · <?= e($ev['user_name']) ?></span><?php endif; ?><?php if (!empty($ev['message'])): ?><div class="small"><?= e($ev['message']) ?></div><?php endif; ?></div>
+                    <div><span class="fw-semibold small"><?= e($eventLabels[$ev['event_type']] ?? $ev['event_type']) ?></span><?php if (!empty($ev['user_name'])): ?><span class="small text-muted"> · <?= e($ev['user_name']) ?></span><?php endif; ?><?php if (!empty($ev['message'])): ?><div class="small"><?= e($ev['message']) ?></div><?php endif; ?></div>
                 </div>
                 <?php endforeach; ?>
             </div>

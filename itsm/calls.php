@@ -43,7 +43,7 @@ $sql .= ' ORDER BY c.id DESC LIMIT 100';
 $stmt = $pdo->prepare($sql);
 $stmt->execute($params);
 $calls = $stmt->fetchAll(PDO::FETCH_ASSOC);
-$pageCsrf = generateCSRFToken();
+$pageCsrf = callsCsrfToken();
 $statusLabels = ['ringing' => 'Aranıyor', 'answered' => 'Görüşmede', 'held' => 'Beklemede', 'ended' => 'Sonlandı'];
 $statusBadges = ['ringing' => 'warning text-dark', 'answered' => 'success', 'held' => 'info', 'ended' => 'secondary'];
 
@@ -163,7 +163,7 @@ require_once __DIR__ . '/includes/header.php';
     var input = document.getElementById('callSearch');
     var box = document.getElementById('callSearchResults');
     var timer = null;
-    function esc(s) { var d = document.createElement('div'); d.textContent = s || ''; return d.innerHTML; }
+    function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]; }); }
     function render(list) {
         if (!list.length) { box.innerHTML = '<div class="small text-muted p-2">Sonuç bulunamadı.</div>'; return; }
         box.innerHTML = list.map(function (r) {

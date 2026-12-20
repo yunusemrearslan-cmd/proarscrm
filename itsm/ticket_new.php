@@ -101,7 +101,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         ]);
         $ticketId = (int)$pdo->lastInsertId();
 
-        if ($prefillCallId > 0 && $prefillCall && (int)$prefillCall['customer_id'] === (int)$form['customer_id']) {
+        if ($prefillCallId > 0 && $prefillCall && empty($prefillCall['ticket_id']) && (int)$prefillCall['customer_id'] === (int)$form['customer_id']) {
             $linkedType = ($prefillCall['linked_type'] ?? 'none') === 'none' ? 'ticket' : (string)$prefillCall['linked_type'];
             $linkedId = $linkedType === 'ticket' ? $ticketId : (int)($prefillCall['linked_id'] ?? 0);
             $pdo->prepare('UPDATE calls SET ticket_id = ?, linked_type = ?, linked_id = ?, updated_at = NOW() WHERE id = ?')
@@ -131,7 +131,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 require_once __DIR__ . '/includes/header.php';
 ?>
 
-<a name="main-content"></a>\n<div class="page-header">
+<a name="main-content"></a>
+<div class="page-header">
     <div>
         <h1><i class="bi bi-plus-circle me-2"></i>Yeni Çağrı</h1>
         <p class="text-muted mb-0">Müşteri talebini kaydedin; SLA süresi önceliğe göre otomatik başlar.</p>
