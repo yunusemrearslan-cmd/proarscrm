@@ -194,6 +194,13 @@ function qa_mail_cleanup(PDO $pdo): void
             $msgIds = array_map('intval', $stmt->fetchAll(PDO::FETCH_COLUMN));
             if ($msgIds) {
                 $min = qa_mail_in_list($msgIds);
+                // Diskteki ek dosyalarini da temizle.
+                $fpStmt = $pdo->prepare("SELECT file_path FROM mail_attachments WHERE message_id IN ($min) AND file_path IS NOT NULL AND file_path <> ''");
+                $fpStmt->execute($msgIds);
+                foreach ($fpStmt->fetchAll(PDO::FETCH_COLUMN) as $relPath) {
+                    $abs = emailAttachmentAbsolutePath((string)$relPath);
+                    if ($abs !== '' && is_file($abs)) @unlink($abs);
+                }
                 $pdo->prepare("DELETE FROM mail_attachments WHERE message_id IN ($min)")->execute($msgIds);
                 $pdo->prepare("DELETE FROM mail_links WHERE message_id IN ($min) OR created_by IN ($in)")->execute(array_merge($msgIds, $userIds));
             } else {
@@ -795,13 +802,13 @@ try {
     $draftSendId = (int)($draftSendRow['id'] ?? 0);
     $draftAttStored = false;
     if ($draftSendId > 0) {
-        $st = $pdo->prepare('SELECT filename, content FROM mail_attachments WHERE message_id = ? LIMIT 1');
+        $st = $pdo->prepare('SELECT filename, content, file_path FROM mail_attachments WHERE message_id = ? LIMIT 1');
         $st->execute([$draftSendId]);
         $draftAttStored = $st->fetch(PDO::FETCH_ASSOC);
     }
     qa_mail_check('Taslak, yüklenen ekle kaydedilir',
         $res['status'] >= 300 && $res['status'] < 400 && $draftSendId > 0
-        && $draftAttStored && $draftAttStored['filename'] === $draftAttName && $draftAttStored['content'] === $draftAttContent,
+        && $draftAttStored && $draftAttStored['filename'] === $draftAttName && emailAttachmentReadContent($draftAttStored) === $draftAttContent,
         'durum=' . $res['status'] . ' taslak=' . $draftSendId . ' ek=' . ($draftAttStored ? 'var' : 'yok'));
 
     $page = $httpA->request('GET', 'modules/email/compose.php?draft=' . $draftSendId);
@@ -811,8 +818,11 @@ try {
         'account_id' => $accDraftSend, 'to' => 'qa-alici@example.invalid',
         'subject' => $draftSendSubject, 'body' => $draftSendBody,
     ]);
+    // 2. faz: gönderim 8 sn geri al süresiyle kuyruğa alınır; testte süreyi geçirip gönder.
+    $pdo->exec("UPDATE mail_send_queue SET send_after = DATE_SUB(NOW(), INTERVAL 1 MINUTE) WHERE status = 'queued'");
+    emailProcessSendQueue($pdo, 10);
     $newSentId = 0;
-    if (preg_match('/[?&]id=(\d+)/', (string)$res['location'], $m)) {
+    if (preg_match('/[?&](?:id|open)=(\d+)/', (string)$res['location'], $m)) {
         $newSentId = (int)$m[1];
     }
     $deadline = microtime(true) + 5;
@@ -831,14 +841,14 @@ try {
     $sentRow = false;
     if ($newSentId > 0) {
         $sentRow = $pdo->query("SELECT id, folder, send_status FROM mail_messages WHERE id = {$newSentId}")->fetch(PDO::FETCH_ASSOC);
-        $st = $pdo->prepare('SELECT filename, content FROM mail_attachments WHERE message_id = ? LIMIT 1');
+        $st = $pdo->prepare('SELECT filename, content, file_path FROM mail_attachments WHERE message_id = ? LIMIT 1');
         $st->execute([$newSentId]);
         $sentAtt = $st->fetch(PDO::FETCH_ASSOC);
     }
     $draftLeftCount = $draftSendId > 0 ? (int)$pdo->query("SELECT COUNT(*) FROM mail_messages WHERE id = {$draftSendId}")->fetchColumn() : -1;
     qa_mail_check('Taslak gönderilince ek yeni gönderilen mesaja taşınır',
         $sentRow && $sentRow['folder'] === 'sent' && $sentRow['send_status'] === 'sent'
-        && $sentAtt && $sentAtt['filename'] === $draftAttName && $sentAtt['content'] === $draftAttContent
+        && $sentAtt && $sentAtt['filename'] === $draftAttName && emailAttachmentReadContent($sentAtt) === $draftAttContent
         && $draftLeftCount === 0,
         'mesaj=' . ($sentRow ? $sentRow['folder'] . '/' . $sentRow['send_status'] : 'yok') . ' ek=' . ($sentAtt ? 'var' : 'yok') . ' taslak_kalan=' . $draftLeftCount);
 
@@ -947,6 +957,117 @@ try {
         && emailFindVisibleMessage($pdo, $msgSysA, $userA['id'], false) !== null
         && emailFindVisibleMessage($pdo, $msgSysB, $userB['id'], false) !== null);
     $pdo->prepare('DELETE FROM mail_accounts WHERE id = ?')->execute([$accSystem]);
+
+    /* -------------------------------------------------------------- */
+    /* 9) Klasör izolasyonu: aynı adlı klasörler, kullanıcı bazlı     */
+    /* -------------------------------------------------------------- */
+    $folderA = "QA-FOLDER-A-{$suffix}";
+    $folderB = "QA-FOLDER-B-{$suffix}";
+    $sharedFolder = "QA-SHARED-FOLDER-{$suffix}";
+
+    // Her kullanıcıya ayrı klasör oluştur
+    $pdo->prepare("INSERT INTO mail_folders (user_id, name, sort_order, created_at) VALUES (?, ?, 0, NOW())")->execute([$userA['id'], $folderA]);
+    $pdo->prepare("INSERT INTO mail_folders (user_id, name, sort_order, created_at) VALUES (?, ?, 0, NOW())")->execute([$userB['id'], $folderB]);
+    // Aynı adlı klasör: her iki kullanıcıda da aynı isim
+    $pdo->prepare("INSERT INTO mail_folders (user_id, name, sort_order, created_at) VALUES (?, ?, 0, NOW())")->execute([$userA['id'], $sharedFolder]);
+    $pdo->prepare("INSERT INTO mail_folders (user_id, name, sort_order, created_at) VALUES (?, ?, 0, NOW())")->execute([$userB['id'], $sharedFolder]);
+
+    // B, A'nın klasörünü yeniden adlandırmaya çalışır → başarısız olmalı
+    $pageB = $httpB->request('GET', 'modules/email/compose.php?mode=new');
+    $tokenB = $httpB->csrf($pageB['body']);
+    $res = $httpB->request('POST', 'modules/email/action.php', [
+        'csrf_token' => $tokenB,
+        'action' => 'folder_rename',
+        'old_name' => $folderA,
+        'new_name' => "QA-HACKED-{$suffix}",
+    ]);
+    $aFolderStillThere = (int)$pdo->query("SELECT COUNT(*) FROM mail_folders WHERE user_id = {$userA['id']} AND name = " . $pdo->quote($folderA))->fetchColumn();
+    qa_mail_check('B, A\'nın klasörünü yeniden adlandıramaz', $aFolderStillThere === 1, 'durum=' . $res['status']);
+
+    // B, A'nın klasörünü silmeye çalışır → başarısız olmalı
+    $pageB = $httpB->request('GET', 'modules/email/compose.php?mode=new');
+    $tokenB = $httpB->csrf($pageB['body']);
+    $res = $httpB->request('POST', 'modules/email/action.php', [
+        'csrf_token' => $tokenB,
+        'action' => 'folder_delete',
+        'name' => $folderA,
+    ]);
+    $aFolderStillThere2 = (int)$pdo->query("SELECT COUNT(*) FROM mail_folders WHERE user_id = {$userA['id']} AND name = " . $pdo->quote($folderA))->fetchColumn();
+    qa_mail_check('B, A\'nın klasörünü silemez', $aFolderStillThere2 === 1, 'durum=' . $res['status']);
+
+    // emailUserFolders admin için de sadece kendi klasörlerini döner
+    qa_mail_check('emailUserFolders admin için de sadece kendi klasörlerini döner',
+        !in_array($folderA, emailUserFolders($pdo, $userB['id'], true), true));
+
+    // Aynı adlı klasörler: B kendi sharedFolder'ını yeniden adlandırır, A'nınki korunur
+    $pageB = $httpB->request('GET', 'modules/email/compose.php?mode=new');
+    $tokenB = $httpB->csrf($pageB['body']);
+    $res = $httpB->request('POST', 'modules/email/action.php', [
+        'csrf_token' => $tokenB,
+        'action' => 'folder_rename',
+        'old_name' => $sharedFolder,
+        'new_name' => "QA-RENAMED-B-{$suffix}",
+    ]);
+    $bRenamed = (int)$pdo->query("SELECT COUNT(*) FROM mail_folders WHERE user_id = {$userB['id']} AND name = " . $pdo->quote("QA-RENAMED-B-{$suffix}"))->fetchColumn();
+    $aSharedUnchanged = (int)$pdo->query("SELECT COUNT(*) FROM mail_folders WHERE user_id = {$userA['id']} AND name = " . $pdo->quote($sharedFolder))->fetchColumn();
+    qa_mail_check('Aynı adlı klasörlerde B rename yalnız B\'yi etkiler (A korunur)',
+        $bRenamed === 1 && $aSharedUnchanged === 1,
+        'durum=' . $res['status'] . ' B_yenilendi=' . $bRenamed . ' A_korundu=' . $aSharedUnchanged);
+
+    // B kendi renamed klasörünü siler, A'nın aynı adlı klasörü korunur
+    $pageB = $httpB->request('GET', 'modules/email/compose.php?mode=new');
+    $tokenB = $httpB->csrf($pageB['body']);
+    $res = $httpB->request('POST', 'modules/email/action.php', [
+        'csrf_token' => $tokenB,
+        'action' => 'folder_delete',
+        'name' => "QA-RENAMED-B-{$suffix}",
+    ]);
+    $bDeleted = (int)$pdo->query("SELECT COUNT(*) FROM mail_folders WHERE user_id = {$userB['id']} AND name = " . $pdo->quote("QA-RENAMED-B-{$suffix}"))->fetchColumn();
+    $aSharedStillThere = (int)$pdo->query("SELECT COUNT(*) FROM mail_folders WHERE user_id = {$userA['id']} AND name = " . $pdo->quote($sharedFolder))->fetchColumn();
+    qa_mail_check('Aynı adlı klasörlerde B delete yalnız B\'yi etkiler (A korunur)',
+        $bDeleted === 0 && $aSharedStillThere === 1,
+        'durum=' . $res['status'] . ' B_silindi=' . $bDeleted . ' A_korundu=' . $aSharedStillThere);
+
+    // Temizlik: test klasörlerini sil
+    $pdo->prepare("DELETE FROM mail_folders WHERE user_id = ? AND name = ?")->execute([$userA['id'], $folderA]);
+    $pdo->prepare("DELETE FROM mail_folders WHERE user_id = ? AND name = ?")->execute([$userB['id'], $folderB]);
+    $pdo->prepare("DELETE FROM mail_folders WHERE user_id = ? AND name = ?")->execute([$userA['id'], $sharedFolder]);
+    $pdo->prepare("DELETE FROM mail_folders WHERE user_id = ? AND name = ?")->execute([$userB['id'], $sharedFolder]);
+    $pdo->prepare("DELETE FROM mail_folders WHERE user_id = ? AND name = ?")->execute([$userB['id'], "QA-RENAMED-B-{$suffix}"]);
+
+    /* -------------------------------------------------------------- */
+    /* 10) Bildirim (notification) API kullanıcı izolasyonu            */
+    /* -------------------------------------------------------------- */
+    // Kullanıcı A için okunmamış mail ekle
+    $notifMsgA = qa_mail_insert_message($pdo, $accA ?? null, $userA['id'], "QA-NOTIF-A-{$suffix}", 'inbox', 0);
+    // Kullanıcı B için okunmamış mail ekle
+    $notifMsgB = qa_mail_insert_message($pdo, $accB ?? null, $userB['id'], "QA-NOTIF-B-{$suffix}", 'inbox', 0);
+
+    // A'nın bildirim API'si A'nın verisini döner
+    $resA = $httpA->request('GET', 'modules/email/notifications.php');
+    $jsonA = json_decode($resA['body'], true);
+    qa_mail_check('Bildirim API A için okunur ve geçerli JSON döner',
+        is_array($jsonA) && ($jsonA['ok'] ?? false) === true && ($jsonA['user_id'] ?? 0) === $userA['id'],
+        'durum=' . $resA['status'] . ' user_id=' . ($jsonA['user_id'] ?? 'yok'));
+
+    // B'nins bildirim API'si B'nin verisini döner
+    $resB = $httpB->request('GET', 'modules/email/notifications.php');
+    $jsonB = json_decode($resB['body'], true);
+    qa_mail_check('Bildirim API B için okunur ve geçerli JSON döner',
+        is_array($jsonB) && ($jsonB['ok'] ?? false) === true && ($jsonB['user_id'] ?? 0) === $userB['id'],
+        'durum=' . $resB['status'] . ' user_id=' . ($jsonB['user_id'] ?? 'yok'));
+
+    // A'nın bildirim verisi B'nins verisini içermez (kullanıcı izolasyonu)
+    $aSubjects = array_column($jsonA['mails'] ?? [], 'subject');
+    $bSubjects = array_column($jsonB['mails'] ?? [], 'subject');
+    $aHasBMail = in_array("QA-NOTIF-B-{$suffix}", $aSubjects, true);
+    $bHasAMail = in_array("QA-NOTIF-A-{$suffix}", $bSubjects, true);
+    qa_mail_check('Bildirim API A, B\'nin okunmamış mailini görmez', !$aHasBMail, 'A_subjects=' . implode(',', $aSubjects));
+    qa_mail_check('Bildirim API B, A\'nin okunmamış mailini görmez', !$bHasAMail, 'B_subjects=' . implode(',', $bSubjects));
+
+    // Temizlik: test maillerini sil
+    $pdo->prepare("DELETE FROM mail_messages WHERE id IN (?, ?)")->execute([$notifMsgA, $notifMsgB]);
+
 } catch (Throwable $e) {
     echo "[FAIL] Test çalıştırma hatası — " . $e->getMessage() . "\n";
     $results['fail']++;
