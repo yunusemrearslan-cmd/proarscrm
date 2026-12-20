@@ -140,30 +140,6 @@ async function main() {
     await page2.goto(emailUrl, { waitUntil: 'load' });
     const pages = [page1, page2];
     const lastKey = `proars_mail_last_id_${fixture.userId}`;
-
-    // DEBUG PROBE: Check if mailNotifyConfig renders in the web server context
-    for (const [idx, page] of pages.entries()) {
-      const debugInfo = await page.evaluate(() => {
-        const cfgEl = document.getElementById('mailNotifyConfig');
-        const hasScript = !!cfgEl;
-        const cfgContent = cfgEl ? cfgEl.textContent : null;
-        const parsedCfg = cfgContent ? (() => { try { return JSON.parse(cfgContent); } catch (e) { return { error: e.message }; } })() : null;
-        const hasNotifyScript = !!document.querySelector('script[src*="mail_notifications"]');
-        return {
-          hasMailNotifyConfig: hasScript,
-          mailNotifyConfigContent: cfgContent,
-          parsedConfig: parsedCfg,
-          hasMailNotifyScript: hasNotifyScript,
-          userId: parsedCfg && parsedCfg.userId ? parsedCfg.userId : null,
-          url: parsedCfg && parsedCfg.url ? parsedCfg.url : null,
-          notificationPermission: 'Notification' in window ? Notification.permission : 'unsupported',
-          hasProarsMailNotify: !!(window.proarsMailNotify && typeof window.proarsMailNotify.refresh === 'function'),
-          localStorageValue: (function() { try { return localStorage.getItem('proars_mail_last_id_' + (parsedCfg && parsedCfg.userId ? parsedCfg.userId : 0)); } catch (e) { return 'error: ' + e.message; } })(),
-        };
-      });
-      console.log(`DEBUG probe tab${idx + 1}:`, JSON.stringify(debugInfo, null, 2));
-    }
-
         for (const page of pages) {
       // Ensure the storage key exists and is set to '0' for the dedup test.
       // The PHP footer may set it, mail_notifications.js may overwrite it to '[]'.
@@ -175,7 +151,7 @@ async function main() {
         }
       }, lastKey);
       await page.waitForFunction((key) => localStorage.getItem(key) !== null && localStorage.getItem(key) === '0', lastKey, { timeout: 5000 });
-
+
       const ready = await page.evaluate((key) => ({
         permission: 'Notification' in window ? Notification.permission : 'unsupported',
         hasRefresh: !!(window.proarsMailNotify && typeof window.proarsMailNotify.refresh === 'function'),
@@ -194,15 +170,6 @@ async function main() {
     ));
     console.log('Refresh results:', JSON.stringify(refreshResults));
     await page1.waitForTimeout(200);
-
-    // DEBUG: Check notification state after refresh
-    for (const [idx, page] of pages.entries()) {
-      const postRefresh = await page.evaluate(() => ({
-        stateData: window.proarsMailNotify ? 'defined' : 'undefined',
-        localStorage: (function() { try { return localStorage.getItem('proars_mail_last_id_' + (document.getElementById('mailNotifyConfig') ? JSON.parse(document.getElementById('mailNotifyConfig').textContent).userId : 0)); } catch (e) { return 'error: ' + e.message; } })(),
-      }));
-      console.log(`Post-refresh tab${idx + 1}:`, JSON.stringify(postRefresh));
-    }
 
     const probe = await readProbe(pages);
     check('İki sekme genelinde tek tarayıcı bildirimi oluşur', probe.notifications.length === 1, `toplam=${probe.notifications.length}`);
