@@ -110,6 +110,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $username = trim((string)($_POST['username'] ?? ''));
         $password = (string)($_POST['password'] ?? '');
         $folder = trim((string)($_POST['folder'] ?? 'INBOX')) ?: 'INBOX';
+        $sentFolder = trim((string)($_POST['sent_folder'] ?? '')) ?: 'Sent';
+        $syncSent = isset($_POST['sync_sent']) ? 1 : 0;
         $smtpHost = trim((string)($_POST['smtp_host'] ?? ''));
         $smtpPort = (int)($_POST['smtp_port'] ?? 0);
         $smtpEncryption = (string)($_POST['smtp_encryption'] ?? '');
@@ -119,6 +121,25 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $isActive = isset($_POST['is_active']) ? 1 : 0;
         $isDefault = isset($_POST['is_default']) ? 1 : 0;
         $syncInterval = emailNormalizeSyncInterval($_POST['sync_interval_minutes'] ?? ($account['sync_interval_minutes'] ?? 5));
+        $signature = emailSanitizeHtml((string)($_POST['signature_html'] ?? ''), true);
+        $authType = (string)($_POST['auth_type'] ?? 'password');
+        if (!in_array($authType, ['password', 'oauth'], true)) $authType = 'password';
+        $oauthProvider = (string)($_POST['oauth_provider'] ?? '');
+        if (!in_array($oauthProvider, ['google', 'microsoft'], true)) $oauthProvider = '';
+        $oauthClientId = trim((string)($_POST['oauth_client_id'] ?? ''));
+        $oauthExpiresRaw = trim((string)($_POST['oauth_expires_at'] ?? ''));
+        $oauthExpiresAt = null;
+        if ($oauthExpiresRaw !== '') {
+            $dtO = date_create(str_replace('T', ' ', $oauthExpiresRaw));
+            if ($dtO) $oauthExpiresAt = $dtO->format('Y-m-d H:i:s');
+        }
+        $keepOrEncrypt = static function (string $value, $existing): string {
+            $value = trim($value);
+            return $value === '' ? (string)$existing : secretEncrypt($value);
+        };
+        $oauthClientSecret = $keepOrEncrypt((string)($_POST['oauth_client_secret'] ?? ''), $account['oauth_client_secret'] ?? '');
+        $oauthRefreshToken = $keepOrEncrypt((string)($_POST['oauth_refresh_token'] ?? ''), $account['oauth_refresh_token'] ?? '');
+        $oauthAccessToken = $keepOrEncrypt((string)($_POST['oauth_access_token'] ?? ''), $account['oauth_access_token'] ?? '');
 
         if ($name === '' || $host === '' || $username === '') {
             setFlashMessage('Hesap adı, IMAP sunucusu ve kullanıcı adı zorunludur.', 'danger');
@@ -178,22 +199,32 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         try {
             if ($account) {
                 $pdo->prepare('UPDATE mail_accounts SET user_id = ?, name = ?, host = ?, port = ?, encryption = ?, username = ?, password = ?, folder = ?,
+                        sent_folder = ?, sync_sent = ?,
                         smtp_host = ?, smtp_port = ?, smtp_encryption = ?, smtp_username = ?, smtp_password = ?, smtp_from_email = ?,
+                        signature_html = ?, auth_type = ?, oauth_provider = ?, oauth_client_id = ?, oauth_client_secret = ?,
+                        oauth_refresh_token = ?, oauth_access_token = ?, oauth_expires_at = ?,
                         is_active = ?, is_default = ?, sync_interval_minutes = ?, updated_at = NOW() WHERE id = ?')
                     ->execute([$ownerId, $name, $host, $port, $encryption, $username, $password, $folder,
+                        $sentFolder, $syncSent,
                         $smtpHost ?: null, $smtpHost !== '' ? $smtpPort : null, $smtpEncryption ?: null,
                         $smtpUsername ?: null, $smtpPassword !== '' ? $smtpPassword : null, $smtpFrom ?: null,
+                        $signature !== '' ? $signature : null, $authType, $oauthProvider ?: null, $oauthClientId ?: null, $oauthClientSecret ?: null,
+                        $oauthRefreshToken ?: null, $oauthAccessToken ?: null, $oauthExpiresAt,
                         $isActive, $isDefault, $syncInterval, (int)$account['id']]);
                 $savedId = (int)$account['id'];
                 emailAccountSyncMessageOwnership($pdo, $savedId, $previousOwnerId, $ownerId);
             } else {
-                $pdo->prepare('INSERT INTO mail_accounts (user_id, name, host, port, encryption, username, password, folder,
+                $pdo->prepare('INSERT INTO mail_accounts (user_id, name, host, port, encryption, username, password, folder, sent_folder, sync_sent,
                         smtp_host, smtp_port, smtp_encryption, smtp_username, smtp_password, smtp_from_email,
+                        signature_html, auth_type, oauth_provider, oauth_client_id, oauth_client_secret,
+                        oauth_refresh_token, oauth_access_token, oauth_expires_at,
                         is_active, is_default, sync_interval_minutes, created_at, updated_at)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW(), NOW())')
-                    ->execute([$ownerId, $name, $host, $port, $encryption, $username, $password, $folder,
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW(), NOW())')
+                    ->execute([$ownerId, $name, $host, $port, $encryption, $username, $password, $folder, $sentFolder, $syncSent,
                         $smtpHost ?: null, $smtpHost !== '' ? $smtpPort : null, $smtpEncryption ?: null,
                         $smtpUsername ?: null, $smtpPassword !== '' ? $smtpPassword : null, $smtpFrom ?: null,
+                        $signature !== '' ? $signature : null, $authType, $oauthProvider ?: null, $oauthClientId ?: null, $oauthClientSecret ?: null,
+                        $oauthRefreshToken ?: null, $oauthAccessToken ?: null, $oauthExpiresAt,
                         $isActive, $isDefault, $syncInterval]);
                 $savedId = (int)$pdo->lastInsertId();
             }
@@ -289,6 +320,8 @@ require_once INCLUDES_PATH . 'header.php';
                             <?php endif; ?>
                         </div>
                         <div class="row-line mb-1" data-field="last-check"><span class="k">Son senkron:</span> <?= !empty($acc['last_checked_at']) ? e(date('d.m.Y H:i', strtotime((string)$acc['last_checked_at']))) : '—' ?> · <span class="k">Aralık:</span> <?= (int)emailNormalizeSyncInterval($acc['sync_interval_minutes'] ?? 5) ?> dk</div>
+                        <?= (!empty($acc['password']) && str_starts_with($acc['password'], 'enc:v1:')) ? '<div class="row-line mb-1" data-field="v1-warning"><span class="k">Parola:</span> <span class="text-warning">v1 şifreli — yenileme gerekli</span></div>' : '' ?>
+                        <?= (!empty($acc['smtp_password']) && str_starts_with($acc['smtp_password'], 'enc:v1:')) ? '<div class="row-line mb-1" data-field="v1-smtp-warning"><span class="k">SMTP parola:</span> <span class="text-warning">v1 şifreli — yenileme gerekli</span></div>' : '' ?>
                         <?php if (!empty($acc['last_status'])): ?>
                             <div class="row-line mb-1" data-field="status"><span class="k">Durum:</span> <span class="<?= str_starts_with((string)$acc['last_status'], 'Hata') ? 'text-danger' : 'text-muted' ?>"><?= e((string)$acc['last_status']) ?></span></div>
                         <?php endif; ?>
@@ -383,7 +416,25 @@ require_once INCLUDES_PATH . 'header.php';
                     </div>
                     <div class="col-md-6">
                         <label class="form-label" for="accPass">IMAP parolası <?= $editAccount ? '' : '<span class="text-danger">*</span>' ?></label>
+                        <?php if ($editAccount && str_starts_with((string)($editAccount['password'] ?? ''), 'enc:v1:')): ?>
+                        <div class="alert alert-warning py-1 mb-1 small">
+                            <i class="bi bi-exclamation-triangle me-1"></i>
+                            Bu hesabın parolası eski (v1) anahtarla şifreli ve çözülemedi. Senkronizasyon çalışmayacak.
+                            Parolayı yeniden girin ve kaydedin; yeni anahtarla yeniden şifrelenecek.
+                        </div>
+                        <?php endif; ?>
                         <input type="password" class="form-control" id="accPass" name="password" autocomplete="new-password" placeholder="<?= $editAccount ? 'Mevcut parola korunur (değiştirmek için yazın)' : 'Parola' ?>">
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label" for="accSentFolder">Gönderilen klasörü (IMAP)</label>
+                        <input type="text" class="form-control" id="accSentFolder" name="sent_folder" maxlength="100" value="<?= e((string)($editAccount['sent_folder'] ?? 'Sent')) ?>" placeholder="Sent / [Gmail]/Sent Mail">
+                        <div class="form-text">Sunucudaki gönderilen klasörünün adı.</div>
+                    </div>
+                    <div class="col-md-4 d-flex align-items-end">
+                        <div class="form-check pb-2">
+                            <input class="form-check-input" type="checkbox" id="accSyncSent" name="sync_sent" <?= (!$editAccount || (int)($editAccount['sync_sent'] ?? 1) === 1) ? 'checked' : '' ?>>
+                            <label class="form-check-label" for="accSyncSent" style="font-size:13px;">Gönderilen klasörünü de senkronize et</label>
+                        </div>
                     </div>
                 </div>
 
@@ -416,6 +467,12 @@ require_once INCLUDES_PATH . 'header.php';
                     </div>
                     <div class="col-md-4">
                         <label class="form-label" for="accSmtpPass">SMTP parolası</label>
+                        <?php if ($editAccount && str_starts_with((string)($editAccount['smtp_password'] ?? ''), 'enc:v1:')): ?>
+                        <div class="alert alert-warning py-1 mb-1 small">
+                            <i class="bi bi-exclamation-triangle me-1"></i>
+                            Bu hesabın SMTP parolası eski (v1) anahtarla şifreli. Yeniden girin ve kaydedin.
+                        </div>
+                        <?php endif; ?>
                         <input type="password" class="form-control" id="accSmtpPass" name="smtp_password" autocomplete="new-password" placeholder="<?= !empty($editAccount['smtp_password']) ? 'Mevcut parola korunur' : 'Parola' ?>">
                     </div>
                     <div class="col-md-4">
@@ -441,6 +498,55 @@ require_once INCLUDES_PATH . 'header.php';
                     </div>
                 </div>
             </div>
+                <p class="email-section-title">İmza</p>
+                <div class="row g-3">
+                    <div class="col-12">
+                        <label class="form-label" for="accSignature">Yeni mail ve yanıtlara eklenecek imza</label>
+                        <textarea class="form-control" id="accSignature" name="signature_html" rows="4" maxlength="20000" placeholder="Örn. Ad Soyad, Firma, Telefon"><?= e((string)($editAccount['signature_html'] ?? '')) ?></textarea>
+                        <div class="form-text">Basit HTML kullanabilirsiniz (kalın, satır, bağlantı). Kaydederken güvenli etiketlere göre temizlenir.</div>
+                    </div>
+                </div>
+
+                <p class="email-section-title">Kimlik doğrulama ve OAuth hazırlığı</p>
+                <div class="row g-3">
+                    <div class="col-md-3">
+                        <label class="form-label" for="accAuthType">Kimlik doğrulama</label>
+                        <select class="form-select" id="accAuthType" name="auth_type">
+                            <option value="password" <?= (($editAccount['auth_type'] ?? 'password') === 'password') ? 'selected' : '' ?>>Uygulama şifresi (mevcut akış)</option>
+                            <option value="oauth" <?= (($editAccount['auth_type'] ?? '') === 'oauth') ? 'selected' : '' ?>>OAuth (hazırlık)</option>
+                        </select>
+                    </div>
+                    <div class="col-md-3">
+                        <label class="form-label" for="accOauthProvider">Sağlayıcı</label>
+                        <select class="form-select" id="accOauthProvider" name="oauth_provider">
+                            <option value="">Seçilmedi</option>
+                            <option value="google" <?= (($editAccount['oauth_provider'] ?? '') === 'google') ? 'selected' : '' ?>>Google (Gmail)</option>
+                            <option value="microsoft" <?= (($editAccount['oauth_provider'] ?? '') === 'microsoft') ? 'selected' : '' ?>>Microsoft (Outlook)</option>
+                        </select>
+                    </div>
+                    <div class="col-md-6">
+                        <label class="form-label" for="accOauthClient">Client ID</label>
+                        <input type="text" class="form-control" id="accOauthClient" name="oauth_client_id" maxlength="190" value="<?= e((string)($editAccount['oauth_client_id'] ?? '')) ?>" autocomplete="off">
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label" for="accOauthSecret">Client secret</label>
+                        <input type="password" class="form-control" id="accOauthSecret" name="oauth_client_secret" autocomplete="new-password" placeholder="<?= !empty($editAccount['oauth_client_secret']) ? 'Kayıtlı (değiştirmek için yazın)' : 'Client secret' ?>">
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label" for="accOauthRefresh">Refresh token</label>
+                        <input type="password" class="form-control" id="accOauthRefresh" name="oauth_refresh_token" autocomplete="new-password" placeholder="<?= !empty($editAccount['oauth_refresh_token']) ? 'Kayıtlı (değiştirmek için yazın)' : 'OAuth akışından gelecek' ?>">
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label" for="accOauthExpires">Access token bitiş</label>
+                        <input type="datetime-local" class="form-control" id="accOauthExpires" name="oauth_expires_at" value="<?= e(!empty($editAccount['oauth_expires_at']) ? date('Y-m-d\TH:i', strtotime((string)$editAccount['oauth_expires_at'])) : '') ?>">
+                    </div>
+                    <div class="col-12">
+                        <div class="alert alert-secondary py-2 mb-0" style="font-size:13px;">
+                            <i class="bi bi-info-circle me-1"></i>
+                            OAuth akışı henüz etkin değil. Client ID/secret ve yenileme belirteci alanları hazırdır; kimlik bilgileri gelince bağlantı ayrı bir turda açılacak. Adımlar: <code>docs/oauth-email-setup.md</code>
+                        </div>
+                    </div>
+                </div>
             <div class="email-compose-actions">
                 <?php if ($editAccount): ?><a href="accounts.php" class="btn btn-outline-secondary">İptal</a><?php endif; ?>
                 <button type="submit" class="btn btn-primary"><i class="bi bi-check2 me-1"></i> <?= $editAccount ? 'Güncelle' : 'Hesabı Kaydet' ?></button>

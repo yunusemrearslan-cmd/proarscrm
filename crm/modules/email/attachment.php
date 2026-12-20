@@ -13,7 +13,7 @@ if ($id <= 0) {
 
 $pdo = getDBConnection();
 $stmt = $pdo->prepare(
-    'SELECT a.id, a.message_id, a.filename, a.content_type, a.size_bytes, a.content
+    'SELECT a.id, a.message_id, a.filename, a.content_type, a.size_bytes, a.content, a.file_path
      FROM mail_attachments a WHERE a.id = ? LIMIT 1'
 );
 $stmt->execute([$id]);
@@ -32,6 +32,6 @@ if (!$msg) {
 emailSendAttachmentResponse(
     (string)$att['filename'],
     (string)$att['content_type'],
-    (string)($att['content'] ?? ''),
+    emailAttachmentReadContent($att),
     !empty($_GET['inline'])
 );

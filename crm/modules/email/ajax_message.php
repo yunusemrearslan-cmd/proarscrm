@@ -28,6 +28,7 @@ if (!$msg) {
 if ($msg['folder'] === 'inbox' && !(int)$msg['is_read']) {
     $pdo->prepare('UPDATE mail_messages SET is_read = 1, updated_at = NOW() WHERE id = ?')->execute([$id]);
     $msg['is_read'] = 1;
+    emailPushImapFlags($pdo, $id, ['\\Seen'], []);
 }
 
 echo json_encode(emailMessageViewPayload($pdo, $msg, $showImages), JSON_UNESCAPED_UNICODE);

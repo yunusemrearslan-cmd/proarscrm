@@ -102,6 +102,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         redirect(BASE_URL . 'modules/email/index.php');
     }
     $action = (string)($_POST['submit_action'] ?? 'send');
+    $deleteDraft = ($action === 'draft_delete');
     if (!in_array($action, ['send', 'draft'], true)) $action = 'send';
 
     $accountId = (int)($_POST['account_id'] ?? 0);
@@ -113,11 +114,35 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $bccRaw = (string)($_POST['bcc'] ?? '');
     $subject = trim((string)($_POST['subject'] ?? ''));
     if (mb_strlen($subject, 'UTF-8') > 500) $subject = mb_substr($subject, 0, 500, 'UTF-8');
-    $bodyText = (string)($_POST['body'] ?? '');
+    $bodyHtmlRaw = (string)($_POST['body'] ?? '');
+    $bodyHtmlSanitized = emailSanitizeHtml($bodyHtmlRaw, true);
+    $bodyText = emailHtmlToText($bodyHtmlRaw);
 
     $to = $splitAddresses($toRaw);
     $cc = $splitAddresses($ccRaw);
     $bcc = $splitAddresses($bccRaw);
+
+    if ($deleteDraft) {
+        $draftMsg = $draftId > 0 ? emailFindVisibleMessage($pdo, $draftId, $userId, $isAdmin) : null;
+        if (!$draftMsg || $draftMsg['folder'] !== 'drafts') {
+            setFlashMessage('Taslak bulunamadı.', 'danger');
+            redirect(BASE_URL . 'modules/email/index.php?folder=drafts');
+        }
+        $pdo->beginTransaction();
+        try {
+            emailDeleteAttachments($pdo, $draftId);
+            $pdo->prepare('DELETE FROM mail_links WHERE message_id = ?')->execute([$draftId]);
+            $pdo->prepare("DELETE FROM mail_messages WHERE id = ? AND folder = 'drafts'")->execute([$draftId]);
+            $pdo->commit();
+        } catch (Throwable $e) {
+            if ($pdo->inTransaction()) $pdo->rollBack();
+            error_log('[email/compose] draft_delete: ' . $e->getMessage());
+            setFlashMessage('Taslak silinemedi. Lütfen tekrar deneyin.', 'danger');
+            redirect(BASE_URL . 'modules/email/compose.php?draft=' . $draftId);
+        }
+        setFlashMessage('Taslak silindi.', 'success');
+        redirect(BASE_URL . 'modules/email/index.php?folder=drafts');
+    }
 
     $draftMsg = null;
     if ($draftId > 0) {
@@ -148,11 +173,20 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
     if ($fromEmail === '') $fromEmail = $sessionEmail;
 
+    // Kullanıcının kaldırdığı mevcut taslak ekleri (yalnızca bu taslağa ait).
+    $removeAttachmentIds = $_POST['remove_attachment'] ?? [];
+    if ($draftId > 0 && is_array($removeAttachmentIds)) {
+        $removeAttachmentIds = array_values(array_filter(array_map('intval', $removeAttachmentIds), static fn(int $id): bool => $id > 0));
+        if ($removeAttachmentIds) {
+            emailDeleteAttachments($pdo, $draftId, $removeAttachmentIds);
+        }
+    }
+
     $uploaded = $readUploads();
     $flashError = $uploaded['error'];
 
     if ($isAutosave) {
-        $htmlBodyAuto = $bodyToHtml($bodyText);
+        $htmlBodyAuto = $bodyHtmlSanitized;
         $snippetAuto = emailSnippet($bodyText);
         if ($draftMsg) {
             $pdo->prepare("UPDATE mail_messages SET account_id = ?, user_id = ?, from_email = ?, from_name = ?, to_emails = ?, cc_emails = ?, bcc_emails = ?,
@@ -191,7 +225,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             'bcc_emails' => implode(', ', $bcc) ?: null,
             'subject' => $subject,
             'body_text' => $bodyText,
-            'body_html' => $bodyToHtml($bodyText),
+            'body_html' => $bodyHtmlSanitized,
             'snippet' => emailSnippet($bodyText),
         ];
         if ($draftMsg) {
@@ -219,7 +253,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         redirect(BASE_URL . 'modules/email/compose.php?draft=' . $savedId);
     }
 
-    // --- Gönder ---
+    // --- Gönder: 8 saniyelik geri al süresiyle kuyruğa al ---
     $validError = '';
     if (!$to) {
         $validError = 'En az bir alıcı adresi girin.';
@@ -236,105 +270,63 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         redirect(BASE_URL . 'modules/email/compose.php?' . ($draftId > 0 ? 'draft=' . $draftId : 'mode=' . $mode . ($sourceId > 0 ? '&id=' . $sourceId : '')));
     }
 
-    // Eklenecek dosyalar: yeni yüklemeler + taslaktaki mevcut ekler veya kaynak mail ekleri
-    $sendAttachments = [];
-    foreach ($uploaded['attachments'] as $att) {
-        $sendAttachments[] = ['name' => $att['name'], 'data' => $att['data']];
+    $htmlBody = $bodyHtmlSanitized !== '' ? $bodyHtmlSanitized : $bodyToHtml($bodyText);
+    $sendSubject = $subject !== '' ? $subject : '(konu yok)';
+    $sendMode = (string)($_POST['mode'] ?? '');
+    if (!in_array($sendMode, ['new', 'reply', 'reply_all', 'forward'], true)) {
+        $sendMode = $sourceMsg ? ($mode === 'forward' ? 'forward' : 'reply') : 'new';
     }
-    $storedAttachmentMessageId = $draftMsg ? (int)$draftMsg['id'] : ($sourceMsg ? (int)$sourceMsg['id'] : 0);
-    if ($storedAttachmentMessageId > 0) {
-        $storedAtts = emailAttachments($pdo, $storedAttachmentMessageId);
-        $contentStmt = $pdo->prepare('SELECT content FROM mail_attachments WHERE id = ? LIMIT 1');
-        foreach ($storedAtts as $sa) {
-            $contentStmt->execute([(int)$sa['id']]);
-            $bin = $contentStmt->fetchColumn();
-            $binData = (string)$bin;
-            if ($bin !== false && $bin !== null && $binData !== '') {
-                $sendAttachments[] = ['name' => (string)$sa['filename'], 'data' => $binData];
-            }
-        }
-    }
-
-    $htmlBody = $bodyToHtml($bodyText);
-    $result = emailSendViaAccount($pdo, $account, [
-        'to' => $to,
-        'cc' => $cc,
-        'bcc' => $bcc,
-        'subject' => $subject !== '' ? $subject : '(konu yok)',
-        'html_body' => $htmlBody,
-        'text_body' => $bodyText,
-        'attachments' => $sendAttachments,
-        'user_id' => $msgOwnerId,
-        'reply_to' => $fromEmail,
-    ]);
-
-    if (!empty($result['ok'])) {
-        $sendStatus = !empty($result['simulated']) ? 'simulated' : 'sent';
+    try {
+        $pdo->beginTransaction();
         $stmt = $pdo->prepare("INSERT INTO mail_messages
             (account_id, user_id, folder, direction, from_email, from_name, to_emails, cc_emails, bcc_emails, subject,
-             body_text, body_html, snippet, is_read, send_status, sent_at, created_at, updated_at)
-            VALUES (?, ?, 'sent', 'out', ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, NOW(), NOW(), NOW())");
+             body_text, body_html, snippet, is_read, send_status, created_at, updated_at)
+            VALUES (?, ?, 'sent', 'out', ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 'queued', NOW(), NOW())");
         $stmt->execute([
             $account ? (int)$account['id'] : null, $msgOwnerId, $fromEmail, $sessionName,
             implode(', ', $to), implode(', ', $cc) ?: null, implode(', ', $bcc) ?: null,
-            $subject !== '' ? $subject : '(konu yok)', $bodyText, $htmlBody, emailSnippet($bodyText), $sendStatus,
+            $sendSubject, $bodyText, $htmlBody, emailSnippet($bodyText),
         ]);
         $newId = (int)$pdo->lastInsertId();
 
         if ($draftMsg) {
-            // Taslaktaki ekleri (daha önce kopyalanan kaynak ekleri dahil) yeni mesaja taşı
             $pdo->prepare('UPDATE mail_attachments SET message_id = ? WHERE message_id = ?')->execute([$newId, $draftId]);
             $pdo->prepare('DELETE FROM mail_links WHERE message_id = ?')->execute([$draftId]);
             $pdo->prepare("DELETE FROM mail_messages WHERE id = ? AND folder = 'drafts'")->execute([$draftId]);
-        } else {
-            if ($sourceMsg) {
-                emailCopyAttachments($pdo, (int)$sourceMsg['id'], $newId);
-            }
+        } elseif ($sourceMsg) {
+            emailCopyAttachments($pdo, (int)$sourceMsg['id'], $newId);
         }
         $storeAttachments($pdo, $newId, $uploaded['attachments'], $flashError);
         $pdo->prepare('UPDATE mail_messages SET has_attachments = (SELECT COUNT(*) > 0 FROM mail_attachments WHERE message_id = ?) WHERE id = ?')
             ->execute([$newId, $newId]);
-
-        if ($sendStatus === 'simulated') {
-            setFlashMessage('SMTP yapılandırılmadığı için gönderim simüle edildi. Mail Giden Kutusu\'na kaydedildi.', 'warning');
-        } else {
-            setFlashMessage('Mail gönderildi.', 'success');
-        }
-        if ($flashError !== '') {
-            setFlashMessage('Mail gönderildi ancak bazı ekler eklenemedi: ' . $flashError, 'warning');
-        }
-        if ($embed) {
-            $target = BASE_URL . 'modules/email/index.php?folder=sent&open=' . $newId;
-            header('Content-Type: text/html; charset=utf-8');
-            echo '<!DOCTYPE html><html lang="tr"><head><meta charset="utf-8"><title>Gönderildi</title></head><body><script>if(window.top!==window.self){window.top.location.href=' . json_encode($target) . ';}else{window.location.href=' . json_encode($target) . ';}</script></body></html>';
-            exit;
-        }
-        redirect(BASE_URL . 'modules/email/view.php?id=' . $newId);
-    }
-
-    // Gönderim başarısız: kaybetmemek için taslak olarak sakla
-    $errorMsg = (string)($result['error'] ?? 'Gönderim başarısız.');
-    if ($draftMsg) {
-        $savedId = $draftId;
-        $pdo->prepare("UPDATE mail_messages SET account_id = ?, user_id = ?, from_email = ?, from_name = ?, to_emails = ?, cc_emails = ?, bcc_emails = ?, subject = ?, body_text = ?, body_html = ?, snippet = ?, updated_at = NOW() WHERE id = ?")
-            ->execute([$account ? (int)$account['id'] : null, $msgOwnerId, $fromEmail, $sessionName, implode(', ', $to), implode(', ', $cc) ?: null,
-                implode(', ', $bcc) ?: null, $subject, $bodyText, $htmlBody, emailSnippet($bodyText), $savedId]);
-    } else {
-        $stmt = $pdo->prepare("INSERT INTO mail_messages
-            (account_id, user_id, folder, direction, from_email, from_name, to_emails, cc_emails, bcc_emails, subject,
-             body_text, body_html, snippet, is_read, send_status, created_at, updated_at)
-            VALUES (?, ?, 'drafts', 'out', ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 'failed', NOW(), NOW())");
-        $stmt->execute([$account ? (int)$account['id'] : null, $msgOwnerId, $fromEmail, $sessionName,
-            implode(', ', $to), implode(', ', $cc) ?: null, implode(', ', $bcc) ?: null,
-            $subject, $bodyText, $htmlBody, emailSnippet($bodyText)]);
-        $savedId = (int)$pdo->lastInsertId();
+        emailThreadAssign($pdo, $newId);
         if ($sourceMsg) {
-            emailCopyAttachments($pdo, (int)$sourceMsg['id'], $savedId);
+            $pdo->prepare('UPDATE mail_messages SET in_reply_to = ? WHERE id = ?')
+                ->execute([mb_substr((string)($sourceMsg['message_id'] ?? ''), 0, 255, 'UTF-8') ?: null, $newId]);
+            if ((string)($sourceMsg['thread_id'] ?? '') !== '') {
+                $pdo->prepare('UPDATE mail_messages SET thread_id = ? WHERE id = ?')->execute([(int)$sourceMsg['thread_id'], $newId]);
+            }
         }
+        emailQueueSend($pdo, $newId, $account ? (int)$account['id'] : null, $msgOwnerId, $sourceMsg ? (int)$sourceMsg['id'] : null, $sendMode);
+        $pdo->commit();
+    } catch (Throwable $e) {
+        if ($pdo->inTransaction()) $pdo->rollBack();
+        error_log('[email/compose] queue send: ' . $e->getMessage());
+        setFlashMessage('Mail gönderim kuyruğuna alınamadı. Lütfen tekrar deneyin.', 'danger');
+        redirect(BASE_URL . 'modules/email/compose.php?' . ($draftId > 0 ? 'draft=' . $draftId : 'mode=' . $mode . ($sourceId > 0 ? '&id=' . $sourceId : '')));
     }
-    $storeAttachments($pdo, $savedId, $uploaded['attachments'], $flashError);
-    setFlashMessage('Mail gönderilemedi: ' . $errorMsg . ' Taslak olarak kaydedildi.' . ($flashError !== '' ? ' ' . $flashError : ''), 'danger');
-    redirect(BASE_URL . 'modules/email/compose.php?draft=' . $savedId);
+
+    setFlashMessage('Mail gönderim kuyruğuna alındı. ' . emailSendDelaySeconds() . ' saniye içinde geri alabilirsiniz.', 'success');
+    if ($flashError !== '') {
+        setFlashMessage('Mail kuyruğa alındı ancak bazı ekler eklenemedi: ' . $flashError, 'warning');
+    }
+    $target = BASE_URL . 'modules/email/index.php?folder=sent&open=' . $newId . '&queued=' . $newId;
+    if ($embed) {
+        header('Content-Type: text/html; charset=utf-8');
+        echo '<!DOCTYPE html><html lang="tr"><head><meta charset="utf-8"><title>Gönderiliyor</title></head><body><script>if(window.top!==window.self){window.top.location.href=' . json_encode($target) . ';}else{window.location.href=' . json_encode($target) . ';}</script></body></html>';
+        exit;
+    }
+    redirect($target);
 }
 
 /* ---------- GET: formu hazırla ---------- */
@@ -373,7 +365,7 @@ if (!filter_var($ownEmail, FILTER_VALIDATE_EMAIL)) $ownEmail = $sessionEmail;
 
 $form = [
     'account_id' => $defaultAccountId,
-    'to' => '', 'cc' => '', 'bcc' => '', 'subject' => '', 'body' => '',
+    'to' => '', 'cc' => '', 'bcc' => '', 'subject' => '', 'body' => '', 'body_html' => '',
     'source_id' => 0, 'draft_id' => 0, 'source_attachments' => [],
 ];
 
@@ -385,6 +377,8 @@ if ($draft) {
     $form['bcc'] = (string)$draft['bcc_emails'];
     $form['subject'] = (string)$draft['subject'];
     $form['body'] = (string)($draft['body_text'] ?? '');
+    $draftHtml = trim((string)($draft['body_html'] ?? ''));
+    $form['body_html'] = $draftHtml !== '' ? $draftHtml : $bodyToHtml($form['body']);
     $form['source_attachments'] = emailAttachments($pdo, (int)$draft['id']);
 } elseif ($mode !== 'new' && $sourceId > 0) {
     $source = emailFindVisibleMessage($pdo, $sourceId, $userId, $isAdmin);
@@ -441,9 +435,27 @@ if ($draft) {
     } else {
         $form['body'] = "\n\n--- Orijinal Mesaj ---\n" . $quoted;
     }
+    $sourceHtml = trim((string)($source['body_html'] ?? ''));
+    if ($sourceHtml === '') {
+        $sourceHtml = '<div style="white-space:pre-wrap;">' . nl2br(htmlspecialchars($srcText, ENT_QUOTES, 'UTF-8')) . '</div>';
+    } else {
+        $sourceHtml = emailSanitizeHtml($sourceHtml, true);
+    }
+    $quoteHead = $mode === 'forward'
+        ? '<p><strong>---------- Yönlendirilen Mesaj ----------</strong></p><p>Kimden: ' . htmlspecialchars((string)($source['from_name'] ?: $srcFrom), ENT_QUOTES, 'UTF-8') . ' &lt;' . htmlspecialchars($srcFrom, ENT_QUOTES, 'UTF-8') . '&gt;<br>Tarih: ' . htmlspecialchars((string)($when ? date('d.m.Y H:i', strtotime((string)$when)) : '—'), ENT_QUOTES, 'UTF-8') . '<br>Konu: ' . htmlspecialchars($srcSubject, ENT_QUOTES, 'UTF-8') . '<br>Kime: ' . htmlspecialchars((string)($source['to_emails'] ?: '—'), ENT_QUOTES, 'UTF-8') . '</p>'
+        : '<p>--- Orijinal Mesaj ---</p>';
+    $form['body_html'] = emailAccountSignature($selectedAccount) . '<div class="mail-quote">' . $quoteHead . $sourceHtml . '</div>';
     $form['source_attachments'] = emailAttachments($pdo, (int)$source['id']);
 }
 
+$signatureMap = [];
+foreach ($accounts as $sigAcc) {
+    $signatureMap[(int)$sigAcc['id']] = emailAccountSignature($sigAcc);
+}
+if (!$draft && $sourceId <= 0 && $form['body_html'] === '') {
+    $form['body_html'] = emailAccountSignature($selectedAccount);
+}
+$editorHtml = emailSanitizeHtml($form['body_html'], true);
 $transport = emailSmtpConfigured($pdo, $selectedAccount);
 $pageTitle = $draft ? 'Taslağı Düzenle' : ($mode === 'reply' ? 'Yanıtla' : ($mode === 'reply_all' ? 'Yanıtla (Tümü)' : ($mode === 'forward' ? 'Yönlendir' : 'Yeni Mail')));
 $composeIcon = $mode === 'forward' ? 'bi-forward' : ($mode === 'reply' || $mode === 'reply_all' ? 'bi-reply' : 'bi-pencil-square');
@@ -480,27 +492,35 @@ if ($embed) {
 
     <?php if ($transport === 'simulate'): ?>
     <div class="alert alert-warning" role="alert" style="font-size:13px;">
-        <i class="bi bi-info-circle me-1"></i> Seçili hesap ve genel ayarlarda SMTP tanımlı değil. Gönder'e basarsanız mail gerçekten gönderilmez, <strong>simüle gönderim</strong> olarak Giden Kutusu'na kaydedilir.
+        <i class="bi bi-info-circle me-1"></i> Seçili hesap ve genel ayarlarda SMTP tanımlı değil. Gönder'e basarsanız mail <strong>simüle gönderim</strong> olarak Giden Kutusu'na kaydedilir.
     </div>
     <?php endif; ?>
 
     <div class="compose-modal outlook-compose" id="mailComposeApp"
          data-autosave-url="<?= BASE_URL ?>modules/email/compose.php"
+         data-recipients-url="<?= BASE_URL ?>modules/email/recipients.php"
+         data-signatures="<?= e(json_encode($signatureMap, JSON_UNESCAPED_UNICODE)) ?>"
          data-embed="<?= $embed ? '1' : '0' ?>"
          data-draft-id="<?= (int)$form['draft_id'] ?>">
         <div class="compose-head">
             <h2><i class="bi <?= e($composeIcon) ?>"></i> <?= e($pageTitle) ?></h2>
+            <div class="compose-head-actions">
             <?php if ($embed): ?>
-                <button type="button" class="mp-modal-close" onclick="window.parent.postMessage('mail-compose-close','*')" aria-label="Kapat"><i class="bi bi-x-lg"></i></button>
+                <button type="button" class="mp-modal-close" id="composeMinimize" title="Küçült" aria-label="Küçült"><i class="bi bi-arrows-angle-contract"></i></button>
+                <button type="button" class="mp-modal-close" id="composeClose" onclick="window.parent.postMessage('mail-compose-close','*')" aria-label="Kapat"><i class="bi bi-x-lg"></i></button>
             <?php else: ?>
                 <a href="<?= BASE_URL ?>modules/email/index.php" class="mp-modal-close" aria-label="Kapat"><i class="bi bi-x-lg"></i></a>
             <?php endif; ?>
+            </div>
         </div>
+        <div class="compose-drop-hint" id="composeDropHint" hidden><i class="bi bi-cloud-arrow-up"></i><strong>Dosyaları buraya bırakın</strong><span>En fazla 5 MB / dosya, toplam 15 MB</span></div>
+        <div class="compose-drop-error" id="composeDropError" role="alert" hidden></div>
         <form method="POST" action="compose.php<?= $embed ? '?embed=1' : '' ?>" id="emailComposeForm" enctype="multipart/form-data" novalidate>
             <?= csrfField() ?>
             <input type="hidden" name="submit_action" id="composeAction" value="send">
             <input type="hidden" name="draft_id" id="composeDraftId" value="<?= (int)$form['draft_id'] ?>">
             <input type="hidden" name="source_id" value="<?= (int)$form['source_id'] ?>">
+            <input type="hidden" name="mode" value="<?= e($mode) ?>">
             <?php if ($embed): ?><input type="hidden" name="embed" value="1"><?php endif; ?>
             <div class="compose-body">
                 <div class="compose-row">
@@ -530,7 +550,21 @@ if ($embed) {
                     <label for="composeSubject">Konu</label>
                     <input type="text" id="composeSubject" name="subject" maxlength="500" value="<?= e($form['subject']) ?>">
                 </div>
-                <textarea class="compose-textarea" id="composeBody" name="body" rows="12" aria-label="Mesaj"><?= e($form['body']) ?></textarea>
+                <div class="compose-editor-wrap">
+                    <div class="rte-toolbar" role="toolbar" aria-label="Metin biçimlendirme">
+                        <button type="button" class="rte-btn" data-rte="bold" title="Kalın" aria-label="Kalın"><i class="bi bi-type-bold"></i></button>
+                        <button type="button" class="rte-btn" data-rte="italic" title="İtalik" aria-label="İtalik"><i class="bi bi-type-italic"></i></button>
+                        <button type="button" class="rte-btn" data-rte="underline" title="Altı çizili" aria-label="Altı çizili"><i class="bi bi-type-underline"></i></button>
+                        <span class="rte-sep"></span>
+                        <button type="button" class="rte-btn" data-rte="insertUnorderedList" title="Madde listesi" aria-label="Madde listesi"><i class="bi bi-list-ul"></i></button>
+                        <button type="button" class="rte-btn" data-rte="insertOrderedList" title="Numaralı liste" aria-label="Numaralı liste"><i class="bi bi-list-ol"></i></button>
+                        <span class="rte-sep"></span>
+                        <button type="button" class="rte-btn" data-rte="link" title="Bağlantı ekle" aria-label="Bağlantı ekle"><i class="bi bi-link-45deg"></i></button>
+                        <button type="button" class="rte-btn" data-rte="removeFormat" title="Biçimi temizle" aria-label="Biçimi temizle"><i class="bi bi-eraser"></i></button>
+                    </div>
+                    <div class="compose-textarea rte-editor" id="composeEditor" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Mesaj"><?= $editorHtml ?></div>
+                    <input type="hidden" name="body" id="composeBody" value="<?= e($form['body_html']) ?>">
+                </div>
                 <div class="compose-att-upload">
                     <label class="btn btn-sm btn-outline-secondary mb-0" for="composeAttachments"><i class="bi bi-paperclip me-1"></i> Ek dosya seç</label>
                     <input type="file" id="composeAttachments" name="attachments[]" multiple class="visually-hidden">
@@ -538,21 +572,33 @@ if ($embed) {
                     <span class="compose-files" id="composeFileNames"></span>
                 </div>
                 <?php if (!empty($form['source_attachments'])): ?>
-                    <div class="compose-att">
-                        <span class="form-text" style="font-size:12px;"><i class="bi bi-paperclip me-1"></i>Ekler korunuyor (<?= count($form['source_attachments']) ?>):</span>
+                    <div class="compose-att" id="composeExistingAtts">
+                        <span class="form-text" style="font-size:12px;"><i class="bi bi-paperclip me-1"></i><?= $form['draft_id'] > 0 ? 'Taslaktaki ekler' : 'Ekler korunuyor' ?> (<?= count($form['source_attachments']) ?>):</span>
                         <?php foreach ($form['source_attachments'] as $sa): ?>
-                            <span class="att-chip"><span class="att-ic"><i class="bi bi-paperclip"></i></span><span class="att-name"><?= e((string)$sa['filename']) ?></span></span>
+                            <span class="att-chip" data-existing-att="<?= (int)$sa['id'] ?>">
+                                <span class="att-ic"><i class="bi bi-paperclip"></i></span>
+                                <span class="att-name"><?= e((string)$sa['filename']) ?></span>
+                                <?php if ($form['draft_id'] > 0): ?>
+                                <button type="button" class="att-remove" data-remove-att="<?= (int)$sa['id'] ?>" title="Eki kaldır" aria-label="<?= e((string)$sa['filename']) ?> ekini kaldır"><i class="bi bi-x-lg"></i></button>
+                                <?php endif; ?>
+                            </span>
                         <?php endforeach; ?>
+                        <div id="composeRemovedAtts"></div>
                     </div>
                 <?php endif; ?>
             </div>
             <div class="compose-foot">
                 <button type="submit" name="submit_action" value="send" class="btn btn-primary" id="composeSendBtn"><i class="bi bi-send me-1"></i> Gönder</button>
                 <button type="submit" name="submit_action" value="draft" class="btn btn-outline-secondary"><i class="bi bi-save me-1"></i> Taslak Kaydet</button>
+                <?php if ($form['draft_id'] > 0): ?>
+                <button type="submit" name="submit_action" value="draft_delete" class="btn btn-outline-danger" id="composeDeleteDraft" onclick="return confirm('Bu taslak kalıcı olarak silinsin mi?');"><i class="bi bi-trash3 me-1"></i> Taslağı Sil</button>
+                <?php endif; ?>
                 <span class="cf-note" id="autosaveNote"><i class="bi bi-cloud"></i> Taslak otomatik kaydedilir</span>
             </div>
         </form>
     </div>
 </div>
 <script src="<?= ASSETS_URL ?>js/email.js?v=<?= APP_VERSION . '.' . (int)@filemtime(ASSETS_PATH . 'js/email.js') ?>"></script>
+<script src="<?= ASSETS_URL ?>js/email_phase2.js?v=<?= (int)@filemtime(ASSETS_PATH . 'js/email_phase2.js') ?>"></script>
+<script src="<?= ASSETS_URL ?>js/email_phase3.js?v=<?= (int)@filemtime(ASSETS_PATH . 'js/email_phase3.js') ?>"></script>
 <?php if (!$embed) { require_once INCLUDES_PATH . 'footer.php'; } else { ?></body></html><?php } ?>

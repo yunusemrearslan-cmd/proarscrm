@@ -4,10 +4,12 @@ require_once __DIR__ . '/../../config/app.php';
 startSecureSession();
 require_once INCLUDES_PATH . 'auth_check.php';
 require_once INCLUDES_PATH . 'email_module.php';
+require_once INCLUDES_PATH . 'email_phase3.php';
 
 $pdo = getDBConnection();
 $userId = emailCurrentUserId();
 $isAdmin = emailIsAdmin();
+try { emailProcessSendQueue($pdo, 1); } catch (Throwable $e) {}
 
 $folders = [
     'inbox' => ['label' => 'Gelen Kutusu', 'icon' => 'bi-inbox'],
@@ -38,6 +40,8 @@ $from = trim((string)($_GET['from'] ?? ''));
 $read = (string)($_GET['read'] ?? '');
 $linked = (string)($_GET['linked'] ?? '');
 $att = (string)($_GET['att'] ?? '');
+$starred = !empty($_GET['starred']);
+$scope = (($_GET['scope'] ?? '') === 'all' && $q !== '') ? 'all' : 'folder';
 $attFilename = trim((string)($_GET['att_filename'] ?? ''));
 $dateFrom = trim((string)($_GET['date_from'] ?? ''));
 $dateTo = trim((string)($_GET['date_to'] ?? ''));
@@ -48,6 +52,7 @@ $openId = (int)($_GET['open'] ?? 0);
 $linkableEntityTypes = array_filter(emailEntityTypes(), static fn($k) => emailCanAccessEntity((string)$k), ARRAY_FILTER_USE_KEY);
 if ($linked !== '' && !isset($linkableEntityTypes[$linked])) $linked = '';
 if (!in_array($read, ['', 'read', 'unread'], true)) $read = '';
+if (!in_array($att, ['', '1', '0'], true)) $att = '';
 $validDate = static function (string $d): bool {
     $dt = DateTime::createFromFormat('Y-m-d', $d);
     return $dt && $dt->format('Y-m-d') === $d;
@@ -65,7 +70,12 @@ if ($cf !== '' && !in_array($cf, $customFolders, true)) {
 [$visSql, $visParams] = emailVisibilitySql('m');
 $where = ['m.deleted_at IS NULL', $visSql];
 $params = $visParams;
-if ($cf !== '') {
+if ($scope === 'all') {
+    $where[] = "m.folder <> 'trash'";
+} elseif ($starred) {
+    $where[] = 'm.is_starred = 1';
+    $where[] = "m.folder <> 'trash'";
+} elseif ($cf !== '') {
     $where[] = "m.folder <> 'trash'";
     $where[] = 'm.custom_folder = ?';
     $params[] = $cf;
@@ -94,15 +104,15 @@ if ($read === 'read') {
 } elseif ($read === 'unread') {
     $where[] = 'm.is_read = 0';
 }
-// Attachment search: att='1' has attachments, att='0' no attachments, att_filename=filename search
-if ($att === '1') {
-    $where[] = 'EXISTS (SELECT 1 FROM mail_attachments a WHERE a.message_id = m.id)';
-} elseif ($att === '0') {
+// Attachment filters: att='0' (none) > att_filename (name search) > att='1' (has any)
+if ($att === '0') {
     $where[] = 'NOT EXISTS (SELECT 1 FROM mail_attachments a WHERE a.message_id = m.id)';
 } elseif ($attFilename !== '') {
     $attLike = '%' . str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $attFilename) . '%';
     $where[] = 'EXISTS (SELECT 1 FROM mail_attachments a WHERE a.message_id = m.id AND a.filename LIKE ?)';
     $params[] = $attLike;
+} elseif ($att === '1') {
+    $where[] = 'EXISTS (SELECT 1 FROM mail_attachments a WHERE a.message_id = m.id)';
 }
 if ($linked !== '') {
     $where[] = 'EXISTS (SELECT 1 FROM mail_links l WHERE l.message_id = m.id AND l.entity_type = ?)';
@@ -121,6 +131,7 @@ $whereSql = implode(' AND ', $where);
 
 $total = 0;
 $rows = [];
+$threadMap = [];
 $linkCounts = [];
 $totalPages = 1;
 try {
@@ -137,6 +148,17 @@ try {
     $listStmt->execute($params);
     $rows = $listStmt->fetchAll(PDO::FETCH_ASSOC);
     if ($rows) {
+        $tids = [];
+        foreach ($rows as $r) { $tids[(int)($r['thread_id'] ?: $r['id'])] = true; }
+        $tIn = implode(',', array_keys($tids));
+        $tmStmt = $pdo->prepare("SELECT m.* FROM mail_messages m WHERE m.thread_id IN ($tIn) AND m.deleted_at IS NULL AND $visSql
+            ORDER BY COALESCE(m.received_at, m.sent_at, m.created_at) ASC, m.id ASC");
+        $tmStmt->execute($visParams);
+        foreach ($tmStmt->fetchAll(PDO::FETCH_ASSOC) as $trow) {
+            $threadMap[(int)$trow['thread_id']][] = $trow;
+        }
+    }
+    if ($rows) {
         $ids = array_map(static fn($r) => (int)$r['id'], $rows);
         $in = implode(',', array_fill(0, count($ids), '?'));
         $lcStmt = $pdo->prepare("SELECT message_id, COUNT(*) AS c FROM mail_links WHERE message_id IN ($in) GROUP BY message_id");
@@ -144,6 +166,18 @@ try {
         foreach ($lcStmt->fetchAll(PDO::FETCH_ASSOC) as $lc) {
             $linkCounts[(int)$lc['message_id']] = (int)$lc['c'];
         }
+    }
+    if (($_GET['ajax'] ?? '') === '1') {
+        header('Content-Type: application/json; charset=UTF-8');
+        echo json_encode([
+            'ok' => true,
+            'html' => emailRenderRows($rows, $threadMap, $linkCounts, $folder, $scope === 'all'),
+            'page' => $page,
+            'hasMore' => $page < $totalPages,
+            'nextPage' => $page + 1,
+            'total' => $total,
+        ], JSON_UNESCAPED_UNICODE);
+        exit;
     }
 } catch (Throwable $e) {
     error_log('[email/index] ' . $e->getMessage());
@@ -168,6 +202,13 @@ try {
         if ($c['folder'] === 'trash') $counts['trash'] += (int)$c['c'];
     }
 } catch (Throwable $e) {}
+$starredCount = 0;
+$unreadByAccount = emailAccountUnreadCounts($pdo, $userId, $isAdmin);
+try {
+    $sStmt = $pdo->prepare("SELECT COUNT(*) FROM mail_messages m WHERE m.deleted_at IS NULL AND m.is_starred = 1 AND m.folder <> 'trash' AND $visSql");
+    $sStmt->execute($visParams);
+    $starredCount = (int)$sStmt->fetchColumn();
+} catch (Throwable $e) {}
 
 // Senkron durumu
 $activeAccounts = array_values(array_filter($accounts, static fn($a) => (int)($a['is_active'] ?? 0) === 1));
@@ -190,9 +231,9 @@ if ($accountId > 0 && isset($accountMap[$accountId])) {
     $syncInterval = emailNormalizeSyncInterval($activeAccounts[0]['sync_interval_minutes'] ?? 5);
 }
 $csrfToken = generateCSRFToken();
-$folderLabel = $cf !== '' ? $cf : $folders[$folder]['label'];
+$folderLabel = $starred ? 'Yıldızlılar' : ($cf !== '' ? $cf : $folders[$folder]['label']);
 
-$baseQuery = array_intersect_key($_GET, array_flip(['folder', 'cf', 'account', 'q', 'from', 'read', 'linked', 'date_from', 'date_to', 'att', 'att_filename']));
+$baseQuery = array_intersect_key($_GET, array_flip(['folder', 'cf', 'account', 'q', 'from', 'read', 'linked', 'date_from', 'date_to', 'att', 'att_filename', 'starred']));
 $buildUrl = static function (array $changes = []) use ($baseQuery, $folder, $cf): string {
     $qq = array_merge($baseQuery, ['folder' => $folder, 'cf' => $cf], $changes);
     foreach ($qq as $k => $v) {
@@ -234,8 +275,17 @@ $mailConfig = [
         'compose' => BASE_URL . 'modules/email/compose.php',
         'entitySearch' => BASE_URL . 'modules/email/ajax_entity_search.php',
         'view' => BASE_URL . 'modules/email/view.php',
+        'bulk' => BASE_URL . 'modules/email/bulk.php',
+        'undo' => BASE_URL . 'modules/email/send_undo.php',
+        'zip' => BASE_URL . 'modules/email/attachments_zip.php',
+        'recipients' => BASE_URL . 'modules/email/recipients.php',
+        'list' => BASE_URL . 'modules/email/index.php',
     ],
     'syncInterval' => $syncInterval,
+    'starred' => $starred,
+    'scope' => $scope,
+    'folderLabels' => ['inbox' => 'Gelen Kutusu', 'sent' => 'Gönderilen', 'drafts' => 'Taslaklar', 'trash' => 'Çöp Kutusu'],
+    'sendDelay' => emailSendDelaySeconds(),
 ];
 
 $pageTitle = 'E-posta';
@@ -267,18 +317,36 @@ $emailJsVersion = APP_VERSION . '.' . (int)@filemtime(ASSETS_PATH . 'js/email.js
         <button type="button" class="tb-btn d-lg-none" id="btnFolders" aria-label="Klasörleri aç"><i class="bi bi-list"></i></button>
         <button type="button" class="tb-btn tb-primary" id="btnNewMail"><i class="bi bi-pencil-square"></i><span class="tb-label">Yeni Mail</span></button>
         <span class="mt-sep"></span>
-        <button type="button" class="tb-btn" id="btnReply" disabled><i class="bi bi-reply"></i><span class="tb-label">Yanıtla</span></button>
-        <button type="button" class="tb-btn" id="btnReplyAll" disabled><i class="bi bi-reply-all"></i><span class="tb-label">Yanıtla Tümü</span></button>
-        <button type="button" class="tb-btn" id="btnForward" disabled><i class="bi bi-forward"></i><span class="tb-label">Yönlendir</span></button>
+        <button type="button" class="tb-btn tb-mobile-hide" id="btnReply" disabled><i class="bi bi-reply"></i><span class="tb-label">Yanıtla</span></button>
+        <button type="button" class="tb-btn tb-mobile-hide" id="btnReplyAll" disabled><i class="bi bi-reply-all"></i><span class="tb-label">Yanıtla Tümü</span></button>
+        <button type="button" class="tb-btn tb-mobile-hide" id="btnForward" disabled><i class="bi bi-forward"></i><span class="tb-label">Yönlendir</span></button>
         <span class="mt-sep"></span>
-        <button type="button" class="tb-btn tb-danger" id="btnDelete" disabled><i class="bi bi-trash3"></i><span class="tb-label" id="btnDeleteLabel">Sil</span></button>
-        <button type="button" class="tb-btn" id="btnUndo" disabled><i class="bi bi-arrow-counterclockwise"></i><span class="tb-label">Geri Al</span></button>
+        <button type="button" class="tb-btn tb-danger tb-mobile-hide" id="btnDelete" disabled><i class="bi bi-trash3"></i><span class="tb-label" id="btnDeleteLabel">Sil</span></button>
+        <button type="button" class="tb-btn tb-mobile-hide" id="btnUndo" disabled><i class="bi bi-arrow-counterclockwise"></i><span class="tb-label">Geri Al</span></button>
         <span class="mt-sep"></span>
-        <button type="button" class="tb-btn" id="btnSync"><i class="bi bi-arrow-repeat"></i><span class="tb-label">Yenile / Senkronize Et</span></button>
-        <button type="button" class="tb-btn <?= $activeFilterCount > 0 ? 'is-active' : '' ?>" id="btnAdvancedSearch" aria-expanded="<?= $activeFilterCount > 0 ? 'true' : 'false' ?>" aria-controls="advSearchPanel"><i class="bi bi-sliders"></i><span class="tb-label">Gelişmiş Arama</span><span class="tb-badge" id="advFilterBadge"<?= $activeFilterCount > 0 ? '' : ' style="display:none"' ?>><?= (int)$activeFilterCount ?></span></button>
+        <button type="button" class="tb-btn tb-mobile-hide" id="btnSync" title="Yenile / Senkronize Et"><i class="bi bi-arrow-repeat"></i><span class="tb-label">Yenile</span></button>
+        <button type="button" class="tb-btn tb-mobile-hide <?= $activeFilterCount > 0 ? 'is-active' : '' ?>" id="btnAdvancedSearch" aria-expanded="<?= $activeFilterCount > 0 ? 'true' : 'false' ?>" aria-controls="advSearchPanel"><i class="bi bi-sliders"></i><span class="tb-label">Gelişmiş Ara</span><span class="tb-badge" id="advFilterBadge"<?= $activeFilterCount > 0 ? '' : ' style="display:none"' ?>><?= (int)$activeFilterCount ?></span></button>
+        <button type="button" class="tb-btn tb-help" id="btnShortcuts" aria-haspopup="dialog" aria-controls="shortcutOverlay" title="Klavye kısayolları (?)" aria-label="Klavye kısayolları"><i class="bi bi-question-lg"></i></button>
+        <div class="mail-scope-wrap">
+            <select id="searchScope" class="mail-scope-select" aria-label="Arama kapsamı" title="Arama kapsamı">
+                <option value="folder" <?= $scope === 'folder' ? 'selected' : '' ?>>Bu klasör</option>
+                <option value="all" <?= $scope === 'all' ? 'selected' : '' ?>>Tüm posta</option>
+            </select>
+        </div>
         <div class="mail-search">
             <i class="bi bi-search"></i>
             <input type="search" id="mailSearch" placeholder="Kime, konu, içerik ara..." aria-label="Posta ara" value="<?= e($q) ?>">
+        </div>
+        <button type="button" class="tb-btn tb-more" id="btnToolbarMore" aria-haspopup="menu" aria-expanded="false" aria-controls="toolbarMoreMenu" aria-label="Diğer işlemler"><i class="bi bi-three-dots"></i></button>
+        <div class="toolbar-more-menu" id="toolbarMoreMenu" role="menu" hidden>
+            <button type="button" class="tmm-item" data-more="reply" role="menuitem"><i class="bi bi-reply"></i> Yanıtla</button>
+            <button type="button" class="tmm-item" data-more="replyall" role="menuitem"><i class="bi bi-reply-all"></i> Yanıtla Tümü</button>
+            <button type="button" class="tmm-item" data-more="forward" role="menuitem"><i class="bi bi-forward"></i> Yönlendir</button>
+            <button type="button" class="tmm-item" data-more="delete" role="menuitem"><i class="bi bi-trash3"></i> Sil</button>
+            <button type="button" class="tmm-item" data-more="undo" role="menuitem"><i class="bi bi-arrow-counterclockwise"></i> Geri Al</button>
+            <button type="button" class="tmm-item" data-more="sync" role="menuitem"><i class="bi bi-arrow-repeat"></i> Yenile</button>
+            <button type="button" class="tmm-item" data-more="advanced" role="menuitem"><i class="bi bi-sliders"></i> Gelişmiş Arama</button>
+            <button type="button" class="tmm-item" data-more="shortcuts" role="menuitem"><i class="bi bi-question-lg"></i> Kısayollar</button>
         </div>
     </div>
 
@@ -326,6 +394,13 @@ $emailJsVersion = APP_VERSION . '.' . (int)@filemtime(ASSETS_PATH . 'js/email.js
                     </select>
                 </div>
                 <div class="adv-field">
+                    <label for="advScope">Arama kapsamı</label>
+                    <select id="advScope" name="scope">
+                        <option value="folder" <?= $scope === 'folder' ? 'selected' : '' ?>>Bu klasör</option>
+                        <option value="all" <?= $scope === 'all' ? 'selected' : '' ?>>Tüm posta</option>
+                    </select>
+                </div>
+                <div class="adv-field">
                     <label for="advRead">Okuma durumu</label>
                     <select id="advRead" name="read">
                         <option value="">Tümü</option>
@@ -361,7 +436,7 @@ $emailJsVersion = APP_VERSION . '.' . (int)@filemtime(ASSETS_PATH . 'js/email.js
                     if ((string)($sf['q'] ?? '') !== '') $summaryParts[] = 'Kelime: ' . $sf['q'];
                     if ((string)($sf['from'] ?? '') !== '') $summaryParts[] = 'Gönderen: ' . $sf['from'];
                     if ((string)($sf['date_from'] ?? '') !== '' || (string)($sf['date_to'] ?? '') !== '') $summaryParts[] = 'Tarih: ' . (($sf['date_from'] ?? '') ?: '…') . ' – ' . (($sf['date_to'] ?? '') ?: '…');
-                    if (($sf['att'] ?? '') === '1') $summaryParts[] = 'Ekli'; elseif (($sf['att'] ?? '') === '0') $summaryParts[] = 'Eksiz'; elseif (($sf['att_filename'] ?? '') !== '') $summaryParts[] = 'Ek dosyası: ' . $sf['att_filename'];
+                    if (($sf['att'] ?? '') === '0') $summaryParts[] = 'Eksiz'; elseif (($sf['att_filename'] ?? '') !== '') $summaryParts[] = 'Ek dosyası: ' . $sf['att_filename']; elseif (($sf['att'] ?? '') === '1') $summaryParts[] = 'Ekli';
                     $lt = (string)($sf['linked'] ?? '');
                     if ($lt !== '' && isset($linkableEntityTypes[$lt])) $summaryParts[] = 'Bağlı: ' . $linkableEntityTypes[$lt]['short'];
                     if (($sf['read'] ?? '') === 'read') $summaryParts[] = 'Okunmuş'; elseif (($sf['read'] ?? '') === 'unread') $summaryParts[] = 'Okunmamış';
@@ -385,16 +460,33 @@ $emailJsVersion = APP_VERSION . '.' . (int)@filemtime(ASSETS_PATH . 'js/email.js
                 <span class="mail-side-title">Posta Kutusu</span>
                 <a class="btn-icon-sm" href="<?= BASE_URL ?>modules/email/accounts.php" title="Hesap ekle / ayarlar" aria-label="Hesap ekle"><i class="bi bi-plus-lg"></i></a>
             </div>
-            <form method="GET" action="<?= BASE_URL ?>modules/email/index.php" id="accountForm">
-                <input type="hidden" name="folder" value="<?= e($folder) ?>">
-                <?php if ($cf !== ''): ?><input type="hidden" name="cf" value="<?= e($cf) ?>"><?php endif; ?>
-                <select class="mail-account-select" id="accountSelect" name="account" aria-label="Hesap seç" onchange="this.form.submit()">
-                    <option value="0">Tüm hesaplar</option>
-                    <?php foreach ($accounts as $a): ?>
-                        <option value="<?= (int)$a['id'] ?>" <?= $accountId === (int)$a['id'] ? 'selected' : '' ?>><?= e((string)$a['name']) ?> · <?= e((string)$a['username']) ?></option>
+            <?php
+            $totalUnread = array_sum($unreadByAccount);
+            $activeAccName = $accountId > 0 && isset($accountMap[$accountId]) ? (string)$accountMap[$accountId]['name'] : 'Tüm hesaplar';
+            $activeAccUnread = $accountId > 0 ? (int)($unreadByAccount[$accountId] ?? 0) : (int)$totalUnread;
+            ?>
+            <div class="mail-account-picker" id="accountPicker">
+                <button type="button" class="mail-account-btn" id="accountPickerBtn" aria-haspopup="listbox" aria-expanded="false" aria-label="Hesap seç">
+                    <span class="ma-name"><?= e($activeAccName) ?></span>
+                    <span class="ma-badge<?= $activeAccUnread > 0 ? ' is-unread' : '' ?>"><?= (int)$activeAccUnread ?></span>
+                    <i class="bi bi-chevron-down"></i>
+                </button>
+                <div class="mail-account-menu" id="accountMenu" role="listbox" aria-label="Hesaplar" hidden>
+                    <a class="ma-item <?= $accountId === 0 ? 'is-active' : '' ?>" role="option" href="<?= e($buildUrl(['account' => null, 'page' => null])) ?>">
+                        <span class="ma-item-main"><span class="ma-name">Tüm hesaplar</span></span>
+                        <span class="ma-badge<?= $totalUnread > 0 ? ' is-unread' : '' ?>"><?= (int)$totalUnread ?></span>
+                    </a>
+                    <?php foreach ($accounts as $a): $accUnread = (int)($unreadByAccount[(int)$a['id']] ?? 0); ?>
+                    <a class="ma-item <?= $accountId === (int)$a['id'] ? 'is-active' : '' ?>" role="option" href="<?= e($buildUrl(['account' => (int)$a['id'], 'page' => null])) ?>">
+                        <span class="ma-item-main">
+                            <span class="ma-name"><?= e((string)$a['name']) ?></span>
+                            <span class="ma-sub"><?= e((string)$a['username']) ?></span>
+                        </span>
+                        <span class="ma-badge<?= $accUnread > 0 ? ' is-unread' : '' ?>"><?= (int)$accUnread ?></span>
+                    </a>
                     <?php endforeach; ?>
-                </select>
-            </form>
+                </div>
+            </div>
             <ul class="mail-folder-list">
                 <?php foreach ($folders as $fKey => $f): ?>
                 <li class="mail-drop-folder" <?= $fKey === 'inbox' ? 'data-drop-inbox="1"' : '' ?>>
@@ -405,6 +497,15 @@ $emailJsVersion = APP_VERSION . '.' . (int)@filemtime(ASSETS_PATH . 'js/email.js
                     </a>
                 </li>
                 <?php endforeach; ?>
+            </ul>
+            <ul class="mail-folder-list mail-starred-list">
+                <li>
+                    <a class="mail-folder-item <?= $starred ? 'is-active' : '' ?>" href="<?= e($buildUrl(['starred' => 1, 'page' => null])) ?>">
+                        <i class="bi bi-star folder-ic"></i>
+                        <span class="f-name">Yıldızlılar</span>
+                        <span class="f-count"><?= (int)$starredCount ?></span>
+                    </a>
+                </li>
             </ul>
             <div class="mail-folder-group d-flex align-items-center justify-content-between">
                 <span>Özel Klasörler</span>
@@ -445,7 +546,22 @@ $emailJsVersion = APP_VERSION . '.' . (int)@filemtime(ASSETS_PATH . 'js/email.js
                     <a class="ml-filter <?= $read === 'unread' ? 'is-active' : '' ?>" href="<?= e($buildUrl(['read' => 'unread', 'page' => null])) ?>">Okunmamış</a>
                 </div>
             </div>
-            <div class="mail-list-scroll" id="mailList" data-folder="<?= e($folder) ?>" data-cf="<?= e($cf) ?>">
+            <div class="mail-bulkbar" id="mailBulkBar">
+                <label class="mb-selectall"><input type="checkbox" id="mailSelectAll" aria-label="Sayfadaki tüm mailleri seç"> <span>Tümünü seç</span></label>
+                <span class="mb-count" id="mailSelCount">0 seçili</span>
+                <div class="mb-actions">
+                    <button type="button" class="mb-btn" data-bulk="read"><i class="bi bi-envelope-open"></i><span>Okundu</span></button>
+                    <button type="button" class="mb-btn" data-bulk="unread"><i class="bi bi-envelope"></i><span>Okunmadı</span></button>
+                    <button type="button" class="mb-btn" data-bulk="star"><i class="bi bi-star"></i><span>Yıldızla</span></button>
+                    <select class="mb-move" id="bulkMoveSelect" aria-label="Toplu taşı">
+                        <option value="">Taşı...</option>
+                        <option value="__inbox">Gelen Kutusu</option>
+                        <?php foreach ($customFolders as $cfName): ?><option value="<?= e($cfName) ?>"><?= e($cfName) ?></option><?php endforeach; ?>
+                    </select>
+                    <button type="button" class="mb-btn is-danger" data-bulk="delete"><i class="bi bi-trash3"></i><span>Sil</span></button>
+                </div>
+            </div>
+            <div class="mail-list-scroll" id="mailList" data-folder="<?= e($folder) ?>" data-cf="<?= e($cf) ?>" data-scope="<?= e($scope) ?>" data-next-page="<?= (int)($totalPages > 1 ? 2 : 0) ?>" data-has-more="<?= $totalPages > 1 ? '1' : '0' ?>">
                 <?php if (!$rows): ?>
                     <div class="mail-list-empty"><i class="bi bi-inbox"></i>
                         <?php if ($activeFilterCount > 0): ?>
@@ -459,57 +575,18 @@ $emailJsVersion = APP_VERSION . '.' . (int)@filemtime(ASSETS_PATH . 'js/email.js
                         <?php endif; ?>
                     </div>
                 <?php else: ?>
-                    <?php foreach ($rows as $row):
-                        $isDraft = $row['folder'] === 'drafts';
-                        $isSent = $row['folder'] === 'sent';
-                        $isUnread = $row['folder'] === 'inbox' && !(int)$row['is_read'];
-                        $when = $row['received_at'] ?: ($row['sent_at'] ?: $row['created_at']);
-                        if ($isSent || $isDraft) {
-                            $otherParty = 'Kime: ' . ((string)$row['to_emails'] ?: '—');
-                            $otherSub = '';
-                        } else {
-                            $otherParty = (string)$row['from_name'] ?: (string)$row['from_email'];
-                            $otherSub = (string)$row['from_email'];
-                        }
-                        $linkCount = $linkCounts[(int)$row['id']] ?? 0;
-                        $openUrl = $isDraft ? BASE_URL . 'modules/email/compose.php?draft=' . (int)$row['id'] : '';
-                    ?>
-                    <div class="mail-row <?= $isUnread ? 'is-unread' : '' ?> <?= (int)$row['is_starred'] ? 'is-starred' : '' ?>"
-                         data-id="<?= (int)$row['id'] ?>" data-draft="<?= $isDraft ? '1' : '0' ?>" data-folder="<?= e((string)$row['folder']) ?>"
-                         data-compose-url="<?= e($openUrl) ?>" tabindex="0" role="button" <?= $row['folder'] !== 'trash' ? 'draggable="true"' : '' ?>
-                         aria-label="<?= e((string)($row['subject'] ?: '(konu yok)')) ?>">
-                        <span class="mr-dot"><span></span></span>
-                        <div class="mr-main">
-                            <div class="mr-top">
-                                <span class="mr-from"><?= e($otherParty) ?></span>
-                                <span class="mr-date"><?= e($when ? date('d.m.Y H:i', strtotime((string)$when)) : '—') ?></span>
-                            </div>
-                            <div class="mr-subject"><?= e((string)($row['subject'] ?: '(konu yok)')) ?></div>
-                            <?php if ((string)($row['snippet'] ?? '') !== ''): ?>
-                                <div class="mr-snippet"><?= e((string)$row['snippet']) ?></div>
-                            <?php endif; ?>
-                            <div class="mr-badges">
-                                <?php if ($isDraft): ?><span class="mr-badge is-warn">Taslak</span><?php endif; ?>
-                                <?php if ($isSent && $row['send_status'] === 'simulated'): ?><span class="mr-badge is-warn">Simüle gönderim</span><?php endif; ?>
-                                <?php if ($isSent && $row['send_status'] === 'sent'): ?><span class="mr-badge is-sent">Gönderildi</span><?php endif; ?>
-                                <?php if ((int)$row['has_attachments'] > 0): ?><span class="mr-badge"><i class="bi bi-paperclip"></i> Ek</span><?php endif; ?>
-                                <?php if ($linkCount > 0): ?><span class="mr-badge is-linked"><i class="bi bi-link-45deg"></i> <?= $linkCount ?> bağlı</span><?php endif; ?>
-                            </div>
-                        </div>
-                        <span class="mr-flag"><i class="bi <?= (int)$row['is_starred'] ? 'bi-star-fill' : 'bi-star' ?>"></i></span>
-                    </div>
-                    <?php endforeach; ?>
-                <?php endif; ?>
+                <?= emailRenderRows($rows, $threadMap, $linkCounts, $folder, $scope === 'all') ?>
             </div>
-            <?php if ($totalPages > 1): ?>
-            <div class="mail-list-pager">
-                <span>Sayfa <?= (int)$page ?> / <?= (int)$totalPages ?> · <?= (int)($total ?? 0) ?> e-posta</span>
-                <div class="d-flex gap-1">
-                    <?php if ($page > 1): ?><a class="btn btn-sm btn-outline-secondary" href="<?= e($buildUrl(['page' => $page - 1])) ?>">Önceki</a><?php endif; ?>
                     <?php if ($page < $totalPages): ?><a class="btn btn-sm btn-outline-secondary" href="<?= e($buildUrl(['page' => $page + 1])) ?>">Sonraki</a><?php endif; ?>
                 </div>
             </div>
             <?php endif; ?>
+        </section>
+
+            <div class="mail-list-sentinel" id="mailListSentinel" role="status" aria-live="polite">
+                <span class="mls-spinner" hidden><i class="bi bi-arrow-repeat"></i></span>
+                <span class="mls-text"><?= $totalPages > 1 ? 'Daha fazla mail için kaydırın' : '' ?></span>
+            </div>
         </section>
 
         <section class="mail-read-col" aria-label="Okuma bölmesi" id="mailReadCol">
@@ -526,7 +603,7 @@ $emailJsVersion = APP_VERSION . '.' . (int)@filemtime(ASSETS_PATH . 'js/email.js
                         </div>
                         <div class="mail-read-tools">
                             <button type="button" class="rt-btn" id="rdStar" title="Yıldızla" aria-label="Yıldızla"><i class="bi bi-star" id="rdStarIcon"></i></button>
-                            <button type="button" class="rt-btn" title="Yazdır" aria-label="Yazdır" onclick="window.print()"><i class="bi bi-printer"></i></button>
+                            <button type="button" class="rt-btn" id="rdPrint" title="Yazdır" aria-label="Yazdır"><i class="bi bi-printer"></i></button>
                             <a class="rt-btn" href="#" id="rdOpenView" title="Ayrı sayfada aç" aria-label="Ayrı sayfada aç"><i class="bi bi-box-arrow-up-right"></i></a>
                         </div>
                     </div>
@@ -619,6 +696,66 @@ $emailJsVersion = APP_VERSION . '.' . (int)@filemtime(ASSETS_PATH . 'js/email.js
     </div>
 </div>
 
+<!-- Uygulama içi klasör modalı (prompt/confirm yerine) -->
+<div class="mp-overlay" id="folderModal" role="dialog" aria-modal="true" aria-labelledby="fmTitle">
+    <div class="mp-modal mp-modal-sm">
+        <div class="mp-modal-head">
+            <h2 id="fmTitle"><i class="bi bi-folder2"></i> Klasör</h2>
+            <button type="button" class="mp-modal-close" id="fmClose" aria-label="Kapat"><i class="bi bi-x-lg"></i></button>
+        </div>
+        <div class="mp-modal-body">
+            <p id="fmDesc" class="fm-desc"></p>
+            <label class="fm-field" id="fmField"><span id="fmLabel">Klasör adı</span>
+                <input type="text" id="fmInput" maxlength="60" autocomplete="off">
+            </label>
+            <p class="fm-error" id="fmError" role="alert" hidden></p>
+        </div>
+        <div class="mp-modal-foot">
+            <button type="button" class="btn btn-outline-secondary" id="fmCancel">Vazgeç</button>
+            <button type="button" class="btn btn-primary" id="fmConfirm">Kaydet</button>
+        </div>
+    </div>
+</div>
+
+<!-- Klavye kısayolları paneli -->
+<div class="mp-overlay shortcut-overlay" id="shortcutOverlay" role="dialog" aria-modal="true" aria-labelledby="shortcutTitle">
+    <div class="mp-modal shortcut-modal">
+        <div class="mp-modal-head">
+            <h2 id="shortcutTitle"><i class="bi bi-keyboard"></i> Klavye Kısayolları</h2>
+            <button type="button" class="mp-modal-close" id="shortcutClose" aria-label="Kapat"><i class="bi bi-x-lg"></i></button>
+        </div>
+        <div class="mp-modal-body">
+            <div class="shortcut-grid">
+                <div class="sc-group"><h3>Gezinme</h3>
+                    <div class="sc-row"><span>Sonraki mail</span><kbd>j</kbd></div>
+                    <div class="sc-row"><span>Önceki mail</span><kbd>k</kbd></div>
+                    <div class="sc-row"><span>Listeye dön / kapat</span><kbd>Esc</kbd></div>
+                </div>
+                <div class="sc-group"><h3>İşlemler</h3>
+                    <div class="sc-row"><span>Yıldızla</span><kbd>s</kbd></div>
+                    <div class="sc-row"><span>Okundu işaretle</span><kbd>e</kbd></div>
+                    <div class="sc-row"><span>Okunmadı işaretle</span><kbd>u</kbd></div>
+                    <div class="sc-row"><span>Sil</span><kbd>Del</kbd></div>
+                </div>
+                <div class="sc-group"><h3>Yazma</h3>
+                    <div class="sc-row"><span>Yeni mail</span><kbd>n</kbd></div>
+                    <div class="sc-row"><span>Yanıtla</span><kbd>r</kbd></div>
+                    <div class="sc-row"><span>Tümüne yanıtla</span><kbd>R</kbd></div>
+                    <div class="sc-row"><span>Yönlendir</span><kbd>F</kbd></div>
+                </div>
+                <div class="sc-group"><h3>Arama ve yardım</h3>
+                    <div class="sc-row"><span>Aramaya git</span><kbd>/</kbd></div>
+                    <div class="sc-row"><span>Kısayol paneli</span><kbd>?</kbd></div>
+                </div>
+            </div>
+            <p class="sc-note">Kısayollar yazma alanlarında (metin kutusu, editör) çalışmaz.</p>
+        </div>
+        <div class="mp-modal-foot">
+            <button type="button" class="btn btn-outline-secondary" id="shortcutOk">Kapat</button>
+        </div>
+    </div>
+</div>
+
 <!-- Yeni mail / yanıt penceresi (iframe) -->
 <div class="mp-overlay" id="composeOverlay" role="dialog" aria-modal="true" aria-label="Mail yaz">
     <div class="compose-frame-wrap">
@@ -653,6 +790,25 @@ $emailJsVersion = APP_VERSION . '.' . (int)@filemtime(ASSETS_PATH . 'js/email.js
     </div>
 </div>
 
+<div class="mp-overlay att-preview" id="attPreview" role="dialog" aria-modal="true" aria-labelledby="attPreviewTitle">
+    <div class="att-preview-box">
+        <div class="att-preview-head">
+            <h2 id="attPreviewTitle">Ek önizleme</h2>
+            <div class="att-preview-actions">
+                <a class="btn btn-sm btn-outline-secondary" id="attPreviewDownload" href="#" download><i class="bi bi-download me-1"></i>İndir</a>
+                <button type="button" class="mp-modal-close" data-preview-close aria-label="Kapat"><i class="bi bi-x-lg"></i></button>
+            </div>
+        </div>
+        <div class="att-preview-body" id="attPreviewBody"></div>
+    </div>
+</div>
+
+<div class="send-undo" id="sendUndo" role="status" aria-live="polite" hidden>
+    <i class="bi bi-send-check"></i>
+    <span class="su-text">Mail gönderiliyor · <b id="sendUndoCount">8</b> sn</span>
+    <button type="button" class="su-btn" id="sendUndoBtn"><i class="bi bi-arrow-counterclockwise"></i> Geri Al</button>
+</div>
+
 <div class="mp-toast" id="mailToast" role="status" aria-live="polite">
     <i class="bi bi-check-circle-fill"></i>
     <span id="mailToastText"></span>
@@ -660,4 +816,6 @@ $emailJsVersion = APP_VERSION . '.' . (int)@filemtime(ASSETS_PATH . 'js/email.js
 
 <script type="application/json" id="mailConfig"><?= json_encode($mailConfig, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP) ?></script>
 <script src="<?= ASSETS_URL ?>js/email.js?v=<?= $emailJsVersion ?>"></script>
+<script src="<?= ASSETS_URL ?>js/email_phase2.js?v=<?= (int)@filemtime(ASSETS_PATH . 'js/email_phase2.js') ?>"></script>
+<script src="<?= ASSETS_URL ?>js/email_phase3.js?v=<?= (int)@filemtime(ASSETS_PATH . 'js/email_phase3.js') ?>"></script>
 <?php require_once INCLUDES_PATH . 'footer.php'; ?>

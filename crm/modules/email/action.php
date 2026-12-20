@@ -201,6 +201,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $pdo->prepare("UPDATE mail_messages SET folder_before_trash = ?, folder = 'trash', updated_at = NOW() WHERE id = ? AND deleted_at IS NULL")
                 ->execute([$prevFolder, $messageId]);
             $pdo->commit();
+            // Sunucuda da silindi olarak isaretle (en iyi caba).
+            emailPushImapFlags($pdo, $messageId, ['\\Seen', '\\Deleted'], []);
         } catch (Throwable $e) {
             if ($pdo->inTransaction()) $pdo->rollBack();
             error_log('[email/action] delete copy: ' . $e->getMessage());
@@ -238,6 +240,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $target = $isDraft ? 'drafts' : ($msg['direction'] === 'out' ? 'sent' : 'inbox');
             }
             $pdo->prepare('UPDATE mail_messages SET folder = ?, folder_before_trash = NULL, updated_at = NOW() WHERE id = ?')->execute([$target, $messageId]);
+            emailPushImapFlags($pdo, $messageId, [], ['\\Deleted']);
             if ($isAjax) $jsonOut(['ok' => true, 'message' => $isDraft ? 'Taslak Taslaklar klasörüne geri alındı.' : 'Mail geri alındı.', 'folder' => $target, 'csrf_token' => generateCSRFToken()]);
             setFlashMessage($isDraft ? 'Taslak Taslaklar klasörüne geri alındı.' : 'Mail geri alındı.', 'success');
             $cfBack = trim((string)($msg['custom_folder'] ?? ''));
@@ -255,7 +258,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             setFlashMessage('Yalnızca çöp kutusundaki mailler kalıcı olarak silinebilir.', 'warning');
             redirect($viewUrl);
         }
-        $pdo->prepare('DELETE FROM mail_attachments WHERE message_id = ?')->execute([$messageId]);
+        emailDeleteAttachments($pdo, $messageId);
         $pdo->prepare('DELETE FROM mail_links WHERE message_id = ?')->execute([$messageId]);
         $pdo->prepare("DELETE FROM mail_messages WHERE id = ? AND folder = 'trash'")->execute([$messageId]);
         if ($isAjax) $jsonOut(['ok' => true, 'message' => 'Mail kalıcı olarak silindi.', 'csrf_token' => generateCSRFToken()]);
@@ -265,6 +268,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     if ($action === 'mark_unread') {
         $pdo->prepare('UPDATE mail_messages SET is_read = 0, updated_at = NOW() WHERE id = ?')->execute([$messageId]);
+        emailPushImapFlags($pdo, $messageId, [], ['\\Seen']);
         if ($isAjax) $jsonOut(['ok' => true, 'message' => 'Mail okunmadı olarak işaretlendi.', 'is_read' => 0, 'csrf_token' => generateCSRFToken()]);
         setFlashMessage('Mail okunmadı olarak işaretlendi.', 'info');
         redirect(BASE_URL . 'modules/email/index.php?folder=' . e((string)$msg['folder']));
@@ -272,6 +276,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     if ($action === 'mark_read') {
         $pdo->prepare('UPDATE mail_messages SET is_read = 1, updated_at = NOW() WHERE id = ?')->execute([$messageId]);
+        emailPushImapFlags($pdo, $messageId, ['\\Seen'], []);
         if ($isAjax) $jsonOut(['ok' => true, 'message' => 'Mail okundu olarak işaretlendi.', 'is_read' => 1, 'csrf_token' => generateCSRFToken()]);
         redirect($viewUrl);
     }
@@ -279,6 +284,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if ($action === 'star') {
         $newStar = (int)!($msg['is_starred'] ?? 0);
         $pdo->prepare('UPDATE mail_messages SET is_starred = ?, updated_at = NOW() WHERE id = ?')->execute([$newStar, $messageId]);
+        emailPushImapFlags($pdo, $messageId, $newStar ? ['\\Flagged'] : [], $newStar ? [] : ['\\Flagged']);
         if ($isAjax) $jsonOut(['ok' => true, 'is_starred' => $newStar, 'csrf_token' => generateCSRFToken()]);
         redirect($viewUrl);
     }

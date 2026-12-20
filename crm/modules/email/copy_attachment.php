@@ -15,11 +15,11 @@ if ($id <= 0) {
     exit('Ek bulunamadı.');
 }
 $pdo = getDBConnection();
-$stmt = $pdo->prepare('SELECT a.id, a.copy_id, a.filename, a.content_type, a.size_bytes, a.content FROM mail_copy_attachments a WHERE a.id = ? LIMIT 1');
+$stmt = $pdo->prepare('SELECT a.id, a.copy_id, a.filename, a.content_type, a.size_bytes, a.content, a.file_path FROM mail_copy_attachments a WHERE a.id = ? LIMIT 1');
 $stmt->execute([$id]);
 $att = $stmt->fetch(PDO::FETCH_ASSOC);
 if (!$att || !emailFindVisibleCopy($pdo, (int)$att['copy_id'])) {
     http_response_code(403);
     exit('Bu eke erişim yetkiniz yok.');
 }
-emailSendAttachmentResponse((string)$att['filename'], (string)$att['content_type'], (string)($att['content'] ?? ''));
+emailSendAttachmentResponse((string)$att['filename'], (string)$att['content_type'], emailAttachmentReadContent($att));
