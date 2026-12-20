@@ -66,6 +66,11 @@ $tests = [
         'script' => __DIR__ . DIRECTORY_SEPARATOR . 'email_page_load_guard_regression.php',
         'http'   => false,
     ],
+    'email_outbox' => [
+        'label'  => 'E-posta gönderim kuyruğu: iş tanımı, status dosyası, hata kaydı',
+        'script' => __DIR__ . DIRECTORY_SEPARATOR . 'email_outbox_regression.php',
+        'http'   => false,
+    ],
     'calls' => [
         'label'  => 'Çağrı modülü: yetki, CSRF, sahiplik, arama/not/kapanış, kontroller, aktarma, ITSM bağlama',
         'script' => __DIR__ . DIRECTORY_SEPARATOR . 'calls_regression.php',
