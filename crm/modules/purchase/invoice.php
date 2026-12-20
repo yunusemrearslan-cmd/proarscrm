@@ -74,6 +74,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $quantity = 1;
     $unitPrice = $poItem['unit_price'] ?? 0;
     $vatRate = $poItem['vat_rate'] ?? 0;
+    $poCurrency = $po['currency'] ?: 'TRY';
+    $itemCurrency = $poItem['currency'] ?: $poCurrency;
 
     $lineSubtotal = $quantity * $unitPrice;
     $lineVat = $lineSubtotal * ($vatRate / 100);
@@ -89,10 +91,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                  issue_date, invoice_date, due_date, notes, created_at, updated_at)
              VALUES
                 (?, ?, ?, 'unmatched', 'pending',
-                 ?, ?, ?, 'TRY', CURDATE(), CURDATE(), DATE_ADD(CURDATE(), INTERVAL 30 DAY),
+                 ?, ?, ?, ?, CURDATE(), CURDATE(), DATE_ADD(CURDATE(), INTERVAL 30 DAY),
                  '', NOW(), NOW())"
         );
-        $invStmt->execute([$invoiceNo, $poId, $status, $lineSubtotal, $lineVat, $lineTotal]);
+        $invStmt->execute([$invoiceNo, $poId, $status, $lineSubtotal, $lineVat, $lineTotal, $poCurrency]);
 
         $invoiceId = (int)$pdo->lastInsertId();
 
@@ -114,11 +116,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $productName,
             $quantity,
             $unitPrice,
-            'TRY',
+            $itemCurrency,
             $lineSubtotal,
             $quantity,
             $unitPrice,
-            'TRY',
+            $itemCurrency,
             $lineTotal,
             0,
             0,
