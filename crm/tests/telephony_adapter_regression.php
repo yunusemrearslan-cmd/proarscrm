@@ -170,6 +170,352 @@ try {
         $call = callsGet($pdo, $callId);
         t_check('Kapanma olayı çağrıyı sonlandırır', ($call['status'] ?? '') === 'ended' && !empty($call['ended_at']));
     }
+    // ---- Asterisk AMI/ARI ağ dışı birim testleri (sahte taşıma, bağımlılık enjeksiyonu) ----
+    $loginBlock = "Response: Success\nMessage: Authentication accepted";
+    $astCfg = ['ami_host' => '127.0.0.1', 'ami_port' => 5038, 'ami_user' => 'qa', 'ami_secret' => '', 'ari_url' => 'http://127.0.0.1:8088', 'ari_user' => 'qa', 'ws_url' => 'ws://127.0.0.1:8089/ws', 'context' => 'from-internal', 'originate_wait_ms' => 80];
+    $noAriEvents = static fn (): FakeAriEventConnector => new FakeAriEventConnector([]);
+
+    // Originate başarılı: gerçek kanal/uniqueid/action_id ve PROARS_CALL_ID değişkeni
+    $origConn = new FakeAmiConnection([
+        $loginBlock,
+        "Response: Success\nMessage: Originate successfully queued\nActionID: {ACTIONID}",
+        "Event: Newchannel\nChannel: PJSIP/101-000001\nUniqueid: 1001.1\nLinkedid: 1001.1\nContext: from-internal",
+    ]);
+    $origProv = new AsteriskTelephonyProvider($astCfg, '', '', new FakeAmiConnector([$origConn]), new FakeAriHttp(), $noAriEvents());
+    $origRes = $origProv->originate('101', '05320000000', '101', ['PROARS_CALL_ID' => 42]);
+    $origWrites = implode("\n", $origConn->writes);
+    t_check('Asterisk originate gerçek kanal/uniqueid/action_id döndürür', !empty($origRes['ok'])
+        && ($origRes['channel_id'] ?? '') === 'PJSIP/101-000001' && ($origRes['uniqueid'] ?? '') === '1001.1'
+        && str_starts_with((string)($origRes['action_id'] ?? ''), 'proars-orig-'), json_encode($origRes));
+    t_check('Originate isteği PROARS_CALL_ID değişkenini taşır', str_contains($origWrites, 'Variable: PROARS_CALL_ID=42'));
+
+    // OriginateResponse Failure
+    $failConn = new FakeAmiConnection([
+        $loginBlock,
+        "Response: Success\nMessage: Originate successfully queued\nActionID: {ACTIONID}",
+        "Event: OriginateResponse\nResponse: Failure\nReason: 5\nActionID: {ACTIONID}\nChannel: PJSIP/101-000002\nUniqueid: 1001.2",
+    ]);
+    $failProv = new AsteriskTelephonyProvider($astCfg, '', '', new FakeAmiConnector([$failConn]), new FakeAriHttp(), $noAriEvents());
+    $failRes = $failProv->originate('101', '05320000000', '101');
+    t_check('OriginateResponse Failure hata olarak döner', empty($failRes['ok']) && str_contains((string)($failRes['error'] ?? ''), 'Reason: 5'), json_encode($failRes));
+
+    // AMI yanıt hatası ve giriş reddi
+    $errConn = new FakeAmiConnection([$loginBlock, "Response: Error\nMessage: Permission denied\nActionID: {ACTIONID}"]);
+    $errProv = new AsteriskTelephonyProvider($astCfg, '', '', new FakeAmiConnector([$errConn]), new FakeAriHttp(), $noAriEvents());
+    $errRes = $errProv->originate('101', '05320000000', '101');
+    t_check('AMI hata yanıtı originate hatasına dönüşür', empty($errRes['ok']) && str_contains((string)($errRes['error'] ?? ''), 'Originate başarısız'), json_encode($errRes));
+    $rejConn = new FakeAmiConnection(["Response: Error\nMessage: Authentication failed"]);
+    $rejProv = new AsteriskTelephonyProvider($astCfg, '', '', new FakeAmiConnector([$rejConn]), new FakeAriHttp(), $noAriEvents());
+    $rejRes = $rejProv->originate('101', '05320000000', '101');
+    t_check('AMI giriş reddi hata olarak döner', empty($rejRes['ok']) && str_contains((string)($rejRes['error'] ?? ''), 'AMI girişi başarısız'), json_encode($rejRes));
+
+    // Bağlantı testi: AMI ve ARI hata yanıtlarını raporlar
+    $tcConn = new FakeAmiConnection([$loginBlock, "Response: Error\nMessage: Permission denied\nActionID: {ACTIONID}"]);
+    $tcHttp = new FakeAriHttp(static fn (): array => ['ok' => false, 'code' => 401, 'data' => null, 'error' => 'HTTP 401: Unauthorized']);
+    $tcProv = new AsteriskTelephonyProvider($astCfg, 's3cret', 's3cret', new FakeAmiConnector([$tcConn]), $tcHttp, $noAriEvents());
+    $tcRes = $tcProv->testConnection();
+    t_check('Bağlantı testi AMI/ARI hata yanıtlarını bildirir', empty($tcRes['ok'])
+        && str_contains((string)($tcRes['message'] ?? ''), 'AMI:') && str_contains((string)($tcRes['message'] ?? ''), 'ARI:') && str_contains((string)($tcRes['message'] ?? ''), 'HTTP 401'), json_encode($tcRes));
+
+    // Kalıcı AMI olay bağlantısı ve kopunca yeniden bağlanma
+    $persistConn1 = new FakeAmiConnection([$loginBlock, "Event: BridgeEnter\nChannel: qa-persist-a\nUniqueid: 2001.1\nLinkedid: 2001.1"]);
+    $persistConn2 = new FakeAmiConnection([$loginBlock, "Event: Hangup\nChannel: qa-persist-b\nUniqueid: 2002.1\nLinkedid: 2002.1"]);
+    $persistConnector = new FakeAmiConnector([$persistConn1, $persistConn2]);
+    $persistProv = new AsteriskTelephonyProvider($astCfg, '', '', $persistConnector, new FakeAriHttp(), $noAriEvents());
+    $ev1 = $persistProv->pollEvents(1);
+    $connects1 = $persistConnector->connectCalls;
+    $ev2 = $persistProv->pollEvents(1);
+    $connects2 = $persistConnector->connectCalls;
+    t_check('AMI kalıcı olay bağlantısı aynı bağlantıyı kullanır', count($ev1) === 1 && $connects1 === 1 && $ev2 === [] && $connects2 === 1,
+        'ev1=' . count($ev1) . ' c1=' . $connects1 . ' c2=' . $connects2);
+    $persistConn1->throwOnEmpty = true;
+    $ev3 = $persistProv->pollEvents(1);
+    t_check('AMI kopunca yeniden bağlanır ve olay akışı sürer', $persistConnector->connectCalls === 2
+        && count($ev3) === 1 && ($ev3[0]['type'] ?? '') === 'hangup' && $persistConn1->closed, json_encode($ev3));
+
+    // Gelen arama: trunk + dahili kanal ayrımı, tek kayıt, cevaplama, kapanma
+    $trunkCh = 'PJSIP/trunk-qa-' . $suffix;
+    $agentCh = 'PJSIP/101-qa-' . $suffix;
+    $linked = 'qa-link-' . $suffix;
+    $flowConn = new FakeAmiConnection([
+        $loginBlock,
+        "Event: Newchannel\nChannel: {$trunkCh}\nUniqueid: {$linked}.1\nLinkedid: {$linked}.1\nContext: from-pstn\nCallerIDNum: 05321234567\nExten: 08501234567",
+        "Event: Newchannel\nChannel: {$agentCh}\nUniqueid: {$linked}.2\nLinkedid: {$linked}.1\nContext: from-internal\nCallerIDNum: 05321234567\nExten: 101",
+        "Event: BridgeEnter\nChannel: {$agentCh}\nUniqueid: {$linked}.2\nLinkedid: {$linked}.1",
+        "Event: Hangup\nChannel: {$trunkCh}\nUniqueid: {$linked}.1\nLinkedid: {$linked}.1\nCause: 16",
+    ]);
+    $flowProv = new AsteriskTelephonyProvider($astCfg, '', '', new FakeAmiConnector([$flowConn]), new FakeAriHttp(), $noAriEvents());
+    $flowEvents = $flowProv->pollEvents(1);
+    t_check('Asterisk gelen arama olayları (incoming/answered/hangup) üretilir', count($flowEvents) === 3
+        && ($flowEvents[0]['type'] ?? '') === 'incoming' && ($flowEvents[1]['type'] ?? '') === 'answered' && ($flowEvents[2]['type'] ?? '') === 'hangup', json_encode($flowEvents));
+    $flowCallId = 0;
+    foreach ($flowEvents as $fe) {
+        $processed = callsProcessProviderEvent($pdo, $fe);
+        if ($flowCallId === 0 && $processed) { $flowCallId = (int)$processed; }
+    }
+    if ($flowCallId > 0) { $callIds[] = $flowCallId; }
+    $flowRow = $flowCallId ? callsGet($pdo, $flowCallId) : null;
+    $flowCountStmt = $pdo->prepare("SELECT COUNT(*) FROM calls WHERE provider = 'asterisk' AND provider_call_id = ?");
+    $flowCountStmt->execute([$trunkCh]);
+    t_check('Gelen aramada trunk ve dahili ayrılır, tek kayıt açılır', $flowRow
+        && ($flowRow['direction'] ?? '') === 'inbound' && ($flowRow['provider_call_id'] ?? '') === $trunkCh
+        && ($flowRow['agent_channel_id'] ?? '') === $agentCh && ($flowRow['extension'] ?? '') === '101'
+        && str_ends_with((string)($flowRow['from_number'] ?? ''), '1234567') && (int)$flowCountStmt->fetchColumn() === 1, json_encode($flowRow));
+    t_check('Gelen arama cevap ve kapanışı işlenir', $flowRow && ($flowRow['status'] ?? '') === 'ended'
+        && !empty($flowRow['answered_at']) && !empty($flowRow['ended_at']));
+
+    // inbound_extensions dışı gelen arama kaydı açılmaz
+    $oldInbound = $pdo->query("SELECT setting_value FROM settings WHERE setting_key = 'telephony_inbound_extensions' LIMIT 1")->fetchColumn();
+    $hadInbound = $oldInbound !== false;
+    if ($hadInbound) {
+        $pdo->prepare("UPDATE settings SET setting_value = '101', setting_group = 'telephony' WHERE setting_key = 'telephony_inbound_extensions'")->execute();
+    } else {
+        $pdo->prepare("INSERT INTO settings (setting_key, setting_value, setting_group, updated_at) VALUES ('telephony_inbound_extensions', '101', 'telephony', NOW())")->execute();
+    }
+    $filtered = callsProcessProviderEvent($pdo, ['type' => 'incoming', 'channel_id' => 'qa-filter-ch-' . $suffix, 'uniqueid' => 'qa-filter-u-' . $suffix, 'linkedid' => 'qa-filter-l-' . $suffix, 'number' => '05320009999', 'extension' => '999']);
+    if ($hadInbound) {
+        $pdo->prepare("UPDATE settings SET setting_value = ? WHERE setting_key = 'telephony_inbound_extensions'")->execute([(string)$oldInbound]);
+    } else {
+        $pdo->prepare("DELETE FROM settings WHERE setting_key = 'telephony_inbound_extensions'")->execute();
+    }
+    t_check('inbound_extensions dışındaki gelen arama kayıt açmaz', $filtered === null);
+
+    // Worker originate_result: başarısız -> ended + originate_failed, başarılı -> answered + leg eşleşmesi
+    $outFail = callsCreate($pdo, ['direction' => 'outbound', 'provider' => 'asterisk', 'to_number' => '05327770001', 'status' => 'ringing'], 0);
+    $outFailId = (int)($outFail['id'] ?? 0); if ($outFailId > 0) { $callIds[] = $outFailId; }
+    $failAction = 'proars-orig-fail-' . $suffix;
+    $pdo->prepare("UPDATE calls SET originate_action_id = ?, agent_channel_id = ?, provider_call_id = ?, provider_uniqueid = ? WHERE id = ?")
+        ->execute([$failAction, 'PJSIP/101-orig0', 'PJSIP/101-orig0', 'orig0.1', $outFailId]);
+    $resFailEv = callsProcessProviderEvent($pdo, ['type' => 'originate_result', 'action_id' => $failAction, 'ok' => false, 'reason' => '5', 'channel_id' => 'PJSIP/101-orig0']);
+    $outFailRow = callsGet($pdo, $outFailId) ?: [];
+    $failEvCount = (int)$pdo->query("SELECT COUNT(*) FROM call_events WHERE call_id = {$outFailId} AND event_type = 'originate_failed'")->fetchColumn();
+    t_check('OriginateResponse FAILURE çağrıyı kapatır ve olay yazar', (int)$resFailEv === $outFailId
+        && ($outFailRow['status'] ?? '') === 'ended' && $failEvCount === 1, json_encode($outFailRow));
+
+    $outOk = callsCreate($pdo, ['direction' => 'outbound', 'provider' => 'asterisk', 'to_number' => '05327770002', 'status' => 'ringing'], 0);
+    $outOkId = (int)($outOk['id'] ?? 0); if ($outOkId > 0) { $callIds[] = $outOkId; }
+    $okAction = 'proars-orig-ok-' . $suffix;
+    $pdo->prepare("UPDATE calls SET originate_action_id = ?, agent_channel_id = ?, provider_call_id = ?, provider_uniqueid = ? WHERE id = ?")
+        ->execute([$okAction, 'PJSIP/101-orig1', 'PJSIP/101-orig1', 'orig1.1', $outOkId]);
+    $resOkEv = callsProcessProviderEvent($pdo, ['type' => 'originate_result', 'action_id' => $okAction, 'ok' => true, 'channel_id' => 'PJSIP/101-orig1', 'uniqueid' => 'orig1.1']);
+    $outOkRow = callsGet($pdo, $outOkId) ?: [];
+    t_check('OriginateResponse SUCCESS çağrıyı cevaplanmış yapar', (int)$resOkEv === $outOkId && ($outOkRow['status'] ?? '') === 'answered' && !empty($outOkRow['answered_at']), json_encode($outOkRow));
+    $legRes = callsProcessProviderEvent($pdo, ['type' => 'leg', 'channel_id' => 'PJSIP/trunk-leg-' . $suffix, 'uniqueid' => 'orig1.2', 'linkedid' => 'orig1.1']);
+    $outLegRow = callsGet($pdo, $outOkId) ?: [];
+    t_check('leg olayı müşteri kanalını provider_call_id yapar', (int)$legRes === $outOkId && ($outLegRow['provider_call_id'] ?? '') === 'PJSIP/trunk-leg-' . $suffix, json_encode($outLegRow));
+
+    // ARI köprüleme: danışma init / tamamla / iptal, ilave arama ve hata yanıtı
+    $ariCall = callsCreate($pdo, ['direction' => 'outbound', 'provider' => 'asterisk', 'to_number' => '05328880001', 'agent_channel_id' => 'cust-ari-' . $suffix, 'provider_call_id' => 'cust-ari-' . $suffix, 'provider_uniqueid' => 'ari-' . $suffix, 'status' => 'answered'], 0);
+    $ariCallId = (int)($ariCall['id'] ?? 0); if ($ariCallId > 0) { $callIds[] = $ariCallId; }
+    $custCh = 'cust-ari-' . $suffix;
+    $agentChAri = 'agent-ari-' . $suffix;
+    $ariHandler = static function (string $method, string $path, ?array $body) use ($custCh): array {
+        if ($method === 'POST' && $path === '/ari/bridges') { return ['ok' => true, 'code' => 200, 'data' => ['id' => 'b1'], 'error' => null]; }
+        if ($method === 'POST' && $path === '/ari/channels') {
+            $args = (string)($body['appArgs'] ?? '');
+            return ['ok' => true, 'code' => 200, 'data' => ['id' => str_starts_with($args, 'add|') ? 'add-c1' : 'consult-c1'], 'error' => null];
+        }
+        if ($method === 'GET' && $path === '/ari/bridges') { return ['ok' => true, 'code' => 200, 'data' => [['id' => 'orig-b', 'channels' => [$custCh]]], 'error' => null]; }
+        return ['ok' => true, 'code' => 200, 'data' => [], 'error' => null];
+    };
+    $ariHttp = new FakeAriHttp($ariHandler);
+    $ariProv = new AsteriskTelephonyProvider($astCfg, '', '', new FakeAmiConnector([]), $ariHttp, $noAriEvents());
+    $ariInit = $ariProv->attendedTransferInit($custCh, '106', ['customer_channel' => $custCh, 'agent_channel' => $agentChAri, 'call_id' => $ariCallId]);
+    $ariInitReq = json_encode($ariHttp->requests, JSON_UNESCAPED_UNICODE);
+    $ariInitPaths = array_map(static fn (array $r): string => $r['method'] . ' ' . $r['path'], $ariHttp->requests);
+    $ariInitChReq = null;
+    foreach ($ariHttp->requests as $req) {
+        if (($req['method'] ?? '') === 'POST' && ($req['path'] ?? '') === '/ari/channels') { $ariInitChReq = $req; }
+    }
+    t_check('ARI danışma aktarımı köprü + ajan + Stasis kanalı kurar', !empty($ariInit['ok'])
+        && ($ariInit['channel_id'] ?? '') === 'consult-c1' && ($ariInit['bridge_id'] ?? '') === 'b1'
+        && in_array('POST /ari/bridges/b1/addChannel', $ariInitPaths, true)
+        && ($ariInitChReq['body']['appArgs'] ?? '') === 'consult|b1|' . $custCh . '|' . $agentChAri . '|106|' . $ariCallId, $ariInitReq);
+
+    $ariHttp->requests = [];
+    $ariComplete = $ariProv->attendedTransferComplete($custCh, 'consult-c1', '106', ['bridge_id' => 'b1', 'customer_channel' => $custCh, 'agent_channel' => $agentChAri]);
+    $compReq = $ariHttp->requests;
+    t_check('ARI danışmalı aktarım müşteriyi ekler, ajanı çıkarır', !empty($ariComplete['ok'])
+        && ($compReq[0]['path'] ?? '') === '/ari/bridges/b1/addChannel' && ($compReq[0]['body']['channel'] ?? '') === $custCh
+        && ($compReq[1]['path'] ?? '') === '/ari/bridges/b1/removeChannel' && ($compReq[1]['body']['channel'] ?? '') === $agentChAri, json_encode($compReq));
+
+    $ariHttp->requests = [];
+    $ariCancel = $ariProv->attendedTransferCancel('consult-c1', ['bridge_id' => 'b1', 'customer_channel' => $custCh, 'agent_channel' => $agentChAri]);
+    $cancelPaths = array_map(static fn (array $r): string => $r['method'] . ' ' . $r['path'], $ariHttp->requests);
+    t_check('ARI danışma iptali ajanı müşteri köprüsüne geri alır', !empty($ariCancel['ok'])
+        && in_array('DELETE /ari/channels/consult-c1', $cancelPaths, true)
+        && in_array('POST /ari/bridges/orig-b/addChannel', $cancelPaths, true)
+        && in_array('DELETE /ari/bridges/b1', $cancelPaths, true), json_encode($cancelPaths));
+
+    $ariHttp->requests = [];
+    $ariAdd = $ariProv->addCall($custCh, '107', ['customer_channel' => $custCh, 'agent_channel' => $agentChAri, 'call_id' => $ariCallId]);
+    $addReq = json_encode($ariHttp->requests, JSON_UNESCAPED_UNICODE);
+    $addChannels = []; $addChArgs = '';
+    foreach ($ariHttp->requests as $req) {
+        if (($req['method'] ?? '') === 'POST' && ($req['path'] ?? '') === '/ari/bridges/b1/addChannel') { $addChannels[] = (string)($req['body']['channel'] ?? ''); }
+        if (($req['method'] ?? '') === 'POST' && ($req['path'] ?? '') === '/ari/channels') { $addChArgs = (string)($req['body']['appArgs'] ?? ''); }
+    }
+    t_check('ARI ilave arama köprü + mevcut kanallar + Stasis kanalı kurar', !empty($ariAdd['ok'])
+        && ($ariAdd['channel_id'] ?? '') === 'add-c1' && $addChArgs === 'add|b1|107|' . $ariCallId
+        && in_array($custCh, $addChannels, true) && in_array($agentChAri, $addChannels, true), $addReq);
+
+    $ariErrHttp = new FakeAriHttp(static function (string $method, string $path): array {
+        if ($method === 'POST' && $path === '/ari/bridges') { return ['ok' => false, 'code' => 500, 'data' => null, 'error' => 'HTTP 500: Internal Server Error']; }
+        return ['ok' => true, 'code' => 200, 'data' => [], 'error' => null];
+    });
+    $ariErrProv = new AsteriskTelephonyProvider($astCfg, '', '', new FakeAmiConnector([]), $ariErrHttp, $noAriEvents());
+    $ariErr = $ariErrProv->attendedTransferInit($custCh, '106', ['customer_channel' => $custCh, 'agent_channel' => $agentChAri, 'call_id' => $ariCallId]);
+    $errPaths = array_map(static fn (array $r): string => $r['method'] . ' ' . $r['path'], $ariErrHttp->requests);
+    t_check('ARI hata yanıtı aktarımı başlatmaz ve hatayı döndürür', empty($ariErr['ok'])
+        && str_contains((string)($ariErr['error'] ?? ''), 'HTTP 500') && !in_array('POST /ari/channels', $errPaths, true), json_encode($ariErr));
+
+    // ARI olay akışı: StasisStart -> dial -> Dial ANSWER / BUSY -> köprü / hata olayı
+    $httpEvents = new FakeAriHttp(static function (string $method, string $path): array {
+        if ($method === 'GET' && $path === '/ari/bridges') { return ['ok' => true, 'code' => 200, 'data' => [['id' => 'orig-b', 'channels' => ['cust-evt']]], 'error' => null]; }
+        return ['ok' => true, 'code' => 200, 'data' => [], 'error' => null];
+    });
+    $ariEventClient = new FakeAriEventClient([
+        ['type' => 'StasisStart', 'channel' => ['id' => 'consult-e1'], 'args' => ['consult|b9|cust-evt|agent-evt|106|' . $ariCallId]],
+        ['type' => 'Dial', 'channel' => ['id' => 'consult-e1'], 'dialstatus' => 'ANSWER'],
+    ]);
+    $ariEventProv = new AsteriskTelephonyProvider($astCfg, '', '', new FakeAmiConnector([]), $httpEvents, new FakeAriEventConnector([$ariEventClient]));
+    $ariEvents = $ariEventProv->pollEvents(1);
+    $ariEventReq = json_encode($httpEvents->requests, JSON_UNESCAPED_UNICODE);
+    $ariEventPaths = array_map(static fn (array $r): string => $r['method'] . ' ' . $r['path'], $httpEvents->requests);
+    $ariDialReq = null;
+    foreach ($httpEvents->requests as $req) {
+        if (($req['path'] ?? '') === '/ari/channels/consult-e1/dial') { $ariDialReq = $req; }
+    }
+    t_check('ARI StasisStart danışma kanalını arar, ANSWER köprüye ekler', count($ariEvents) === 1
+        && ($ariEvents[0]['type'] ?? '') === 'ari_dial_answered' && ($ariEvents[0]['mode'] ?? '') === 'consult'
+        && ($ariEvents[0]['call_id'] ?? 0) === $ariCallId && ($ariDialReq['body']['endpoint'] ?? '') === 'PJSIP/106'
+        && in_array('POST /ari/channels/consult-e1/dial', $ariEventPaths, true)
+        && in_array('POST /ari/bridges/b9/addChannel', $ariEventPaths, true), $ariEventReq);
+    foreach ($ariEvents as $ae) { callsProcessProviderEvent($pdo, $ae); }
+    $consultEvCount = (int)$pdo->query("SELECT COUNT(*) FROM call_events WHERE call_id = {$ariCallId} AND event_type = 'transfer_consult_ready'")->fetchColumn();
+    t_check('Danışma cevabı transfer_consult_ready olayı yazar', $consultEvCount === 1);
+
+    $httpBusy = new FakeAriHttp(static function (string $method, string $path): array {
+        if ($method === 'GET' && $path === '/ari/bridges') { return ['ok' => true, 'code' => 200, 'data' => [['id' => 'orig-b', 'channels' => ['cust-evt']]], 'error' => null]; }
+        return ['ok' => true, 'code' => 200, 'data' => [], 'error' => null];
+    });
+    $busyClient = new FakeAriEventClient([
+        ['type' => 'StasisStart', 'channel' => ['id' => 'consult-e2'], 'args' => ['consult|b9|cust-evt|agent-evt|108|' . $ariCallId]],
+        ['type' => 'Dial', 'channel' => ['id' => 'consult-e2'], 'dialstatus' => 'BUSY'],
+    ]);
+    $busyProv = new AsteriskTelephonyProvider($astCfg, '', '', new FakeAmiConnector([]), $httpBusy, new FakeAriEventConnector([$busyClient]));
+    $busyEvents = $busyProv->pollEvents(1);
+    $busyReq = json_encode($httpBusy->requests, JSON_UNESCAPED_UNICODE);
+    $busyPaths = array_map(static fn (array $r): string => $r['method'] . ' ' . $r['path'], $httpBusy->requests);
+    t_check('ARI hedef cevaplamazsa köprü geri alınır ve hata olayı üretilir', count($busyEvents) === 1
+        && ($busyEvents[0]['type'] ?? '') === 'ari_dial_failed'
+        && in_array('DELETE /ari/bridges/b9/removeChannel', $busyPaths, true)
+        && in_array('POST /ari/bridges/orig-b/addChannel', $busyPaths, true)
+        && in_array('DELETE /ari/bridges/b9', $busyPaths, true), $busyReq);
+    foreach ($busyEvents as $be) { callsProcessProviderEvent($pdo, $be); }
+    $busyEvCount = (int)$pdo->query("SELECT COUNT(*) FROM call_events WHERE call_id = {$ariCallId} AND event_type = 'control_failed'")->fetchColumn();
+    t_check('ARI hedef hatası control_failed olayı yazar', $busyEvCount >= 1);
+
+    $httpAddEv = new FakeAriHttp(static fn (): array => ['ok' => true, 'code' => 200, 'data' => [], 'error' => null]);
+    $addClient = new FakeAriEventClient([
+        ['type' => 'StasisStart', 'channel' => ['id' => 'add-e1'], 'args' => ['add|b10|107|' . $ariCallId]],
+        ['type' => 'Dial', 'channel' => ['id' => 'add-e1'], 'dialstatus' => 'ANSWER'],
+    ]);
+    $addEvProv = new AsteriskTelephonyProvider($astCfg, '', '', new FakeAmiConnector([]), $httpAddEv, new FakeAriEventConnector([$addClient]));
+    $addEvEvents = $addEvProv->pollEvents(1);
+    t_check('ARI ilave arama StasisStart + dial + bridge akışı', count($addEvEvents) === 1
+        && ($addEvEvents[0]['type'] ?? '') === 'ari_dial_answered' && ($addEvEvents[0]['mode'] ?? '') === 'add', json_encode($addEvEvents));
+    foreach ($addEvEvents as $addE) { callsProcessProviderEvent($pdo, $addE); }
+    $addEvCount = (int)$pdo->query("SELECT COUNT(*) FROM call_events WHERE call_id = {$ariCallId} AND event_type = 'add_call_ready'")->fetchColumn();
+    t_check('İlave arama cevabı add_call_ready olayı yazar', $addEvCount === 1);
+
+    // Worker kurtarma: listActive hata verirse dokunma; aktif kanal kalır; kanalsız eski çağrı kapanır
+    $recMissing = callsCreate($pdo, ['direction' => 'outbound', 'provider' => 'asterisk', 'provider_call_id' => 'missing-ch-' . $suffix, 'to_number' => '05329990001', 'status' => 'answered'], 0);
+    $recMissingId = (int)($recMissing['id'] ?? 0); if ($recMissingId > 0) { $callIds[] = $recMissingId; }
+    $recActive = callsCreate($pdo, ['direction' => 'outbound', 'provider' => 'asterisk', 'provider_call_id' => 'active-ch-' . $suffix, 'to_number' => '05329990002', 'status' => 'answered'], 0);
+    $recActiveId = (int)($recActive['id'] ?? 0); if ($recActiveId > 0) { $callIds[] = $recActiveId; }
+    $recRecent = callsCreate($pdo, ['direction' => 'outbound', 'provider' => 'asterisk', 'provider_call_id' => 'recent-ch-' . $suffix, 'to_number' => '05329990003', 'status' => 'ringing'], 0);
+    $recRecentId = (int)($recRecent['id'] ?? 0); if ($recRecentId > 0) { $callIds[] = $recRecentId; }
+    $pdo->prepare('UPDATE calls SET started_at = DATE_SUB(NOW(), INTERVAL 2 HOUR), updated_at = DATE_SUB(NOW(), INTERVAL 2 HOUR), answered_at = DATE_SUB(NOW(), INTERVAL 2 HOUR) WHERE id IN (?, ?)')->execute([$recMissingId, $recActiveId]);
+    $listProvider = static function (array $res): MockTelephonyProvider {
+        return new class($res) extends MockTelephonyProvider {
+            public function __construct(private array $res) {}
+            public function listActive(): array { return $this->res; }
+        };
+    };
+    $recFailCount = callsRecoverStale($pdo, $listProvider(['ok' => false, 'channels' => []]), 60);
+    $missingBefore = callsGet($pdo, $recMissingId) ?: [];
+    t_check('Kurtarma listActive hata verirse çağrı kapatmaz', $recFailCount === 0 && ($missingBefore['status'] ?? '') !== 'ended');
+    $recOkCount = callsRecoverStale($pdo, $listProvider(['ok' => true, 'channels' => [['id' => 'active-ch-' . $suffix, 'name' => 'active-ch-' . $suffix]]]), 60);
+    $missingAfter = callsGet($pdo, $recMissingId) ?: [];
+    $activeAfter = callsGet($pdo, $recActiveId) ?: [];
+    $recentAfter = callsGet($pdo, $recRecentId) ?: [];
+    $recEvCount = (int)$pdo->query("SELECT COUNT(*) FROM call_events WHERE call_id = {$recMissingId} AND event_type = 'recovered'")->fetchColumn();
+    $recActStatus = (string)$pdo->query("SELECT COALESCE(a.status, '') FROM calls c LEFT JOIN activities a ON a.id = c.activity_id WHERE c.id = {$recMissingId}")->fetchColumn();
+    t_check('Kurtarma kanalsız eski çağrıyı kapatır (recovered + aktivite tamamlanır)', $recOkCount >= 1
+        && ($missingAfter['status'] ?? '') === 'ended' && !empty($missingAfter['ended_at']) && $recEvCount === 1 && $recActStatus === 'completed',
+        'ended=' . $recOkCount . ' status=' . ($missingAfter['status'] ?? '') . ' ev=' . $recEvCount . ' act=' . $recActStatus);
+    t_check('Kurtarma aktif kanallı ve yeni çağrıya dokunmaz', ($activeAfter['status'] ?? '') === 'answered' && ($recentAfter['status'] ?? '') === 'ringing');
+
+    // Ayrı çağrı CSRF jetonu tüketilmez; ana form jetonu çağrı API'sinde geçmez
+    $_SESSION = [];
+    $_SESSION['csrf_token'] = 'ana-form-jetonu-' . $suffix;
+    $_SESSION['calls_csrf_token'] = 'cagri-api-jetonu-' . $suffix;
+    $mainToken = $_SESSION['csrf_token'];
+    $_POST = ['csrf_token' => $mainToken];
+    $mainFormOk = validateCSRFToken();
+    $_POST = ['csrf_token' => $_SESSION['calls_csrf_token']];
+    $callsTokenFirst = callsValidateCsrfToken();
+    $callsTokenAgain = callsValidateCsrfToken();
+    $_POST = ['csrf_token' => $mainToken];
+    $mainInCalls = callsValidateCsrfToken();
+    t_check('Ayrı çağrı CSRF jetonu tüketilmez, ana jeton reddedilir', $mainFormOk && $callsTokenFirst && $callsTokenAgain && !$mainInCalls);
+    $_POST = []; $_SESSION = [];
+
+    // Eşzamanlı çağrı numarası: paralel PHP süreçleri benzersiz call_no üretir
+    $workerFile = sys_get_temp_dir() . '/proars_calls_conc_' . $suffix . '.php';
+    $crmDir = dirname(__DIR__);
+    file_put_contents($workerFile, <<<'PHP'
+<?php
+require $argv[1] . '/config/app.php';
+require INCLUDES_PATH . 'calls.php';
+$pdo = getDBConnection();
+$ids = [];
+for ($i = 0; $i < 4; $i++) {
+    $c = callsCreate($pdo, ['direction' => 'outbound', 'provider' => 'mock', 'to_number' => '05320000000', 'status' => 'ringing'], 0);
+    if (!empty($c['id'])) { $ids[] = (int)$c['id']; }
+}
+echo 'IDS:' . json_encode($ids) . "\n";
+PHP
+    );
+    $procs = [];
+    for ($w = 0; $w < 4; $w++) {
+        $pipes = [];
+        $proc = proc_open([PHP_BINARY, $workerFile, $crmDir], [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
+        if (is_resource($proc)) { $procs[] = [$proc, $pipes]; }
+    }
+    $concIds = []; $concErr = '';
+    foreach ($procs as $i => [$proc, $pipes]) {
+        $out = stream_get_contents($pipes[1]);
+        $err = stream_get_contents($pipes[2]);
+        fclose($pipes[1]); fclose($pipes[2]); fclose($pipes[0]);
+        $code = proc_close($proc);
+        if ($code !== 0) { $concErr .= "w{$i}:{$code} " . trim((string)$err) . '; '; }
+        if (preg_match('/IDS:(\[[^\]]*\])/', (string)$out, $m)) {
+            $ids = json_decode($m[1], true);
+            if (is_array($ids)) { foreach ($ids as $cid) { $concIds[] = (int)$cid; } }
+        }
+    }
+    @unlink($workerFile);
+    foreach ($concIds as $cid) { if ($cid > 0) { $callIds[] = $cid; } }
+    $concUniqueNos = [];
+    if ($concIds) {
+        $in = implode(',', array_map('intval', $concIds));
+        foreach ($pdo->query("SELECT call_no FROM calls WHERE id IN ({$in})")->fetchAll(PDO::FETCH_COLUMN) as $no) { $concUniqueNos[(string)$no] = true; }
+    }
+    t_check('Eşzamanlı çağrı oluşturma benzersiz çağrı numarası üretir', $concErr === '' && count($procs) === 4
+        && count($concIds) === 16 && count(array_unique($concIds)) === 16 && count($concUniqueNos) === 16,
+        'ids=' . count($concIds) . ' no=' . count($concUniqueNos) . ' err=' . $concErr);
 } catch (Throwable $e) {
     t_check('Test istisnası', false, $e->getMessage());
 } finally {

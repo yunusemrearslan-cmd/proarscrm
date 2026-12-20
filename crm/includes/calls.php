@@ -329,7 +329,6 @@ if (!function_exists('callsCreate')) {
         if (!$call) {
             return 0;
         }
-        $activityNo = activityNextNumber($pdo);
         $title = callsActivityTitle($call);
         $linked = callsActivityLink($call);
         $startedTs = strtotime((string)$call['started_at']) ?: time();
@@ -340,28 +339,44 @@ if (!function_exists('callsCreate')) {
         if ($activityUser <= 0) {
             return 0;
         }
-    $stmt = $pdo->prepare("INSERT INTO activities
+        $stmt = $pdo->prepare("INSERT INTO activities
             (activity_no, activity_type, title, description, linked_type, linked_id, call_id, user_id, due_date, start_time, end_time,
              status, completed_at, notes, billable, rate, customer_id, created_at, updated_at)
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, ?, NOW(), NOW())");
-    $stmt->execute([
-        $activityNo,
-        'call',
-            $title,
-            callsActivityDescription($call),
-            $linked[0],
-            $linked[1],
-            $callId,
-            $activityUser,
-            date('Y-m-d', $startedTs),
-            date('H:i:s', $startedTs),
-            null,
-            'pending',
-            null,
-            (string)($call['interaction_note'] ?? ''),
-            !empty($call['customer_id']) ? (int)$call['customer_id'] : null,
-        ]);
-        $activityId = (int)$pdo->lastInsertId();
+        $activityId = 0;
+        $maxAttempts = 10;
+        for ($attempt = 1; $attempt <= $maxAttempts; $attempt++) {
+            try {
+                $activityNo = activityNextNumber($pdo);
+                $stmt->execute([
+                    $activityNo,
+                    'call',
+                    $title,
+                    callsActivityDescription($call),
+                    $linked[0],
+                    $linked[1],
+                    $callId,
+                    $activityUser,
+                    date('Y-m-d', $startedTs),
+                    date('H:i:s', $startedTs),
+                    null,
+                    'pending',
+                    null,
+                    (string)($call['interaction_note'] ?? ''),
+                    !empty($call['customer_id']) ? (int)$call['customer_id'] : null,
+                ]);
+                $activityId = (int)$pdo->lastInsertId();
+                break;
+            } catch (PDOException $e) {
+                $isDup = ((int)($e->errorInfo[1] ?? 0) === 1062)
+                    && str_contains((string)($e->errorInfo[2] ?? $e->getMessage()), 'activity_no');
+                if ($isDup && $attempt < $maxAttempts) {
+                    usleep(random_int(2000, 12000));
+                    continue;
+                }
+                throw $e;
+            }
+        }
         $pdo->prepare('UPDATE calls SET activity_id = ? WHERE id = ?')->execute([$activityId, $callId]);
         return $activityId;
     }

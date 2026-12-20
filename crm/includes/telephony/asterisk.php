@@ -685,7 +685,7 @@ if (!class_exists('AsteriskTelephonyProvider')) {
         /** @param array<string,mixed> $event */
         private function handleAriEvent(array $event, array &$events): void
         {
-            $type = strtoupper((string)($event['type'] ?? ''));
+            $type = strtolower((string)($event['type'] ?? ''));
             $channelId = (string)($event['channel']['id'] ?? '');
             if ($type === 'stasisstart') {
                 $rawArgs = $event['args'] ?? [];
