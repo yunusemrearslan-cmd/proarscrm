@@ -92,8 +92,8 @@ export const SCREENS = [
     path: 'modules/email/index.php',
     actions: [
       { waitMs: 500 },
-      { evaluate: "var buttons = document.querySelectorAll('[data-move-folder],[data-folder-action]'); if (buttons.length > 0) { buttons[0].scrollIntoView({block: 'center'}); }" }',
-      { evaluate: "document.querySelector('input[name="search"]').scrollIntoView({block: 'center'});" }',
+      { evaluate: "var buttons = document.querySelectorAll('[data-move-folder],[data-folder-action]'); if (buttons.length > 0) { buttons[0].scrollIntoView({block: 'center'}); }" },
+      { evaluate: "document.querySelector('input[name=\"search\"]').scrollIntoView({block: 'center'});" },
     ],
   },
   {
@@ -102,7 +102,7 @@ export const SCREENS = [
     path: 'modules/email/compose.php',
     actions: [
       { waitMs: 500 },
-      { evaluate: "document.querySelector('[data-attach-btn]').scrollIntoView({block: 'center'});" }',
+      { evaluate: "document.querySelector('[data-attach-btn]').scrollIntoView({block: 'center'});" },
     ],
   },
 ];

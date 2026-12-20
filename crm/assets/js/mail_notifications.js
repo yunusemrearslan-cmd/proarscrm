@@ -133,9 +133,7 @@
   function mailSender(mail) {
     return mail.from_name || mail.from_email || '';
   }
-  function mailSubject(mail) {
-    return mail.subject || '(konu yok)';
-  }
+
   function badgeText(n) { n = Number(n || 0); return n > 99 ? '99+' : String(n); }
 
   function readSilentSettings() {
@@ -145,13 +143,13 @@
       if (raw) {
         var s = JSON.parse(raw);
         if (s && s.silentEnabled) {
-          var sh = parseInt((s.silentStart || '22:00').split(':')[0], 10);
-          var sm = parseInt((s.silentStart || '22:00').split(':')[1], 10);
-          var eh = parseInt((s.silentEnd || '07:00').split(':')[0], 10);
-          var em = parseInt((s.silentEnd || '07:00').split(':')[1], 10);
-          var result = [{ start: sh + sm / 60, end: eh + em / 60 }];
-          silentHoursCache = result;
-          return result;
+          var sp = (s.silentStart || '22:00').split(':');
+          var ep = (s.silentEnd || '07:00').split(':');
+          silentHoursCache = [{
+            start: parseInt(sp[0], 10) * 60 + parseInt(sp[1], 10),
+            end: parseInt(ep[0], 10) * 60 + parseInt(ep[1], 10)
+          }];
+          return silentHoursCache;
         }
       }
     } catch (e) {}
@@ -182,11 +180,10 @@
     for (var i = 0; i < silentHours.length; i++) {
       var sh = silentHours[i].start;
       var eh = silentHours[i].end;
-      // start/end are now in minutes (not hours)
       if (sh <= eh) {
-        if (time >= sh * 60 && time < eh * 60) return true;
+        if (time >= sh && time < eh) return true;
       } else {
-        if (time >= sh * 60 || time < eh * 60) return true;
+        if (time >= sh || time < eh) return true;
       }
     }
     return false;
@@ -284,11 +281,10 @@
     if (isSilentHour()) return;
     var settings = readNotificationSettings();
     if (!settings.notifyNewMail) return;
-    if (settings.browserToasts) return;  // Let showToast handle it
     var latest = mails[0] || null;
     if (!latest) return;
     var from = mailSender(latest);
-    var body = (from ? from + ' — ' : '') + mailSubject(latest);
+    var body = (from ? from + ' — ' : '') + (latest.subject || '(konu yok)');
     try {
       var n = new Notification(mailLabel(mails.length), {
         body: body,
@@ -306,8 +302,8 @@
     if (!mails || !mails.length) return;
     if (isSilentHour()) return;
     var settings = readNotificationSettings();
-    if (settings.browserToasts) return;  // Let showBrowserNotification handle it
-    if (!settings.notifySyncStatus && !settings.notifyErrors) return;
+    if (!settings.browserToasts) return;  // Only show in-app toast when browserToasts is enabled
+    if (!settings.notifyNewMail) return;
     var latest = mails[0];
     var box = document.createElement('div');
     box.className = 'mail-notify-toast';
@@ -374,7 +370,7 @@
     // Son ID'yi kaydet (pruning ile birlikte)
     var stored = readStoredIds();
     // Aynı ID'yi ekleme (tekil)
-    var already = stored.some(function (e) { return e.id == latest; });
+    var already = stored.some(function (e) { return e.id === latest; });
     if (!already) {
       stored.push({ id: latest, timestamp: Date.now() });
       // Maksimum sayiya kadar kisa\'
