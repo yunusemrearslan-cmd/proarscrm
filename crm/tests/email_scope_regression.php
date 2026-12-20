@@ -106,25 +106,37 @@ try {
             ON DUPLICATE KEY UPDATE access = VALUES(access)')->execute([$userId, $module, $access]);
     }
 
-    $insert = static function (string $folder, string $subject) use ($pdo, $userId): void {
+    $insert = static function (string $folder, string $subject, array $extra = []) use ($pdo, $userId): void {
         $body = 'Gövde: ' . $subject;
+        $customFolder = (string)($extra['custom_folder'] ?? '');
+        $isStarred = !empty($extra['is_starred']) ? 1 : 0;
         $pdo->prepare("INSERT INTO mail_messages
             (account_id, user_id, folder, direction, from_name, from_email, to_emails, subject, body_text, body_html,
-             snippet, has_attachments, is_read, send_status, received_at, created_at, updated_at)
+             snippet, has_attachments, is_read, is_starred, custom_folder, send_status, received_at, created_at, updated_at)
             VALUES (NULL, ?, ?, ?, 'QA Gönderen', 'qa-gonderen@example.invalid', 'qa-alici@example.invalid', ?, ?, ?,
-             ?, 0, 1, 'none', NOW(), NOW(), NOW())")
+             ?, 0, 1, ?, ?, 'none', NOW(), NOW(), NOW())")
             ->execute([
                 $userId, $folder, $folder === 'sent' ? 'out' : 'in', $subject, $body,
                 '<p>' . htmlspecialchars($body, ENT_QUOTES, 'UTF-8') . '</p>', mb_substr($body, 0, 200),
+                $isStarred, $customFolder !== '' ? $customFolder : null,
             ]);
     };
 
-    $inboxCount = 50;
-    for ($i = 1; $i <= $inboxCount; $i++) {
+    $inboxCount = 51;
+    for ($i = 1; $i <= 50; $i++) {
         $insert('inbox', "{$token}-INBOX-" . sprintf('%02d', $i));
     }
     $sentSubject = "{$token}-SENT";
     $insert('sent', $sentSubject);
+
+    // Özel klasör maili (custom_folder)
+    $customFolder = 'QACustomFolder_' . $suffix;
+    $insert('inbox', "{$token}-CUSTOM-", ['custom_folder' => $customFolder]);
+    $insert('sent', "{$token}-CUSTOM-SENT", ['custom_folder' => $customFolder]);
+
+    // Yıldızlı mail (is_starred)
+    $starredSubject = "{$token}-STARRED";
+    $insert('inbox', $starredSubject, ['is_starred' => true]);
 
     // Sunucu erişimi ve giriş
     $cookieFile = (string)tempnam(sys_get_temp_dir(), 'crm_scope_qa_');
@@ -140,7 +152,7 @@ try {
     // 1) Klasör kapsamı: yalnız gelen kutusu
     $folderPage = $http('modules/email/index.php?' . http_build_query(['folder' => 'inbox', 'q' => $token]));
     $check('Klasör kapsamı gelen kutusu satırlarını döndürür',
-        $folderPage['status'] === 200 && str_contains($folderPage['body'], "{$token}-INBOX-01"));
+        $folderPage['status'] === 200 && str_contains($folderPage['body'], "{$token}-INBOX-50"));
     $check('Klasör kapsamı gönderilen maili içermez',
         !str_contains($folderPage['body'], $sentSubject));
     $check('Klasör kapsamı listeyi işaretler',
@@ -170,7 +182,7 @@ try {
         'folder' => 'inbox', 'q' => $token, 'scope' => 'all', 'ajax' => '1',
     ]))['body'], true);
     $check('AJAX tüm posta kapsamı gönderileni de sayar',
-        is_array($ajaxAll) && (int)($ajaxAll['total'] ?? -1) === $inboxCount + 1,
+        is_array($ajaxAll) && (int)($ajaxAll['total'] ?? -1) === 54,
         'total=' . (is_array($ajaxAll) ? (string)($ajaxAll['total'] ?? 'yok') : 'JSON hatası'));
     $check('AJAX sonraki sayfa var', is_array($ajaxAll) && ($ajaxAll['hasMore'] ?? false) === true);
     $check('AJAX ilk sayfa gönderilen maili ve etiketi getirir',
@@ -195,6 +207,34 @@ try {
         is_array($ajaxMiss) && (int)($ajaxMiss['total'] ?? -1) === 0
         && trim((string)($ajaxMiss['html'] ?? '')) === '',
         'total=' . (is_array($ajaxMiss) ? (string)($ajaxMiss['total'] ?? 'yok') : 'JSON hatası'));
+
+    // 4) Özel klasör kapsamı: yalnız custom_folder mailleri
+    $customFolder = 'QACustomFolder_' . $suffix;
+    $customPage = $http('modules/email/index.php?' . http_build_query(['folder' => 'inbox', 'q' => $token, 'cf' => $customFolder, 'scope' => 'folder']));
+    // Note: this test uses GET request body capture from cookie-driven scope
+    // The cookie will contain the last scope from previous test runs
+    $check('Özel klasör: custom_folder mailleri listelenir',
+        str_contains($customPage['body'], "{$token}-CUSTOM-"));
+    $check('Özel klasör: sent maili içinde',
+        str_contains($customPage['body'], "{$token}-CUSTOM-SENT"));
+    $check('Özel klasör: diğer inbox mailleri içinde değil',
+        !str_contains($customPage['body'], "{$token}-INBOX-"));
+
+    // 5) Yıldızlı view: sadece is_starred = 1 mailleri
+    $starredPage = $http('modules/email/index.php?' . http_build_query(['folder' => 'inbox', 'q' => $token, 'starred' => 1, 'scope' => 'folder']));
+    $check('Yıldızlı view: yıldızlı mail listelenir',
+        str_contains($starredPage['body'], $starredSubject));
+    $check('Yıldızlı view: normal inbox mailleri içinde değil',
+        !str_contains($starredPage['body'], "{$token}-INBOX-"));
+    $check('Yıldızlı view: gönderilen mailleri içinde değil',
+        !str_contains($starredPage['body'], $sentSubject));
+
+    // 6) Tüm posta kapsamı içinde custom ve starred
+    $allPage = $http('modules/email/index.php?' . http_build_query(['folder' => 'inbox', 'q' => $token, 'scope' => 'all']));
+    $check('Tüm posta kapsamı içinde custom folder maili',
+        str_contains($allPage['body'], "{$token}-CUSTOM-"));
+    $check('Tüm posta kapsamı içinde starred mail',
+        str_contains($allPage['body'], $starredSubject));
 } catch (Throwable $e) {
     $fail++;
     echo '[FAIL] Test hatası — ' . $e->getMessage() . "\n";
