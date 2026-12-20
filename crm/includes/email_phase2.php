@@ -264,6 +264,8 @@ function emailProcessSendQueue(PDO $pdo, int $limit = 5, float $budgetSeconds = 
     $limit = max(1, min(20, $limit));
     $startedAt = microtime(true);
     $split = static fn(string $raw): array => array_values(array_filter(array_map('trim', preg_split('/[,;]+/', $raw) ?: []), static fn(string $a): bool => $a !== ''));
+    // Kilitlenip kalan 'sending' kayıtlarını kurtar: 5 dakikadan eski olanlar yeniden kuyruğa alınır.
+    $pdo->exec("UPDATE mail_send_queue SET status = 'queued', send_after = NOW(), updated_at = NOW() WHERE status = 'sending' AND updated_at < DATE_SUB(NOW(), INTERVAL 5 MINUTE)");
     $rows = $pdo->query("SELECT * FROM mail_send_queue WHERE status = 'queued' AND send_after <= NOW() ORDER BY send_after ASC LIMIT $limit")->fetchAll(PDO::FETCH_ASSOC) ?: [];
     foreach ($rows as $q) {
         $remaining = $budgetSeconds > 0 ? $budgetSeconds - (microtime(true) - $startedAt) : 0.0;
@@ -313,9 +315,25 @@ function emailProcessSendQueue(PDO $pdo, int $limit = 5, float $budgetSeconds = 
             $sent++;
         } else {
             $err = mb_substr((string)($res['error'] ?? 'Gönderim başarısız'), 0, 490, 'UTF-8');
-            $pdo->prepare("UPDATE mail_send_queue SET status = 'failed', error = ?, updated_at = NOW() WHERE id = ?")->execute([$err, $qid]);
-            $pdo->prepare("UPDATE mail_messages SET send_status = 'failed', updated_at = NOW() WHERE id = ?")->execute([$mid]);
-            $failed++;
+            $attempts = (int)($q['attempts'] ?? 0) + 0; // already incremented on claim
+            // attempts was incremented in claim UPDATE; re-read to be safe
+            $attRow = $pdo->prepare('SELECT attempts FROM mail_send_queue WHERE id = ?');
+            $attRow->execute([$qid]);
+            $attempts = (int)($attRow->fetchColumn() ?: 1);
+            $maxAttempts = 4; // 1 ilk deneme + 3 yeniden deneme
+            $transient = emailIsTransientSmtpError($err);
+            if ($transient && $attempts < $maxAttempts) {
+                // Üstel geri çekilme: 60s, 120s, 240s
+                $delay = 60 * (1 << ($attempts - 1));
+                $pdo->prepare("UPDATE mail_send_queue SET status = 'queued', send_after = DATE_ADD(NOW(), INTERVAL ? SECOND), error = ?, updated_at = NOW() WHERE id = ?")
+                    ->execute([$delay, $err, $qid]);
+                $pdo->prepare("UPDATE mail_messages SET send_status = 'queued', updated_at = NOW() WHERE id = ?")->execute([$mid]);
+                // kalıcı başarısız sayılmaz; failed sayacı artırılmaz
+            } else {
+                $pdo->prepare("UPDATE mail_send_queue SET status = 'failed', error = ?, updated_at = NOW() WHERE id = ?")->execute([$err, $qid]);
+                $pdo->prepare("UPDATE mail_messages SET send_status = 'failed', updated_at = NOW() WHERE id = ?")->execute([$mid]);
+                $failed++;
+            }
         }
     }
     return ['sent' => $sent, 'failed' => $failed];
@@ -353,6 +371,29 @@ function emailAcquireSendQueueLock()
         return null;
     }
     return null;
+}
+
+/**
+ * SMTP hatasını geçici (yeniden deneme) mu yoksa kalıcı (sürekli başarısız) mu kontrol eder.
+ * @return bool true = transient, false = permanent
+ */
+function emailIsTransientSmtpError(string $error): bool
+{
+    $e = strtolower($error);
+    // Geçici (retry): timeout, connection issues, 4xx SMTP codes
+    if (preg_match('/\btimeout\b|\bconnect failed\b|\bconnection (refused|reset|failed)\b|\btemporary\b|\btry again\b|\breset by peer\b|SMTP.*4\d{2}/i', $error)) {
+        return true;
+    }
+    // 4xx SMTP geçici hatalar
+    if (preg_match('/^4\d{2}\s/', $error)) {
+        return true;
+    }
+    // 5xx ve auth kalıcı hatalar (retry yemez)
+    if (preg_match('/^5\d{2}\s|(auth|credential|invalid user|mailbox unavailable|user unknown|535|530|550|551|552|553|554)/i', $error)) {
+        return false;
+    }
+    // Bilinmeyen hatalar: güvenli tarafı dene, retry et
+    return true;
 }
 
 /**
