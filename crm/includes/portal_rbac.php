@@ -186,13 +186,12 @@ if (!function_exists('portalModules')) {
             return $cache[$userId];
         }
 
-        $sql = "SELECT pu.id, pu.customer_id, pu.email, pu.full_name, %s AS role, pu.is_active,
-                       c.company_name, c.first_name, c.last_name, c.email AS customer_email
-                FROM portal_users pu
-                LEFT JOIN customers c ON c.id = pu.customer_id
-                WHERE pu.id = ? AND pu.is_active = 1 LIMIT 1";
         try {
-            $stmt = $pdo->prepare(sprintf($sql, 'pu.role'));
+            $stmt = $pdo->prepare("SELECT pu.id, pu.customer_id, pu.email, pu.full_name, pu.role AS role, pu.is_active,
+                                         c.company_name, c.first_name, c.last_name, c.email AS customer_email
+                                  FROM portal_users pu
+                                  LEFT JOIN customers c ON c.id = pu.customer_id
+                                  WHERE pu.id = ? AND pu.is_active = 1 LIMIT 1");
             $stmt->execute([$userId]);
         } catch (PDOException $e) {
             $driverCode = (int)($e->errorInfo[1] ?? 0);
@@ -203,7 +202,11 @@ if (!function_exists('portalModules')) {
                 throw $e;
             }
             // migrate_115 öncesi kurulum: role sütunu yoksa eski kullanıcıları kilitleme.
-            $stmt = $pdo->prepare(sprintf($sql, "'editor'"));
+            $stmt = $pdo->prepare("SELECT pu.id, pu.customer_id, pu.email, pu.full_name, 'editor' AS role, pu.is_active,
+                                         c.company_name, c.first_name, c.last_name, c.email AS customer_email
+                                  FROM portal_users pu
+                                  LEFT JOIN customers c ON c.id = pu.customer_id
+                                  WHERE pu.id = ? AND pu.is_active = 1 LIMIT 1");
             $stmt->execute([$userId]);
         }
         $user = $stmt->fetch(PDO::FETCH_ASSOC);
