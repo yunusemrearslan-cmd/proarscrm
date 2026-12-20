@@ -94,6 +94,11 @@ $tests = [
         'script' => __DIR__ . DIRECTORY_SEPARATOR . 'portal_migration_123_regression.php',
         'http'   => false,
     ],
+    'portal_rbac_matrix' => [
+        'label'  => 'Portal RBAC HTTP matris: GET/POST/PUT/DELETE yetki ve CSRF',
+        'script' => __DIR__ . DIRECTORY_SEPARATOR . 'portal_rbac_matrix_http_regression.php',
+        'http'   => true,
+    ],
 ];
 
 $args = array_slice($argv, 1);
