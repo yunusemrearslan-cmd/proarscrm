@@ -22,7 +22,13 @@
     var d = new Date(String(v).replace(' ', 'T'));
     if (isNaN(d.getTime())) return String(v);
     var p = function (x) { return (x < 10 ? '0' : '') + x; };
-    return p(d.getDate()) + '.' + p(d.getMonth() + 1) + '.' + d.getFullYear() + ' ' + p(d.getHours()) + ':' + p(d.getMinutes());
+    var hm = p(d.getHours()) + ':' + p(d.getMinutes());
+    var sameDay = function (a, b) { return a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate(); };
+    var today = new Date();
+    if (sameDay(d, today)) return 'Bugün ' + hm;
+    var yest = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 1);
+    if (sameDay(d, yest)) return 'Dün ' + hm;
+    return p(d.getDate()) + '.' + p(d.getMonth() + 1) + '.' + d.getFullYear();
   }
 
   /* ---------- Eski view.php bağlantı seçici (korunur) ---------- */
@@ -119,6 +125,26 @@
       }
     });
 
+    // Mevcut taslak eklerini kaldırma
+    var existingAtts = document.getElementById('composeExistingAtts');
+    var removedAtts = document.getElementById('composeRemovedAtts');
+    if (existingAtts && removedAtts) {
+      existingAtts.addEventListener('click', function (ev) {
+        var btn = ev.target.closest('[data-remove-att]');
+        if (!btn) return;
+        ev.preventDefault();
+        var chip = btn.closest('[data-existing-att]');
+        var id = btn.getAttribute('data-remove-att');
+        if (!chip || !id) return;
+        var hidden = document.createElement('input');
+        hidden.type = 'hidden';
+        hidden.name = 'remove_attachment[]';
+        hidden.value = id;
+        removedAtts.appendChild(hidden);
+        chip.remove();
+      });
+    }
+
     // Dosya seçimi göstergesi
     var fileInput = document.getElementById('composeAttachments');
     var fileNames = document.getElementById('composeFileNames');
@@ -210,6 +236,48 @@
   var toast = document.getElementById('mailToast');
   var toastText = document.getElementById('mailToastText');
   var toastTimer = null;
+  var printBtn = document.getElementById('rdPrint');
+
+  /* Yazdırma: yalnızca mail başlığı ve gövdesi yazdırılır. */
+  function printMessage() {
+    var p = state.payload;
+    if (!p) return;
+    var m = p.message;
+    var body = document.getElementById('rdBody');
+    var frame = document.createElement('iframe');
+    frame.setAttribute('aria-hidden', 'true');
+    frame.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0;';
+    document.body.appendChild(frame);
+    var doc = frame.contentWindow.document;
+    var css = 'body{font-family:Arial,Helvetica,sans-serif;color:#0f172a;font-size:13px;line-height:1.55;margin:14mm;}' +
+      'h1{font-size:17px;margin:0 0 8px;} .pmeta{font-size:12px;color:#475569;margin:0 0 4px;}' +
+      '.pbody{margin-top:14px;} .pbody img{max-width:100%;height:auto;} .pbody table{max-width:100%;}' +
+      '.att-list{font-size:12px;color:#334155;margin-top:10px;} .att-list b{display:block;margin-bottom:3px;}' +
+      '@page{margin:14mm;}';
+    var atts = (p.attachments || []).map(function (a) { return esc(a.filename); }).join(', ');
+    var html = '<!doctype html><html lang="tr"><head><meta charset="utf-8"><title>' + esc(m.subject || 'Mail') + '</title><style>' + css + '</style></head><body>' +
+      '<h1>' + esc(m.subject || '(konu yok)') + '</h1>' +
+      '<div class="pmeta">Kimden: ' + esc(m.from_name ? (m.from_name + ' <' + m.from_email + '>') : m.from_email) + '</div>' +
+      '<div class="pmeta">Kime: ' + esc(m.to_emails || '—') + (m.cc_emails ? ' · Cc: ' + esc(m.cc_emails) : '') + '</div>' +
+      '<div class="pmeta">Tarih: ' + esc(m.date || '—') + '</div>' +
+      '<div class="pbody">' + (body ? body.innerHTML : '') + '</div>' +
+      (atts ? '<div class="att-list"><b>Ekler</b>' + atts + '</div>' : '') +
+      '</body></html>';
+    doc.open();
+    doc.write(html);
+    doc.close();
+    setTimeout(function () {
+      try {
+        frame.contentWindow.focus();
+        frame.contentWindow.print();
+      } catch (e) {}
+      setTimeout(function () { frame.remove(); }, 1500);
+    }, 200);
+  }
+  if (printBtn) {
+    printBtn.disabled = true;
+    printBtn.addEventListener('click', printMessage);
+  }
 
   function showToast(msg, kind) {
     if (!toast || !toastText) return;
@@ -294,9 +362,10 @@
   }
   var renameCustomFolder = function (oldName) {
     if (!oldName) return;
-    var nn = window.prompt('Klasörün yeni adı (en fazla 60 karakter):', oldName);
+    var ask = window.mailFolderModal ? window.mailFolderModal({ title: 'Klasörü Yeniden Adlandır', desc: '"' + oldName + '" için yeni ad', label: 'Yeni klasör adı', value: oldName, confirmText: 'Kaydet' }) : Promise.resolve(window.prompt('Klasörün yeni adı (en fazla 60 karakter):', oldName));
+    ask.then(function (nn) {
     if (nn === null) return;
-    nn = nn.trim().replace(/\s+/g, ' ');
+    nn = String(nn).trim().replace(/\s+/g, ' ');
     if (!nn || nn === oldName) return;
     postForm(cfg.urls.action, { action: 'folder_rename', old_name: oldName, new_name: nn }).then(function (d) {
       if (!d.ok) { showToast(d.error || 'Klasör adı değiştirilemedi.', 'error'); return; }
@@ -308,10 +377,13 @@
         setTimeout(function () { location.reload(); }, 450);
       }
     });
+    });
   };
   var deleteCustomFolder = function (oldName) {
     if (!oldName) return;
-    if (!window.confirm('"' + oldName + '" klasörü silinsin mi? İçindeki mailler Gelen Kutusu\'na döner.')) return;
+    var ask = window.mailFolderModal ? window.mailFolderModal({ title: 'Klasörü Sil', desc: '"' + oldName + '" klasörü silinsin mi? İçindeki mailler Gelen Kutusu\'na döner.', confirmOnly: true, confirmText: 'Sil', danger: true, icon: 'bi-trash3' }) : Promise.resolve(window.confirm('"' + oldName + '" klasörü silinsin mi?'));
+    ask.then(function (res) {
+    if (res === null) return;
     postForm(cfg.urls.action, { action: 'folder_delete', name: oldName }).then(function (d) {
       if (!d.ok) { showToast(d.error || 'Klasör silinemedi.', 'error'); return; }
       showToast(d.message || 'Klasör silindi.', 'success');
@@ -320,6 +392,7 @@
       } else {
         setTimeout(function () { location.reload(); }, 450);
       }
+    });
     });
   };
   var moveSelectedMessage = function (target) {
@@ -341,9 +414,10 @@
     });
   };
   var createFolderAndMove = function () {
-    var name = window.prompt('Yeni klasör adı (en fazla 60 karakter):');
+    var ask = window.mailFolderModal ? window.mailFolderModal({ title: 'Yeni Klasör', label: 'Klasör adı', confirmText: 'Oluştur', icon: 'bi-folder-plus' }) : Promise.resolve(window.prompt('Yeni klasör adı (en fazla 60 karakter):'));
+    ask.then(function (name) {
     if (name === null) return;
-    name = name.trim().replace(/\s+/g, ' ');
+    name = String(name).trim().replace(/\s+/g, ' ');
     if (!name) return;
     var msgId = state.selected;
     postForm(cfg.urls.action, { action: 'folder_add', name: name }).then(function (d) {
@@ -363,6 +437,7 @@
         closeMoveMenu();
         setTimeout(function () { location.reload(); }, 700);
       });
+    });
     });
   };
   if (rdMoveWrap && rdMove && rdMoveMenu) {
@@ -571,7 +646,18 @@
       if (listEl) listEl.innerHTML = '';
       return;
     }
-    if (strip) strip.style.display = 'block';
+    if (strip) {
+      strip.style.display = 'block';
+      var head = strip.querySelector('.mas-title');
+      if (head) {
+        head.querySelectorAll('.mas-all').forEach(function (x) { x.remove(); });
+        var zip = document.createElement('a');
+        zip.className = 'mas-all';
+        zip.href = cfg.urls.zip + '?message_id=' + encodeURIComponent(p.message.id);
+        zip.innerHTML = '<i class="bi bi-file-earmark-zip"></i> Tümünü indir';
+        head.appendChild(zip);
+      }
+    }
     if (listEl) {
       listEl.innerHTML = '';
       atts.forEach(function (a) {
@@ -588,6 +674,19 @@
         open.innerHTML = '<span class="att-ic"><i class="bi ' + icon + '"></i></span>' +
           '<span class="att-name">' + esc(a.filename) + '</span><span class="att-size">' + esc(fmtSize(a.size_bytes)) + '</span>';
         wrap.appendChild(open);
+        if (a.is_image || a.is_pdf) {
+          var pv = document.createElement('button');
+          pv.type = 'button';
+          pv.className = 'att-act att-preview-btn';
+          pv.title = 'Önizle';
+          pv.setAttribute('aria-label', 'Önizle: ' + a.filename);
+          pv.setAttribute('data-preview-url', a.inline_url || a.download_url);
+          pv.setAttribute('data-preview-type', a.is_pdf ? 'pdf' : 'image');
+          pv.setAttribute('data-preview-name', a.filename);
+          pv.setAttribute('data-download-url', a.download_url);
+          pv.innerHTML = '<i class="bi bi-eye"></i>';
+          wrap.appendChild(pv);
+        }
         var dl = document.createElement('a');
         dl.href = a.download_url;
         dl.className = 'att-act';
@@ -725,6 +824,8 @@
     }
     var openView = document.getElementById('rdOpenView');
     if (openView) openView.href = cfg.urls.view + '?id=' + m.id;
+
+    if (printBtn) printBtn.disabled = false;
 
     updateDeleteLabels(m.folder);
     var moveBtn = document.getElementById('rdMove');
@@ -1138,6 +1239,8 @@
     p.set('folder', cfg.folder || 'inbox');
     if (cfg.cf) p.set('cf', cfg.cf);
     if (cfg.accountId > 0) p.set('account', String(cfg.accountId));
+    var scopeEl = document.getElementById('searchScope');
+    if (scopeEl && scopeEl.value === 'all') p.set('scope', 'all');
     ['q', 'from', 'date_from', 'date_to', 'att', 'att_filename', 'linked', 'read'].forEach(function (k) {
       if (f[k]) p.set(k, f[k]);
     });
@@ -1167,7 +1270,7 @@
     if (f.q) parts.push('Kelime: ' + f.q);
     if (f.from) parts.push('Gönderen: ' + f.from);
     if (f.date_from || f.date_to) parts.push('Tarih: ' + (f.date_from || '…') + ' – ' + (f.date_to || '…'));
-    if (f.att === '1') parts.push('Ekli'); else if (f.att === '0') parts.push('Eksiz');
+    if (f.att === '0') parts.push('Eksiz'); else if (f.att_filename) parts.push('Ek dosyası: ' + f.att_filename); else if (f.att === '1') parts.push('Ekli');
     if (f.linked) {
       var sel = document.getElementById('advLinked');
       var opt = sel ? sel.querySelector('option[value="' + String(f.linked).replace(/"/g, '\\"') + '"]') : null;
@@ -1277,6 +1380,8 @@
       qq.set('folder', cfg.folder);
       if (cfg.cf) qq.set('cf', cfg.cf);
       if (cfg.accountId > 0) qq.set('account', String(cfg.accountId));
+      var scopeEl = document.getElementById('searchScope');
+      if (scopeEl && scopeEl.value === 'all') qq.set('scope', 'all');
       if ((searchBox.value || '').trim()) qq.set('q', searchBox.value.trim());
       Object.keys(advParamIds).forEach(function (k) {
         var v = advValue(advParamIds[k]);
@@ -1297,9 +1402,10 @@
   /* ----- Klasör ekle ----- */
   var btnAddFolder = document.getElementById('btnAddFolder');
   if (btnAddFolder) btnAddFolder.addEventListener('click', function () {
-    var name = window.prompt('Yeni klasör adı (en fazla 60 karakter):');
+    var ask = window.mailFolderModal ? window.mailFolderModal({ title: 'Yeni Klasör', label: 'Klasör adı', confirmText: 'Oluştur', icon: 'bi-folder-plus' }) : Promise.resolve(window.prompt('Yeni klasör adı (en fazla 60 karakter):'));
+    ask.then(function (name) {
     if (name === null) return;
-    name = name.trim();
+    name = String(name).trim();
     if (!name) return;
     postForm(cfg.urls.action, { action: 'folder_add', name: name }).then(function (d) {
       if (d.ok) {
@@ -1309,6 +1415,7 @@
         if (cfg.accountId) qq.set('account', String(cfg.accountId));
         location.href = cfg.urls.index + '?' + qq.toString();
       } else showToast(d.error || 'Klasör oluşturulamadı.', 'error');
+    });
     });
   });
 
