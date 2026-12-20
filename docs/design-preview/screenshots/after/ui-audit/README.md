@@ -46,6 +46,15 @@ Her sayfa için ölçülenler: HTTP durumu, yatay taşma (px), bozuk ikon sayıs
 - Portal: 7 sayfa × 2 = 14/14 sorunsuz.
 - 1366px navbar 2 satırda kalıyor (menüde çok bağlantı var). Taşma/kesme yok; tek satıra indirmek için "Demo Takibi, Belgelerim, Hedef & Prim, KVKK" gibi bağlantıları "Diğer" menüsüne taşıyan menü sadeleştirmesi gerekir. Bu bir tasarım değişikliği olduğu için onay bekliyor.
 
+## Portal turu (20.12.2026)
+
+- Kapsam: giriş (hata durumu dahil), panel, teklifler, teklif detayı, sözleşmeler, siparişler, ticket listesi, yeni ticket, ticket detayı, profil, 2FA. Geçici fixture hesabı, ticket ve teklif kaydı ile test edildi; sonra silindi.
+- `portal/ticket_detail.php`, `portal/ticket_new.php`, `portal/tickets.php` sayfaları kendi DOCTYPE/head/body bloklarını yazıp üstüne `portalHeader()` çağırıyordu (iç içe iki HTML belgesi). Bu sarmalayıcılar kaldırıldı; ticket sayfalarında `Ticketlar` sekmesi etkin görünüyor.
+- `portal/includes/layout.php`: rozet yazısı en az 12px, `bg-light` rozet kontrastı, `text-warning/success/danger/muted` koyu tonları, bağlantı kontrastı ve birincil butonların tema rengiyle uyumu eklendi. Kart başlıklarındaki başlık/rozet hizası düzeltildi, işlevsiz Chart.js ve kullanılmayan satır içi stiller kaldırıldı.
+- `portal/index.php`: giriş kartı mobilde kenarlardan 12px boşluk bırakıyor; giriş butonu ortak `btn-primary` stilini kullanıyor; favicon 404 konsol hatası giderildi.
+- Sonuç: 22 kontrol + teklif detayı (2 genişlik) sorunsuz; taşma 0, bozuk ikon 0, PHP hatası 0, konsol hatası 0, 12px altı yazı 0.
+- Görüntüler: `portal-before/` ve `portal-after/`.
+
 ## Onay sonrası uygulananlar (20.12.2026)
 
 - `itsm/assets/itsm-v2.css` ITSM header'ına bağlandı, tüm ITSM sayfaları v2 katmanıyla çalışıyor.

@@ -1,0 +1,693 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Önizleme · Takvim | Proars CRM</title>
+<link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+<link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link href="preview.css" rel="stylesheet">
+<link href="calendar-preview.css" rel="stylesheet">
+</head>
+<body>
+<nav class="navbar navbar-expand-lg app-navbar sticky-top">
+  <div class="container-fluid px-3 px-lg-4">
+    <a class="navbar-brand" href="#">
+      <span class="app-brand-mark"><i class="bi bi-bar-chart-line-fill"></i></span>
+      <span class="brand-meta"><span>Proars CRM</span><small>IT SM</small></span>
+    </a>
+    <button class="navbar-toggler border-0" type="button" data-bs-toggle="collapse" data-bs-target="#nav"><span class="navbar-toggler-icon"></span></button>
+    <div class="collapse navbar-collapse" id="nav">
+      <ul class="navbar-nav me-auto mb-2 mb-lg-0 gap-1">
+        <li class="nav-item"><a class="nav-link" href="#"><i class="bi bi-grid-1x2-fill"></i> Panel</a></li>
+        <li class="nav-item"><a class="nav-link" href="#"><i class="bi bi-file-earmark-text"></i> Teklifler</a></li>
+        <li class="nav-item"><a class="nav-link" href="#"><i class="bi bi-people"></i> Müşteriler</a></li>
+        <li class="nav-item"><a class="nav-link" href="#"><i class="bi bi-cart3"></i> Satın Alma</a></li>
+        <li class="nav-item dropdown">
+          <a class="nav-link dropdown-toggle active" href="#" data-bs-toggle="dropdown"><i class="bi bi-grid-3x3-gap"></i> Diğer</a>
+          <ul class="dropdown-menu">
+            <li><a class="dropdown-item" href="#"><i class="bi bi-calendar3 me-2"></i>Takvim</a></li>
+            <li><a class="dropdown-item" href="#">Demo Takibi</a></li>
+            <li><a class="dropdown-item" href="#">Belgelerim</a></li>
+            <li><a class="dropdown-item" href="#">Hedef &amp; Prim</a></li>
+            <li><a class="dropdown-item" href="#">KVKK &amp; Yedekleme</a></li>
+            <li><a class="dropdown-item" href="#">Raporlar</a></li>
+          </ul>
+        </li>
+        <li class="nav-item"><a class="nav-link" href="#"><i class="bi bi-box-seam"></i> Ürünler</a></li>
+        <li class="nav-item"><a class="nav-link" href="#"><i class="bi bi-file-earmark-check"></i> Sözleşmeler <span class="badge bg-warning text-dark">1</span></a></li>
+      </ul>
+      <ul class="navbar-nav align-items-lg-center gap-2 flex-row">
+        <li class="nav-item d-none d-lg-flex"><a class="nav-quick-add" href="#"><i class="bi bi-plus-lg"></i></a></li>
+        <li class="nav-item">
+          <span class="user-chip">
+            <span class="user-avatar">S</span>
+            <span class="d-none d-md-flex flex-column"><span class="user-chip-name">Sistem Yöneticisi</span><span class="user-chip-role">Yönetici</span></span>
+            <i class="bi bi-chevron-down text-muted"></i>
+          </span>
+        </li>
+      </ul>
+    </div>
+  </div>
+</nav>
+
+<main class="main-content flex-grow-1">
+<div class="container-fluid px-3 px-lg-4 py-4">
+  <div class="page-header">
+    <div>
+      <h1><i class="bi bi-calendar3"></i>Takvim</h1>
+      <p>Etkinlikler, görüşmeler, sipariş teslimleri ve teklifler tek ekranda.</p>
+    </div>
+    <div class="d-flex gap-2 flex-wrap">
+      <button class="btn btn-outline-secondary" type="button" id="btnTodayTop"><i class="bi bi-calendar-event me-1"></i> Bugün</button>
+      <button class="btn btn-primary" type="button" id="btnNewTop"><i class="bi bi-plus-lg me-1"></i> Yeni Etkinlik</button>
+    </div>
+  </div>
+
+  <div class="card mb-4">
+    <div class="cal-toolbar">
+      <div class="view-tabs" role="tablist" aria-label="Takvim görünümü">
+        <button class="view-tab is-active" type="button" data-view="month" role="tab" aria-selected="true"><i class="bi bi-calendar3"></i> Ay</button>
+        <button class="view-tab" type="button" data-view="week" role="tab" aria-selected="false"><i class="bi bi-calendar-week"></i> Hafta</button>
+        <button class="view-tab" type="button" data-view="day" role="tab" aria-selected="false"><i class="bi bi-calendar-day"></i> Gün</button>
+        <button class="view-tab" type="button" data-view="agenda" role="tab" aria-selected="false"><i class="bi bi-list-ul"></i> Ajanda</button>
+      </div>
+
+      <div class="cal-nav">
+        <button class="btn btn-outline-secondary btn-icon" type="button" id="btnPrev" aria-label="Önceki"><i class="bi bi-chevron-left"></i></button>
+        <span class="cal-month-label" id="periodLabel">Aralık 2026</span>
+        <button class="btn btn-outline-secondary btn-icon" type="button" id="btnNext" aria-label="Sonraki"><i class="bi bi-chevron-right"></i></button>
+      </div>
+
+      <span class="cal-toolbar-break"></span>
+
+      <div class="cal-filters">
+        <div class="cal-search">
+          <i class="bi bi-search"></i>
+          <input type="search" class="form-control" id="filterSearch" placeholder="Etkinlik, müşteri ara..." aria-label="Ara">
+        </div>
+        <select class="form-select" id="filterType" aria-label="Türe göre filtrele">
+          <option value="">Tüm türler</option>
+          <option value="activity">Aktivite</option>
+          <option value="meeting">Görüşme</option>
+          <option value="po">Satın Alma Siparişi</option>
+          <option value="quote">Teklif</option>
+          <option value="contract">Sözleşme</option>
+          <option value="demo">Demo</option>
+        </select>
+        <select class="form-select" id="filterOwner" aria-label="Sorumluya göre filtrele">
+          <option value="">Tüm sorumlular</option>
+          <option value="Sistem Yöneticisi">Sistem Yöneticisi</option>
+          <option value="Ayşe Demir">Ayşe Demir</option>
+          <option value="Mehmet Kaya">Mehmet Kaya</option>
+        </select>
+      </div>
+    </div>
+    <div class="legend-bar" aria-label="Tür renk açıklaması">
+      <span class="lg-item"><span class="lg-dot" style="background:#2563eb"></span>Aktivite</span>
+      <span class="lg-item"><span class="lg-dot" style="background:#7c3aed"></span>Görüşme</span>
+      <span class="lg-item"><span class="lg-dot" style="background:#ea580c"></span>Satın Alma Siparişi</span>
+      <span class="lg-item"><span class="lg-dot" style="background:#16a34a"></span>Teklif</span>
+      <span class="lg-item"><span class="lg-dot" style="background:#0891b2"></span>Sözleşme</span>
+      <span class="lg-item"><span class="lg-dot" style="background:#db2777"></span>Demo</span>
+    </div>
+  </div>
+
+  <div class="cal-layout">
+    <div>
+      <!-- AY -->
+      <section class="cal-panel" id="panel-month" aria-label="Ay görünümü">
+        <div class="month-wrap">
+          <div class="month-head">
+            <span>Pzt</span><span>Sal</span><span>Çar</span><span>Per</span><span>Cum</span><span class="is-weekend">Cmt</span><span class="is-weekend">Paz</span>
+          </div>
+          <div class="month-grid" id="monthGrid"></div>
+        </div>
+        <div class="card month-mobile-list">
+          <div class="card-header"><span><i class="bi bi-list-ul me-2"></i>Aralık 2026 · Etkinlikler</span><span class="chip muted" id="mobileCount">16 etkinlik</span></div>
+          <div id="monthMobileList"></div>
+        </div>
+      </section>
+
+      <!-- HAFTA -->
+      <section class="cal-panel" id="panel-week" aria-label="Hafta görünümü" hidden>
+        <div class="week-grid" id="weekGrid"></div>
+      </section>
+
+      <!-- GÜN -->
+      <section class="cal-panel" id="panel-day" aria-label="Gün görünümü" hidden>
+        <div class="day-grid-card">
+          <div class="day-grid-head">
+            <span id="dayHeadLabel">17 Aralık 2026, Perşembe</span>
+            <span class="chip muted"><i class="bi bi-clock"></i> 08:00 – 18:00</span>
+          </div>
+          <div class="day-grid-scroll">
+            <div class="day-grid">
+              <div class="day-hours" id="dayHours"></div>
+              <div class="day-track" id="dayTrack"></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- AJANDA -->
+      <section class="cal-panel" id="panel-agenda" aria-label="Ajanda görünümü" hidden>
+        <div class="card">
+          <div class="card-header">
+            <span><i class="bi bi-list-ul me-2"></i>Etkinlik Listesi</span>
+            <span class="chip muted" id="agendaCount">16 kayıt</span>
+          </div>
+          <div class="table-responsive">
+            <table class="table table-app agenda-table mb-0">
+              <thead>
+                <tr>
+                  <th>Tarih</th>
+                  <th>Saat</th>
+                  <th>Tür</th>
+                  <th>Müşteri / Konu</th>
+                  <th>Sorumlu</th>
+                  <th class="text-end">İşlem</th>
+                </tr>
+              </thead>
+              <tbody id="agendaBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- YENİ ETKİNLİK FORMU -->
+      <section class="cal-panel" id="panel-form" aria-label="Yeni etkinlik formu" hidden>
+        <div class="card form-card">
+          <div class="card-header">
+            <span><i class="bi bi-plus-circle me-2"></i>Yeni Etkinlik</span>
+            <button class="btn btn-sm btn-outline-secondary" type="button" id="btnFormCancelTop"><i class="bi bi-x-lg me-1"></i> Kapat</button>
+          </div>
+          <form id="eventForm" novalidate>
+            <div class="card-body">
+              <p class="form-section-title">Etkinlik bilgileri</p>
+              <div class="form-grid">
+                <div class="span-2">
+                  <label class="form-label" for="fTitle">Konu <span class="req">*</span></label>
+                  <input type="text" class="form-control" id="fTitle" placeholder="Örn. Teklif sunumu · Ege Teknoloji" required>
+                </div>
+                <div>
+                  <label class="form-label" for="fType">Tür <span class="req">*</span></label>
+                  <select class="form-select" id="fType">
+                    <option value="activity">Aktivite</option>
+                    <option value="meeting">Görüşme</option>
+                    <option value="po">Satın Alma Siparişi</option>
+                    <option value="quote">Teklif</option>
+                    <option value="contract">Sözleşme</option>
+                    <option value="demo">Demo</option>
+                  </select>
+                </div>
+                <div>
+                  <label class="form-label" for="fDate">Tarih <span class="req">*</span></label>
+                  <input type="date" class="form-control" id="fDate" value="2026-12-17">
+                </div>
+                <div>
+                  <label class="form-label" for="fStart">Başlangıç saati</label>
+                  <input type="time" class="form-control" id="fStart" value="10:00">
+                </div>
+                <div>
+                  <label class="form-label" for="fEnd">Bitiş saati</label>
+                  <input type="time" class="form-control" id="fEnd" value="11:00">
+                </div>
+                <div>
+                  <label class="form-label" for="fCustomer">Müşteri</label>
+                  <select class="form-select" id="fCustomer">
+                    <option value="">Müşteri seçin (isteğe bağlı)</option>
+                    <option>Marmara Lojistik Ltd.</option>
+                    <option>Ege Teknoloji A.Ş.</option>
+                    <option>Başkent Medikal</option>
+                    <option>Ege Endüstriyel Tedarik</option>
+                    <option>Kerem Yıldız</option>
+                  </select>
+                </div>
+                <div>
+                  <label class="form-label" for="fOwner">Sorumlu</label>
+                  <select class="form-select" id="fOwner">
+                    <option>Sistem Yöneticisi</option>
+                    <option>Ayşe Demir</option>
+                    <option>Mehmet Kaya</option>
+                  </select>
+                </div>
+                <div class="span-2">
+                  <label class="form-label" for="fNote">Not</label>
+                  <textarea class="form-control" id="fNote" rows="3" placeholder="Görüşülecek konular, hazırlık notları..."></textarea>
+                  <div class="form-hint">Bu form tasarım önizlemesidir; kayıt veritabanına yazılmaz.</div>
+                </div>
+              </div>
+            </div>
+            <div class="form-actions">
+              <button class="btn btn-outline-secondary" type="button" id="btnFormCancel">İptal</button>
+              <button class="btn btn-primary" type="submit"><i class="bi bi-check2 me-1"></i> Kaydet</button>
+            </div>
+          </form>
+        </div>
+      </section>
+    </div>
+
+    <!-- YAKLAŞAN ETKİNLİKLER -->
+    <aside class="card" aria-label="Yaklaşan etkinlikler">
+      <div class="card-header">
+        <span><i class="bi bi-clock-history me-2"></i>Yaklaşan Etkinlikler</span>
+        <span class="chip muted">Bu hafta</span>
+      </div>
+      <ul class="list-clean upcoming-list" id="upcomingList"></ul>
+    </aside>
+  </div>
+</div>
+</main>
+
+<!-- HIZLI ÖNİZLEME PENCERESİ -->
+<div class="cal-modal-overlay" id="eventModal" role="dialog" aria-modal="true" aria-labelledby="mTitle">
+  <div class="cal-modal">
+    <div class="cal-modal-head">
+      <div>
+        <span class="type-pill type-activity" id="mTypePill">Aktivite</span>
+        <h2 class="mt-2" id="mTitle">Etkinlik başlığı</h2>
+      </div>
+      <button class="btn btn-outline-secondary btn-icon" type="button" id="mClose" aria-label="Kapat"><i class="bi bi-x-lg"></i></button>
+    </div>
+    <div class="cal-modal-body">
+      <div class="info-row"><span class="k">Tarih / saat</span><span class="v" id="mWhen">—</span></div>
+      <div class="info-row"><span class="k">Müşteri</span><span class="v" id="mCustomer">—</span></div>
+      <div class="info-row"><span class="k">Sorumlu</span><span class="v" id="mOwner">—</span></div>
+      <div class="info-row"><span class="k">Tür</span><span class="v" id="mType">—</span></div>
+      <div class="mt-3">
+        <div class="form-label mb-1">Not</div>
+        <div class="form-text" id="mNote" style="font-size:13px;color:#334155">—</div>
+      </div>
+    </div>
+    <div class="cal-modal-foot">
+      <button class="btn btn-outline-secondary" type="button" id="mNewBtn"><i class="bi bi-plus-lg me-1"></i> Yeni Etkinlik</button>
+      <a class="btn btn-primary" href="#" id="mOpenActivity"><i class="bi bi-box-arrow-up-right me-1"></i> Aktivitede aç</a>
+    </div>
+  </div>
+</div>
+
+<footer class="app-footer">
+  <div class="container-fluid px-3 px-lg-4 d-flex flex-wrap justify-content-between gap-2">
+    <span>© 2026 Proars CRM · Takvim tasarım önizlemesi</span>
+    <span><i class="bi bi-shield-check me-1 text-primary"></i>Güvenli oturum</span>
+  </div>
+</footer>
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+<script>
+(function () {
+  'use strict';
+
+  var TYPE_LABELS = {
+    activity: 'Aktivite',
+    meeting: 'Görüşme',
+    po: 'Satın Alma Siparişi',
+    quote: 'Teklif',
+    contract: 'Sözleşme',
+    demo: 'Demo'
+  };
+  var TYPE_ORDER = ['activity', 'meeting', 'po', 'quote', 'contract', 'demo'];
+  var WD_LONG = ['Pazar', 'Pazartesi', 'Salı', 'Çarşamba', 'Perşembe', 'Cuma', 'Cumartesi'];
+  var WD_SHORT = ['Paz', 'Pzt', 'Sal', 'Çar', 'Per', 'Cum', 'Cmt'];
+  var MONTHS = ['Ocak', 'Şubat', 'Mart', 'Nisan', 'Mayıs', 'Haziran', 'Temmuz', 'Ağustos', 'Eylül', 'Ekim', 'Kasım', 'Aralık'];
+
+  var EVENTS = [
+    { id: 1,  date: '2026-12-01', start: '10:00', end: '11:00', type: 'meeting',  title: 'Teklif görüşmesi',          customer: 'Ege Teknoloji A.Ş.',       owner: 'Sistem Yöneticisi', note: 'QUOTE-1002 revizyonu ve fiyat listesi görüşülecek.' },
+    { id: 2,  date: '2026-12-02', start: '14:00', end: '15:00', type: 'po',       title: 'PO-2026-2020 teslim kontrolü', customer: 'Ege Endüstriyel Tedarik', owner: 'Mehmet Kaya',      note: 'Teslim edilen kalemler ve irsaliye kontrol edilecek.' },
+    { id: 3,  date: '2026-12-04', start: '11:00', end: '12:00', type: 'quote',    title: 'QUOTE-1001 sunumu',          customer: 'Marmara Lojistik Ltd.',    owner: 'Sistem Yöneticisi', note: 'Yönetim ekibine teklif sunumu yapılacak.' },
+    { id: 4,  date: '2026-12-07', start: '09:30', end: '11:00', type: 'activity', title: 'Saha ziyareti',              customer: 'Marmara Lojistik Ltd.',    owner: 'Ayşe Demir',        note: 'Depo kurulumu ve ihtiyaç tespiti.' },
+    { id: 5,  date: '2026-12-09', start: '15:00', end: '16:00', type: 'demo',     title: 'Demo: stok modülü',           customer: 'Başkent Medikal',          owner: 'Sistem Yöneticisi', note: 'Stok ve barkod akışı gösterilecek.' },
+    { id: 6,  date: '2026-12-11', start: '16:00', end: '16:30', type: 'activity', title: 'ACT-NORM: Normal Activity',    customer: 'Genel',                    owner: 'Sistem Yöneticisi', note: 'Rutin takip kaydı.' },
+    { id: 7,  date: '2026-12-15', start: '10:30', end: '11:30', type: 'contract', title: 'Sözleşme yenileme görüşmesi', customer: 'Ege Teknoloji A.Ş.',       owner: 'Sistem Yöneticisi', note: 'Yıllık bakım sözleşmesi yenileme şartları.' },
+    { id: 8,  date: '2026-12-17', start: '09:30', end: '10:30', type: 'meeting',  title: 'Haftalık satış toplantısı',   customer: 'Genel',                    owner: 'Sistem Yöneticisi', note: 'Haftalık fırsatlar ve teklif durumları gözden geçirilecek.' },
+    { id: 9,  date: '2026-12-17', start: '11:00', end: '11:30', type: 'activity', title: 'Teklif takip araması',        customer: 'Kerem Yıldız',             owner: 'Ayşe Demir',        note: 'Gönderilen teklif için geri bildirim alınacak.' },
+    { id: 10, date: '2026-12-17', start: '14:00', end: '15:00', type: 'po',       title: 'PO-2026-2021 onayı',          customer: 'Ege Endüstriyel Tedarik',  owner: 'Mehmet Kaya',       note: 'Onay bekleyen sipariş için satın alma onayı verilecek.' },
+    { id: 11, date: '2026-12-17', start: '16:30', end: '17:15', type: 'activity', title: 'Saha ziyareti hazırlığı',     customer: 'Marmara Lojistik Ltd.',    owner: 'Ayşe Demir',        note: 'Yarınki kurulum için malzeme listesi kontrolü.' },
+    { id: 12, date: '2026-12-18', start: '10:00', end: '12:00', type: 'activity', title: 'Saha kurulumu',               customer: 'Marmara Lojistik Ltd.',    owner: 'Ayşe Demir',        note: 'Depo terminali ve yazıcı kurulumu.' },
+    { id: 13, date: '2026-12-22', start: '13:30', end: '14:30', type: 'quote',    title: 'QUOTE-1002 revizyonu',        customer: 'Ege Teknoloji A.Ş.',       owner: 'Sistem Yöneticisi', note: 'Revize teklif hazırlanıp gönderilecek.' },
+    { id: 14, date: '2026-12-24', start: '14:00', end: '15:00', type: 'demo',     title: 'Demo: teklif modülü',         customer: 'Ege Teknoloji A.Ş.',       owner: 'Sistem Yöneticisi', note: 'Teklif onay ve revizyon akışı anlatılacak.' },
+    { id: 15, date: '2026-12-28', start: '09:00', end: '10:00', type: 'po',       title: 'PO-2026-2022 teslim',         customer: 'Başkent Medikal',          owner: 'Mehmet Kaya',       note: 'Teslimat ve fatura kontrolü.' },
+    { id: 16, date: '2026-12-31', start: '15:00', end: '16:00', type: 'activity', title: 'Ay sonu hedef değerlendirme', customer: 'Genel',                    owner: 'Sistem Yöneticisi', note: 'Aylık satış hedeflerinin son değerlendirmesi.' }
+  ];
+
+  var TODAY = '2026-12-17';
+  var state = {
+    view: 'month',
+    cursor: new Date(2026, 11, 17),
+    search: '',
+    type: '',
+    owner: ''
+  };
+
+  function pad(n) { return n < 10 ? '0' + n : '' + n; }
+  function iso(d) { return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); }
+  function parseISO(s) { var p = s.split('-'); return new Date(+p[0], +p[1] - 1, +p[2]); }
+  function addDays(d, n) { var x = new Date(d.getFullYear(), d.getMonth(), d.getDate()); x.setDate(x.getDate() + n); return x; }
+  function toMin(t) { var p = (t || '00:00').split(':'); return (+p[0]) * 60 + (+p[1]); }
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+
+  function filtered() {
+    var q = state.search.toLowerCase().trim();
+    return EVENTS.filter(function (e) {
+      if (state.type && e.type !== state.type) return false;
+      if (state.owner && e.owner !== state.owner) return false;
+      if (q) {
+        var hay = (e.title + ' ' + e.customer + ' ' + e.owner + ' ' + TYPE_LABELS[e.type]).toLowerCase();
+        if (hay.indexOf(q) === -1) return false;
+      }
+      return true;
+    }).sort(function (a, b) {
+      return (a.date + a.start).localeCompare(b.date + b.start);
+    });
+  }
+
+  function eventsOn(dateStr, list) {
+    return list.filter(function (e) { return e.date === dateStr; });
+  }
+
+  function typePill(type) {
+    return '<span class="type-pill type-' + type + '">' + esc(TYPE_LABELS[type]) + '</span>';
+  }
+
+  function chip(e, withTime) {
+    return '<button type="button" class="ev-chip type-' + e.type + '" data-id="' + e.id + '" title="' + esc(e.title) + '">' +
+      (withTime ? '<span class="ev-time">' + esc(e.start) + '</span>' : '') +
+      '<span class="ev-title">' + esc(e.title) + '</span></button>';
+  }
+
+  function fmtLong(d) {
+    return d.getDate() + ' ' + MONTHS[d.getMonth()] + ' ' + d.getFullYear() + ', ' + WD_LONG[d.getDay()];
+  }
+
+  function updatePeriodLabel() {
+    var d = state.cursor, lbl;
+    var v = state.view === 'form' ? (lastViewBeforeForm || 'month') : state.view;
+    if (v === 'month') {
+      lbl = MONTHS[d.getMonth()] + ' ' + d.getFullYear();
+    } else if (v === 'week') {
+      var mon = addDays(d, -((d.getDay() + 6) % 7));
+      var sun = addDays(mon, 6);
+      lbl = mon.getDate() + ' – ' + sun.getDate() + ' ' + MONTHS[sun.getMonth()] + ' ' + sun.getFullYear();
+    } else if (v === 'day') {
+      lbl = fmtLong(d);
+    } else {
+      lbl = 'Ajanda · ' + MONTHS[d.getMonth()] + ' ' + d.getFullYear();
+    }
+    document.getElementById('periodLabel').textContent = lbl;
+  }
+
+  /* ---------- Ay görünümü ---------- */
+  function renderMonth(list) {
+    var y = state.cursor.getFullYear(), m = state.cursor.getMonth();
+    var first = new Date(y, m, 1);
+    var offset = (first.getDay() + 6) % 7; // Pazartesi başlangıç
+    var daysInMonth = new Date(y, m + 1, 0).getDate();
+    var totalCells = Math.ceil((offset + daysInMonth) / 7) * 7;
+    var start = addDays(first, -offset);
+    var grid = document.getElementById('monthGrid');
+    var html = '';
+    var mobileHtml = '';
+    var monthCount = 0;
+
+    for (var i = 0; i < totalCells; i++) {
+      var d = addDays(start, i);
+      var ds = iso(d);
+      var out = d.getMonth() !== m;
+      var evs = eventsOn(ds, list);
+      if (!out) monthCount += evs.length;
+      var isToday = ds === TODAY;
+      html += '<div class="day-cell' + (out ? ' is-out' : '') + (isToday ? ' is-today' : '') + '" data-date="' + ds + '">';
+      html += '<div class="day-top"><span class="day-num">' + d.getDate() + '</span>';
+      if (evs.length > 3) html += '<span class="day-count">' + evs.length + '</span>';
+      html += '</div>';
+      evs.slice(0, 3).forEach(function (e) { html += chip(e, false); });
+      if (evs.length > 3) {
+        html += '<button type="button" class="ev-more" data-more="' + ds + '">+' + (evs.length - 3) + ' daha</button>';
+      }
+      html += '</div>';
+    }
+    grid.innerHTML = html;
+
+    // Mobil kompakt liste: seçili ayın etkinlik günleri
+    var d2 = new Date(y, m, 1);
+    while (d2.getMonth() === m) {
+      var ds2 = iso(d2);
+      var dayEvs = eventsOn(ds2, list);
+      if (dayEvs.length) {
+        var todayCls = ds2 === TODAY ? ' is-today' : '';
+        mobileHtml += '<div class="m-list-day' + todayCls + '">';
+        mobileHtml += '<div class="m-date"><span class="d">' + d2.getDate() + '</span><span class="w">' + WD_SHORT[d2.getDay()] + '</span></div>';
+        mobileHtml += '<div class="m-events">';
+        dayEvs.forEach(function (e) { mobileHtml += chip(e, true); });
+        mobileHtml += '</div></div>';
+      }
+      d2 = addDays(d2, 1);
+    }
+    if (!mobileHtml) mobileHtml = '<div class="empty-note">Bu ay için etkinlik yok.</div>';
+    document.getElementById('monthMobileList').innerHTML = mobileHtml;
+    document.getElementById('mobileCount').textContent = monthCount + ' etkinlik';
+  }
+
+  /* ---------- Hafta görünümü ---------- */
+  function renderWeek(list) {
+    var d = state.cursor;
+    var mon = addDays(d, -((d.getDay() + 6) % 7));
+    var html = '';
+    for (var i = 0; i < 7; i++) {
+      var day = addDays(mon, i);
+      var ds = iso(day);
+      var evs = eventsOn(ds, list);
+      var isToday = ds === TODAY;
+      html += '<div class="week-col' + (isToday ? ' is-today' : '') + '">';
+      html += '<div class="week-col-head"><span class="wd">' + WD_SHORT[day.getDay()] + '</span><span class="dn">' + day.getDate() + ' ' + MONTHS[day.getMonth()].slice(0, 3) + '</span></div>';
+      html += '<div class="week-col-body">';
+      evs.forEach(function (e) { html += chip(e, true); });
+      html += '</div></div>';
+    }
+    document.getElementById('weekGrid').innerHTML = html;
+  }
+
+  /* ---------- Gün görünümü ---------- */
+  function renderDay(list) {
+    var d = state.cursor;
+    var ds = iso(d);
+    var evs = eventsOn(ds, list);
+    var START_H = 8, END_H = 18, H = 56;
+    document.getElementById('dayHeadLabel').textContent = fmtLong(d);
+
+    var hoursHtml = '';
+    for (var h = START_H; h <= END_H; h++) {
+      hoursHtml += '<div class="day-hour">' + pad(h) + ':00</div>';
+    }
+    document.getElementById('dayHours').innerHTML = hoursHtml;
+
+    var track = document.getElementById('dayTrack');
+    track.style.height = ((END_H - START_H) * H) + 'px';
+    // Izgara çizgileri (08:00 - 18:00)
+    track.style.backgroundImage = 'repeating-linear-gradient(to bottom, #e9eef6 0, #e9eef6 1px, transparent 1px, transparent ' + H + 'px)';
+    var trackHtml = '';
+    evs.forEach(function (e) {
+      var s = Math.max(toMin(e.start), START_H * 60);
+      var en = Math.min(toMin(e.end || e.start), END_H * 60);
+      var top = (s - START_H * 60) / 60 * H;
+      var height = Math.max(28, (en - s) / 60 * H - 4);
+      var isShort = (en - s) <= 35;
+      trackHtml += '<button type="button" class="day-ev type-' + e.type + (isShort ? ' is-short' : '') + '" data-id="' + e.id + '" style="top:' + top + 'px;height:' + height + 'px">' +
+        '<span class="s"><span class="t">' + esc(e.start) + ' – ' + esc(e.end || '') + '</span>' + esc(e.title) + '</span>' +
+        '<span class="m">' + esc(e.customer) + ' · ' + esc(e.owner) + '</span>' +
+        '</button>';
+    });
+    if (!evs.length) {
+      trackHtml += '<div class="empty-note">Bu gün için etkinlik yok.</div>';
+    }
+    track.innerHTML = trackHtml;
+  }
+
+  /* ---------- Ajanda ---------- */
+  function renderAgenda(list) {
+    var body = document.getElementById('agendaBody');
+    if (!list.length) {
+      body.innerHTML = '<tr><td colspan="6" class="empty-note">Filtrelere uygun etkinlik bulunamadı.</td></tr>';
+    } else {
+      var html = '';
+      list.forEach(function (e) {
+        var d = parseISO(e.date);
+        html += '<tr>' +
+          '<td data-label="Tarih"><div class="agenda-cell-main agenda-date"><strong>' + d.getDate() + ' ' + MONTHS[d.getMonth()] + ' ' + d.getFullYear() + '</strong><span>' + WD_LONG[d.getDay()] + '</span></div></td>' +
+          '<td data-label="Saat" class="agenda-time"><span class="agenda-cell-main">' + esc(e.start) + ' – ' + esc(e.end || '') + '</span></td>' +
+          '<td data-label="Tür"><span class="agenda-cell-main">' + typePill(e.type) + '</span></td>' +
+          '<td data-label="Konu" class="agenda-subject"><div class="agenda-cell-main"><span class="agenda-sub">' + esc(e.title) + '</span><div class="agenda-meta">' + esc(e.customer) + '</div></div></td>' +
+          '<td data-label="Sorumlu"><span class="agenda-cell-main">' + esc(e.owner) + '</span></td>' +
+          '<td data-label="İşlem" class="text-end"><span class="agenda-cell-main"><button type="button" class="btn btn-sm btn-outline-primary ev-open" data-id="' + e.id + '"><i class="bi bi-eye me-1"></i> Görüntüle</button></span></td>' +
+          '</tr>';
+      });
+      body.innerHTML = html;
+    }
+    document.getElementById('agendaCount').textContent = list.length + ' kayıt';
+  }
+
+  /* ---------- Yaklaşan etkinlikler ---------- */
+  function renderUpcoming() {
+    var list = EVENTS.filter(function (e) { return e.date >= TODAY; })
+      .sort(function (a, b) { return (a.date + a.start).localeCompare(b.date + b.start); })
+      .slice(0, 6);
+    var html = '';
+    list.forEach(function (e) {
+      var d = parseISO(e.date);
+      html += '<li class="list-row" data-id="' + e.id + '" tabindex="0" role="button">' +
+        '<span class="date-badge"><span class="m">' + MONTHS[d.getMonth()].slice(0, 3) + '</span><span class="d">' + d.getDate() + '</span></span>' +
+        '<div class="list-main"><div class="list-title">' + esc(e.title) + '</div>' +
+        '<div class="list-meta">' + esc(e.start) + ' · ' + esc(e.customer) + '</div></div>' +
+        '<span class="type-pill type-' + e.type + ' d-none d-xl-inline-flex">' + esc(TYPE_LABELS[e.type]) + '</span>' +
+        '</li>';
+    });
+    document.getElementById('upcomingList').innerHTML = html || '<li class="empty-note">Yaklaşan etkinlik yok.</li>';
+  }
+
+  function renderAll() {
+    var list = filtered();
+    renderMonth(list);
+    renderWeek(list);
+    renderDay(list);
+    renderAgenda(list);
+    renderUpcoming();
+    updatePeriodLabel();
+  }
+
+  function setView(view) {
+    state.view = view;
+    ['month', 'week', 'day', 'agenda', 'form'].forEach(function (v) {
+      var p = document.getElementById('panel-' + v);
+      if (p) p.hidden = (v !== view);
+    });
+    if (view !== 'form') {
+      document.querySelectorAll('.view-tab').forEach(function (t) {
+        var on = t.getAttribute('data-view') === view;
+        t.classList.toggle('is-active', on);
+        t.setAttribute('aria-selected', on ? 'true' : 'false');
+      });
+    }
+    updatePeriodLabel();
+  }
+
+  /* ---------- Modal ---------- */
+  var modal = document.getElementById('eventModal');
+  function openEvent(id) {
+    var e = EVENTS.filter(function (x) { return x.id === Number(id); })[0];
+    if (!e) return;
+    var d = parseISO(e.date);
+    var pill = document.getElementById('mTypePill');
+    pill.className = 'type-pill type-' + e.type;
+    pill.textContent = TYPE_LABELS[e.type];
+    document.getElementById('mTitle').textContent = e.title;
+    document.getElementById('mWhen').textContent = fmtLong(d) + ' · ' + e.start + ' – ' + (e.end || '');
+    document.getElementById('mCustomer').textContent = e.customer;
+    document.getElementById('mOwner').textContent = e.owner;
+    document.getElementById('mType').textContent = TYPE_LABELS[e.type];
+    document.getElementById('mNote').textContent = e.note || 'Not yok.';
+    modal.classList.add('is-open');
+    document.getElementById('mClose').focus();
+  }
+  function closeModal() { modal.classList.remove('is-open'); }
+
+  var lastViewBeforeForm = 'month';
+  function openForm() {
+    if (state.view !== 'form') lastViewBeforeForm = state.view;
+    setView('form');
+    var t = document.getElementById('fTitle');
+    if (t) t.focus();
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+  function closeForm() {
+    setView(lastViewBeforeForm || 'month');
+  }
+
+  /* ---------- Olaylar ---------- */
+  document.querySelectorAll('.view-tab').forEach(function (t) {
+    t.addEventListener('click', function () { setView(t.getAttribute('data-view')); });
+  });
+
+  document.getElementById('btnPrev').addEventListener('click', function () {
+    var d = state.cursor;
+    if (state.view === 'month') { state.cursor = new Date(d.getFullYear(), d.getMonth() - 1, 1); }
+    else if (state.view === 'week') { state.cursor = addDays(d, -7); }
+    else if (state.view === 'day') { state.cursor = addDays(d, -1); }
+    else { state.cursor = new Date(d.getFullYear(), d.getMonth() - 1, Math.min(d.getDate(), 28)); }
+    renderAll();
+  });
+  document.getElementById('btnNext').addEventListener('click', function () {
+    var d = state.cursor;
+    if (state.view === 'month') { state.cursor = new Date(d.getFullYear(), d.getMonth() + 1, 1); }
+    else if (state.view === 'week') { state.cursor = addDays(d, 7); }
+    else if (state.view === 'day') { state.cursor = addDays(d, 1); }
+    else { state.cursor = new Date(d.getFullYear(), d.getMonth() + 1, Math.min(d.getDate(), 28)); }
+    renderAll();
+  });
+  function goToday() {
+    state.cursor = parseISO(TODAY);
+    renderAll();
+  }
+  document.getElementById('btnTodayTop').addEventListener('click', goToday);
+
+  document.getElementById('btnNewTop').addEventListener('click', openForm);
+  document.getElementById('btnFormCancel').addEventListener('click', closeForm);
+  document.getElementById('btnFormCancelTop').addEventListener('click', closeForm);
+  document.getElementById('mNewBtn').addEventListener('click', function () { closeModal(); openForm(); });
+  document.getElementById('mClose').addEventListener('click', closeModal);
+  modal.addEventListener('click', function (ev) { if (ev.target === modal) closeModal(); });
+  document.addEventListener('keydown', function (ev) { if (ev.key === 'Escape') closeModal(); });
+
+  document.getElementById('eventForm').addEventListener('submit', function (ev) {
+    ev.preventDefault();
+    var title = document.getElementById('fTitle').value.trim();
+    if (!title) {
+      document.getElementById('fTitle').classList.add('is-invalid');
+      document.getElementById('fTitle').focus();
+      return;
+    }
+    document.getElementById('fTitle').classList.remove('is-invalid');
+    closeForm();
+  });
+
+  function onFilterChange() {
+    state.search = document.getElementById('filterSearch').value;
+    state.type = document.getElementById('filterType').value;
+    state.owner = document.getElementById('filterOwner').value;
+    renderAll();
+  }
+  document.getElementById('filterSearch').addEventListener('input', onFilterChange);
+  document.getElementById('filterType').addEventListener('change', onFilterChange);
+  document.getElementById('filterOwner').addEventListener('change', onFilterChange);
+
+  // Çip / satır tıklamaları (delegasyon)
+  document.addEventListener('click', function (ev) {
+    var open = ev.target.closest('[data-id], .ev-open');
+    var more = ev.target.closest('.ev-more');
+    if (more) {
+      setView('agenda');
+      return;
+    }
+    if (open) {
+      var holder = open.closest('[data-id]') || open;
+      var id = holder.getAttribute('data-id') || open.getAttribute('data-id');
+      if (id) openEvent(id);
+    }
+  });
+  document.getElementById('upcomingList').addEventListener('keydown', function (ev) {
+    if (ev.key === 'Enter' && ev.target.closest('[data-id]')) {
+      openEvent(ev.target.closest('[data-id]').getAttribute('data-id'));
+    }
+  });
+
+  renderAll();
+  setView('month');
+})();
+</script>
+<span class="preview-tag">ÖNİZLEME · canlı değil</span>
+</body>
+</html>

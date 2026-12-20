@@ -1,0 +1,665 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Önizleme · E-posta (Outlook tarzı) | Proars CRM</title>
+<link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+<link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link href="preview.css" rel="stylesheet">
+<link href="email-preview.css" rel="stylesheet">
+</head>
+<body class="mail-preview">
+<nav class="navbar navbar-expand-lg app-navbar sticky-top">
+  <div class="container-fluid px-3 px-lg-4">
+    <a class="navbar-brand" href="#">
+      <span class="app-brand-mark"><i class="bi bi-bar-chart-line-fill"></i></span>
+      <span class="brand-meta"><span>Proars CRM</span><small>IT SM</small></span>
+    </a>
+    <button class="navbar-toggler border-0" type="button" data-bs-toggle="collapse" data-bs-target="#nav"><span class="navbar-toggler-icon"></span></button>
+    <div class="collapse navbar-collapse" id="nav">
+      <ul class="navbar-nav me-auto mb-2 mb-lg-0 gap-1">
+        <li class="nav-item"><a class="nav-link" href="#"><i class="bi bi-grid-1x2-fill"></i> Panel</a></li>
+        <li class="nav-item"><a class="nav-link" href="#"><i class="bi bi-file-earmark-text"></i> Teklifler</a></li>
+        <li class="nav-item"><a class="nav-link" href="#"><i class="bi bi-people"></i> Müşteriler</a></li>
+        <li class="nav-item"><a class="nav-link" href="#"><i class="bi bi-cart3"></i> Satın Alma</a></li>
+        <li class="nav-item"><a class="nav-link" href="#"><i class="bi bi-box-seam"></i> Ürünler</a></li>
+        <li class="nav-item"><a class="nav-link" href="#"><i class="bi bi-file-earmark-check"></i> Sözleşmeler</a></li>
+        <li class="nav-item dropdown">
+          <a class="nav-link dropdown-toggle active" href="#" data-bs-toggle="dropdown"><i class="bi bi-envelope"></i> E-posta <span class="badge bg-danger">3</span></a>
+          <ul class="dropdown-menu">
+            <li><a class="dropdown-item" href="#"><i class="bi bi-inbox me-2"></i>Gelen Kutusu</a></li>
+            <li><a class="dropdown-item" href="#"><i class="bi bi-pencil-square me-2"></i>Yeni Mail</a></li>
+            <li><hr class="dropdown-divider"></li>
+            <li><a class="dropdown-item" href="#"><i class="bi bi-gear me-2"></i>Hesap Ayarları</a></li>
+          </ul>
+        </li>
+        <li class="nav-item dropdown">
+          <a class="nav-link dropdown-toggle" href="#" data-bs-toggle="dropdown"><i class="bi bi-grid-3x3-gap"></i> Diğer</a>
+          <ul class="dropdown-menu">
+            <li><a class="dropdown-item" href="#">Takvim</a></li>
+            <li><a class="dropdown-item" href="#">Belgelerim</a></li>
+            <li><a class="dropdown-item" href="#">Raporlar</a></li>
+          </ul>
+        </li>
+      </ul>
+      <ul class="navbar-nav align-items-lg-center gap-2 flex-row">
+        <li class="nav-item d-none d-lg-flex"><a class="nav-quick-add" href="#"><i class="bi bi-plus-lg"></i></a></li>
+        <li class="nav-item">
+          <span class="user-chip">
+            <span class="user-avatar">S</span>
+            <span class="d-none d-md-flex flex-column"><span class="user-chip-name">Sistem Yöneticisi</span><span class="user-chip-role">Yönetici</span></span>
+            <i class="bi bi-chevron-down text-muted"></i>
+          </span>
+        </li>
+      </ul>
+    </div>
+  </div>
+</nav>
+
+<main class="main-content flex-grow-1">
+<div class="container-fluid px-3 px-lg-4 py-3 py-lg-4">
+
+  <div class="mail-page-head">
+    <div>
+      <h1><i class="bi bi-envelope"></i>E-posta</h1>
+      <p>Gelen kutusu, gönderilen, taslaklar ve çöp kutusu Outlook düzeninde tek ekranda.</p>
+    </div>
+    <div class="d-flex align-items-center gap-2 flex-wrap">
+      <span class="mail-sync-state" id="syncState" role="status" aria-live="polite">
+        <span class="dot"></span>
+        <span id="syncText">Son senkron: 18.12.2026 09:40</span>
+        <span class="sep">·</span>
+        <span>Her 5 dk</span>
+        <a href="#" id="syncNowLink">Şimdi Senkronize Et</a>
+      </span>
+      <a class="btn btn-outline-secondary btn-sm" href="#"><i class="bi bi-gear me-1"></i> Hesap Ayarları</a>
+    </div>
+  </div>
+
+  <!-- Araç çubuğu -->
+  <div class="mail-toolbar" role="toolbar" aria-label="Posta araç çubuğu">
+    <button type="button" class="tb-btn d-lg-none" id="btnFolders" aria-label="Klasörleri aç"><i class="bi bi-list"></i></button>
+    <button type="button" class="tb-btn tb-primary" id="btnNewMail"><i class="bi bi-pencil-square"></i><span class="tb-label">Yeni Mail</span></button>
+    <span class="mt-sep"></span>
+    <button type="button" class="tb-btn" id="btnReply" disabled><i class="bi bi-reply"></i><span class="tb-label">Yanıtla</span></button>
+    <button type="button" class="tb-btn" id="btnReplyAll" disabled><i class="bi bi-reply-all"></i><span class="tb-label">Yanıtla Tümü</span></button>
+    <button type="button" class="tb-btn" id="btnForward" disabled><i class="bi bi-forward"></i><span class="tb-label">Yönlendir</span></button>
+    <span class="mt-sep"></span>
+    <button type="button" class="tb-btn tb-danger" id="btnDelete" disabled><i class="bi bi-trash3"></i><span class="tb-label">Sil</span></button>
+    <button type="button" class="tb-btn" id="btnUndo" disabled><i class="bi bi-arrow-counterclockwise"></i><span class="tb-label">Geri Al</span></button>
+    <span class="mt-sep"></span>
+    <button type="button" class="tb-btn" id="btnSync"><i class="bi bi-arrow-repeat"></i><span class="tb-label">Yenile / Senkronize Et</span></button>
+    <div class="mail-search">
+      <i class="bi bi-search"></i>
+      <input type="search" id="mailSearch" placeholder="Kime, konu, içerik ara..." aria-label="Posta ara">
+    </div>
+  </div>
+
+  <!-- 3 kolon -->
+  <div class="mail-shell has-selection" id="mailShell">
+
+    <!-- Sol: klasörler / hesap -->
+    <aside class="mail-side" aria-label="Klasörler ve hesaplar">
+      <div class="mail-side-head">
+        <span class="mail-side-title">Posta Kutusu</span>
+        <a class="btn-icon-sm" href="#" title="Hesap ekle" aria-label="Hesap ekle"><i class="bi bi-plus-lg"></i></a>
+      </div>
+      <select class="mail-account-select" aria-label="Hesap seç">
+        <option>Tüm hesaplar</option>
+        <option selected>Satış · satis@proars.com</option>
+        <option>Destek · destek@proars.com</option>
+      </select>
+      <ul class="mail-folder-list">
+        <li><button type="button" class="mail-folder-item is-active"><i class="bi bi-inbox folder-ic"></i><span class="f-name">Gelen Kutusu</span><span class="f-count is-unread">3</span></button></li>
+        <li><button type="button" class="mail-folder-item"><i class="bi bi-send folder-ic"></i><span class="f-name">Gönderilen</span><span class="f-count">12</span></button></li>
+        <li><button type="button" class="mail-folder-item"><i class="bi bi-file-earmark-text folder-ic"></i><span class="f-name">Taslaklar</span><span class="f-count">2</span></button></li>
+        <li><button type="button" class="mail-folder-item"><i class="bi bi-trash3 folder-ic"></i><span class="f-name">Çöp Kutusu</span><span class="f-count">4</span></button></li>
+      </ul>
+      <div class="mail-folder-group d-flex align-items-center justify-content-between">
+        <span>Özel Klasörler</span>
+        <button type="button" class="btn-icon-sm" id="btnAddFolder" title="Yeni klasör" aria-label="Yeni klasör"><i class="bi bi-plus-lg"></i></button>
+      </div>
+      <ul class="mail-folder-list" id="customFolderList">
+        <li style="padding:0.2rem 0.6rem;font-size:12px;color:#64748b;">Henüz özel klasör yok. “+” ile oluşturun.</li>
+      </ul>
+      <div class="mail-side-foot">
+        <strong>Otomatik senkron:</strong> Her 5 dakikada<br>
+        <a href="#">Sıklığı değiştir (1 / 5 / 15 dk)</a>
+      </div>
+    </aside>
+
+    <!-- Orta: mail listesi -->
+    <section class="mail-list-col" aria-label="Mail listesi">
+      <div class="mail-list-head">
+        <h2><i class="bi bi-inbox"></i> Gelen Kutusu</h2>
+        <div class="mail-list-filters">
+          <button type="button" class="ml-filter is-active">Tümü</button>
+          <button type="button" class="ml-filter">Okunmamış</button>
+        </div>
+      </div>
+      <div class="mail-list-scroll" id="mailList"></div>
+    </section>
+
+    <!-- Sağ: okuma bölmesi -->
+    <section class="mail-read-col" aria-label="Okuma bölmesi">
+      <div class="mail-read-empty">
+        <i class="bi bi-envelope-open"></i>
+        <div>Okumak için listeden bir mail seçin.</div>
+      </div>
+      <div class="mail-read" id="mailRead">
+        <div class="mail-read-head">
+          <div class="mail-read-top">
+            <div class="d-flex align-items-start gap-2" style="min-width:0">
+              <button type="button" class="tb-btn mobile-back-btn" id="btnMobileBack" aria-label="Listeye dön" style="min-height:32px;padding:0.2rem 0.45rem"><i class="bi bi-arrow-left"></i></button>
+              <h2 class="mail-read-subject" id="rdSubject">—</h2>
+            </div>
+            <div class="mail-read-tools">
+              <button type="button" class="rt-btn is-active" id="rdStar" title="Yıldızla" aria-label="Yıldızla"><i class="bi bi-star-fill" id="rdStarIcon"></i></button>
+              <button type="button" class="rt-btn" title="Yazdır" aria-label="Yazdır"><i class="bi bi-printer"></i></button>
+              <button type="button" class="rt-btn" title="Daha fazla" aria-label="Daha fazla"><i class="bi bi-three-dots"></i></button>
+            </div>
+          </div>
+        </div>
+        <div class="mail-read-actions">
+          <button type="button" class="ra-btn is-primary" id="rdReply"><i class="bi bi-reply"></i> Yanıtla</button>
+          <button type="button" class="ra-btn" id="rdReplyAll"><i class="bi bi-reply-all"></i> Yanıtla Tümü</button>
+          <button type="button" class="ra-btn" id="rdForward"><i class="bi bi-forward"></i> Yönlendir</button>
+          <span class="ra-spacer"></span>
+          <button type="button" class="ra-btn is-danger" id="rdDelete"><i class="bi bi-trash3"></i> Sil</button>
+          <button type="button" class="ra-btn" id="rdUnread"><i class="bi bi-envelope"></i> Okunmadı</button>
+        </div>
+        <div class="mail-read-scroll" id="rdScroll">
+          <div class="mail-sender">
+            <span class="mail-avatar" id="rdAvatar">E</span>
+            <div class="mail-sender-main">
+              <div class="mail-sender-name"><span id="rdFromName">—</span> <span id="rdFromEmail">&lt;—&gt;</span></div>
+              <div class="mail-sender-to">Kime: <span id="rdTo">—</span> · Cc: <span id="rdCc">—</span></div>
+            </div>
+            <div class="mail-sender-date" id="rdDate">—</div>
+          </div>
+
+          <div class="mail-attachments-strip" id="rdAttachments">
+            <div class="mas-title"><i class="bi bi-paperclip"></i> Ekler (<span id="rdAttCount">0</span>)</div>
+            <div class="mas-list" id="rdAttList"></div>
+          </div>
+
+          <div class="mail-body" id="rdBody"></div>
+
+          <div class="read-sections">
+            <div class="read-card">
+              <div class="read-card-head">
+                <span><i class="bi bi-link-45deg me-1"></i>Bağlı Kayıtlar</span>
+                <span class="chip muted" id="rdLinkCount">0</span>
+              </div>
+              <div class="read-card-body">
+                <ul class="linked-list" id="rdLinked"></ul>
+              </div>
+            </div>
+
+            <div class="read-card">
+              <div class="read-card-head">
+                <span><i class="bi bi-box-arrow-in-down me-1"></i>Eki Modüle Ekle</span>
+                <span class="chip muted">Firma · Teklif · Sözleşme · Sipariş · Ürün · Çağrı</span>
+              </div>
+              <div class="read-card-body" id="rdAttachModule"></div>
+            </div>
+
+            <div class="read-card">
+              <div class="read-card-head">
+                <span><i class="bi bi-plus-circle me-1"></i>Modüle Bağla</span>
+              </div>
+              <div class="read-card-body">
+                <div class="link-form-row">
+                  <select aria-label="Kayıt türü">
+                    <option>Firma (Müşteri)</option>
+                    <option>Teklif</option>
+                    <option>Sözleşme</option>
+                    <option>Satın Alma Siparişi</option>
+                    <option>Ürün</option>
+                    <option>ITSM Çağrı</option>
+                    <option>Görev / Aktivite</option>
+                  </select>
+                  <input type="search" placeholder="Ara: firma adı, teklif no, çağrı no...">
+                </div>
+                <div class="link-hint">Bu maili bir kayda bağlarsanız, silmek istediğinizde önce bağlı kayda kopyalanır; kopya silindikten sonra da kayıtta kalır.</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </div>
+</div>
+</main>
+
+<!-- YENİ MAIL / YANIT PENCERESİ -->
+<div class="mp-overlay" id="composeOverlay" role="dialog" aria-modal="true" aria-labelledby="composeTitle">
+  <div class="compose-modal">
+    <div class="compose-head">
+      <h2 id="composeTitle"><i class="bi bi-pencil-square"></i> Yeni Mail</h2>
+      <button type="button" class="mp-modal-close" data-close="composeOverlay" aria-label="Kapat"><i class="bi bi-x-lg"></i></button>
+    </div>
+    <div class="compose-body">
+      <div class="compose-row"><label>Gönderen</label><select><option>Satış · satis@proars.com</option><option>Destek · destek@proars.com</option></select></div>
+      <div class="compose-row"><label>Kime</label><input type="text" id="cTo" value="ahmet.yilmaz@egeteknoloji.example, satin.alma@egeteknoloji.example"></div>
+      <div class="compose-row"><label>Cc</label><input type="text" value=""></div>
+      <div class="compose-row"><label>Bcc</label><input type="text" value=""></div>
+      <div class="compose-row"><label>Konu</label><input type="text" value="Re: TEST-Eposta: Teklif sunumu ve bakım görüşmesi"></div>
+      <textarea class="compose-textarea" aria-label="Mesaj">Merhaba Ahmet Bey,
+
+Teklif sunumu için 20 Aralık 2026 saat 14:30 uygundur. Ekipte satış ve teknik ekibimiz hazır olacak.
+
+Toplantı öncesinde ekteki teklif dosyasını incelemenizi rica ederim.
+
+Saygılarımızla,
+Satış Ekibi</textarea>
+      <div class="compose-att">
+        <span class="att-chip is-pdf"><span class="att-ic"><i class="bi bi-file-earmark-pdf"></i></span><span class="att-name">teklif-QUOTE-1007.pdf</span><span class="att-size">284 KB</span><button type="button" class="att-act" aria-label="Eki kaldır"><i class="bi bi-x"></i></button></span>
+        <span class="att-chip is-img"><span class="att-ic"><i class="bi bi-image"></i></span><span class="att-name">saha-fotografi.png</span><span class="att-size">1,2 MB</span><button type="button" class="att-act" aria-label="Eki kaldır"><i class="bi bi-x"></i></button></span>
+      </div>
+    </div>
+    <div class="compose-foot">
+      <button type="button" class="btn btn-primary"><i class="bi bi-send me-1"></i> Gönder</button>
+      <button type="button" class="btn btn-outline-secondary" data-close="composeOverlay"><i class="bi bi-save me-1"></i> Taslak Kaydet</button>
+      <button type="button" class="btn btn-outline-secondary" title="Dosya ekle"><i class="bi bi-paperclip"></i></button>
+      <span class="cf-note"><i class="bi bi-cloud-check"></i> Taslak otomatik kaydedildi · 09:42</span>
+    </div>
+  </div>
+</div>
+
+<!-- BAĞLI MAİL SİLME ONAYI -->
+<div class="mp-overlay" id="deleteOverlay" role="dialog" aria-modal="true" aria-labelledby="deleteTitle">
+  <div class="mp-modal">
+    <div class="mp-modal-head">
+      <h2 id="deleteTitle"><i class="bi bi-trash3"></i> Bağlı Maili Sil</h2>
+      <button type="button" class="mp-modal-close" data-close="deleteOverlay" aria-label="Kapat"><i class="bi bi-x-lg"></i></button>
+    </div>
+    <div class="mp-modal-body">
+      <p>Bu mail şu kayıtlara bağlı:</p>
+      <p><span class="mp-target-pill"><i class="bi bi-building"></i> Firma · Ege Teknoloji A.Ş.</span> <span class="mp-target-pill"><i class="bi bi-file-earmark-text"></i> Teklif · QUOTE-1007</span></p>
+      <div class="mp-copy-box">
+        <strong>Silmeden önce bağlı kayda kopyalanacak:</strong>
+        <ul>
+          <li>Mail içeriği (HTML + düz metin)</li>
+          <li>Gönderen, alıcılar, konu ve tarih</li>
+          <li>Ekler (2 dosya: teklif-QUOTE-1007.pdf, saha-fotografi.png)</li>
+        </ul>
+      </div>
+      <p>Kopya, bağlı kaydın &ldquo;İlgili Mailler&rdquo; bölümünde mail silindikten sonra da görünür kalır. Mail ardından çöp kutusuna taşınır.</p>
+    </div>
+    <div class="mp-modal-foot">
+      <button type="button" class="btn btn-outline-secondary" data-close="deleteOverlay">Vazgeç</button>
+      <button type="button" class="btn btn-danger" id="confirmDelete"><i class="bi bi-files me-1"></i> Kopyala ve Sil</button>
+    </div>
+  </div>
+</div>
+
+<div class="mp-toast" id="copyToast" role="status" aria-live="polite">
+  <i class="bi bi-check-circle-fill"></i>
+  <span>Mail bağlı kayda kopyalandı, ardından silindi.</span>
+</div>
+
+<footer class="app-footer">
+  <div class="container-fluid px-3 px-lg-4 d-flex flex-wrap justify-content-between gap-2">
+    <span>© 2026 Proars CRM · E-posta tasarım önizlemesi</span>
+    <span><i class="bi bi-shield-check me-1 text-primary"></i>Güvenli oturum</span>
+  </div>
+</footer>
+
+<span class="preview-tag">ÖNİZLEME · canlı değil</span>
+
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+<script>
+(function () {
+  'use strict';
+
+  var MAILS = [
+    {
+      id: 1, unread: true, starred: true,
+      fromName: 'Ahmet Yılmaz', fromEmail: 'ahmet.yilmaz@egeteknoloji.example', avatar: 'A',
+      to: 'satis@proars.com', cc: 'satin.alma@egeteknoloji.example',
+      subject: 'TEST-Eposta: Teklif sunumu ve bakım görüşmesi',
+      snippet: 'Merhaba, 20 Aralık 2026 tarihinde saat 14:30 itibarıyla teklif sunumu ve bakım sözleşmesi görüşmesi yapalım. Toplantı 15:30\'a kadar sürer. Teklif: QUOTE-1007 Bakım kapsamı...',
+      date: '18.12.2026 09:15',
+      attachments: [
+        { name: 'teklif-QUOTE-1007.pdf', size: '284 KB', type: 'pdf' },
+        { name: 'saha-fotografi.png', size: '1,2 MB', type: 'img' }
+      ],
+      linked: [
+        { type: 'Firma', icon: 'bi-building', title: 'Ege Teknoloji A.Ş.' },
+        { type: 'Teklif', icon: 'bi-file-earmark-text', title: 'QUOTE-1007 · Bakım kapsamı' }
+      ],
+      html: '<p>Merhaba,</p>' +
+        '<p>20 Aralık 2026 tarihinde saat <strong>14:30</strong> itibarıyla teklif sunumu ve bakım sözleşmesi görüşmesi yapalım. Toplantı 15:30\'a kadar sürer.</p>' +
+        '<p>Ekte teklif dosyasını ve saha kurulumundan bir fotoğrafı paylaşıyorum.</p>' +
+        '<div class="blocked-image" id="remoteImgBox"><i class="bi bi-shield-exclamation"></i><span>Güvenlik için uzak görsel yüklenmedi.</span><button type="button" class="btn-show" id="showRemoteImg"><i class="bi bi-image"></i> Resimleri göster</button></div>' +
+        '<div id="remoteImgSlot"></div>' +
+        '<p>Saygılarımızla,<br><strong>Ahmet Yılmaz</strong> · Ege Teknoloji A.Ş.</p>' +
+        '<div class="mail-quote">Kimden: Satış Ekibi &lt;satis@proars.com&gt;<br>Konu: Teklif sunumu ve bakım görüşmesi<br>QUOTE-1007 numaralı bakım teklifimiz ekte bilgilerinize sunulmuştur.</div>'
+    },
+    {
+      id: 2, unread: true, starred: false,
+      fromName: 'Destek Ekibi', fromEmail: 'destek@proars.com', avatar: 'D',
+      to: 'ahmet.yilmaz@egeteknoloji.example', cc: '',
+      subject: 'Re: ITSM Çağrı #4821 · Sunucu erişim sorunu',
+      snippet: 'Çağrı için öncelik normal olarak güncellendi. Kontrol sonuçlarını bu akşam paylaşacağız.',
+      date: '17.12.2026 16:40',
+      attachments: [{ name: 'log-dosyasi.txt', size: '18 KB', type: '' }],
+      linked: [{ type: 'ITSM Çağrı', icon: 'bi-headset', title: '#4821 · Sunucu erişim sorunu' }],
+      html: '<p>Merhaba,</p><p>ITSM Çağrı <strong>#4821</strong> için öncelik normal olarak güncellendi. Kontrol sonuçlarını bu akşam paylaşacağız.</p><p>İyi çalışmalar,<br>Destek Ekibi</p>'
+    },
+    {
+      id: 3, unread: true, starred: false,
+      fromName: 'Marmara Lojistik', fromEmail: 'muhasebe@marmaralojistik.example', avatar: 'M',
+      to: 'satis@proars.com', cc: '',
+      subject: 'PO-2026-2021 sipariş onayı ve teslim planı',
+      snippet: 'Sipariş onaylandı. Teslimat 28 Aralık haftasında depomuza yapılacaktır.',
+      date: '17.12.2026 11:05',
+      attachments: [{ name: 'PO-2026-2021.pdf', size: '96 KB', type: 'pdf' }],
+      linked: [{ type: 'Sipariş', icon: 'bi-cart3', title: 'PO-2026-2021 · Marmara Lojistik' }],
+      html: '<p>Merhaba,</p><p><strong>PO-2026-2021</strong> numaralı satın alma siparişi onaylanmıştır. Teslimatın 28 Aralık haftasında depomuza yapılmasını bekliyoruz.</p><p>Saygılarımızla,<br>Marmara Lojistik Muhasebe</p>'
+    },
+    {
+      id: 4, unread: false, starred: false,
+      fromName: 'Başkent Medikal', fromEmail: 'it@baskentmedikal.example', avatar: 'B',
+      to: 'destek@proars.com', cc: '',
+      subject: 'Yeni cihaz kurulumu hakkında',
+      snippet: 'Alınan cihazların kurulumu için randevu talep ediyoruz.',
+      date: '16.12.2026 14:22',
+      attachments: [],
+      linked: [],
+      html: '<p>Merhaba,</p><p>Alınan cihazların kurulumu için hafta içi bir randevu talep ediyoruz.</p><p>Teşekkürler.</p>'
+    },
+    {
+      id: 5, unread: false, starred: false,
+      fromName: 'Ege Endüstriyel Tedarik', fromEmail: 'teklif@egeendustriyel.example', avatar: 'E',
+      to: 'satin.alma@proars.com', cc: '',
+      subject: 'Revize fiyat listesi · Aralık 2026',
+      snippet: 'Yeni fiyat listemiz ekte bilgilerinize sunulmuştur.',
+      date: '15.12.2026 09:50',
+      attachments: [{ name: 'fiyat-listesi-aralik.xlsx', size: '62 KB', type: '' }],
+      linked: [],
+      html: '<p>Merhaba,</p><p>Yeni fiyat listemiz ekte bilgilerinize sunulmuştur.</p>'
+    }
+  ];
+
+  var state = { selectedId: 1, folder: 'Gelen Kutusu', filter: 'Tümü', query: '' };
+  var shell = document.getElementById('mailShell');
+  var listEl = document.getElementById('mailList');
+  var qs = new URLSearchParams(location.search);
+  var shot = qs.get('shot') || '';
+
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+
+  function filteredMails() {
+    var q = state.query.trim().toLowerCase();
+    return MAILS.filter(function (m) {
+      if (state.filter === 'Okunmamış' && !m.unread) return false;
+      if (q && (m.subject + ' ' + m.fromName + ' ' + m.fromEmail + ' ' + m.snippet).toLowerCase().indexOf(q) === -1) return false;
+      return true;
+    });
+  }
+
+  function renderList() {
+    var list = filteredMails();
+    if (!list.length) {
+      listEl.innerHTML = '<div class="mail-list-empty"><i class="bi bi-inbox"></i>Bu klasörde mail yok.</div>';
+      return;
+    }
+    listEl.innerHTML = list.map(function (m) {
+      var badges = '';
+      if (m.attachments.length) badges += '<span class="mr-badge"><i class="bi bi-paperclip"></i> ' + m.attachments.length + ' ek</span>';
+      if (m.linked.length) badges += '<span class="mr-badge is-linked"><i class="bi bi-link-45deg"></i> ' + m.linked.length + ' bağlı</span>';
+      return '<div class="mail-row' + (m.unread ? ' is-unread' : '') + (m.starred ? ' is-starred' : '') + (m.id === state.selectedId ? ' is-selected' : '') + '" data-id="' + m.id + '" tabindex="0" role="button" aria-label="' + esc(m.subject) + '">' +
+        '<span class="mr-dot"><span></span></span>' +
+        '<div class="mr-main">' +
+          '<div class="mr-top"><span class="mr-from">' + esc(m.fromName) + '</span><span class="mr-date">' + esc(m.date) + '</span></div>' +
+          '<div class="mr-subject">' + esc(m.subject) + '</div>' +
+          '<div class="mr-snippet">' + esc(m.snippet) + '</div>' +
+          (badges ? '<div class="mr-badges">' + badges + '</div>' : '') +
+        '</div>' +
+        '<span class="mr-flag"><i class="bi ' + (m.starred ? 'bi-star-fill' : 'bi-star') + '"></i></span>' +
+      '</div>';
+    }).join('');
+  }
+
+  function renderRead() {
+    var m = MAILS.filter(function (x) { return x.id === state.selectedId; })[0];
+    if (!m) return;
+    shell.classList.add('has-selection');
+    document.getElementById('rdSubject').textContent = m.subject;
+    document.getElementById('rdAvatar').textContent = m.avatar;
+    document.getElementById('rdFromName').textContent = m.fromName;
+    document.getElementById('rdFromEmail').textContent = '<' + m.fromEmail + '>';
+    document.getElementById('rdTo').textContent = m.to;
+    document.getElementById('rdCc').textContent = m.cc || '—';
+    document.getElementById('rdDate').textContent = m.date;
+    document.getElementById('rdStar').classList.toggle('is-active', m.starred);
+    document.getElementById('rdStarIcon').className = 'bi ' + (m.starred ? 'bi-star-fill' : 'bi-star');
+    document.getElementById('rdBody').innerHTML = m.html;
+
+    var attBox = document.getElementById('rdAttachments');
+    if (!m.attachments.length) {
+      attBox.style.display = 'none';
+    } else {
+      attBox.style.display = '';
+      document.getElementById('rdAttCount').textContent = m.attachments.length;
+      document.getElementById('rdAttList').innerHTML = m.attachments.map(function (a, i) {
+        var ic = a.type === 'pdf' ? 'bi-file-earmark-pdf' : (a.type === 'img' ? 'bi-image' : 'bi-paperclip');
+        var cls = a.type === 'pdf' ? ' is-pdf' : (a.type === 'img' ? ' is-img' : '');
+        return '<span class="att-chip' + cls + '"><span class="att-ic"><i class="bi ' + ic + '"></i></span>' +
+          '<span class="att-name">' + esc(a.name) + '</span><span class="att-size">' + esc(a.size) + '</span>' +
+          '<a class="att-open" href="#" title="Aç / indir" aria-label="Aç"><i class="bi bi-box-arrow-up-right"></i></a></span>';
+      }).join('');
+    }
+
+    document.getElementById('rdLinkCount').textContent = m.linked.length;
+    document.getElementById('rdLinked').innerHTML = m.linked.length
+      ? m.linked.map(function (l) {
+          return '<li><div class="linked-main"><span class="linked-type"><i class="bi ' + l.icon + '"></i> ' + esc(l.type) + '</span>' +
+            '<a class="linked-title" href="#">' + esc(l.title) + '</a></div>' +
+            '<button type="button" class="linked-remove" title="Bağlantıyı kaldır" aria-label="Bağlantıyı kaldır"><i class="bi bi-x-lg"></i></button></li>';
+        }).join('')
+      : '<li style="border:0;padding:0;color:#475569;font-size:13px;display:block">Bu mail henüz bir modüle bağlanmadı.</li>';
+
+    document.getElementById('rdAttachModule').innerHTML = m.attachments.length
+      ? m.attachments.map(function (a) {
+          return '<div class="attach-module-row"><span class="am-file"><i class="bi bi-paperclip me-1"></i>' + esc(a.name) + '</span>' +
+            '<select aria-label="Hedef modül"><option>Firma</option><option>Teklif</option><option>Sözleşme</option><option>Sipariş</option><option>Ürün</option><option>ITSM Çağrı</option><option>Servis Formu</option></select>' +
+            '<button type="button" class="am-btn"><i class="bi bi-plus-lg"></i> Modüle Ekle</button></div>';
+        }).join('')
+      : '<div class="link-hint" style="margin-top:0">Bu mailde ek dosya yok.</div>';
+
+    bindRemoteImage();
+    var tools = [document.getElementById('btnReply'), document.getElementById('btnReplyAll'), document.getElementById('btnForward'), document.getElementById('btnDelete')];
+    tools.forEach(function (b) { if (b) b.disabled = false; });
+  }
+
+  function bindRemoteImage() {
+    var btn = document.getElementById('showRemoteImg');
+    if (!btn) return;
+    btn.addEventListener('click', function () {
+      var box = document.getElementById('remoteImgBox');
+      var slot = document.getElementById('remoteImgSlot');
+      if (box) box.remove();
+      if (slot) {
+        slot.innerHTML = '<div style="width:100%;max-width:420px;height:180px;border-radius:10px;border:1px solid #dbe3ef;background:linear-gradient(135deg,#dbeafe,#bfdbfe 55%,#93c5fd);display:flex;align-items:center;justify-content:center;color:#1e3a8a;font-size:13px;font-weight:700;margin:0.35rem 0 0.75rem">' +
+          '<span><i class="bi bi-image me-1"></i> Uzak görsel gösteriliyor (güvenli mod)</span></div>';
+      }
+    });
+  }
+
+  function selectMail(id) {
+    state.selectedId = Number(id);
+    var m = MAILS.filter(function (x) { return x.id === state.selectedId; })[0];
+    if (m) m.unread = false;
+    renderList();
+    renderRead();
+    document.getElementById('btnUndo').disabled = false;
+  }
+
+  listEl.addEventListener('click', function (ev) {
+    var row = ev.target.closest('.mail-row');
+    if (!row) return;
+    selectMail(row.getAttribute('data-id'));
+    if (window.matchMedia('(max-width: 991.98px)').matches) {
+      document.body.classList.add('is-reading');
+    }
+  });
+  listEl.addEventListener('keydown', function (ev) {
+    if (ev.key === 'Enter' && ev.target.closest('.mail-row')) {
+      selectMail(ev.target.closest('.mail-row').getAttribute('data-id'));
+    }
+  });
+
+  // Araç çubuğu ve okuma bölmesi butonları
+  function open(id) { document.getElementById(id).classList.add('is-open'); }
+  function close(id) { document.getElementById(id).classList.remove('is-open'); }
+  document.querySelectorAll('[data-close]').forEach(function (b) {
+    b.addEventListener('click', function () { close(b.getAttribute('data-close')); });
+  });
+  document.getElementById('btnNewMail').addEventListener('click', function () {
+    document.getElementById('composeTitle').innerHTML = '<i class="bi bi-pencil-square"></i> Yeni Mail';
+    open('composeOverlay');
+  });
+  ['rdReply', 'rdReplyAll', 'rdForward', 'btnReply', 'btnReplyAll', 'btnForward'].forEach(function (id) {
+    var el = document.getElementById(id);
+    if (!el) return;
+    el.addEventListener('click', function () {
+      var m = MAILS.filter(function (x) { return x.id === state.selectedId; })[0];
+      var title = id.indexOf('Forward') !== -1 ? 'Yönlendir' : (id.indexOf('All') !== -1 ? 'Yanıtla Tümü' : 'Yanıtla');
+      document.getElementById('composeTitle').innerHTML = '<i class="bi bi-reply"></i> ' + title + (m ? ' · ' + esc(m.subject) : '');
+      var to = document.getElementById('cTo');
+      if (to && m) to.value = title === 'Yönlendir' ? '' : m.fromEmail;
+      open('composeOverlay');
+    });
+  });
+  function openDelete() { open('deleteOverlay'); }
+  document.getElementById('btnDelete').addEventListener('click', openDelete);
+  document.getElementById('rdDelete').addEventListener('click', openDelete);
+  document.getElementById('confirmDelete').addEventListener('click', function () {
+    close('deleteOverlay');
+    var toast = document.getElementById('copyToast');
+    toast.classList.add('is-open');
+    document.body.classList.remove('is-reading');
+    setTimeout(function () { toast.classList.remove('is-open'); }, 4000);
+  });
+  document.getElementById('btnUndo').addEventListener('click', function () {
+    var toast = document.getElementById('copyToast');
+    toast.classList.remove('is-open');
+  });
+  document.getElementById('btnSync').addEventListener('click', syncNow);
+  document.getElementById('syncNowLink').addEventListener('click', function (ev) { ev.preventDefault(); syncNow(); });
+  function syncNow() {
+    var box = document.getElementById('syncState');
+    var txt = document.getElementById('syncText');
+    box.classList.add('is-busy');
+    txt.textContent = 'Senkronize ediliyor...';
+    setTimeout(function () {
+      box.classList.remove('is-busy');
+      txt.textContent = 'Son senkron: 18.12.2026 09:42';
+    }, 1100);
+  }
+  document.getElementById('rdStar').addEventListener('click', function () {
+    var m = MAILS.filter(function (x) { return x.id === state.selectedId; })[0];
+    if (!m) return;
+    m.starred = !m.starred;
+    renderList();
+    renderRead();
+  });
+  document.getElementById('rdUnread').addEventListener('click', function () {
+    var m = MAILS.filter(function (x) { return x.id === state.selectedId; })[0];
+    if (!m) return;
+    m.unread = true;
+    renderList();
+  });
+  document.getElementById('btnMobileBack').addEventListener('click', function () {
+    document.body.classList.remove('is-reading');
+  });
+  document.getElementById('btnFolders').addEventListener('click', function () {
+    var side = document.querySelector('.mail-side');
+    if (side) side.classList.toggle('is-open');
+  });
+  document.getElementById('mailSearch').addEventListener('input', function (ev) {
+    state.query = ev.target.value || '';
+    renderList();
+  });
+  document.querySelectorAll('.ml-filter').forEach(function (b) {
+    b.addEventListener('click', function () {
+      document.querySelectorAll('.ml-filter').forEach(function (x) { x.classList.remove('is-active'); });
+      b.classList.add('is-active');
+      state.filter = b.textContent.trim();
+      renderList();
+    });
+  });
+  document.querySelectorAll('.mail-folder-item').forEach(function (b) {
+    b.addEventListener('click', function () {
+      document.querySelectorAll('.mail-folder-item').forEach(function (x) { x.classList.remove('is-active'); });
+      b.classList.add('is-active');
+      var name = b.querySelector('.f-name').textContent.trim();
+      state.folder = name;
+      var h = document.querySelector('.mail-list-head h2');
+      if (h) h.innerHTML = '<i class="bi bi-' + (name === 'Gönderilen' ? 'send' : (name === 'Taslaklar' ? 'file-earmark-text' : (name === 'Çöp Kutusu' ? 'trash3' : 'inbox'))) + '"></i> ' + esc(name);
+      if (window.matchMedia('(max-width: 767.98px)').matches) {
+        var side = document.querySelector('.mail-side');
+        if (side) side.classList.remove('is-open');
+      }
+    });
+  });
+  document.addEventListener('keydown', function (ev) {
+    var tag = (ev.target.tagName || '').toLowerCase();
+    var typing = tag === 'input' || tag === 'textarea' || tag === 'select';
+    if (ev.key === 'Escape') {
+      close('composeOverlay'); close('deleteOverlay');
+      if (window.matchMedia('(max-width: 991.98px)').matches) document.body.classList.remove('is-reading');
+      return;
+    }
+    if (typing) {
+      if (ev.ctrlKey && ev.key === 'Enter') { close('composeOverlay'); }
+      return;
+    }
+    if (ev.key === 'n' || ev.key === 'N') {
+      document.getElementById('btnNewMail').click();
+    } else if (ev.key === 'r' || ev.key === 'R') {
+      (ev.shiftKey ? document.getElementById('rdReplyAll') : document.getElementById('rdReply')).click();
+    } else if (ev.key === 'f' || ev.key === 'F') {
+      if (ev.shiftKey) document.getElementById('rdForward').click();
+    } else if (ev.key === 'Delete') {
+      if (!document.getElementById('btnDelete').disabled) openDelete();
+    } else if (ev.key === 'u' || ev.key === 'U') {
+      document.getElementById('rdUnread').click();
+    } else if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') {
+      ev.preventDefault();
+      var list = filteredMails();
+      var idx = list.findIndex(function (x) { return x.id === state.selectedId; });
+      var next = ev.key === 'ArrowDown' ? Math.min(list.length - 1, idx + 1) : Math.max(0, idx - 1);
+      if (list[next]) selectMail(list[next].id);
+    }
+  });
+
+  // Önizleme ekran görüntüsü bayrakları
+  renderList();
+  renderRead();
+  if (shot === 'compose') {
+    open('composeOverlay');
+    document.getElementById('composeTitle').innerHTML = '<i class="bi bi-reply"></i> Yanıtla · TEST-Eposta: Teklif sunumu ve bakım görüşmesi';
+  } else if (shot === 'delete') {
+    open('deleteOverlay');
+  } else if (shot === 'toast') {
+    document.getElementById('copyToast').classList.add('is-open');
+  } else if (shot === 'read') {
+    document.body.classList.add('is-reading');
+  } else if (shot === 'folders') {
+    var side = document.querySelector('.mail-side');
+    if (side) side.classList.add('is-open');
+  }
+})();
+</script>
+</body>
+</html>

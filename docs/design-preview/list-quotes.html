@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Önizleme · Teklifler (liste) | Proars CRM</title>
+<link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+<link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link href="preview.css" rel="stylesheet">
+</head>
+<body>
+<nav class="navbar navbar-expand-lg app-navbar sticky-top">
+  <div class="container-fluid px-3 px-lg-4">
+    <a class="navbar-brand" href="#"><span class="app-brand-mark"><i class="bi bi-bar-chart-line-fill"></i></span><span class="brand-meta"><span>Proars CRM</span><small>IT SM</small></span></a>
+    <button class="navbar-toggler border-0" type="button" data-bs-toggle="collapse" data-bs-target="#nav"><span class="navbar-toggler-icon"></span></button>
+    <div class="collapse navbar-collapse" id="nav">
+      <ul class="navbar-nav me-auto mb-2 mb-lg-0 gap-1">
+        <li class="nav-item"><a class="nav-link" href="#"><i class="bi bi-grid-1x2-fill"></i> Panel</a></li>
+        <li class="nav-item"><a class="nav-link active" href="#"><i class="bi bi-file-earmark-text"></i> Teklifler</a></li>
+        <li class="nav-item"><a class="nav-link" href="#"><i class="bi bi-people"></i> Müşteriler</a></li>
+        <li class="nav-item"><a class="nav-link" href="#"><i class="bi bi-cart3"></i> Satın Alma</a></li>
+        <li class="nav-item"><a class="nav-link" href="#"><i class="bi bi-box-seam"></i> Ürünler</a></li>
+        <li class="nav-item"><a class="nav-link" href="#"><i class="bi bi-file-earmark-check"></i> Sözleşmeler</a></li>
+        <li class="nav-item"><a class="nav-link" href="#"><i class="bi bi-graph-up-arrow"></i> Raporlar</a></li>
+      </ul>
+      <ul class="navbar-nav align-items-lg-center gap-2 flex-row">
+        <li class="nav-item d-none d-lg-flex"><a class="nav-quick-add" href="#"><i class="bi bi-plus-lg"></i></a></li>
+        <li class="nav-item"><span class="user-chip"><span class="user-avatar">S</span><span class="d-none d-md-flex flex-column"><span class="user-chip-name">Sistem Yöneticisi</span><span class="user-chip-role">Yönetici</span></span></span></li>
+      </ul>
+    </div>
+  </div>
+</nav>
+
+<main class="main-content flex-grow-1">
+<div class="container-fluid px-3 px-lg-4 py-4">
+  <div class="page-header">
+    <div>
+      <h1><i class="bi bi-file-earmark-text"></i>Teklifler</h1>
+      <p>Toplam 41 kayıt · 4 teklif yanıt bekliyor</p>
+    </div>
+    <div class="d-flex gap-2 flex-wrap">
+      <a class="btn btn-outline-secondary" href="#"><i class="bi bi-download me-1"></i> CSV</a>
+      <a class="btn btn-outline-secondary" href="#"><i class="bi bi-trash me-1"></i> Silinenler (4)</a>
+      <a class="btn btn-primary" href="#"><i class="bi bi-plus-lg me-1"></i> Yeni Teklif</a>
+    </div>
+  </div>
+
+  <div class="kpi-grid" style="grid-template-columns:repeat(5,minmax(0,1fr))">
+    <a class="kpi-card" href="#">
+      <div class="kpi-top"><span class="kpi-icon"><i class="bi bi-list-ul"></i></span><span class="chip muted">%100</span></div>
+      <div class="kpi-label">Tüm Teklifler</div><div class="kpi-value">41</div>
+    </a>
+    <a class="kpi-card" href="#">
+      <div class="kpi-top"><span class="kpi-icon is-amber"><i class="bi bi-hourglass-split"></i></span><span class="chip muted">%10</span></div>
+      <div class="kpi-label">Bekleyen</div><div class="kpi-value">4</div>
+    </a>
+    <a class="kpi-card" href="#">
+      <div class="kpi-top"><span class="kpi-icon is-green"><i class="bi bi-check2-circle"></i></span><span class="chip muted">%32</span></div>
+      <div class="kpi-label">Onaylanan</div><div class="kpi-value">13</div>
+    </a>
+    <a class="kpi-card" href="#">
+      <div class="kpi-top"><span class="kpi-icon is-rose"><i class="bi bi-x-circle"></i></span><span class="chip muted">%5</span></div>
+      <div class="kpi-label">Reddedilen</div><div class="kpi-value">2</div>
+    </a>
+    <a class="kpi-card" href="#">
+      <div class="kpi-top"><span class="kpi-icon"><i class="bi bi-slash-circle"></i></span><span class="chip muted">%2</span></div>
+      <div class="kpi-label">İptal</div><div class="kpi-value">1</div>
+    </a>
+  </div>
+
+  <div class="card mb-4">
+    <div class="card-body">
+      <form class="row g-2 align-items-end">
+        <div class="col-md-5">
+          <label class="form-label" for="q">Ara</label>
+          <input id="q" class="form-control" placeholder="Teklif no veya müşteri adı...">
+        </div>
+        <div class="col-md-3">
+          <label class="form-label" for="st">Durum</label>
+          <select id="st" class="form-select"><option>Tüm Durumlar</option><option>Beklemede</option><option>Onaylandı</option></select>
+        </div>
+        <div class="col-md-2">
+          <label class="form-label" for="sz">Sayfa boyutu</label>
+          <select id="sz" class="form-select"><option>10 kayıt/sayfa</option><option>25 kayıt/sayfa</option></select>
+        </div>
+        <div class="col-md-2 d-grid">
+          <button class="btn btn-primary" type="button"><i class="bi bi-funnel me-1"></i>Filtrele</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="table-responsive">
+      <table class="table table-app align-middle">
+        <thead>
+          <tr>
+            <th>Teklif / Müşteri</th>
+            <th>Durum</th>
+            <th>Geçerlilik</th>
+            <th class="text-end">Tutar</th>
+            <th class="text-end">Kâr</th>
+            <th class="text-end">İşlem</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><a class="cell-title" href="#">QUOTE-TEST-1001 · Marmara Lojistik Ltd.</a><div class="cell-meta">Sistem Yöneticisi · 5 satır</div></td>
+            <td><span class="badge-status bs-warning"><i class="bi bi-clock"></i> Beklemede</span></td>
+            <td class="cell-meta">16.12.2026 → 15.01.2027</td>
+            <td class="cell-num"><div class="cell-strong">275.394,30 USD</div><div class="cell-meta">≈ 8.812,62 TRY</div></td>
+            <td class="cell-num" style="color:#166534;font-weight:650">+96.903,53 USD</td>
+            <td class="text-end text-nowrap">
+              <a class="btn btn-sm btn-outline-secondary btn-icon" href="#" title="Görüntüle"><i class="bi bi-eye"></i></a>
+              <a class="btn btn-sm btn-outline-secondary btn-icon" href="#" title="Düzenle"><i class="bi bi-pencil"></i></a>
+              <a class="btn btn-sm btn-outline-secondary btn-icon" href="#" title="Sil" style="color:#b91c1c;border-color:#fecaca"><i class="bi bi-trash"></i></a>
+            </td>
+          </tr>
+          <tr>
+            <td><a class="cell-title" href="#">QUOTE-TEST-1002 · Ege Teknoloji A.Ş.</a><div class="cell-meta">Sistem Yöneticisi · 3 satır</div></td>
+            <td><span class="badge-status bs-success"><i class="bi bi-check2"></i> Onaylandı</span></td>
+            <td class="cell-meta">16.12.2026 → 15.01.2027</td>
+            <td class="cell-num"><div class="cell-strong">315.042,30 TRY</div><div class="cell-meta">≈ 10.081,35 USD</div></td>
+            <td class="cell-num" style="color:#166534;font-weight:650">+113.834,73 TRY</td>
+            <td class="text-end text-nowrap">
+              <a class="btn btn-sm btn-outline-secondary btn-icon" href="#"><i class="bi bi-eye"></i></a>
+              <a class="btn btn-sm btn-outline-secondary btn-icon" href="#"><i class="bi bi-pencil"></i></a>
+              <a class="btn btn-sm btn-outline-secondary btn-icon" href="#" style="color:#b91c1c;border-color:#fecaca"><i class="bi bi-trash"></i></a>
+            </td>
+          </tr>
+          <tr>
+            <td><a class="cell-title" href="#">QUOTE-TEST-1003 · Kerem Yıldız</a><div class="cell-meta">Sistem Yöneticisi · 2 satır</div></td>
+            <td><span class="badge-status bs-primary"><i class="bi bi-send"></i> Gönderildi</span></td>
+            <td class="cell-meta">16.12.2026 → 15.01.2027</td>
+            <td class="cell-num"><div class="cell-strong">265.865,80 USD</div><div class="cell-meta">≈ 8.507,71 TRY</div></td>
+            <td class="cell-num" style="color:#166534;font-weight:650">+92.649,13 USD</td>
+            <td class="text-end text-nowrap">
+              <a class="btn btn-sm btn-outline-secondary btn-icon" href="#"><i class="bi bi-eye"></i></a>
+              <a class="btn btn-sm btn-outline-secondary btn-icon" href="#"><i class="bi bi-pencil"></i></a>
+              <a class="btn btn-sm btn-outline-secondary btn-icon" href="#" style="color:#b91c1c;border-color:#fecaca"><i class="bi bi-trash"></i></a>
+            </td>
+          </tr>
+          <tr>
+            <td><a class="cell-title" href="#">QUOTE-TEST-1004 · Başkent Medikal</a><div class="cell-meta">Sistem Yöneticisi · 4 satır</div></td>
+            <td><span class="badge-status bs-danger"><i class="bi bi-x-lg"></i> Reddedildi</span></td>
+            <td class="cell-meta">16.12.2026 → 15.01.2027</td>
+            <td class="cell-num"><div class="cell-strong">275.394,30 TRY</div><div class="cell-meta">≈ 8.812,62 USD</div></td>
+            <td class="cell-num" style="color:#991b1b;font-weight:650">-12.400,00 TRY</td>
+            <td class="text-end text-nowrap">
+              <a class="btn btn-sm btn-outline-secondary btn-icon" href="#"><i class="bi bi-eye"></i></a>
+              <a class="btn btn-sm btn-outline-secondary btn-icon" href="#"><i class="bi bi-pencil"></i></a>
+              <a class="btn btn-sm btn-outline-secondary btn-icon" href="#" style="color:#b91c1c;border-color:#fecaca"><i class="bi bi-trash"></i></a>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="card-footer d-flex justify-content-between align-items-center flex-wrap gap-2">
+      <span class="text-muted" style="font-size:13px">41 kayıttan 1–10 arası gösteriliyor</span>
+      <div class="d-flex gap-1">
+        <button class="btn btn-sm btn-outline-secondary" disabled>Önceki</button>
+        <button class="btn btn-sm btn-primary">1</button>
+        <button class="btn btn-sm btn-outline-secondary">2</button>
+        <button class="btn btn-sm btn-outline-secondary">Sonraki</button>
+      </div>
+    </div>
+  </div>
+</div>
+</main>
+
+<footer class="app-footer">
+  <div class="container-fluid px-3 px-lg-4 d-flex flex-wrap justify-content-between gap-2">
+    <span>© 2026 Proars CRM · Tasarım önizlemesi</span>
+    <span><i class="bi bi-shield-check me-1 text-primary"></i>Güvenli oturum</span>
+  </div>
+</footer>
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+<span class="preview-tag">ÖNİZLEME · canlı değil</span>
+</body>
+</html>
