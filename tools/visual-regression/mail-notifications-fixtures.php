@@ -13,18 +13,12 @@ declare(strict_types=1);
 function fixtureDb(): PDO
 {
     $local = dirname(__DIR__, 2) . '/crm/config/local.php';
-    if (is_file($local)) {
-        require_once $local;
-    }
-    $env = static function (string $key): ?string {
-        $value = getenv($key);
-        return ($value === false || $value === '') ? null : $value;
-    };
-    $host = $env('CRM_DB_HOST') ?? (defined('DB_HOST') ? DB_HOST : '127.0.0.1');
-    $port = (int)($env('CRM_DB_PORT') ?? (defined('DB_PORT') ? DB_PORT : 3307));
-    $name = $env('CRM_DB_NAME') ?? (defined('DB_NAME') ? DB_NAME : 'proars_crm_test');
-    $user = $env('CRM_DB_USER') ?? (defined('DB_USER') ? DB_USER : 'root');
-    $pass = $env('CRM_DB_PASS') ?? (defined('DB_PASS') ? DB_PASS : '');
+    if (is_file($local)) require_once $local;
+    $host = defined('DB_HOST') ? DB_HOST : '127.0.0.1';
+    $port = defined('DB_PORT') ? (int)DB_PORT : 3307;
+    $name = defined('DB_NAME') ? DB_NAME : 'proars_crm';
+    $user = defined('DB_USER') ? DB_USER : 'root';
+    $pass = defined('DB_PASS') ? DB_PASS : '';
 
     return new PDO(
         sprintf('mysql:host=%s;port=%d;dbname=%s;charset=utf8mb4', $host, $port, $name),
@@ -75,12 +69,6 @@ if ($action === 'setup') {
                        ON DUPLICATE KEY UPDATE access = 'view'")
             ->execute([$userId]);
 
-        // app_modules tablosunda crm.email modülünü etkinleştir (migrate_113 ile aynı mantık)
-        $pdo->prepare("INSERT INTO app_modules (module_key, label, scope, sort_order, is_enabled)
-                       VALUES ('crm.email', 'CRM · E-posta', 'crm', 48, 1)
-                       ON DUPLICATE KEY UPDATE is_enabled = 1, label = VALUES(label)")
-            ->execute();
-
         $pdo->commit();
         echo json_encode([
             'suffix' => $suffix,
@@ -130,11 +118,6 @@ if ($action === 'cleanup') {
         if ($userId > 0) {
             $pdo->prepare('DELETE FROM mail_messages WHERE user_id = ?')->execute([$userId]);
             $pdo->prepare('DELETE FROM user_module_permissions WHERE user_id = ?')->execute([$userId]);
-        }
-        if ($username !== '') {
-            $pdo->prepare('DELETE FROM login_attempts WHERE username = ?')->execute([$username]);
-        }
-        if ($userId > 0) {
             $pdo->prepare('DELETE FROM users WHERE id = ?')->execute([$userId]);
         }
         $pdo->commit();
