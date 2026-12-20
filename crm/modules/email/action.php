@@ -262,7 +262,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             setFlashMessage('Yalnızca çöp kutusundaki mailler kalıcı olarak silinebilir.', 'warning');
             redirect($viewUrl);
         }
-        emailPurgeMessage($pdo, $messageId);
+        if (!emailPurgeMessage($pdo, $messageId)) {
+            if ($isAjax) $jsonOut(['ok' => false, 'error' => 'Mail kalıcı olarak silinemedi.', 'csrf_token' => generateCSRFToken()], 500);
+            setFlashMessage('Mail kalıcı olarak silinemedi.', 'error');
+            redirect($viewUrl);
+        }
         if ($isAjax) $jsonOut(['ok' => true, 'message' => 'Mail kalıcı olarak silindi.', 'csrf_token' => generateCSRFToken()]);
         setFlashMessage('Mail kalıcı olarak silindi.', 'info');
         redirect(BASE_URL . 'modules/email/index.php?folder=trash');

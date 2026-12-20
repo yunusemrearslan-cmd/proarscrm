@@ -130,7 +130,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
         $pdo->beginTransaction();
         try {
-            emailPurgeMessage($pdo, $draftId);
+            if (!emailPurgeMessage($pdo, $draftId)) {
+                if ($pdo->inTransaction()) $pdo->rollBack();
+                setFlashMessage('Taslak silinemedi. Lütfen tekrar deneyin.', 'danger');
+                redirect(BASE_URL . 'modules/email/compose.php?draft=' . $draftId);
+            }
             $pdo->commit();
         } catch (Throwable $e) {
             if ($pdo->inTransaction()) $pdo->rollBack();
