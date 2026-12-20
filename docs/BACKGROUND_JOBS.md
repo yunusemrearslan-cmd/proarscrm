@@ -68,29 +68,29 @@ Job keys are defined in `crm/includes/job_status.php`:
 - `duplicate_invoice_check`
 - `daily_backup`
 
-Example on the local XAMPP deploy:
+Example on this deployment:
 
 ```bash
-<php_path> "<deploy_root>\bin\run_job.php" email_sync
+C:\tools\php83\php.exe "C:\Users\yunemar\Documents\Proars CRM\bin\run_job.php" email_sync
 ```
 
 The wrapper prints the job output and exits with the job script's exit code. With no valid job key it prints usage and exits with code 1.
 
 ## Windows Task Scheduler example
 
-For the automatic mail sync task used on the local XAMPP deploy:
+For the automatic mail sync task used on this deployment:
 
 | Setting | Value |
 |---|---|
 | Task name | Trigger | Program | Arguments | Start in | Run whether the user is signed in or not |
 |---|---|---|---|---|---|
-| `Proars CRM Email Sync` | Every 5 minutes | `<php_path>` | `"<deploy_root>\bin\run_job.php" email_sync` | `<deploy_root>` | Yes (S4U logon type, no stored password) |
-| `Proars CRM SLA Escalations` | Every 15 minutes | `<php_path>` | `"<deploy_root>\bin\run_job.php" sla_escalations` | `<deploy_root>` | Yes (S4U logon type, no stored password) |
-| `Proars CRM Activity Reminders` | Every 15 minutes | `<php_path>` | `"<deploy_root>\bin\run_job.php" activity_reminders` | `<deploy_root>` | Yes (S4U logon type, no stored password) |
-| `Proars CRM Mail Fetch` | Every 10 minutes | `<php_path>` | `"<deploy_root>\bin\run_job.php" mail_fetch` | `<deploy_root>` | Yes (S4U logon type, no stored password) |
-| `Proars CRM Three-Way Match` | Every 30 minutes | `<php_path>` | `"<deploy_root>\bin\run_job.php" three_way_match` | `<deploy_root>` | Yes (S4U logon type, no stored password) |
-| `Proars CRM Duplicate Invoice Check` | Daily 03:00 | `<php_path>` | `"<deploy_root>\bin\run_job.php" duplicate_invoice_check` | `<deploy_root>` | Yes (S4U logon type, no stored password) |
-| `Proars CRM Daily Backup` | Daily 02:30 | `<php_path>` | `"<deploy_root>\bin\run_job.php" daily_backup` | `<deploy_root>` | Yes (S4U logon type, no stored password) |
+| `Proars CRM Email Sync` | Every 5 minutes | `C:\tools\php83\php.exe` | `"C:\Users\yunemar\Documents\Proars CRM\bin\run_job.php" email_sync` | `C:\Users\yunemar\Documents\Proars CRM` | Yes (S4U logon type, no stored password) |
+| `Proars CRM SLA Escalations` | Every 15 minutes | `C:\tools\php83\php.exe` | `"C:\Users\yunemar\Documents\Proars CRM\bin\run_job.php" sla_escalations` | `C:\Users\yunemar\Documents\Proars CRM` | Yes (S4U logon type, no stored password) |
+| `Proars CRM Activity Reminders` | Every 15 minutes | `C:\tools\php83\php.exe` | `"C:\Users\yunemar\Documents\Proars CRM\bin\run_job.php" activity_reminders` | `C:\Users\yunemar\Documents\Proars CRM` | Yes (S4U logon type, no stored password) |
+| `Proars CRM Mail Fetch` | Every 10 minutes | `C:\tools\php83\php.exe` | `"C:\Users\yunemar\Documents\Proars CRM\bin\run_job.php" mail_fetch` | `C:\Users\yunemar\Documents\Proars CRM` | Yes (S4U logon type, no stored password) |
+| `Proars CRM Three-Way Match` | Every 30 minutes | `C:\tools\php83\php.exe` | `"C:\Users\yunemar\Documents\Proars CRM\bin\run_job.php" three_way_match` | `C:\Users\yunemar\Documents\Proars CRM` | Yes (S4U logon type, no stored password) |
+| `Proars CRM Duplicate Invoice Check` | Daily 03:00 | `C:\tools\php83\php.exe` | `"C:\Users\yunemar\Documents\Proars CRM\bin\run_job.php" duplicate_invoice_check` | `C:\Users\yunemar\Documents\Proars CRM` | Yes (S4U logon type, no stored password) |
+| `Proars CRM Daily Backup` | Daily 02:30 | `C:\tools\php83\php.exe` | `"C:\Users\yunemar\Documents\Proars CRM\bin\run_job.php" daily_backup` | `C:\Users\yunemar\Documents\Proars CRM` | Yes (S4U logon type, no stored password) |
 
 All tasks use an S4U principal so they run while the Windows user is signed out. S4U does not store a password; the tasks have access to local resources. The repository helper `Windows_Scheduler_Setup.bat` creates or updates **one** task at a time using the current `CRM_JOB_KEY` value. Run it once for each task you want to schedule. Use `--dry-run` to check paths and print the command without changing any task:
 
@@ -104,13 +104,13 @@ It accepts optional environment overrides: `CRM_PHP`, `CRM_DEPLOY_ROOT`, `CRM_TA
 Equivalent manual command (`/NP` sets the S4U logon type so all tasks also run while the user is signed out):
 
 ```cmd
-schtasks /Create /TN "Proars CRM Email Sync" /SC MINUTE /MO 5 /TR "\"<php_path>\" \"<deploy_root>\bin\run_job.php\" email_sync" /RU "%USERNAME%" /NP /F
-schtasks /Create /TN "Proars CRM SLA Escalations" /SC MINUTE /MO 15 /TR "\"<php_path>\" \"<deploy_root>\bin\run_job.php\" sla_escalations" /RU "%USERNAME%" /NP /F
-schtasks /Create /TN "Proars CRM Activity Reminders" /SC MINUTE /MO 15 /TR "\"<php_path>\" \"<deploy_root>\bin\run_job.php\" activity_reminders" /RU "%USERNAME%" /NP /F
-schtasks /Create /TN "Proars CRM Mail Fetch" /SC MINUTE /MO 10 /TR "\"<php_path>\" \"<deploy_root>\bin\run_job.php\" mail_fetch" /RU "%USERNAME%" /NP /F
-schtasks /Create /TN "Proars CRM Three-Way Match" /SC MINUTE /MO 30 /TR "\"<php_path>\" \"<deploy_root>\bin\run_job.php\" three_way_match" /RU "%USERNAME%" /NP /F
-schtasks /Create /TN "Proars CRM Duplicate Invoice Check" /SC DAILY /ST 03:00 /TR "\"<php_path>\" \"<deploy_root>\bin\run_job.php\" duplicate_invoice_check" /RU "%USERNAME%" /NP /F
-schtasks /Create /TN "Proars CRM Daily Backup" /SC DAILY /ST 02:30 /TR "\"<php_path>\" \"<deploy_root>\bin\run_job.php\" daily_backup" /RU "%USERNAME%" /NP /F
+schtasks /Create /TN "Proars CRM Email Sync" /SC MINUTE /MO 5 /TR "\"C:\\tools\\php83\\php.exe\" \"C:\\Users\\yunemar\\Documents\\Proars CRM\\bin\\run_job.php\" email_sync" /RU "%USERNAME%" /NP /F
+schtasks /Create /TN "Proars CRM SLA Escalations" /SC MINUTE /MO 15 /TR "\"C:\\tools\\php83\\php.exe\" \"C:\\Users\\yunemar\\Documents\\Proars CRM\\bin\\run_job.php\" sla_escalations" /RU "%USERNAME%" /NP /F
+schtasks /Create /TN "Proars CRM Activity Reminders" /SC MINUTE /MO 15 /TR "\"C:\\tools\\php83\\php.exe\" \"C:\\Users\\yunemar\\Documents\\Proars CRM\\bin\\run_job.php\" activity_reminders" /RU "%USERNAME%" /NP /F
+schtasks /Create /TN "Proars CRM Mail Fetch" /SC MINUTE /MO 10 /TR "\"C:\\tools\\php83\\php.exe\" \"C:\\Users\\yunemar\\Documents\\Proars CRM\\bin\\run_job.php\" mail_fetch" /RU "%USERNAME%" /NP /F
+schtasks /Create /TN "Proars CRM Three-Way Match" /SC MINUTE /MO 30 /TR "\"C:\\tools\\php83\\php.exe\" \"C:\\Users\\yunemar\\Documents\\Proars CRM\\bin\\run_job.php\" three_way_match" /RU "%USERNAME%" /NP /F
+schtasks /Create /TN "Proars CRM Duplicate Invoice Check" /SC DAILY /ST 03:00 /TR "\"C:\\tools\\php83\\php.exe\" \"C:\\Users\\yunemar\\Documents\\Proars CRM\\bin\\run_job.php\" duplicate_invoice_check" /RU "%USERNAME%" /NP /F
+schtasks /Create /TN "Proars CRM Daily Backup" /SC DAILY /ST 02:30 /TR "\"C:\\tools\\php83\\php.exe\" \"C:\\Users\\yunemar\\Documents\\Proars CRM\\bin\\run_job.php\" daily_backup" /RU "%USERNAME%" /NP /F
 ```
 
 Run them immediately:
