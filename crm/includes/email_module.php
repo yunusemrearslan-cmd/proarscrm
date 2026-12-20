@@ -1192,11 +1192,9 @@ function emailSendViaAccount(PDO $pdo, ?array $account, array $opts): array
         $authType = (string)($account['auth_type'] ?? 'password');
         $global = ['mail_from_email' => '', 'mail_from_name' => '', 'mail_signature' => ''];
         try { $global = getSmtpSettings($pdo); } catch (Throwable $e) {}
-        if (array_key_exists('smtp_username', $account) && $account['smtp_username'] === null) {
-            $smtpUser = trim((string)($account['username'] ?? ''));
-        } else {
-            $smtpUser = trim((string)($account['smtp_username'] ?? ''));
-        }
+        $smtpUser = ($account['smtp_username'] ?? null) === null
+            ? trim((string)($account['username'] ?? ''))
+            : trim((string)$account['smtp_username']);
         if ($authType === 'oauth') {
             $token = null;
             if (function_exists('emailOAuthAccessToken')) {

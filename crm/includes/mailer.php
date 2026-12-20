@@ -77,8 +77,6 @@ function mailSmtpTimeoutSeconds(): int
 }
 
 /**
-
-
  * Gönderim denemesini mail_outbox'a yazar. Tablo yoksa gönderim durmaz.
  */
 function mailOutboxLog(PDO $db, array $record): void
@@ -326,11 +324,9 @@ function sendMailWithSettings(PDO $db, array $opts): bool
         }
 
         $authType = (string)($s['auth_type'] ?? 'password');
-        if ($s['smtp_username'] === null) {
-            $smtpUser = trim((string)($s['account']['username'] ?? ''));
-        } else {
-            $smtpUser = trim((string)$s['smtp_username']);
-        }
+        $smtpUser = $s['smtp_username'] === null
+            ? trim((string)($s['account']['username'] ?? ''))
+            : trim((string)$s['smtp_username']);
         if ($authType === 'oauth' && !empty($s['account'])) {
             $token = null;
             if (function_exists('emailOAuthAccessToken')) {

@@ -914,7 +914,7 @@ try {
     ]);
     // 2. faz: gönderim 8 sn geri al süresiyle kuyruğa alınır; testte süreyi geçirip gönder.
     $pdo->exec("UPDATE mail_send_queue SET send_after = DATE_SUB(NOW(), INTERVAL 1 MINUTE) WHERE status = 'queued'");
-    emailProcessSendQueue($pdo, 10);
+    $dbg = emailProcessSendQueue($pdo, 10); error_log('DBG_QUEUE=' . json_encode($dbg));
     $newSentId = 0;
     if (preg_match('/[?&](?:id|open)=(\d+)/', (string)$res['location'], $m)) {
         $newSentId = (int)$m[1];
