@@ -179,6 +179,79 @@ require_once INCLUDES_PATH . 'header.php';
     <?php endforeach; ?>
 </div>
 
+<?php
+// Per-account mail sync status for email_sync job
+$mailAccounts = [];
+try {
+    $pdo = getDBConnection();
+    $accStmt = $pdo->query('SELECT id, name, host, is_active, last_checked_at, last_status FROM mail_accounts ORDER BY is_active DESC, id ASC');
+    $mailAccounts = $accStmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
+} catch (Throwable $e) {
+    $mailAccounts = [];
+}
+?>
+<?php if (!empty($mailAccounts)): ?>
+<div class="card shadow-sm mb-4">
+    <div class="card-header d-flex justify-content-between align-items-center flex-wrap gap-2">
+        <span><i class="bi bi-envelope-at me-2"></i>E-posta Hesapları Senkronizasyon Durumu</span>
+        <span class="small text-muted">Hesap bazlı son senkronizasyon ve hata bilgisi</span>
+    </div>
+    <div class="table-responsive">
+        <table class="table table-hover align-middle mb-0 table-mobile-cards">
+            <thead class="table-light">
+                <tr>
+                    <th>Hesap</th>
+                    <th>Sunucu</th>
+                    <th>Durum</th>
+                    <th>Son Senkronizasyon</th>
+                    <th>Son Durum / Hata</th>
+                </tr>
+            </thead>
+            <tbody>
+                <?php foreach ($mailAccounts as $acc): ?>
+                    <?php
+                    $isActive = (int)($acc['is_active'] ?? 0) === 1;
+                    $lastChecked = $acc['last_checked_at'] ? date('d.m.Y H:i:s', strtotime((string)$acc['last_checked_at'])) : '—';
+                    $lastStatus = trim((string)($acc['last_status'] ?? ''));
+                    $hasError = str_starts_with($lastStatus, 'Hata:');
+                    $isSuccess = str_starts_with($lastStatus, 'Senkronize');
+                    ?>
+                    <tr class="<?= $hasError ? 'table-danger' : '' ?>">
+                        <td class="fw-semibold" data-label="Hesap">
+                            <?= e($acc['name'] ?? '') ?>
+                            <?php if (!$isActive): ?>
+                                <span class="badge bg-secondary ms-1">pasif</span>
+                            <?php endif; ?>
+                        </td>
+                        <td class="small" data-label="Sunucu"><?= e($acc['host'] ?? '') ?></td>
+                        <td data-label="Durum">
+                            <?php if ($isActive): ?>
+                                <span class="badge bg-success">aktif</span>
+                            <?php else: ?>
+                                <span class="badge bg-secondary">pasif</span>
+                            <?php endif; ?>
+                        </td>
+                        <td class="small text-nowrap" data-label="Son Senkronizasyon"><?= e($lastChecked) ?></td>
+                        <td class="small" data-label="Son Durum / Hata" style="max-width: 400px;">
+                            <?php if ($lastStatus === ''): ?>
+                                <span class="text-muted">—</span>
+                            <?php else: ?>
+                                <div class="<?= $hasError ? 'text-danger' : ($isSuccess ? 'text-success' : 'text-muted') ?>">
+                                    <?= e(mb_substr($lastStatus, 0, 200)) ?>
+                                </div>
+                            <?php endif; ?>
+                        </td>
+                    </tr>
+                <?php endforeach; ?>
+            </tbody>
+        </table>
+    </div>
+    <div class="card-footer small text-muted">
+        Hesap bilgileri <code>mail_accounts</code> tablosundan alınır. Son senkronizasyon ve hata bilgisi her sync çalışmasında güncellenir.
+    </div>
+</div>
+<?php endif; ?>
+
 <div class="card shadow-sm">
     <div class="card-header d-flex justify-content-between align-items-center flex-wrap gap-2">
         <span><i class="bi bi-list-task me-2"></i>Tüm Zamanlanmış Görevler</span>
