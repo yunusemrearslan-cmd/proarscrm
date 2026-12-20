@@ -338,13 +338,30 @@ function emailProcessSendQueue(PDO $pdo, int $limit = 5, float $budgetSeconds = 
 function emailAcquireSendQueueLock()
 {
     $lockPath = rtrim(sys_get_temp_dir(), "/\\") . DIRECTORY_SEPARATOR . 'proars_mail_send_queue.lock';
-    $lock = @fopen($lockPath, 'c');
-    if (!$lock) return null;
-    if (!flock($lock, LOCK_EX | LOCK_NB)) {
+    // Maksimum kilit süresi: outbox worker 90sn + marj.
+    $staleAfter = 120;
+    for ($attempt = 0; $attempt < 2; $attempt++) {
+        $lock = @fopen($lockPath, 'c');
+        if (!$lock) return null;
+        if (flock($lock, LOCK_EX | LOCK_NB)) {
+            // Kilit alındı; zaman damgası yaz.
+            ftruncate($lock, 0);
+            fwrite($lock, (string)time());
+            fflush($lock);
+            return $lock;
+        }
         fclose($lock);
+        // Kilit alınamadı; eski kilit kontrolü.
+        $content = @file_get_contents($lockPath);
+        $ts = is_string($content) ? (int)trim($content) : 0;
+        if ($ts > 0 && (time() - $ts) > $staleAfter) {
+            // Eski kilit: dosyayı sil ve yeniden dene.
+            @unlink($lockPath);
+            continue;
+        }
         return null;
     }
-    return $lock;
+    return null;
 }
 
 /**
