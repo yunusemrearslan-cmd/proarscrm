@@ -2,8 +2,7 @@
 (function () {
   'use strict';
 
-  // Fallback: her durumda proarsMailNotify tanimli olsun.
-  window.proarsMailNotify = { refresh: function () {} };
+  // Konfigürasyon elementinden ayarları oku
   var cfgEl = document.getElementById('mailNotifyConfig');
   var cfg = {};
   if (cfgEl) {
@@ -117,7 +116,7 @@
     }
   }
 
-  // Erken baslatma: IIFE erken donse bile proarsMailNotify hazir olsun.
+  // Dışarıdan erişim noktası: guardedRefresh tek noktadan erişilir.
   window.proarsMailNotify = { refresh: guardedRefresh };
 
   function safeMailUrl(raw) {
