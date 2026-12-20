@@ -674,27 +674,4 @@ function emailOAuthXoauth2String(string $username, string $accessToken): string
     return base64_encode('user=' . $username . "\x01auth=Bearer " . $accessToken . "\x01\x01");
 }
 
-/**
- * ZipArchive eklentisi yoksa dosyaları sıkıştırmasız ZIP olarak paketler.
- * @param array<string,string> $files dosya adı => içerik
- */
-function emailZipStore(array $files): string
-{
-    $local = '';
-    $central = '';
-    $offset = 0;
-    $count = 0;
-    foreach ($files as $name => $data) {
-        $name = str_replace(chr(92), '_', str_replace('/', '_', (string)$name));
-        $name = $name === '' ? 'ek' : $name;
-        $crc = crc32($data);
-        $size = strlen($data);
-        $header = pack('VvvvvvVVVvv', 0x04034b50, 20, 0x0800, 0, 0, 0, $crc, $size, $size, strlen($name), 0);
-        $local .= $header . $name . $data;
-        $central .= pack('VvvvvvvVVVvvvvvVV', 0x02014b50, 20, 20, 0x0800, 0, 0, 0, $crc, $size, $size, strlen($name), 0, 0, 0, 0, 0, $offset) . $name;
-        $offset += strlen($header) + strlen($name) + $size;
-        $count++;
-    }
-    $eocd = pack('VvvvvVVv', 0x06054b50, 0, 0, $count, $count, strlen($central), strlen($local), 0);
-    return $local . $central . $eocd;
-}
+

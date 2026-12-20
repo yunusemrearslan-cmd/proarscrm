@@ -40,21 +40,17 @@ if (!$files) {
     echo 'Ek içeriği bulunamadı.';
     exit;
 }
-if (class_exists('ZipArchive')) {
-    $tmp = tempnam(sys_get_temp_dir(), 'mailatt');
-    $zip = new ZipArchive();
-    if ($zip->open($tmp, ZipArchive::OVERWRITE) !== true) {
-        http_response_code(500);
-        echo 'Arşiv oluşturulamadı.';
-        exit;
-    }
-    foreach ($files as $name => $data) $zip->addFromString($name, $data);
-    $zip->close();
-    $payload = (string)file_get_contents($tmp);
-    @unlink($tmp);
-} else {
-    $payload = emailZipStore($files);
+$tmp = tempnam(sys_get_temp_dir(), 'mailatt');
+$zip = new ZipArchive();
+if ($zip->open($tmp, ZipArchive::OVERWRITE) !== true) {
+    http_response_code(500);
+    echo 'Arşiv oluşturulamadı.';
+    exit;
 }
+foreach ($files as $name => $data) $zip->addFromString($name, $data);
+$zip->close();
+$payload = (string)file_get_contents($tmp);
+@unlink($tmp);
 $downloadName = 'ekler-' . (int)$messageId . '.zip';
 header('Content-Type: application/zip');
 header('Content-Disposition: attachment; filename="' . $downloadName . '"');
