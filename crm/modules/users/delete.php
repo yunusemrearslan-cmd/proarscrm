@@ -43,6 +43,14 @@ $before = $stmt->fetch(PDO::FETCH_ASSOC) ?: [];
 
 $stmt = $pdo->prepare("DELETE FROM users WHERE id = ?");
 $stmt->execute([$id]);
+// Çağrı kayıtları silinmez; silinen kullanıcının çağrıları işlemi yapan yöneticiye devredilir.
+try {
+    require_once INCLUDES_PATH . 'calls.php';
+    callsTransferOwnership($pdo, $id, (int)$_SESSION['user_id']);
+    $pdo->prepare('DELETE FROM user_telephony WHERE user_id = ?')->execute([$id]);
+} catch (Throwable $e) {
+    error_log('[crm.users] çağrı devri hatası: ' . $e->getMessage());
+}
 auditLog('crm.users', 'users', $id, 'delete', null, $before);
 setFlashMessage('Kullanıcı silindi.', 'success');
 redirect(BASE_URL . 'modules/users/index.php');

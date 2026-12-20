@@ -61,7 +61,7 @@ try {
 if ($changed > 0) {
     auditLog('crm.activities', 'activities', $activityId, 'delete',
         ['status' => 'cancelled'],
-        $before ?? ['id' => $activityId]);
+        $before);
     setFlashMessage('Aktivite iptal edildi ve arşivlendi.', 'success');
 } else {
     setFlashMessage('Aktivite bulunamadı veya zaten arşivlenmiş.', 'warning');

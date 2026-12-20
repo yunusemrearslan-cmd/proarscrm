@@ -9,6 +9,7 @@ require_once __DIR__ . '/../../config/app.php';
 startSecureSession();
 require_once INCLUDES_PATH . 'auth_check.php';
 require_once INCLUDES_PATH . 'activities.php';
+require_once INCLUDES_PATH . 'audit.php';
 
 // Only POST requests are accepted – return 405 Method Not Allowed for GET/HEAD/etc.
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
@@ -70,8 +71,26 @@ if ($action === 'bulk') {
     }
 
     if ($bulkStatus === 'cancelled') {
+        // Arşiv öncesi durumları al; audit eski değerler için kullanılır.
+        $beforeRows = [];
+        $in = implode(',', array_fill(0, count($ids), '?'));
+        $beforeStmt = $pdo->prepare("SELECT id, activity_no, title, activity_type, linked_type, linked_id, due_date, status, user_id, deleted_at
+            FROM activities WHERE id IN ($in) AND deleted_at IS NULL");
+        $beforeStmt->execute($ids);
+        foreach ($beforeStmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
+            $beforeRows[(int)$row['id']] = $row;
+        }
         $changed = activityArchive($pdo, $ids);
-
+        // Yalnızca gerçekten arşivlenen kayıtlar için denetim yaz.
+        $afterStmt = $pdo->prepare("SELECT id FROM activities WHERE id IN ($in) AND deleted_at IS NOT NULL");
+        $afterStmt->execute($ids);
+        foreach ($afterStmt->fetchAll(PDO::FETCH_ASSOC) as $afterRow) {
+            $id = (int)$afterRow['id'];
+            if (isset($beforeRows[$id])) {
+                auditLog('crm.activities', 'activities', $id, 'delete',
+                    ['status' => 'cancelled'], $beforeRows[$id]);
+            }
+        }
         setFlashMessage($changed . ' aktivite iptal edildi ve arşivlendi.', 'success');
     } else {
         $in = sqlPlaceholders($ids);
