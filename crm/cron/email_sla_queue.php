@@ -14,7 +14,19 @@ $root = __DIR__ . '/..';
 require_once $root . '/config/app.php';
 require_once $root . '/includes/functions.php';
 
-@require_once $root . '/../itsm/config/bootstrap.php';
+// Load ITSM bootstrap. The ITSM application redefines several
+// CRM constants (BASE_URL, INCLUDES_PATH, etc.) and calls
+// error_reporting(E_ALL), which overrides the @ suppression.
+// Use a temporary error handler to silence only the
+// "Constant ... already defined" warnings.
+$prevErrorHandler = set_error_handler(function (int $level, string $message): bool {
+    if (stripos($message, 'already defined') !== false) {
+        return true; // suppress constant redefinition warnings
+    }
+    return false; // let default handler handle all other errors
+});
+require_once $root . '/../itsm/config/bootstrap.php';
+restore_error_handler();
 
 try {
     $pdo = new PDO("mysql:host=" . DB_HOST . ";port=" . DB_PORT . ";dbname=" . DB_NAME, DB_USER, DB_PASS);
