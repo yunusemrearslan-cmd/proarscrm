@@ -65,9 +65,26 @@ $total = ['created' => 0, 'replied' => 0, 'duplicate' => 0, 'skipped' => 0, 'pen
 $failures = 0;
 $warnedAccounts = [];
 
+// Per-account timeout: 30s. Run budget: 100s (leaves 20s margin before the 120s job limit).
+$accountTimeout = 30;
+$runBudget = 100;
+$runDeadline = time() + $runBudget;
+
 foreach ($accounts as $account) {
+    if (time() > $runDeadline) {
+        $failures++;
+        $total['errors'][] = $account['name'] . ': Çalışma süresi aşıldı';
+        $line = sprintf('[%s] HATA: Çalışma süresi aşıldı', $account['name']);
+        if ($isCli) {
+            echo $line . "
+";
+        }
+        continue;
+    }
+
+    $accountStart = time();
     try {
-        $stats = mailFetchAccount($pdo, $account, $limit);
+        $stats = mailFetchAccount($pdo, $account, $limit, $accountTimeout);
         foreach (['created', 'replied', 'duplicate', 'skipped', 'pending'] as $key) {
             $total[$key] += (int)($stats[$key] ?? 0);
         }
@@ -78,6 +95,10 @@ foreach ($accounts as $account) {
         $total['errors'][] = $account['name'] . ': ' . $e->getMessage();
         $line = sprintf('[%s] HATA: %s', $account['name'], $e->getMessage());
     }
+    $accountElapsed = time() - $accountStart;
+    $runBudget -= $accountElapsed;
+    $runDeadline = time() + max(1, $runBudget);
+
 
     if ($isCli) {
         echo $line . "\n";

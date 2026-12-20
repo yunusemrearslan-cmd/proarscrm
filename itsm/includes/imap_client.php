@@ -155,11 +155,77 @@ final class ImapMailbox
     }
 
     /**
+     * Başka bir klasör seçer ve UIDVALIDITY değerini döndürür.
+     */
+    public function selectMailbox(string $folder): int
+    {
+        $this->folder = $folder;
+        return $this->selectFolder();
+    }
+
+    /**
+     * UID listesi için okundu / yıldızlı bayraklarını getirir.
+     *
+     * @param  int[] $uids
+     * @return array<int, array{seen: bool, flagged: bool}> uid => bayraklar
+     */
+    public function fetchFlags(array $uids): array
+    {
+        $uids = array_values(array_filter(array_map('intval', $uids), static fn(int $u): bool => $u > 0));
+        if (!$uids) {
+            return [];
+        }
+
+        $response = $this->command('UID FETCH ' . implode(',', $uids) . ' (UID FLAGS)');
+        $flags = [];
+        foreach ($response['lines'] as $line) {
+            if (!str_contains($line, 'FETCH') || !preg_match('/FLAGS \(([^)]*)\)/i', $line, $fm)) {
+                continue;
+            }
+            if (preg_match('/UID (\d+)/i', $line, $um)) {
+                $uid = (int)$um[1];
+            } elseif (preg_match('/^\* (\d+) FETCH/i', $line, $sm)) {
+                continue; // sequence number UID değildir
+            } else {
+                continue;
+            }
+            $list = strtoupper($fm[1]);
+            $flags[$uid] = [
+                'seen' => str_contains($list, '\\SEEN'),
+                'flagged' => str_contains($list, '\\FLAGGED'),
+            ];
+        }
+
+        return $flags;
+    }
+
+    /**
+     * Bayrak ekler (+) veya kaldırır (-).
+     *
+     * @param string[] $flags Örn. ['\\Seen']
+     */
+    public function storeFlags(int $uid, array $flags, bool $add = true): void
+    {
+        $clean = [];
+        $bs = chr(92);
+        foreach ($flags as $flag) {
+            $name = ltrim(trim((string)$flag), $bs);
+            if ($name !== '' && preg_match('/^[A-Za-z][A-Za-z0-9 _-]*$/', $name)) {
+                $clean[] = $bs . $name;
+            }
+        }
+        if (!$clean) {
+            return;
+        }
+        $this->command('UID STORE ' . $uid . ' ' . ($add ? '+' : '-') . 'FLAGS (' . implode(' ', $clean) . ')');
+    }
+
+    /**
      * İletiyi okundu olarak işaretler.
      */
     public function markSeen(int $uid): void
     {
-        $this->command('UID STORE ' . $uid . ' +FLAGS (\\Seen)');
+        $this->storeFlags($uid, ['\\Seen'], true);
     }
 
     public function logout(): void
