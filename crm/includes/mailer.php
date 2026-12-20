@@ -310,20 +310,10 @@ function sendMailWithSettings(PDO $db, array $opts): bool
         $mail->Timeout = isset($opts['smtp_timeout']) && (int)$opts['smtp_timeout'] > 0
             ? max(1, min(60, (int)$opts['smtp_timeout']))
             : mailSmtpTimeoutSeconds();
-        // Windows stream_set_timeout limitation:
-        // On Windows, stream_set_timeout() (controlled by PHPMailer's Timeout property)
-        // does NOT reliably enforce the deadline on SSL/TLS streams (PHP bug #69582).
-        // PHPMailer's Timelimit property (default 300s) controls how long the
-        // library waits for a server response in its internal read loop. If Timelimit
-        // is left at its default, PHPMailer can hang for up to 5 minutes on a
-        // slow/unresponsive server even though Timeout is set to 5 seconds.
-        // By setting Timelimit = Timeout, we ensure the internal loop respects
-        // the shorter deadline on all platforms, including Windows.
-        // This makes the vendor PHPMailer patch (stream_set_timeout on Windows)
-        // unnecessary and safe to drop on composer update.
-// Timelimit is not a declared property in this PHPMailer version;
-        // assigning it would create a deprecated dynamic property. Timeout above
-        // already controls the deadline.
+        // Windows stream_set_timeout limitation: stream_set_timeout() (controlled
+        // by Timeout) does not reliably enforce the deadline on SSL/TLS streams
+        // (PHP bug #69582). PHPMailer's legacy Timelimit property is not
+        // declared in this version, so only Timeout is set here.
 
         $enc = strtolower(trim((string)$s['smtp_encryption']));
         if ($enc === 'ssl') {
