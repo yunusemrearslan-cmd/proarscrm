@@ -213,7 +213,7 @@ $priorityBadges = itsmPriorityBadges();
 $channelLabels = itsmChannelLabels();
 $eventLabels = ['create' => 'Oluşturuldu', 'note' => 'Not', 'status' => 'Durum', 'assign' => 'Atama', 'mail' => 'Mail', 'time' => 'Süre', 'resolve' => 'Çözüm', 'escalation' => 'Eskalasyon'];
 $slaState = itsmSlaStateV2($ticket);
-  $escalationOverview = itsmEscalationOverview($pdo, $ticket);
+$escalationOverview = itsmEscalationOverview($pdo, $ticket);
 
 $linkedCalls = [];
 try {
@@ -410,7 +410,7 @@ require_once __DIR__ . '/includes/header.php';
                             </td>
                             <td><span class="badge bg-<?= in_array($f['status'], ['approved', 'invoiced'], true) ? 'success' : 'secondary' ?>"><?= e($formStatuses[$f['status']] ?? $f['status']) ?></span></td>
                             <td class="small"><?= $f['signed_at'] ? formatDate($f['signed_at'], 'd.m.Y H:i') : '—' ?></td>
-                            <td class="text-end"><a class="btn btn-sm btn-outline-secondary" target="_blank" href="<?= ITSM_URL ?>service_form_pdf.php?id=<?= (int)$f['id'] ?>"><i class="bi bi-file-earmark-pdf"></i></a></td>
+                            <td class="text-end"><a class="btn btn-sm btn-outline-secondary" target="_blank" href="<?= ITSM_URL ?>service_form_pdf.php?id=<?= (int)$f['id'] ?>" aria-label="PDF indir"><i class="bi bi-file-earmark-pdf"></i></a></td>
                         </tr>
                     <?php endforeach; ?>
                     </tbody>

@@ -186,15 +186,88 @@ if (!function_exists('itsmMatrixImpactLabels')) {
     /** Süresi geçmiş açık çağrıları ihlal olarak işaretler. */
     function itsmMarkBreaches(): void
     {
+        $pdo = getDBConnection();
+        // Breached ticketteleri önceden bul (UPDATE öncesi) - notification için
+        $breachedStmt = $pdo->prepare("SELECT t.id, u.email AS assignee_email, mgr.email AS manager_email, u.full_name AS assignee_name, mgr.full_name AS manager_name
+            FROM tickets t
+            LEFT JOIN users u ON u.id = t.assigned_user_id
+            LEFT JOIN users mgr ON mgr.id = u.manager_id
+            WHERE t.sla_breached = 0 AND t.resolve_due_at IS NOT NULL AND t.resolve_due_at < NOW()
+              AND t.sla_paused_at IS NULL AND t.status NOT IN ('resolved','closed','cancelled')");
+        $breachedStmt->execute();
+        $breachedTickets = $breachedStmt->fetchAll(PDO::FETCH_ASSOC);
+
+        // Her tickete ilgili uyarı e-postasını gönder
+        foreach ($breachedTickets as $ticket) {
+            // Atanan kullanıcıya bildirim gönder
+            if (!empty($ticket['assignee_email'])) {
+                itsmSendSLAAlert($pdo, $ticket['id'], 'assignee', $ticket['assignee_email'], $ticket['assignee_name']);
+            }
+            // Yöneticisine bildirim gönder (varsa)
+            if (!empty($ticket['manager_email'])) {
+                itsmSendSLAAlert($pdo, $ticket['id'], 'manager', $ticket['manager_email'], $ticket['manager_name']);
+            }
+        }
+
+        // Ticketteleri ihlalı olarak işaretle
         try {
-            getDBConnection()->exec("UPDATE tickets SET sla_breached = 1,
-                                       sla_breached_at = COALESCE(sla_breached_at, NOW())
-                                     WHERE sla_breached = 0 AND resolve_due_at IS NOT NULL AND resolve_due_at < NOW()
-                                       AND sla_paused_at IS NULL
-                                       AND status NOT IN ('resolved','closed','cancelled')");
+            if ($breachedTickets) {
+                $ids = implode(',', array_map('intval', array_column($breachedTickets, 'id')));
+                $pdo->exec("UPDATE tickets SET sla_breached = 1, sla_breached_at = NOW() WHERE id IN ($ids)");
+            }
         } catch (Throwable $e) {
             // Tablo yoksa sessiz geç
         }
+    }
+
+    /** SLA ihlali uyarısı e-postası gönderir (atanan ve yönetici için). */
+    function itsmSendSLAAlert(PDO $pdo, int $ticketId, string $audience, string $email, ?string $name): void
+    {
+        if (!function_exists('sendMailWithSettings')) {
+            require_once CRM_PATH . 'includes' . DIRECTORY_SEPARATOR . 'mailer.php';
+        }
+        if (!function_exists('itsmLogEvent')) {
+            require_once ITSM_PATH . 'includes' . DIRECTORY_SEPARATOR . 'ticket_notifications.php';
+        }
+        // Tickettan bilgi yükle
+        $ticket = itsmTicketNotificationLoad($pdo, $ticketId);
+        if (!$ticket) {
+            return;
+        }
+        $priorityLabels = itsmPriorityLabels();
+        $priority = $priorityLabels[$ticket['priority']] ?? (string)$ticket['priority'];
+        $statusLabels = itsmStatusLabels();
+        $status = $statusLabels[$ticket['status']] ?? (string)$ticket['status'];
+        $url = ITSM_URL . 'ticket.php?id=' . (int)$ticket['id'];
+        $subject = '[' . $ticket['ticket_no'] . '] SLA SURESİ AŞILDI - ' . $ticket['subject'];
+        $plain = "SLA süresi aşıldı: " . $ticket['ticket_no'] . " (" . $ticket['subject'] . ")\n\n";
+        $plain .= 'Öncelik: ' . $priority . "\n";
+        $plain .= 'Durum: ' . $status . "\n";
+        $plain .= 'Çözüm SLA tarihi: ' . ($ticket['resolve_due_at'] ? formatDate($ticket['resolve_due_at'], 'd.m.Y H:i') : 'Bilinmiyor') . "\n";
+        $plain .= 'Çağrıyı kontrol et: ' . $url . "\n\n";
+        $html = '<p><strong>SLA süresi aşıldı</strong></p>'
+            . '<p><strong>Çağrı:</strong> ' . $ticket['ticket_no'] . ' - ' . $ticket['subject'] . '</p>'
+            . '<p><strong>Öncelik:</strong> ' . $priority . '</p>'
+            . '<p><strong>Durum:</strong> ' . $status . '</p>'
+            . '<p><strong>Çözüm SLA tarihi:</strong> ' . ($ticket['resolve_due_at'] ? formatDate($ticket['resolve_due_at'], 'd.m.Y H:i') : 'Bilinmiyor') . '</p>'
+            . '<p><a href="' . $url . '">Çağrıyı aç</a></p>'
+            . '<p style="color:#777;font-size:12px;">Bu e-posta otomatik gönderilmiştir.</p>';
+        $sent = sendMailWithSettings($pdo, [
+            'to'           => $email,
+            'subject'      => $subject,
+            'body'         => $html,
+            'alt_body'     => $plain,
+            'context'      => 'itsm',
+            'related_type' => 'ticket',
+            'related_id'   => $ticketId,
+            'user_id'      => 0,
+        ]);
+        $label = $audience === 'assignee' ? 'Atanan' : 'Yönetici';
+        $log = $label . ' SLA uyarısı ' . ($sent ? 'gönderildi' : 'gönderilemedi') . ' (' . $email . ')';
+        if (!$sent && mailLastError() !== '') {
+            $log .= ': ' . mailLastError();
+        }
+        itsmLogEvent($ticketId, 'mail', $log);
     }
 
     /** sla_events günlüğü (aynı olayı tekrar yazmaz). */
