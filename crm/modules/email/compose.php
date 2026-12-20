@@ -130,9 +130,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
         $pdo->beginTransaction();
         try {
-            emailDeleteAttachments($pdo, $draftId);
-            $pdo->prepare('DELETE FROM mail_links WHERE message_id = ?')->execute([$draftId]);
-            $pdo->prepare("DELETE FROM mail_messages WHERE id = ? AND folder = 'drafts'")->execute([$draftId]);
+            emailPurgeMessage($pdo, $draftId);
             $pdo->commit();
         } catch (Throwable $e) {
             if ($pdo->inTransaction()) $pdo->rollBack();
