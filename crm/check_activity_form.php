@@ -14,7 +14,7 @@ if (PHP_SAPI !== 'cli') {
     exit("This check must run from the CLI.\n");
 }
 
-require_once __DIR__ . '/../config/app.php';
+require_once __DIR__ . '/config/app.php';
 
 $pdo = getDBConnection();
 $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
@@ -77,7 +77,7 @@ try {
         throw new RuntimeException('An active admin user is required.');
     }
 
-    $root = dirname(__DIR__, 2);
+    $root = dirname(__DIR__, 1);
     $port = freePort(8210);
     $prependFile = tempnam(sys_get_temp_dir(), 'proars_activity_prepend_');
     $serverLog = tempnam(sys_get_temp_dir(), 'proars_activity_server_');

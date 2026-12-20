@@ -1,8 +1,8 @@
 <?php
 /** Test activities module permission */
-require_once __DIR__ . '/../../config/app.php';
+require_once __DIR__ . '/crm/config/app.php';
 startSecureSession();
-require_once __DIR__ . '/../../includes/auth_check.php';
+require_once __DIR__ . '/crm/includes/auth_check.php';
 
 echo "Activities module test\n";
 echo "====================\n\n";
