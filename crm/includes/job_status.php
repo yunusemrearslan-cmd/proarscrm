@@ -64,6 +64,16 @@ function jobStatusDefinitions(): array
             'args'        => [],
             'timeout'     => 120,
         ],
+        'email_snooze' => [
+            'name'        => 'E-posta Erteleme (Snooze)',
+            'description' => 'Süresi dolan ertelenmiş mailleri gelen kutusuna geri taşır.',
+            'task_name'   => 'Proars CRM Email Snooze',
+            'schedule'    => 'Her 1 dakika',
+            'max_age_minutes' => 5,
+            'script'      => 'crm/modules/email/snooze_worker.php',
+            'args'        => [],
+            'timeout'     => 60,
+        ],
         'three_way_match' => [
             'name'        => 'Üç Yönlü Mutabakat',
             'description' => 'Tedarikçi faturalarının miktar ve tutar eşleşmesini hesaplar.',

@@ -643,6 +643,7 @@ $emailJsVersion = APP_VERSION . '.' . (int)@filemtime(ASSETS_PATH . 'js/email.js
                     </div>
                     <span class="ra-spacer"></span>
                     <button type="button" class="ra-btn" id="rdRestore" style="display:none"><i class="bi bi-arrow-counterclockwise"></i> Geri Al</button>
+                    <button type="button" class="ra-btn" id="rdSnooze" title="Ertele"><i class="bi bi-clock"></i> Ertele</button>
                     <button type="button" class="ra-btn is-danger" id="rdDelete"><i class="bi bi-trash3"></i> <span id="rdDeleteLabel">Sil</span></button>
                     <button type="button" class="ra-btn" id="rdUnread"><i class="bi bi-envelope"></i> Okunmadı</button>
                 </div>

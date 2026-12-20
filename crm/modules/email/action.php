@@ -268,6 +268,27 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         redirect(BASE_URL . 'modules/email/index.php?folder=trash');
     }
 
+    if ($action === 'snooze') {
+        $snoozeUntil = trim((string)($_POST['snooze_until'] ?? ''));
+        if ($snoozeUntil === '') {
+            if ($isAjax) $jsonOut(['ok' => false, 'error' => 'Erteleme zamanı belirtilmedi.', 'csrf_token' => generateCSRFToken()], 422);
+            setFlashMessage('Erteleme zamanı belirtilmedi.', 'warning');
+            redirect($viewUrl);
+        }
+        $ts = strtotime($snoozeUntil);
+        if ($ts === false || $ts <= time()) {
+            if ($isAjax) $jsonOut(['ok' => false, 'error' => 'Geçersiz erteleme zamanı.', 'csrf_token' => generateCSRFToken()], 422);
+            setFlashMessage('Geçersiz erteleme zamanı.', 'warning');
+            redirect($viewUrl);
+        }
+        $snoozeDt = date('Y-m-d H:i:s', $ts);
+        $pdo->prepare("UPDATE mail_messages SET folder_before_trash = folder, folder = 'snoozed', snooze_until = ?, updated_at = NOW() WHERE id = ? AND deleted_at IS NULL")
+            ->execute([$snoozeDt, $messageId]);
+        if ($isAjax) $jsonOut(['ok' => true, 'message' => 'Mail ertelendi.', 'snooze_until' => $snoozeDt, 'csrf_token' => generateCSRFToken()]);
+        setFlashMessage('Mail ertelendi: ' . $snoozeDt, 'info');
+        redirect(BASE_URL . 'modules/email/index.php?folder=inbox');
+    }
+
     if ($action === 'mark_unread') {
         $pdo->prepare('UPDATE mail_messages SET is_read = 0, updated_at = NOW() WHERE id = ?')->execute([$messageId]);
         emailPushImapFlags($pdo, $messageId, [], ['\\Seen']);

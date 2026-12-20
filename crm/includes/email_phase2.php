@@ -16,7 +16,7 @@ function emailNormalizeSubject(string $subject): string
  * Mesajın konu grubunu (thread_id) bulur ve kaydeder.
  * Önce in_reply_to/refs kimlik eşleşmesi, yoksa aynı hesaptaki konu eşleşmesi.
  */
-function emailThreadAssign(PDO $pdo, int $messageId, bool $onlyOlder = false): int
+function emailThreadAssign(PDO $pdo, int $messageId): int
 {
     if ($messageId <= 0) return 0;
     try {
@@ -24,7 +24,6 @@ function emailThreadAssign(PDO $pdo, int $messageId, bool $onlyOlder = false): i
         $st->execute([$messageId]);
         $row = $st->fetch(PDO::FETCH_ASSOC);
         if (!$row) return 0;
-        $limitSql = $onlyOlder ? ' AND id < ?' : '';
         $rawRefs = trim((string)($row['in_reply_to'] ?? '') . ' ' . (string)($row['refs'] ?? ''));
         $refs = [];
         foreach (preg_split('/[\s,<>]+/', $rawRefs) ?: [] as $ref) {
@@ -35,9 +34,8 @@ function emailThreadAssign(PDO $pdo, int $messageId, bool $onlyOlder = false): i
         $refsPriority = array_reverse(array_values(array_unique($refs)));
         if ($refsPriority) {
             $placeholders = implode(',', array_fill(0, count($refsPriority), '?'));
-            $q = $pdo->prepare("SELECT id, thread_id, message_id FROM mail_messages WHERE user_id = ? AND message_id IN ($placeholders) AND id <> ?" . $limitSql . ' ORDER BY id DESC');
+            $q = $pdo->prepare("SELECT id, thread_id, message_id FROM mail_messages WHERE user_id = ? AND message_id IN ($placeholders) AND id <> ? ORDER BY id DESC");
             $params = array_merge([$row['user_id']], $refsPriority, [$messageId]);
-            if ($onlyOlder) $params[] = $messageId;
             $q->execute($params);
             $byMsg = [];
             foreach ($q->fetchAll(PDO::FETCH_ASSOC) as $hit) {
@@ -56,10 +54,9 @@ function emailThreadAssign(PDO $pdo, int $messageId, bool $onlyOlder = false): i
                 $q = $pdo->prepare("SELECT id, thread_id, subject FROM mail_messages
                     WHERE user_id = ? AND id <> ? AND folder <> 'drafts' AND subject IS NOT NULL AND subject <> ''"
                     . ($row['account_id'] !== null ? ' AND account_id = ?' : '')
-                    . $limitSql . ' ORDER BY id DESC LIMIT 120');
+                    . ' ORDER BY id DESC LIMIT 120');
                 $params = [$row['user_id'], $messageId];
                 if ($row['account_id'] !== null) $params[] = $row['account_id'];
-                if ($onlyOlder) $params[] = $messageId;
                 $q->execute($params);
                 foreach ($q->fetchAll(PDO::FETCH_ASSOC) as $cand) {
                     if (emailNormalizeSubject((string)$cand['subject']) === $subject) {
@@ -139,9 +136,7 @@ function emailBulkAction(PDO $pdo, array $ids, string $action, string $target = 
             }
             if ($action === 'purge') {
                 if ($folder !== 'trash') { $skipped++; continue; }
-                emailDeleteAttachments($pdo, $mid);
-                $pdo->prepare('DELETE FROM mail_links WHERE message_id = ?')->execute([$mid]);
-                $pdo->prepare('DELETE FROM mail_messages WHERE id = ?')->execute([$mid]);
+                emailPurgeMessage($pdo, $mid);
                 $done++;
             }
         } catch (Throwable $e) {
@@ -705,11 +700,4 @@ function emailOAuthAccessToken(PDO $pdo, array &$account): ?string
     }
     return $token !== '' ? $token : null;
 }
-
-/** XOAUTH2 SASL string'i oluşturur. */
-function emailOAuthXoauth2String(string $username, string $accessToken): string
-{
-    return base64_encode('user=' . $username . "\x01auth=Bearer " . $accessToken . "\x01\x01");
-}
-
 
