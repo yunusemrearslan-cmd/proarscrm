@@ -458,12 +458,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if (!in_array($read, ['read', 'unread'], true)) $read = '';
         $att = (string)($in['att'] ?? '');
         $attFilename = trim((string)($in['att_filename'] ?? ''));
-        // Backward compat: if 'att' contains a filename (not 0/1/empty), treat as att_filename
+        // Backward compat: if 'att' holds a filename (not 0/1/empty), move it to att_filename
         if ($att !== '' && !in_array($att, ['0', '1'], true)) {
             if ($attFilename === '') $attFilename = $att;
             $att = '';
         }
-        if (!in_array($att, ['', '0', '1'], true)) $att = '';
         $filters = [
             'q' => mb_substr(trim((string)($in['q'] ?? '')), 0, 300, 'UTF-8'),
             'from' => mb_substr(trim((string)($in['from'] ?? '')), 0, 190, 'UTF-8'),
