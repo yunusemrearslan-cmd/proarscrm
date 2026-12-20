@@ -299,7 +299,7 @@
     background: #e2e8f0; color: #334155;
 }
 .mail-search {
-    position: relative; margin-left: auto; flex: 1 1 220px; max-width: 340px; min-width: 190px;
+    position: relative; margin-left: auto; flex: 1 1 200px; max-width: 300px; min-width: 180px;
 }
 .mail-search i {
     position: absolute; left: 0.7rem; top: 50%; transform: translateY(-50%);
@@ -1128,8 +1128,9 @@
     padding: 5px 4px;
     max-width: 104px;
 }
-.mail-search .mail-scope-select { flex: 0 0 auto; }
-.tb-help { flex: 0 0 auto; }
+.mail-scope-wrap { flex: 0 0 auto; }
+.mail-scope-select { height: 38px; width: 100%; }
+.tb-help { flex: 0 0 auto; width: 38px; padding: 0; justify-content: center; }
 .tb-more { display: none; flex: 0 0 auto; }
 
 .toolbar-more-menu {
@@ -1163,6 +1164,8 @@
     z-index: 3;
 }
 .mail-row:hover .mr-quick, .mail-row:focus-within .mr-quick, .mail-row.is-selected .mr-quick { display: flex; }
+.mail-row:hover .mr-date, .mail-row:hover .mr-flag, .mail-row:hover .mr-folder-badge,
+.mail-row.is-selected .mr-date, .mail-row.is-selected .mr-flag, .mail-row.is-selected .mr-folder-badge { visibility: hidden; }
 .mr-qbtn {
     width: 28px; height: 28px; min-height: 28px;
     display: inline-flex; align-items: center; justify-content: center;
@@ -1269,8 +1272,8 @@
     .tb-more { display: inline-flex; }
     .toolbar-more-menu { right: 8px; left: 8px; min-width: 0; }
     .mail-toolbar { position: relative; flex-wrap: wrap; }
-    .mail-search { order: 10; width: 100%; margin-left: 0; }
-    .mail-search .mail-scope-select { max-width: 100px; }
+    .mail-search { order: 11; flex: 0 0 100%; width: 100%; min-width: 100%; margin-left: 0; max-width: 100%; }
+    .mail-toolbar .mail-scope-wrap { display: none; }
     .shortcut-grid { grid-template-columns: 1fr; }
     #composeOverlay.is-minimized { padding: 10px; }
     #composeOverlay.is-minimized .compose-frame-wrap { width: calc(100vw - 20px); height: 62vh; }
