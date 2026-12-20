@@ -1,8 +1,8 @@
 <?php
 /** Test service form stock deduction */
-require_once __DIR__ . '/crm/config/app.php';
+require_once __DIR__ . '/../../config/app.php';
 startSecureSession();
-require_once __DIR__ . '/crm/includes/auth_check.php';
+require_once __DIR__ . '/../../includes/auth_check.php';
 
 $pdo = new PDO('mysql:host=127.0.0.1;dbname=proars_crm;port=3307', 'root', '');
 

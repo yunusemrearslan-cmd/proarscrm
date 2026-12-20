@@ -1,9 +1,9 @@
 Options -Indexes
 
-# Maintenance scripts under crm/tools and crm/sql are CLI-only.
+# Maintenance and test scripts under crm/tools, crm/tests and crm/sql are CLI-only.
 <IfModule mod_rewrite.c>
     RewriteEngine On
-    RewriteRule ^crm/(tools|sql)/ - [F,L]
+    RewriteRule ^crm/(tests|tools|sql)/ - [F,L]
 </IfModule>
 
 # SQL dumps and migration files are not reachable over HTTP.

@@ -1,5 +1,5 @@
 <?php
-$file = 'itsm/includes/mail_to_ticket.php';
+$file = __DIR__ . '/../../../itsm/includes/mail_to_ticket.php';
 $content = file_get_contents($file);
 
 // old block - the if returning skipped

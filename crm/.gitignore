@@ -1,1 +1,2 @@
-crm/config/local.php
+config/local.php
+config/secrets.php

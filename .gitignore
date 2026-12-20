@@ -8,8 +8,10 @@ vendor/
 storage/
 logs/
 
-# Local configuration - contains database credentials
+# Local configuration - contains database credentials and secrets
 config/local.php
+crm/config/local.php
+crm/config/secrets.php
 .env
 
 # Temporary test files
@@ -31,7 +33,10 @@ tmp/
 
 # OS generated files
 .DS_Store
-Thumbs.dbbackup/
+Thumbs.db
+
+# Database and file backups
+backup/
 
 # Uploads directory - 34 MB of product images, contracts, signatures
 uploads/

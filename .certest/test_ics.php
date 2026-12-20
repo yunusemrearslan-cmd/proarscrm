@@ -1,5 +1,5 @@
 <?php
-require "crm/config/app.php";
+require __DIR__ . '/../config/app.php';
 // get subscription for user 1
 $db = new PDO("mysql:host=127.0.0.1;dbname=proars_crm;port=3307", "root", "");
 $stmt = $db->prepare("SELECT token FROM calendar_subscriptions WHERE user_id=1 AND revoked_at IS NULL LIMIT 1");
