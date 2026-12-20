@@ -60,7 +60,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $warrantyCheck = $pdo->prepare("SELECT warranty_end FROM customer_devices WHERE id = ?");
         $warrantyCheck->execute([$form['device_id']]);
         $device = $warrantyCheck->fetch();
-        if ($device && $device['warranty_end'] < CURDATE()) {
+        if (!empty($device['warranty_end']) && $device['warranty_end'] < date('Y-m-d')) {
             $form['billable'] = 1;
             setFlashMessage('Bu cihazın garanti süresi dolmuş. Ücretli onarım gerekli.', 'warning');
         } elseif ($device) {
@@ -75,7 +75,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $ticketNo = itsmNextTicketNo();
         $stmt = $pdo->prepare("INSERT INTO tickets (ticket_no, customer_id, device_id, subject, description, channel, category_id, priority, status,
                                 assigned_user_id, created_by, response_due_at, resolve_due_at, billable)
-                                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
+                                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
         $stmt->execute([
             $ticketNo, $form['customer_id'], $form['device_id'] ?: null, $form['subject'], $form['description'] ?: null,
             $form['channel'], $form['category_id'] ?: null, $form['priority'], $status,

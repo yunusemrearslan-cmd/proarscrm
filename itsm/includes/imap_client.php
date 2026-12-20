@@ -25,15 +25,33 @@ final class ImapMailbox
         private string $username,
         private string $password,
         private string $folder = 'INBOX',
-        private int $timeout = 10
+        private int $timeout = 10,
+        private string $authType = 'password',
+        private string $accessToken = ''
     ) {
     }
 
-    public static function fromAccount(array $account, int $timeout = 10): self
+    public static function fromAccount(array $account, int $timeout = 10, ?PDO $pdo = null): self
     {
-        $password = (string)($account['password'] ?? '');
-        if ($password !== '' && function_exists('secretDecrypt')) {
-            $password = secretDecrypt($password);
+        $authType = (string)($account['auth_type'] ?? 'password');
+        $password = '';
+        $accessToken = '';
+        if ($authType === 'oauth') {
+            // Erişim belirtecini al (gerekirse yenile)
+            if (function_exists('emailOAuthAccessToken') && $pdo instanceof PDO) {
+                $acc = $account;
+                $token = emailOAuthAccessToken($pdo, $acc);
+                if ($token !== null) {
+                    $accessToken = $token;
+                }
+            } elseif (!empty($account['oauth_access_token']) && function_exists('secretDecrypt')) {
+                $accessToken = secretDecrypt((string)$account['oauth_access_token']);
+            }
+        } else {
+            $password = (string)($account['password'] ?? '');
+            if ($password !== '' && function_exists('secretDecrypt')) {
+                $password = secretDecrypt($password);
+            }
         }
         return new self(
             (string)$account['host'],
@@ -42,7 +60,9 @@ final class ImapMailbox
             (string)$account['username'],
             $password,
             (string)($account['folder'] ?? 'INBOX') ?: 'INBOX',
-            $timeout
+            $timeout,
+            $authType,
+            $accessToken
         );
     }
 
@@ -85,7 +105,31 @@ final class ImapMailbox
             }
         }
 
-        $this->command('LOGIN ' . $this->quote($this->username) . ' ' . $this->quote($this->password));
+        if ($this->authType === 'oauth' && $this->accessToken !== '') {
+            $xoauth2 = emailOAuthXoauth2String($this->username, $this->accessToken);
+            $tag = 'a' . (++$this->tag);
+            $this->write($tag . ' AUTHENTICATE XOAUTH2 ' . $xoauth2 . "\r\n");
+            // Sunucu devam isteyebilir (+ yanıtı); boş satır gönder.
+            $deadline = time() + $this->timeout;
+            while (true) {
+                if (time() > $deadline) {
+                    throw new ImapMailboxException('IMAP yanıtı zaman aşımına uğradı.');
+                }
+                $line = $this->readLine();
+                if (str_starts_with($line, '+')) {
+                    $this->write("\r\n");
+                    continue;
+                }
+                if (str_starts_with($line, $tag . ' ')) {
+                    if (!preg_match('/^' . $tag . ' OK/i', $line)) {
+                        throw new ImapMailboxException('IMAP OAuth kimlik doğrulama başarısız: ' . trim($line));
+                    }
+                    break;
+                }
+            }
+        } else {
+            $this->command('LOGIN ' . $this->quote($this->username) . ' ' . $this->quote($this->password));
+        }
     }
 
     /**

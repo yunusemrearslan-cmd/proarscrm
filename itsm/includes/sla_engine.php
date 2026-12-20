@@ -187,7 +187,8 @@ if (!function_exists('itsmMatrixImpactLabels')) {
     function itsmMarkBreaches(): void
     {
         try {
-            getDBConnection()->exec("UPDATE tickets SET sla_breached = 1
+            getDBConnection()->exec("UPDATE tickets SET sla_breached = 1,
+                                       sla_breached_at = COALESCE(sla_breached_at, NOW())
                                      WHERE sla_breached = 0 AND resolve_due_at IS NOT NULL AND resolve_due_at < NOW()
                                        AND sla_paused_at IS NULL
                                        AND status NOT IN ('resolved','closed','cancelled')");
