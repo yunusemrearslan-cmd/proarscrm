@@ -255,6 +255,22 @@ function sendMailWithSettings(PDO $db, array $opts): bool
         'user_id'      => (int)($opts['user_id'] ?? ($_SESSION['user_id'] ?? 0)),
     ];
 
+    $accountId = (int)($opts['account_id'] ?? 0);
+    $s = getSmtpSettings($db);
+    if ($accountId > 0) {
+        $acctStmt = $db->prepare('SELECT smtp_host, smtp_port, smtp_encryption, smtp_username, smtp_password, smtp_from_email FROM mail_accounts WHERE id = ?');
+        $acctStmt->execute([$accountId]);
+        $acct = $acctStmt->fetch(PDO::FETCH_ASSOC);
+        if ($acct && $acct['smtp_host'] !== '') {
+            $s['smtp_host']       = $acct['smtp_host'];
+            $s['smtp_port']       = (int)($acct['smtp_port'] ?: 587);
+            $s['smtp_encryption'] = trim((string)($acct['smtp_encryption'] ?? ''));
+            $s['smtp_username']   = trim((string)($acct['smtp_username'] ?? ''));
+            $s['smtp_password']   = secretDecrypt((string)($acct['smtp_password'] ?? ''));
+            $s['mail_from_email'] = trim((string)($acct['smtp_from_email'] ?? ''));
+        }
+    }
+
     if (!$to) {
         return mailSkip($db, $logBase, 'Alici adresi bos.', $resendOutboxId);
     }
@@ -263,7 +279,6 @@ function sendMailWithSettings(PDO $db, array $opts): bool
         return mailSkip($db, $logBase, 'PHPMailer kutuphanesi yuklenemedi.', $resendOutboxId);
     }
 
-    $s = getSmtpSettings($db);
 
     if ($s['smtp_host'] === '') {
         return mailSkip($db, $logBase, 'SMTP host ayari bos.', $resendOutboxId);
