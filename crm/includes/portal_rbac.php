@@ -121,6 +121,26 @@ if (!function_exists('portalModules')) {
         // Panel görüntüleme her rolde zorunludur (giriş sonrası kilitlenmeyi önler)
         $perms['dashboard']['view'] = true;
 
+        // Seed defaults as fallback for known stale permissions:
+        // If DB has a stale value that differs from the seed default,
+        // use the seed default to prevent future drift between PHP defaults and SQL seed.
+        $seed = portalRoleSeedDefaults();
+        $knownStale = ['viewer.tickets.create'];
+        foreach ($knownStale as $key) {
+            [$rKey, $mKey, $cKey] = explode('.', $key, 3);
+            if ($rKey !== $roleKey) {
+                continue;
+            }
+            if (!isset($seed[$key]) || !isset($perms[$mKey][$cKey])) {
+                continue;
+            }
+            $seedValue = (bool)$seed[$key];
+            // Use seed as fallback: if DB value differs from seed, use seed
+            if ($perms[$mKey][$cKey] !== $seedValue) {
+                $perms[$mKey][$cKey] = $seedValue;
+            }
+        }
+
         return $perms;
     }
 
@@ -163,11 +183,6 @@ if (!function_exists('portalModules')) {
         if (!$user) {
             return false;
         }
-        // Known stale permission: viewer can never create tickets, even if stale DB data allows it.
-        if (($user['role'] ?? '') === 'viewer' && $moduleKey === 'tickets' && $capabilityKey === 'create') {
-            return false;
-        }
-
         $perms = portalRolePermissions($pdo, (string)($user['role'] ?? ''));
         if (!empty($perms[$moduleKey][$capabilityKey])) {
             return true;
