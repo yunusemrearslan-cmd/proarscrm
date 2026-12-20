@@ -936,9 +936,7 @@ function emailAttachments(PDO $pdo, int $messageId): array
         $stmt->execute([$messageId]);
         return $stmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
     } catch (Throwable $e) {
-        $stmt = $pdo->prepare('SELECT id, message_id, filename, content_type, size_bytes, created_at FROM mail_attachments WHERE message_id = ? ORDER BY id ASC');
-        $stmt->execute([$messageId]);
-        return $stmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
+        return [];
     }
 }
 
