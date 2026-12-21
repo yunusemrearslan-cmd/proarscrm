@@ -313,7 +313,7 @@ function sendMailWithSettings(PDO $db, array $opts): bool
             $s['smtp_host']       = $acct['smtp_host'];
             $s['smtp_port']       = (int)($acct['smtp_port'] ?: 587);
             $s['smtp_encryption'] = trim((string)($acct['smtp_encryption'] ?? ''));
-            $s['smtp_username']   = $acct['smtp_username']; // keep null vs empty distinction
+            $s['smtp_username']   = (string)($acct['smtp_username'] ?? '');
             $s['smtp_password']   = secretDecrypt((string)($acct['smtp_password'] ?? ''));
             $acctFrom = trim((string)($acct['smtp_from_email'] ?? ''));
             if ($acctFrom === '') {
@@ -356,9 +356,10 @@ function sendMailWithSettings(PDO $db, array $opts): bool
         }
 
         $authType = (string)($s['auth_type'] ?? 'password');
-        $smtpUser = $s['smtp_username'] === null
-            ? trim((string)($s['account']['username'] ?? ''))
-            : trim((string)$s['smtp_username']);
+        $smtpUser = trim((string)($s['smtp_username'] ?? ''));
+        if ($smtpUser === '' && !empty($s['account'])) {
+            $smtpUser = trim((string)($s['account']['username'] ?? ''));
+        }
         if ($authType === 'oauth' && !empty($s['account'])) {
             $token = null;
             if (function_exists('emailOAuthAccessToken')) {
@@ -395,11 +396,14 @@ function sendMailWithSettings(PDO $db, array $opts): bool
         $fromName = ($opts['from_name'] ?? '') !== '' ? (string)$opts['from_name'] : ($s['mail_from_name'] ?: 'ProARS CRM');
         $mail->setFrom($fromAddr, $fromName);
 
-        if (!empty($opts['reply_to']['email'])) {
-            $mail->addReplyTo(
-                (string)$opts['reply_to']['email'],
-                (string)($opts['reply_to']['name'] ?? $fromName)
-            );
+        if (!empty($opts['reply_to']) && is_array($opts['reply_to'])) {
+            $replyEmail = trim((string)($opts['reply_to']['email'] ?? ''));
+            if ($replyEmail === '') {
+                $replyEmail = trim((string)($s['mail_from_email'] ?? ''));
+            }
+            if ($replyEmail !== '') {
+                $mail->addReplyTo($replyEmail, (string)($opts['reply_to']['name'] ?? $fromName));
+            }
         }
 
         foreach ($to as $addr) {

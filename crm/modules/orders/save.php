@@ -223,14 +223,15 @@ if ($id > 0) {
                     $htmlBody .= '<p>Siparişiniz teslim edildi. Tercih ettiğiniz ürünler size ulaştı.</p>'; 
                 } 
 
-                $ok = sendMailWithSettings($pdo, [ 
-                    'to'           => $customerEmail, 
-                    'subject'      => $subject, 
-                    'body'         => $htmlBody, 
-                    'alt_body'     => 'ProARS - Sipariş Durum Güncellemesi: ' . $orderNo . '. Yeni Durum: ' . $status, 
-                    'context'      => 'order_status_update', 
-                    'related_type' => 'order', 
+                $ok = sendMailWithSettings($pdo, [
+                    'to'           => $customerEmail,
+                    'subject'      => $subject,
+                    'body'         => $htmlBody,
+                    'alt_body'     => 'ProARS - Sipariş Durum Güncellemesi: ' . $orderNo . '. Yeni Durum: ' . $status,
+                    'context'      => 'order_status_update',
+                    'related_type' => 'order',
                     'related_id'   => (int)$id,
+                    'reply_to'     => ['name' => 'ProARS CRM'],
                     'account_id'   => mailResolveDefaultAccountId($pdo),
                 ]); 
 
