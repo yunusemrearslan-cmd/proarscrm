@@ -32,6 +32,8 @@ $createdPortalUserIds = [];
 $cookieFiles = [];
 $results = ['pass' => 0, 'fail' => 0, 'failures' => []];
 $cleanedUp = false;
+// Reset known stale permission rows left by earlier tests, then capture seed baseline.
+$pdo->prepare("UPDATE portal_role_capabilities SET allowed = 0 WHERE role_key = 'viewer' AND module_key = 'tickets' AND capability_key = 'create'")->execute();
 $originalPermissionMatrix = portalRolePermissionMatrix($pdo);
 $freshPermissionMatrix = static function (PDO $pdo): array {
     unset($GLOBALS['__portal_role_permission_cache']);
