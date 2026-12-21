@@ -83,6 +83,29 @@ if (!class_exists('AsteriskTelephonyProvider')) {
             return preg_replace($pattern, '', (string)$value) ?? '';
         }
 
+        private function channelId(?string $value): string
+        {
+            return $this->cleanId($value, '/[^A-Za-z0-9._\-]/');
+        }
+
+        private function dialTarget(?string $value): string
+        {
+            return $this->cleanId($value, '/[^0-9*#+]/');
+        }
+
+        private function abortAriPending(array $pending): void
+        {
+            if ($pending['mode'] !== 'consult' || $pending['bridge'] === '' || $pending['agent'] === '') {
+                return;
+            }
+            $bridge = rawurlencode($pending['bridge']);
+            $this->ari('DELETE', '/ari/bridges/' . $bridge . '/removeChannel', ['channel' => $pending['agent']]);
+            if ($pending['customer'] !== '') {
+                $this->ariRestoreAgentBridge($pending['customer'], $pending['agent']);
+            }
+            $this->ari('DELETE', '/ari/bridges/' . $bridge);
+        }
+
         /** @return array<string,string> */
         private function parseAmiBlock(string $block): array
         {
@@ -103,7 +126,7 @@ if (!class_exists('AsteriskTelephonyProvider')) {
             try {
                 $conn = $this->amiConnector->connect($this->amiHost(), $this->amiPort(), $timeout);
             } catch (Throwable $e) {
-                return [null, 'AMI bağlantısı kurulamadı (' . $this->amiHost() . ':' . $this->amiPort() . ').'];
+                $conn = null;
             }
             if ($conn === null) {
                 return [null, 'AMI bağlantısı kurulamadı (' . $this->amiHost() . ':' . $this->amiPort() . ').'];
@@ -233,7 +256,7 @@ if (!class_exists('AsteriskTelephonyProvider')) {
         public function originate(string $extension, string $target, string $callerId, array $vars = []): array
         {
             $ext = $this->cleanId($extension, '/[^0-9A-Za-z_\-]/');
-            $dest = $this->cleanId($target, '/[^0-9*#+]/');
+            $dest = $this->dialTarget($target);
             if ($ext === '' || $dest === '') {
                 return ['ok' => false, 'channel_id' => null, 'uniqueid' => null, 'action_id' => null, 'error' => 'Dahili veya hedef numara eksik.'];
             }
@@ -245,6 +268,7 @@ if (!class_exists('AsteriskTelephonyProvider')) {
                 'Priority' => '1',
                 'CallerID' => $callerId !== '' ? $callerId : $ext,
                 'Async' => 'true',
+                'Account' => $actionId,
             ];
             if (!empty($vars)) {
                 $fields['Variable'] = [];
@@ -273,9 +297,6 @@ if (!class_exists('AsteriskTelephonyProvider')) {
                     while (microtime(true) < $deadline) {
                         $block = $conn->readBlock(max(0.05, min(0.5, $deadline - microtime(true))));
                         if ($block === null) {
-                            if ($responseOk) {
-                                continue;
-                            }
                             continue;
                         }
                         $f = $this->parseAmiBlock($block);
@@ -312,8 +333,10 @@ if (!class_exists('AsteriskTelephonyProvider')) {
                         } elseif ($event === 'newchannel') {
                             $ch = (string)($f['channel'] ?? '');
                             $eventAction = (string)($f['actionid'] ?? '');
+                            $eventAccount = trim((string)($f['accountcode'] ?? ''));
                             $expectedChannelPrefix = 'PJSIP/' . $ext . '-';
                             if ($ch !== '' && str_starts_with($ch, $expectedChannelPrefix)
+                                && ($eventAccount === '' || $eventAccount === $actionId)
                                 && ($eventAction === '' || $eventAction === $actionId) && $channel === null) {
                                 $channel = $ch;
                                 if (!empty($f['uniqueid'])) {
@@ -343,7 +366,7 @@ if (!class_exists('AsteriskTelephonyProvider')) {
 
         public function hangup(?string $channelId): array
         {
-            $ch = $this->cleanId($channelId, '/[^A-Za-z0-9._\-]/');
+            $ch = $this->channelId($channelId);
             if ($ch === '') {
                 return ['ok' => false, 'error' => 'Kanal kimliği yok.'];
             }
@@ -357,7 +380,7 @@ if (!class_exists('AsteriskTelephonyProvider')) {
 
         public function hold(?string $channelId, bool $hold): array
         {
-            $ch = $this->cleanId($channelId, '/[^A-Za-z0-9._\-]/');
+            $ch = $this->channelId($channelId);
             if ($ch === '') {
                 return ['ok' => false, 'error' => 'Kanal kimliği yok.'];
             }
@@ -367,7 +390,7 @@ if (!class_exists('AsteriskTelephonyProvider')) {
 
         public function mute(?string $channelId, bool $mute): array
         {
-            $ch = $this->cleanId($channelId, '/[^A-Za-z0-9._\-]/');
+            $ch = $this->channelId($channelId);
             if ($ch === '') {
                 return ['ok' => false, 'error' => 'Kanal kimliği yok.'];
             }
@@ -377,7 +400,7 @@ if (!class_exists('AsteriskTelephonyProvider')) {
 
         public function sendDTMF(?string $channelId, string $digits): array
         {
-            $ch = $this->cleanId($channelId, '/[^A-Za-z0-9._\-]/');
+            $ch = $this->channelId($channelId);
             $digits = $this->cleanId(strtoupper($digits), '/[^0-9*#A-D]/');
             if ($ch === '' || $digits === '') {
                 return ['ok' => false, 'error' => 'Kanal veya tuş bilgisi yok.'];
@@ -388,8 +411,8 @@ if (!class_exists('AsteriskTelephonyProvider')) {
 
         public function blindTransfer(?string $channelId, string $target): array
         {
-            $ch = $this->cleanId($channelId, '/[^A-Za-z0-9._\-]/');
-            $dest = $this->cleanId($target, '/[^0-9*#+]/');
+            $ch = $this->channelId($channelId);
+            $dest = $this->dialTarget($target);
             if ($ch === '' || $dest === '') {
                 return ['ok' => false, 'error' => 'Kanal veya hedef eksik.'];
             }
@@ -399,9 +422,9 @@ if (!class_exists('AsteriskTelephonyProvider')) {
 
         public function attendedTransferInit(?string $channelId, string $target, array $vars = []): array
         {
-            $dest = $this->cleanId($target, '/[^0-9*#+]/');
-            $customer = $this->cleanId((string)($vars['customer_channel'] ?? $channelId), '/[^A-Za-z0-9._\-]/');
-            $agent = $this->cleanId((string)($vars['agent_channel'] ?? $channelId), '/[^A-Za-z0-9._\-]/');
+            $dest = $this->dialTarget($target);
+            $customer = $this->channelId((string)($vars['customer_channel'] ?? $channelId));
+            $agent = $this->channelId((string)($vars['agent_channel'] ?? $channelId));
             $callId = (int)($vars['call_id'] ?? 0);
             if ($dest === '' || $customer === '' || $agent === '') {
                 return ['ok' => false, 'channel_id' => null, 'bridge_id' => null, 'error' => 'Danışma hedefi veya kanal bilgisi eksik.'];
@@ -432,9 +455,9 @@ if (!class_exists('AsteriskTelephonyProvider')) {
 
         public function attendedTransferComplete(?string $channelId, ?string $consultChannelId, string $target, array $context = []): array
         {
-            $bridgeId = $this->cleanId((string)($context['bridge_id'] ?? ''), '/[^A-Za-z0-9._\-]/');
-            $customer = $this->cleanId((string)($context['customer_channel'] ?? $channelId), '/[^A-Za-z0-9._\-]/');
-            $agent = $this->cleanId((string)($context['agent_channel'] ?? $channelId), '/[^A-Za-z0-9._\-]/');
+            $bridgeId = $this->channelId((string)($context['bridge_id'] ?? ''));
+            $customer = $this->channelId((string)($context['customer_channel'] ?? $channelId));
+            $agent = $this->channelId((string)($context['agent_channel'] ?? $channelId));
             if ($bridgeId === '' || $customer === '' || $agent === '') {
                 return ['ok' => false, 'error' => 'Danışma köprüsü veya kanal bilgisi eksik.'];
             }
@@ -451,7 +474,7 @@ if (!class_exists('AsteriskTelephonyProvider')) {
 
         public function attendedTransferCancel(?string $consultChannelId, array $context = []): array
         {
-            $consult = $this->cleanId($consultChannelId, '/[^A-Za-z0-9._\-]/');
+            $consult = $this->channelId($consultChannelId);
             if ($consult === '') {
                 return ['ok' => false, 'error' => 'Danışma kanalı yok.'];
             }
@@ -459,9 +482,9 @@ if (!class_exists('AsteriskTelephonyProvider')) {
             if (!$end['ok'] && $end['code'] !== 404) {
                 return ['ok' => false, 'error' => $end['error'] ?? 'Danışma araması kapatılamadı.'];
             }
-            $bridgeId = $this->cleanId((string)($context['bridge_id'] ?? ''), '/[^A-Za-z0-9._\-]/');
-            $customer = $this->cleanId((string)($context['customer_channel'] ?? ''), '/[^A-Za-z0-9._\-]/');
-            $agent = $this->cleanId((string)($context['agent_channel'] ?? ''), '/[^A-Za-z0-9._\-]/');
+            $bridgeId = $this->channelId((string)($context['bridge_id'] ?? ''));
+            $customer = $this->channelId((string)($context['customer_channel'] ?? ''));
+            $agent = $this->channelId((string)($context['agent_channel'] ?? ''));
             if ($bridgeId !== '' && $agent !== '') {
                 $this->ari('DELETE', '/ari/bridges/' . rawurlencode($bridgeId) . '/removeChannel', ['channel' => $agent]);
                 if ($customer !== '' && $customer !== $agent) {
@@ -497,9 +520,9 @@ if (!class_exists('AsteriskTelephonyProvider')) {
 
         public function addCall(?string $channelId, string $target, array $vars = []): array
         {
-            $dest = $this->cleanId($target, '/[^0-9*#+]/');
-            $customer = $this->cleanId((string)($vars['customer_channel'] ?? $channelId), '/[^A-Za-z0-9._\-]/');
-            $agent = $this->cleanId((string)($vars['agent_channel'] ?? $channelId), '/[^A-Za-z0-9._\-]/');
+            $dest = $this->dialTarget($target);
+            $customer = $this->channelId((string)($vars['customer_channel'] ?? $channelId));
+            $agent = $this->channelId((string)($vars['agent_channel'] ?? $channelId));
             $callId = (int)($vars['call_id'] ?? 0);
             if ($dest === '' || $customer === '') {
                 return ['ok' => false, 'channel_id' => null, 'bridge_id' => null, 'error' => 'Kanal veya hedef eksik.'];
@@ -576,30 +599,13 @@ if (!class_exists('AsteriskTelephonyProvider')) {
                             'channel' => $channel,
                             'uniqueid' => $uniqueid,
                             'number' => $caller,
-                            'did' => $exten,
-                            'context' => $context,
                         ];
                     }
                     return;
                 }
-                if ($channel !== '' && isset($this->pendingInbound[$linkedid]) && empty($this->inboundEmitted[$linkedid])) {
-                    $pending = $this->pendingInbound[$linkedid];
+                if ($channel !== '' && isset($this->pendingInbound[$linkedid])) {
                     $ext = $this->extensionFromChannel($channel, $exten);
-                    if ($ext === '') {
-                        return;
-                    }
-                    unset($this->pendingInbound[$linkedid]);
-                    $this->inboundEmitted[$linkedid] = true;
-                    $events[] = [
-                        'type' => 'incoming',
-                        'channel_id' => $pending['channel'],
-                        'uniqueid' => $pending['uniqueid'],
-                        'linkedid' => $linkedid,
-                        'number' => $pending['number'],
-                        'extension' => $ext,
-                        'agent_channel_id' => $channel,
-                        'agent_uniqueid' => $uniqueid,
-                    ];
+                    $this->emitInboundEvent($this->pendingInbound[$linkedid], $linkedid, $ext, $channel, $uniqueid, $events);
                     return;
                 }
                 if ($channel !== '' && $linkedid !== '' && $linkedid !== $uniqueid) {
@@ -615,28 +621,12 @@ if (!class_exists('AsteriskTelephonyProvider')) {
                 return;
             }
             if ($event === 'dialbegin') {
-                $linked = $linkedid;
-                if (isset($this->pendingInbound[$linked]) && empty($this->inboundEmitted[$linked])) {
-                    $pending = $this->pendingInbound[$linked];
+                if (isset($this->pendingInbound[$linkedid])) {
                     $destChannel = (string)($f['destchannel'] ?? '');
                     $destExten = (string)($f['destexten'] ?? '');
                     $dialString = (string)($f['dialstring'] ?? '');
                     $ext = $this->extensionFromChannel($destChannel !== '' ? $destChannel : $dialString, $destExten);
-                    if ($ext === '') {
-                        return;
-                    }
-                    unset($this->pendingInbound[$linked]);
-                    $this->inboundEmitted[$linked] = true;
-                    $events[] = [
-                        'type' => 'incoming',
-                        'channel_id' => $pending['channel'],
-                        'uniqueid' => $pending['uniqueid'],
-                        'linkedid' => $linked,
-                        'number' => $pending['number'],
-                        'extension' => $ext,
-                        'agent_channel_id' => $destChannel,
-                        'agent_uniqueid' => (string)($f['destuniqueid'] ?? ''),
-                    ];
+                    $this->emitInboundEvent($this->pendingInbound[$linkedid], $linkedid, $ext, $destChannel, (string)($f['destuniqueid'] ?? ''), $events);
                 }
                 return;
             }
@@ -654,9 +644,7 @@ if (!class_exists('AsteriskTelephonyProvider')) {
                 return;
             }
             if ($event === 'hangup') {
-                if (isset($this->pendingInbound[$linkedid]) && empty($this->inboundEmitted[$linkedid])) {
-                    unset($this->pendingInbound[$linkedid]);
-                }
+                unset($this->pendingInbound[$linkedid]);
                 if ($channel !== '') {
                     $events[] = [
                         'type' => 'hangup',
@@ -683,6 +671,26 @@ if (!class_exists('AsteriskTelephonyProvider')) {
             }
         }
 
+        /** @param array<string,string> $pending */
+        private function emitInboundEvent(array $pending, string $linkedid, string $extension, string $agentChannel, string $agentUniqueid, array &$events): void
+        {
+            if ($extension === '') {
+                return;
+            }
+            unset($this->pendingInbound[$linkedid]);
+            $this->inboundEmitted[$linkedid] = true;
+            $events[] = [
+                'type' => 'incoming',
+                'channel_id' => $pending['channel'],
+                'uniqueid' => $pending['uniqueid'],
+                'linkedid' => $linkedid,
+                'number' => $pending['number'],
+                'extension' => $extension,
+                'agent_channel_id' => $agentChannel,
+                'agent_uniqueid' => $agentUniqueid,
+            ];
+        }
+
         /** @param array<string,mixed> $event */
         private function handleAriEvent(array $event, array &$events): void
         {
@@ -697,20 +705,12 @@ if (!class_exists('AsteriskTelephonyProvider')) {
                     return;
                 }
                 if ($mode === 'consult') {
-                    $bridge = (string)($parts[1] ?? '');
-                    $customer = (string)($parts[2] ?? '');
-                    $agent = (string)($parts[3] ?? '');
-                    $target = (string)($parts[4] ?? '');
-                    $callId = (int)($parts[5] ?? 0);
-                    $this->pendingAri[$channelId] = ['mode' => 'consult', 'bridge' => $bridge, 'customer' => $customer, 'agent' => $agent, 'target' => $target, 'call_id' => (string)$callId];
+                    $p = ['mode' => 'consult', 'bridge' => (string)($parts[1] ?? ''), 'customer' => (string)($parts[2] ?? ''), 'agent' => (string)($parts[3] ?? ''), 'target' => (string)($parts[4] ?? ''), 'call_id' => (string)(int)($parts[5] ?? 0)];
                 } else {
-                    $bridge = (string)($parts[1] ?? '');
-                    $target = (string)($parts[2] ?? '');
-                    $callId = (int)($parts[3] ?? 0);
-                    $this->pendingAri[$channelId] = ['mode' => 'add', 'bridge' => $bridge, 'customer' => '', 'agent' => '', 'target' => $target, 'call_id' => (string)$callId];
+                    $p = ['mode' => 'add', 'bridge' => (string)($parts[1] ?? ''), 'customer' => '', 'agent' => '', 'target' => (string)($parts[2] ?? ''), 'call_id' => (string)(int)($parts[3] ?? 0)];
                 }
-                $p = $this->pendingAri[$channelId];
-                $dest = $this->cleanId($p['target'], '/[^0-9*#+]/');
+                $this->pendingAri[$channelId] = $p;
+                $dest = $this->dialTarget($p['target']);
                 if ($dest === '') {
                     unset($this->pendingAri[$channelId]);
                     $events[] = ['type' => 'ari_dial_failed', 'call_id' => (int)$p['call_id'], 'channel_id' => $channelId, 'status' => 'invalid_target', 'error' => 'Hedef numara geçersiz.'];
@@ -719,13 +719,7 @@ if (!class_exists('AsteriskTelephonyProvider')) {
                 $dial = $this->ari('POST', '/ari/channels/' . rawurlencode($channelId) . '/dial', ['endpoint' => 'PJSIP/' . $dest, 'timeout' => 30]);
                 if (!$dial['ok']) {
                     unset($this->pendingAri[$channelId]);
-                    if ($p['mode'] === 'consult' && $p['bridge'] !== '' && $p['agent'] !== '') {
-                        $this->ari('DELETE', '/ari/bridges/' . rawurlencode($p['bridge']) . '/removeChannel', ['channel' => $p['agent']]);
-                        if ($p['customer'] !== '') {
-                            $this->ariRestoreAgentBridge($p['customer'], $p['agent']);
-                        }
-                        $this->ari('DELETE', '/ari/bridges/' . rawurlencode($p['bridge']));
-                    }
+                    $this->abortAriPending($p);
                     $events[] = ['type' => 'ari_dial_failed', 'call_id' => (int)$p['call_id'], 'channel_id' => $channelId, 'status' => 'dial_failed', 'error' => $dial['error'] ?? 'Arama başlatılamadı.'];
                 }
                 return;
@@ -748,13 +742,7 @@ if (!class_exists('AsteriskTelephonyProvider')) {
                 }
                 if ($status !== '') {
                     $events[] = ['type' => 'ari_dial_failed', 'call_id' => (int)$pending['call_id'], 'channel_id' => $channelId, 'status' => $status, 'error' => 'Hedef cevaplamadı (' . $status . ').'];
-                    if ($pending['mode'] === 'consult' && $pending['bridge'] !== '' && $pending['agent'] !== '') {
-                        $this->ari('DELETE', '/ari/bridges/' . rawurlencode($pending['bridge']) . '/removeChannel', ['channel' => $pending['agent']]);
-                        if ($pending['customer'] !== '') {
-                            $this->ariRestoreAgentBridge($pending['customer'], $pending['agent']);
-                        }
-                        $this->ari('DELETE', '/ari/bridges/' . rawurlencode($pending['bridge']));
-                    }
+                    $this->abortAriPending($pending);
                     unset($this->pendingAri[$channelId]);
                 }
                 return;

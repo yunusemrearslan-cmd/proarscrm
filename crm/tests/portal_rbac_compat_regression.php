@@ -14,6 +14,7 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/../config/app.php';
 require_once INCLUDES_PATH . 'portal_rbac.php';
+require_once __DIR__ . '/qa_http_helper.php';
 
 $crmBaseUrl = rtrim((string)(getenv('CRM_TEST_BASE_URL') ?: 'http://localhost:8080/crm/'), '/') . '/';
 $portalBaseEnv = trim((string)(getenv('PORTAL_TEST_BASE_URL') ?: ''));
@@ -38,23 +39,17 @@ $suffix = bin2hex(random_bytes(4));
 $password = 'PortalCompat!' . bin2hex(random_bytes(5));
 $customerId = 0;
 $portalUserId = 0;
-$cookieFile = tempnam(sys_get_temp_dir(), 'portal_compat_');
 $results = ['pass' => 0, 'fail' => 0, 'failures' => []];
 
-function qa_compat_check(string $name, bool $condition, string $detail = ''): void
-{
-    global $results;
-    if ($condition) {
-        $results['pass']++;
-        echo "[PASS] {$name}\n";
-    } else {
-        $results['fail']++;
-        $results['failures'][] = $name . ($detail !== '' ? ' — ' . $detail : '');
-        echo "[FAIL] {$name}" . ($detail !== '' ? " — {$detail}" : '') . "\n";
-    }
-}
+$client = new QaHttpClient($portalBaseUrl);
+$cookieFiles = [$client->cookieFile];
+$createdUserIds = [];
+$createdUsernames = [];
+$createdActivityIds = [];
+$cleanedUp = false;
+$cleanupErrors = [];
 
-function qa_compat_cleanup(PDO $pdo, int &$portalUserId, int &$customerId, string|false $cookieFile): void
+function qa_compat_cleanup(PDO $pdo, int &$portalUserId, int &$customerId): void
 {
     if ($portalUserId > 0) {
         $pdo->prepare('DELETE FROM portal_users WHERE id = ?')->execute([$portalUserId]);
@@ -64,51 +59,12 @@ function qa_compat_cleanup(PDO $pdo, int &$portalUserId, int &$customerId, strin
         $pdo->prepare('DELETE FROM customers WHERE id = ?')->execute([$customerId]);
         $customerId = 0;
     }
-    if (is_string($cookieFile) && $cookieFile !== '' && is_file($cookieFile)) {
-        @unlink($cookieFile);
-    }
+    qa_http_cleanup($pdo);
 }
 
-if ($cookieFile === false) {
-    fwrite(STDERR, "HATA: Çerez dosyası oluşturulamadı.\n");
-    exit(2);
-}
-
-register_shutdown_function(static function () use ($pdo, &$portalUserId, &$customerId, $cookieFile): void {
-    qa_compat_cleanup($pdo, $portalUserId, $customerId, $cookieFile);
+register_shutdown_function(static function () use ($pdo, &$portalUserId, &$customerId): void {
+    qa_compat_cleanup($pdo, $portalUserId, $customerId);
 });
-
-function qa_compat_request(string $url, ?array $post, string $cookieFile): array
-{
-    $ch = curl_init($url);
-    curl_setopt_array($ch, [
-        CURLOPT_RETURNTRANSFER => true,
-        CURLOPT_HEADER => true,
-        CURLOPT_COOKIEJAR => $cookieFile,
-        CURLOPT_COOKIEFILE => $cookieFile,
-        CURLOPT_TIMEOUT => 30,
-        CURLOPT_CONNECTTIMEOUT => 5,
-    ]);
-    if ($post !== null) {
-        curl_setopt($ch, CURLOPT_POST, true);
-        curl_setopt($ch, CURLOPT_POSTFIELDS, http_build_query($post));
-    }
-    $raw = curl_exec($ch);
-    if ($raw === false) {
-        $err = curl_error($ch);
-        curl_close($ch);
-        throw new RuntimeException('HTTP isteği başarısız: ' . $err);
-    }
-    $status = (int)curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
-    $headerSize = (int)curl_getinfo($ch, CURLINFO_HEADER_SIZE);
-    curl_close($ch);
-    $headers = substr($raw, 0, $headerSize);
-    $location = '';
-    if (preg_match('/^Location:\s*(.+)$/mi', $headers, $m)) {
-        $location = trim($m[1]);
-    }
-    return [$status, substr($raw, $headerSize), $location];
-}
 
 try {
     /* Yerleşik rol varsayılanları: kayıt yokken kullanıcı kilitlenmez. */
@@ -116,10 +72,10 @@ try {
     $viewerDefault = portalFallbackRolePermissions('viewer');
     $blankDefault = portalFallbackRolePermissions('');
     $unknownDefault = portalFallbackRolePermissions('bilinmeyen_rol');
-    qa_compat_check('Editor varsayılanı eski erişimi korur',
+    qa_http_check('Editor varsayılanı eski erişimi korur',
         $editorDefault['quotes']['view'] && $editorDefault['tickets']['create'] && $editorDefault['profile']['update']
         && !$editorDefault['tickets']['manage']);
-    qa_compat_check('Boş rol viewer olur; viewer ve bilinmeyen rol yazamaz',
+    qa_http_check('Boş rol viewer olur; viewer ve bilinmeyen rol yazamaz',
         $blankDefault === $viewerDefault
         && !$viewerDefault['tickets']['create'] && !$viewerDefault['profile']['update']
         && !$unknownDefault['quotes']['view']);
@@ -136,34 +92,42 @@ try {
         ->execute([$customerId, $email, password_hash($password, PASSWORD_DEFAULT), "QA Compat {$suffix}"]);
     $portalUserId = (int)$pdo->lastInsertId();
 
-    [$status, , $loginLoc] = qa_compat_request($portalBaseUrl . 'index.php', ['email' => $email, 'password' => $password], $cookieFile);
-    qa_compat_check('Boş rol alanlı eski kullanıcı giriş yapabilir',
+    $login = $client->request('POST', 'index.php', ['email' => $email, 'password' => $password]);
+    $status = $login['status'];
+    $loginLoc = $login['location'];
+    qa_http_check('Boş rol alanlı eski kullanıcı giriş yapabilir',
         $status === 302 && str_ends_with((string)(parse_url($loginLoc, PHP_URL_PATH) ?: $loginLoc), 'dashboard.php'),
         'status=' . $status . ' loc=' . $loginLoc);
 
-    [$dashStatus, $dashBody] = qa_compat_request($portalBaseUrl . 'dashboard.php', null, $cookieFile);
-    qa_compat_check('Boş rol alanlı kullanıcı paneli görür, menüde izinli bölümler çıkar',
+    $dash = $client->request('GET', 'dashboard.php');
+    $dashStatus = $dash['status'];
+    $dashBody = $dash['body'];
+    qa_http_check('Boş rol alanlı kullanıcı paneli görür, menüde izinli bölümler çıkar',
         $dashStatus === 200 && str_contains($dashBody, 'quotes.php') && str_contains($dashBody, 'tickets.php')
         && str_contains($dashBody, 'profile.php'),
         'status=' . $dashStatus);
 
-    [$ticketNewStatus] = qa_compat_request($portalBaseUrl . 'ticket_new.php', null, $cookieFile);
-    qa_compat_check('Boş rol viewer olarak talep oluşturamaz (403)',
+    $ticketNewStatus = $client->request('GET', 'ticket_new.php')['status'];
+    qa_http_check('Boş rol viewer olarak talep oluşturamaz (403)',
         $ticketNewStatus === 403, 'status=' . $ticketNewStatus);
 
     /* Pasif hesabın eski oturumu girişe yönlenmeli ve oturum temizlenmeli. */
     $pdo->prepare('UPDATE portal_users SET is_active = 0 WHERE id = ?')->execute([$portalUserId]);
-    [$staleStatus, , $staleLoc] = qa_compat_request($portalBaseUrl . 'dashboard.php', null, $cookieFile);
+    $stale = $client->request('GET', 'dashboard.php');
+    $staleStatus = $stale['status'];
+    $staleLoc = $stale['location'];
     $stalePath = (string)(parse_url($staleLoc, PHP_URL_PATH) ?: $staleLoc);
     $pdo->prepare('UPDATE portal_users SET is_active = 1 WHERE id = ?')->execute([$portalUserId]);
-    [$afterStatus, , $afterLoc] = qa_compat_request($portalBaseUrl . 'dashboard.php', null, $cookieFile);
+    $after = $client->request('GET', 'dashboard.php');
+    $afterStatus = $after['status'];
+    $afterLoc = $after['location'];
     $afterPath = (string)(parse_url($afterLoc, PHP_URL_PATH) ?: $afterLoc);
-    qa_compat_check('Pasif hesabın eski oturumu girişe yönlenir ve oturum temizlenir',
+    qa_http_check('Pasif hesabın eski oturumu girişe yönlenir ve oturum temizlenir',
         $staleStatus === 302 && str_ends_with($stalePath, 'index.php')
         && $afterStatus === 302 && str_ends_with($afterPath, 'index.php'),
         'stale=' . $staleStatus . ' ' . $staleLoc . '; after=' . $afterStatus . ' ' . $afterLoc);
 } catch (Throwable $e) {
-    qa_compat_check('Test çalıştırılabildi', false, $e->getMessage());
+    qa_http_check('Test çalıştırılabildi', false, $e->getMessage());
 }
 
 echo "\n=== PORTAL RBAC GERİYE DÖNÜK UYUMLULUK TESTİ ÖZETİ ===\n";

@@ -10,17 +10,12 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/../config/app.php';
 require_once INCLUDES_PATH . 'email_module.php';
+require_once __DIR__ . '/qa_http_helper.php';
 
 $baseUrl = rtrim($argv[1] ?? 'http://127.0.0.1:8010/crm/', '/') . '/';
 $pdo = getDBConnection();
 $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
-$pass = 0;
-$fail = 0;
-$failures = [];
-$check = static function (string $name, bool $ok, string $detail = '') use (&$pass, &$fail, &$failures): void {
-    if ($ok) { $pass++; echo "[PASS] {$name}\n"; }
-    else { $fail++; $failures[] = $name . ($detail !== '' ? ' — ' . $detail : ''); echo "[FAIL] {$name}" . ($detail !== '' ? " — {$detail}" : '') . "\n"; }
-};
+$results = ['pass' => 0, 'fail' => 0, 'failures' => []];
 
 $userId = 1;
 $customerId = (int)$pdo->query("SELECT id FROM customers ORDER BY id ASC LIMIT 1")->fetchColumn();
@@ -79,28 +74,28 @@ try {
     curl_close($ch);
     $json = json_decode((string)$raw, true);
 
-    $check('Silme istegi 200 dondu', $status === 200, 'status=' . $status . ' ' . $error);
-    $check('Silme yaniti ok=true', is_array($json) && !empty($json['ok']), mb_substr((string)$raw, 0, 200));
-    $check('Yanit kopyalama sayisi bildirildi', is_array($json) && (int)($json['copy_count'] ?? 0) === 1, (string)($json['copy_count'] ?? 'yok'));
-    $check('Yanit mesajinda kopyalandi bilgisi var', is_array($json) && str_contains((string)($json['message'] ?? ''), 'kopyaland'));
+    qa_http_check('Silme istegi 200 dondu', $status === 200, 'status=' . $status . ' ' . $error);
+    qa_http_check('Silme yaniti ok=true', is_array($json) && !empty($json['ok']), mb_substr((string)$raw, 0, 200));
+    qa_http_check('Yanit kopyalama sayisi bildirildi', is_array($json) && (int)($json['copy_count'] ?? 0) === 1, (string)($json['copy_count'] ?? 'yok'));
+    qa_http_check('Yanit mesajinda kopyalandi bilgisi var', is_array($json) && str_contains((string)($json['message'] ?? ''), 'kopyaland'));
 
     $folder = (string)$pdo->query('SELECT folder FROM mail_messages WHERE id = ' . (int)$messageId)->fetchColumn();
-    $check('Mail cop kutusuna tasindi', $folder === 'trash', 'folder=' . $folder);
+    qa_http_check('Mail cop kutusuna tasindi', $folder === 'trash', 'folder=' . $folder);
 
     $copy = $pdo->query('SELECT id, subject, entity_type, entity_id FROM mail_copies WHERE source_message_id = ' . (int)$messageId)->fetch(PDO::FETCH_ASSOC);
-    $check('Bagli kayda kopya olustu', !empty($copy));
+    qa_http_check('Bagli kayda kopya olustu', !empty($copy));
     $copyId = (int)($copy['id'] ?? 0);
-    $check('Kopya dogru kayda bagli', $copyId > 0 && $copy['entity_type'] === 'customer' && (int)$copy['entity_id'] === $customerId);
+    qa_http_check('Kopya dogru kayda bagli', $copyId > 0 && $copy['entity_type'] === 'customer' && (int)$copy['entity_id'] === $customerId);
 
     $copyAtts = $pdo->query('SELECT filename, size_bytes, content, file_path FROM mail_copy_attachments WHERE copy_id = ' . (int)$copyId)->fetchAll(PDO::FETCH_ASSOC);
-    $check('Kopyada ek var', count($copyAtts) === 1);
-    $check('Kopya eki okunabilir', $copyAtts && emailAttachmentReadContent($copyAtts[0]) === 'eki de kopyalanmali');
+    qa_http_check('Kopyada ek var', count($copyAtts) === 1);
+    qa_http_check('Kopya eki okunabilir', $copyAtts && emailAttachmentReadContent($copyAtts[0]) === 'eki de kopyalanmali');
 
     // Mail kutusundaki asil ekin dosyasi hala duruyor mu? (kopya bagimsiz olmali)
-    $check('Kopya eki ayri dosyada tutulur', $copyAtts && ($copyAtts[0]['file_path'] ?? '') !== $attachmentFile);
+    qa_http_check('Kopya eki ayri dosyada tutulur', $copyAtts && ($copyAtts[0]['file_path'] ?? '') !== $attachmentFile);
 } catch (Throwable $e) {
-    $fail++;
-    $failures[] = 'Beklenmeyen hata: ' . $e->getMessage();
+    $results['fail']++;
+    $results['failures'][] = 'Beklenmeyen hata: ' . $e->getMessage();
     echo '[FAIL] Beklenmeyen hata: ' . $e->getMessage() . "\n";
 } finally {
     try {
@@ -122,6 +117,6 @@ try {
     @unlink(rtrim($sessionFile, '/\\') . DIRECTORY_SEPARATOR . 'sess_' . $sid);
 }
 
-echo "\nSonuc: {$pass} basarili, {$fail} hatali\n";
-if ($failures) echo "Hatalar:\n - " . implode("\n - ", $failures) . "\n";
-exit($fail > 0 ? 1 : 0);
+echo "\nSonuc: {$results['pass']} basarili, {$results['fail']} hatali\n";
+if ($results['failures']) echo "Hatalar:\n - " . implode("\n - ", $results['failures']) . "\n";
+exit($results['fail'] > 0 ? 1 : 0);

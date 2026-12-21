@@ -43,6 +43,19 @@ function qa_http_check(string $name, bool $condition, string $detail = ''): void
     }
 }
 
+function qa_http_probe(string $url): bool
+{
+    $ch = curl_init($url);
+    if ($ch === false) {
+        return false;
+    }
+    curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 5, CURLOPT_CONNECTTIMEOUT => 3]);
+    $body = curl_exec($ch);
+    $code = (int)curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
+    curl_close($ch);
+    return $body !== false && $code !== 0;
+}
+
 function qa_http_in_list(array $values): string
 {
     return implode(',', array_fill(0, count($values), '?'));
@@ -64,6 +77,11 @@ function qa_http_count(PDO $pdo, string $sql, array $params = []): int
 function qa_http_cleanup(PDO $pdo): void
 {
     global $createdUserIds, $createdUsernames, $createdActivityIds, $cookieFiles, $cleanedUp, $cleanupErrors;
+    $createdUserIds = is_array($createdUserIds ?? null) ? $createdUserIds : [];
+    $createdUsernames = is_array($createdUsernames ?? null) ? $createdUsernames : [];
+    $createdActivityIds = is_array($createdActivityIds ?? null) ? $createdActivityIds : [];
+    $cookieFiles = is_array($cookieFiles ?? null) ? $cookieFiles : [];
+    $cleanupErrors = is_array($cleanupErrors ?? null) ? $cleanupErrors : [];
     if ($cleanedUp) {
         return;
     }
@@ -130,7 +148,7 @@ final class QaHttpClient
 {
     public string $cookieFile;
 
-    public function __construct(private string $base)
+    public function __construct(private string $base, private bool $followDefault = false)
     {
         $file = tempnam(sys_get_temp_dir(), 'qa_http_');
         if ($file === false) {
@@ -141,11 +159,12 @@ final class QaHttpClient
     }
 
     /**
-     * @return array{status:int,body:string,location:string,url:string}
+     * @return array{status:int,headers:string,body:string,location:string,url:string}
      */
     public function request(string $method, string $path, array $post = [], bool $follow = false): array
     {
-        $url = $this->base . ltrim($path, '/');
+        $method = strtoupper($method);
+        $url = preg_match('#^https?://#i', $path) ? $path : $this->base . ltrim($path, '/');
         $ch = curl_init($url);
         if ($ch === false) {
             throw new RuntimeException('curl başlatılamadı.');
@@ -153,7 +172,7 @@ final class QaHttpClient
         $opts = [
             CURLOPT_RETURNTRANSFER => true,
             CURLOPT_HEADER => true,
-            CURLOPT_FOLLOWLOCATION => $follow,
+            CURLOPT_FOLLOWLOCATION => $follow || $this->followDefault,
             CURLOPT_MAXREDIRS => 5,
             CURLOPT_COOKIEJAR => $this->cookieFile,
             CURLOPT_COOKIEFILE => $this->cookieFile,
@@ -161,11 +180,22 @@ final class QaHttpClient
             CURLOPT_CONNECTTIMEOUT => 5,
             CURLOPT_USERAGENT => 'ProarsCRM-QA-HttpRegression/1.0',
         ];
-        if ($method === 'POST') {
-            $opts[CURLOPT_POST] = true;
-            $opts[CURLOPT_POSTFIELDS] = http_build_query($post);
-        } else {
+        if ($method === 'GET') {
             $opts[CURLOPT_HTTPGET] = true;
+        } else {
+            $hasFile = false;
+            foreach ($post as $value) {
+                if ($value instanceof CURLFile) {
+                    $hasFile = true;
+                    break;
+                }
+            }
+            if ($method === 'POST') {
+                $opts[CURLOPT_POST] = true;
+            } else {
+                $opts[CURLOPT_CUSTOMREQUEST] = $method;
+            }
+            $opts[CURLOPT_POSTFIELDS] = $hasFile ? $post : http_build_query($post);
         }
         curl_setopt_array($ch, $opts);
         $raw = curl_exec($ch);
@@ -184,7 +214,7 @@ final class QaHttpClient
         if (preg_match_all('/^Location:\s*(.+)$/mi', $headers, $lm)) {
             $location = trim((string)end($lm[1]));
         }
-        return ['status' => $status, 'body' => $body, 'location' => $location, 'url' => $effectiveUrl];
+        return ['status' => $status, 'headers' => $headers, 'body' => $body, 'location' => $location, 'url' => $effectiveUrl];
     }
 
     public function csrf(string $html): string
@@ -197,14 +227,28 @@ final class QaHttpClient
                 }
             }
         }
+        if (preg_match('/"csrf":"([0-9a-f]{16,})"/', $html, $m)) {
+            return $m[1];
+        }
         return '';
     }
 
-    public function login(string $username, string $password): void
+    public function csrfFrom(string $html): string
     {
-        $page = $this->request('GET', 'index.php');
+        return $this->csrf($html);
+    }
+
+    public function callsCsrf(string $html): string
+    {
+        return preg_match('/"csrf":"([0-9a-f]{16,})"/', $html, $m) ? $m[1] : '';
+    }
+
+    public function login(string $username, string $password, ?string $base = null): void
+    {
+        $target = $base !== null ? rtrim($base, '/') . '/' : '';
+        $page = $this->request('GET', $target . 'index.php');
         $csrf = $this->csrf($page['body']);
-        $res = $this->request('POST', 'index.php', [
+        $res = $this->request('POST', $target . 'index.php', [
             'csrf_token' => $csrf,
             'username' => $username,
             'password' => $password,
@@ -213,5 +257,18 @@ final class QaHttpClient
         if ($res['status'] !== 200 || str_ends_with($loginPath, '/index.php')) {
             throw new RuntimeException("QA kullanıcısı ile giriş yapılamadı: {$username}");
         }
+    }
+
+    /**
+     * @return array{status:int,headers:string,body:string,location:string,url:string}
+     */
+    public function portalLogin(string $email, string $password): array
+    {
+        $res = $this->request('POST', 'index.php', ['email' => $email, 'password' => $password]);
+        $locPath = (string)(parse_url($res['location'], PHP_URL_PATH) ?: $res['location']);
+        if ($res['status'] !== 302 || !str_ends_with($locPath, 'dashboard.php')) {
+            return $res;
+        }
+        return $this->request('GET', $res['location'] !== '' ? $res['location'] : 'dashboard.php');
     }
 }

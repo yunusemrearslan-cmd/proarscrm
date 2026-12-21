@@ -9,6 +9,9 @@
  *   php crm/bin/telephony_worker.php            (sürekli)
  *   php crm/bin/telephony_worker.php --once     (tek tur)
  *   php crm/bin/telephony_worker.php --interval=3
+ *   --lock-file=PATH  kilit dosyasını değiştirir (test yalıtımı)
+ *   --lock-hold       yalnız kilidi alıp bekler (kilit regresyon testi)
+ *   --offline         santral ağına çıkmadan mock sağlayıcıyla çalışır
  */
 if (PHP_SAPI !== 'cli') {
     http_response_code(403);
@@ -20,10 +23,16 @@ require_once __DIR__ . '/../config/app.php';
 require_once INCLUDES_PATH . 'calls.php';
 
 $once = in_array('--once', $argv, true);
+$offline = in_array('--offline', $argv, true);
+$lockHold = in_array('--lock-hold', $argv, true);
+$lockFileArg = '';
 $interval = 3;
 foreach (array_slice($argv, 1) as $arg) {
-    if (preg_match('/^--interval=(\d+)$/', (string)$arg, $m)) {
+    $arg = (string)$arg;
+    if (preg_match('/^--interval=(\d+)$/', $arg, $m)) {
         $interval = max(1, min(60, (int)$m[1]));
+    } elseif (preg_match('/^--lock-file=(.+)$/', $arg, $m)) {
+        $lockFileArg = trim($m[1]);
     }
 }
 $log = static function (string $msg): void {
@@ -34,7 +43,11 @@ $logDir = dirname(__DIR__) . DIRECTORY_SEPARATOR . 'logs';
 if (!is_dir($logDir)) {
     @mkdir($logDir, 0775, true);
 }
-$lockPath = $logDir . DIRECTORY_SEPARATOR . 'telephony_worker.lock';
+$lockPath = $lockFileArg !== '' ? $lockFileArg : $logDir . DIRECTORY_SEPARATOR . 'telephony_worker.lock';
+$lockDir = dirname($lockPath);
+if (!is_dir($lockDir)) {
+    @mkdir($lockDir, 0775, true);
+}
 $lockFp = @fopen($lockPath, 'c');
 if ($lockFp === false || !flock($lockFp, LOCK_EX | LOCK_NB)) {
     $log('Başka bir çağrı işçisi zaten çalışıyor. Bu örnek sonlandırılıyor.');
@@ -44,6 +57,13 @@ ftruncate($lockFp, 0);
 fwrite($lockFp, (string)getmypid() . ' ' . date('c'));
 fflush($lockFp);
 
+if ($lockHold) {
+    $log('Çağrı işçisi kilit testi modunda bekliyor. PID: ' . getmypid());
+    while (true) {
+        sleep(1);
+    }
+}
+
 $pdo = getDBConnection();
 $log('Çağrı işçisi başladı. PID: ' . getmypid() . ' Aralık: ' . $interval . ' sn' . ($once ? ' (tek tur)' : ''));
 
@@ -52,28 +72,47 @@ $providerSig = '';
 $lastRecovery = 0;
 $recoveryInterval = 30;
 
+$closeProvider = static function () use (&$provider, &$providerSig): void {
+    if ($provider !== null) {
+        $provider->close();
+        $provider = null;
+        $providerSig = '';
+    }
+};
+$runRecovery = static function (TelephonyProvider $recoveryProvider) use ($pdo, $log): void {
+    try {
+        $recovered = callsRecoverStale($pdo, $recoveryProvider, 60);
+        if ($recovered > 0) {
+            $log('Kurtarma: ' . $recovered . ' yarım kalmış çağrı kapatıldı.');
+        }
+    } catch (Throwable $e) {
+        $log('Kurtarma hatası: ' . $e->getMessage());
+    }
+};
+$settingsSig = static function (array $settings): string {
+    return sha1(json_encode([
+        $settings['ami_host'] ?? '', $settings['ami_port'] ?? '', $settings['ami_user'] ?? '',
+        $settings['ami_secret'] ?? '', $settings['ari_url'] ?? '', $settings['ari_user'] ?? '',
+        $settings['ari_secret'] ?? '', $settings['ws_url'] ?? '', $settings['context'] ?? '',
+        $settings['caller_id'] ?? '',
+    ]));
+};
+
 try {
     while (true) {
         $settings = telephonySettings(true);
+        if ($offline) {
+            $settings['provider'] = 'mock';
+            $settings['enabled'] = '1';
+        }
         $isAsterisk = ($settings['provider'] ?? 'mock') === 'asterisk';
         $enabled = ($settings['enabled'] ?? '1') === '1';
         if (!$isAsterisk || !$enabled) {
-            if ($provider !== null) {
-                $provider->close();
-                $provider = null;
-                $providerSig = '';
-            }
+            $closeProvider();
             // Mock sağlayıcıda santral olayı yoktur; yine de eski/asılı mock çağrılar kurtarılır.
             if (!$isAsterisk && ($once || (time() - $lastRecovery) >= $recoveryInterval)) {
                 $lastRecovery = time();
-                try {
-                    $recovered = callsRecoverStale($pdo, telephonyProvider($settings), 60);
-                    if ($recovered > 0) {
-                        $log('Kurtarma: ' . $recovered . ' yarım kalmış çağrı kapatıldı.');
-                    }
-                } catch (Throwable $e) {
-                    $log('Kurtarma hatası: ' . $e->getMessage());
-                }
+                $runRecovery(telephonyProvider($settings));
             }
             if ($once) {
                 $log(!$isAsterisk ? 'Sağlayıcı mock; işlenecek santral olayı yok.' : 'Santral bağlantısı devre dışı.');
@@ -83,16 +122,9 @@ try {
             continue;
         }
 
-        $sig = sha1(json_encode([
-            $settings['ami_host'] ?? '', $settings['ami_port'] ?? '', $settings['ami_user'] ?? '',
-            $settings['ami_secret'] ?? '', $settings['ari_url'] ?? '', $settings['ari_user'] ?? '',
-            $settings['ari_secret'] ?? '', $settings['ws_url'] ?? '', $settings['context'] ?? '',
-            $settings['caller_id'] ?? '',
-        ]));
+        $sig = $settingsSig($settings);
         if ($provider === null || $sig !== $providerSig) {
-            if ($provider !== null) {
-                $provider->close();
-            }
+            $closeProvider();
             $provider = telephonyProvider($settings);
             $providerSig = $sig;
             $lastRecovery = 0;
@@ -113,28 +145,18 @@ try {
             }
         } catch (Throwable $e) {
             $log('Santral hatası: ' . $e->getMessage());
-            $provider->close();
-            $provider = null;
-            $providerSig = '';
+            $closeProvider();
         }
 
         if ($provider !== null && ($once || (time() - $lastRecovery) >= $recoveryInterval)) {
             $lastRecovery = time();
-            try {
-                $recovered = callsRecoverStale($pdo, $provider, 60);
-                if ($recovered > 0) {
-                    $log('Kurtarma: ' . $recovered . ' yarım kalmış çağrı kapatıldı.');
-                }
-            } catch (Throwable $e) {
-                $log('Kurtarma hatası: ' . $e->getMessage());
-            }
+            $runRecovery($provider);
         }
 
         if ($once) {
             break;
         }
-        $elapsed = microtime(true) - $startedAt;
-        $wait = $interval - $elapsed;
+        $wait = $interval - (microtime(true) - $startedAt);
         if ($wait > 0) {
             usleep((int)($wait * 1000000));
         }

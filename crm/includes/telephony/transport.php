@@ -223,9 +223,10 @@ if (!class_exists('WebSocketAriEventClient')) {
         private bool $closed = false;
 
         /** @param resource $fp */
-        public function __construct($fp)
+        public function __construct($fp, string $initialBuffer = '')
         {
             $this->fp = $fp;
+            $this->buffer = $initialBuffer;
             stream_set_blocking($this->fp, false);
         }
 
@@ -440,14 +441,7 @@ if (!class_exists('WebSocketAriEventConnector')) {
                 @fclose($fp);
                 return null;
             }
-            $leftover = substr($headers, $split + 4);
-            $client = new WebSocketAriEventClient($fp);
-            if ($leftover !== '') {
-                $ref = new ReflectionProperty($client, 'buffer');
-                $ref->setAccessible(true);
-                $ref->setValue($client, $leftover);
-            }
-            return $client;
+            return new WebSocketAriEventClient($fp, substr($headers, $split + 4));
         }
     }
 }

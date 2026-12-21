@@ -12,6 +12,7 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/../config/app.php';
+require_once __DIR__ . '/qa_http_helper.php';
 
 $crmBaseUrl = rtrim((string)(getenv('CRM_TEST_BASE_URL') ?: 'http://localhost:8080/crm/'), '/') . '/';
 $portalBaseEnv = trim((string)(getenv('PORTAL_TEST_BASE_URL') ?: ''));
@@ -38,21 +39,15 @@ $createdCustomerIds = [];
 $cookieFiles = [];
 $results = ['pass' => 0, 'fail' => 0, 'failures' => []];
 
-function qa_matrix_check(string $name, bool $condition, string $detail = ''): void
+function qa_matrix_cleanup(PDO $pdo): void
 {
-    global $results;
-    if ($condition) {
-        $results['pass']++;
-        echo "[PASS] {$name}\n";
-    } else {
-        $results['fail']++;
-        $results['failures'][] = $name . ($detail !== '' ? ' — ' . $detail : '');
-        echo "[FAIL] {$name}" . ($detail !== '' ? " — {$detail}" : '') . "\n";
+    global $createdCustomerIds, $cookieFiles;
+    static $done = false;
+    if ($done) {
+        return;
     }
-}
-
-function qa_matrix_cleanup(PDO $pdo, array $createdCustomerIds, array $cookieFiles): void
-{
+    $done = true;
+    $createdCustomerIds = is_array($createdCustomerIds) ? $createdCustomerIds : [];
     try {
         if ($createdCustomerIds) {
             $inC = implode(',', array_fill(0, count($createdCustomerIds), '?'));
@@ -64,98 +59,19 @@ function qa_matrix_cleanup(PDO $pdo, array $createdCustomerIds, array $cookieFil
                 $pdo->prepare("DELETE FROM ticket_events WHERE ticket_id IN ($inT)")->execute($ticketIds);
                 $pdo->prepare("DELETE FROM tickets WHERE id IN ($inT)")->execute($ticketIds);
             }
+            $pdo->prepare("DELETE FROM orders WHERE customer_id IN ($inC)")->execute($createdCustomerIds);
             $pdo->prepare("DELETE FROM portal_users WHERE customer_id IN ($inC)")->execute($createdCustomerIds);
             $pdo->prepare("DELETE FROM customers WHERE id IN ($inC)")->execute($createdCustomerIds);
         }
     } catch (Throwable $e) {
         fwrite(STDERR, "TEMİZLİK HATASI: {$e->getMessage()}\n");
     }
-    foreach ($cookieFiles as $file) {
-        if (is_file($file)) {
-            @unlink($file);
-        }
-    }
+    qa_http_cleanup($pdo);
 }
 
-register_shutdown_function(static function () use ($pdo, &$createdCustomerIds, &$cookieFiles): void {
-    qa_matrix_cleanup($pdo, $createdCustomerIds, $cookieFiles);
+register_shutdown_function(static function () use ($pdo): void {
+    qa_matrix_cleanup($pdo);
 });
-
-final class MatrixHttp
-{
-    public string $cookieFile;
-
-    public function __construct(private string $base)
-    {
-        $this->cookieFile = tempnam(sys_get_temp_dir(), 'portal_matrix_');
-        if ($this->cookieFile === false) {
-            throw new RuntimeException('Çerez dosyası oluşturulamadı.');
-        }
-        chmod($this->cookieFile, 0600);
-    }
-
-    public function request(string $method, string $path, array $post = []): array
-    {
-        $url = $this->base . ltrim($path, '/');
-        $ch = curl_init($url);
-        if ($ch === false) {
-            throw new RuntimeException('curl başlatılamadı.');
-        }
-        $opts = [
-            CURLOPT_RETURNTRANSFER => true,
-            CURLOPT_HEADER => true,
-            CURLOPT_FOLLOWLOCATION => false,
-            CURLOPT_COOKIEJAR => $this->cookieFile,
-            CURLOPT_COOKIEFILE => $this->cookieFile,
-            CURLOPT_TIMEOUT => 30,
-            CURLOPT_CONNECTTIMEOUT => 5,
-        ];
-        $method = strtoupper($method);
-        if ($method === 'GET') {
-            $opts[CURLOPT_HTTPGET] = true;
-        } else {
-            $opts[CURLOPT_CUSTOMREQUEST] = $method;
-            $opts[CURLOPT_POSTFIELDS] = http_build_query($post);
-        }
-        curl_setopt_array($ch, $opts);
-        $raw = curl_exec($ch);
-        if ($raw === false) {
-            $err = curl_error($ch);
-            curl_close($ch);
-            throw new RuntimeException("HTTP isteği başarısız: {$method} {$url} — {$err}");
-        }
-        $status = (int)curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
-        $headerSize = (int)curl_getinfo($ch, CURLINFO_HEADER_SIZE);
-        curl_close($ch);
-        $headers = substr($raw, 0, $headerSize);
-        $body = substr($raw, $headerSize);
-        $location = '';
-        if (preg_match_all('/^Location:\s*(.+)$/mi', $headers, $lm)) {
-            $location = trim((string)end($lm[1]));
-        }
-        return ['status' => $status, 'body' => $body, 'location' => $location];
-    }
-
-    public function csrfFrom(string $html): string
-    {
-        if (preg_match_all('/<input\b[^>]*>/i', $html, $tags)) {
-            foreach ($tags[0] as $tag) {
-                if (preg_match('/\bname=["\']csrf_token["\']/i', $tag)
-                    && preg_match('/\bvalue=["\']([^"\']*)["\']/i', $tag, $m)) {
-                    return html_entity_decode($m[1], ENT_QUOTES | ENT_HTML5, 'UTF-8');
-                }
-            }
-        }
-        return '';
-    }
-
-    public function login(string $email, string $password): bool
-    {
-        $res = $this->request('POST', 'index.php', ['email' => $email, 'password' => $password]);
-        $locPath = (string)(parse_url($res['location'], PHP_URL_PATH) ?: $res['location']);
-        return $res['status'] === 302 && str_ends_with($locPath, 'dashboard.php');
-    }
-}
 
 $roles = ['viewer', 'editor', 'admin'];
 $fixtures = [];
@@ -177,12 +93,14 @@ foreach ($roles as $role) {
     $fixtures[$role] = ['email' => $email, 'ticket_id' => $ticketId];
 }
 
-$anon = new MatrixHttp($portalBaseUrl);
+$anon = new QaHttpClient($portalBaseUrl);
 $clients = [];
 foreach ($roles as $role) {
-    $client = new MatrixHttp($portalBaseUrl);
+    $client = new QaHttpClient($portalBaseUrl);
     $cookieFiles[] = $client->cookieFile;
-    if (!$client->login($fixtures[$role]['email'], $password)) {
+    $login = $client->request('POST', 'index.php', ['email' => $fixtures[$role]['email'], 'password' => $password]);
+    $locPath = (string)(parse_url($login['location'], PHP_URL_PATH) ?: $login['location']);
+    if ($login['status'] !== 302 || !str_ends_with($locPath, 'dashboard.php')) {
         fwrite(STDERR, "HATA: {$role} girişi başarısız.\n");
         exit(2);
     }
@@ -213,24 +131,24 @@ foreach (['anonymous' => null] + $clients as $roleName => $client) {
             if ($method === 'GET') {
                 $res = $actualClient->request('GET', $path);
                 if ($isAnon) {
-                    qa_matrix_check("[{$role}] GET {$path} -> giriş sayfası", $res['status'] === 302 && str_ends_with((string)(parse_url($res['location'], PHP_URL_PATH) ?: ''), 'index.php'), 'status=' . $res['status'] . ' loc=' . $res['location']);
+                    qa_http_check("[{$role}] GET {$path} -> giriş sayfası", $res['status'] === 302 && str_ends_with((string)(parse_url($res['location'], PHP_URL_PATH) ?: ''), 'index.php'), 'status=' . $res['status'] . ' loc=' . $res['location']);
                 } elseif ($role === 'viewer' && $path === 'ticket_new.php') {
-                    qa_matrix_check("[{$role}] GET {$path} -> 403", $res['status'] === 403, 'status=' . $res['status']);
+                    qa_http_check("[{$role}] GET {$path} -> 403", $res['status'] === 403, 'status=' . $res['status']);
                 } else {
-                    qa_matrix_check("[{$role}] GET {$path} -> 200", $res['status'] === 200, 'status=' . $res['status']);
+                    qa_http_check("[{$role}] GET {$path} -> 200", $res['status'] === 200, 'status=' . $res['status']);
                 }
                 continue;
             }
 
             if ($isAnon) {
                 $res = $actualClient->request($method, $path, []);
-                qa_matrix_check("[{$role}] {$method} {$path} -> giriş sayfası", $res['status'] === 302 && str_ends_with((string)(parse_url($res['location'], PHP_URL_PATH) ?: ''), 'index.php'), 'status=' . $res['status'] . ' loc=' . $res['location']);
+                qa_http_check("[{$role}] {$method} {$path} -> giriş sayfası", $res['status'] === 302 && str_ends_with((string)(parse_url($res['location'], PHP_URL_PATH) ?: ''), 'index.php'), 'status=' . $res['status'] . ' loc=' . $res['location']);
                 continue;
             }
 
             if ($role === 'viewer') {
                 $res = $actualClient->request($method, $path, []);
-                qa_matrix_check("[{$role}] {$method} {$path} -> 403", $res['status'] === 403, 'status=' . $res['status']);
+                qa_http_check("[{$role}] {$method} {$path} -> 403", $res['status'] === 403, 'status=' . $res['status']);
                 continue;
             }
 
@@ -269,19 +187,19 @@ foreach (['anonymous' => null] + $clients as $roleName => $client) {
                 $isGuarded = in_array($path, ['tickets.php', 'ticket_detail.php', 'profile.php'], true) || $path === '2fa_setup.php';
                 if (in_array($path, ['tickets.php', 'ticket_detail.php', 'profile.php'], true)) {
                     if ($csrfState === 'valid') {
-                        qa_matrix_check("[{$role}] {$method} {$path} CSRF geçerli -> red değil", $res['status'] !== 403, 'status=' . $res['status']);
+                        qa_http_check("[{$role}] {$method} {$path} CSRF geçerli -> red değil", $res['status'] !== 403, 'status=' . $res['status']);
                     } else {
-                        qa_matrix_check("[{$role}] {$method} {$path} CSRF {$csrfState} -> 302", $res['status'] === 302, 'status=' . $res['status']);
+                        qa_http_check("[{$role}] {$method} {$path} CSRF {$csrfState} -> 302", $res['status'] === 302, 'status=' . $res['status']);
                     }
                 } elseif ($path === 'ticket_new.php') {
                     if ($csrfState === 'valid') {
-                        qa_matrix_check("[{$role}] {$method} {$path} CSRF geçerli -> 200/302", in_array($res['status'], [200, 302], true), 'status=' . $res['status']);
+                        qa_http_check("[{$role}] {$method} {$path} CSRF geçerli -> 200/302", in_array($res['status'], [200, 302], true), 'status=' . $res['status']);
                     } else {
-                        qa_matrix_check("[{$role}] {$method} {$path} CSRF {$csrfState} -> 200", $res['status'] === 200, 'status=' . $res['status']);
+                        qa_http_check("[{$role}] {$method} {$path} CSRF {$csrfState} -> 200", $res['status'] === 200, 'status=' . $res['status']);
                     }
                 } elseif ($path === '2fa_setup.php') {
                     // 2fa_setup guard CSRF'yi POST dışında kontrol etmez
-                    qa_matrix_check("[{$role}] {$method} {$path} -> 200", $res['status'] === 200, 'status=' . $res['status']);
+                    qa_http_check("[{$role}] {$method} {$path} -> 200", $res['status'] === 200, 'status=' . $res['status']);
                 }
             }
         }

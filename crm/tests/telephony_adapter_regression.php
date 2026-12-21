@@ -220,6 +220,37 @@ try {
     t_check('Originate kanal olayı onay yanıtından önce gelse de kanal kaydedilir', !empty($earlyEventRes['ok'])
         && ($earlyEventRes['channel_id'] ?? '') === 'PJSIP/101-000101' && ($earlyEventRes['uniqueid'] ?? '') === '1101.1', json_encode($earlyEventRes));
 
+    // Aynı dahilde eşzamanlı iki originate: başka originate kanalının Newchannel olayı önce gelse de
+    // kendi kanalı benzersiz Account kodu (ActionID) ile eşleştirilir.
+    $concurrentConn = new FakeAmiConnection([
+        $loginBlock,
+        "Response: Success\nMessage: Originate successfully queued\nActionID: {ACTIONID}",
+        "Event: Newchannel\nChannel: PJSIP/101-000201\nUniqueid: 2001.1\nLinkedid: 2001.1\nAccountCode: proars-orig-other-session",
+        "Event: Newchannel\nChannel: PJSIP/101-000101\nUniqueid: 1001.1\nLinkedid: 1001.1\nAccountCode: {ACTIONID}",
+    ]);
+    $concurrentProv = new AsteriskTelephonyProvider($astCfg, '', '', new FakeAmiConnector([$concurrentConn]), new FakeAriHttp(), $noAriEvents());
+    $concurrentRes = $concurrentProv->originate('101', '05320000000', '101');
+    $concurrentWrites = implode("\n", $concurrentConn->writes);
+    $concurrentAction = (string)($concurrentRes['action_id'] ?? '');
+    t_check('Eşzamanlı originate aynı dahilde başka kanalı değil kendi kanalını eşleştirir',
+        !empty($concurrentRes['ok']) && ($concurrentRes['channel_id'] ?? '') === 'PJSIP/101-000101'
+        && ($concurrentRes['uniqueid'] ?? '') === '1001.1', json_encode($concurrentRes));
+    t_check('Originate isteği eşleştirme için benzersiz Account kodu taşır',
+        $concurrentAction !== '' && str_contains($concurrentWrites, "Account: {$concurrentAction}"), $concurrentWrites);
+
+    // AccountCode alanı boş gelen yabancı Newchannel olayı eşleşmemeli.
+    $noAccountConn = new FakeAmiConnection([
+        $loginBlock,
+        "Response: Success\nMessage: Originate successfully queued\nActionID: {ACTIONID}",
+        "Event: Newchannel\nChannel: PJSIP/101-000301\nUniqueid: 3001.1\nLinkedid: 3001.1",
+        "Event: Newchannel\nChannel: PJSIP/101-000101\nUniqueid: 1001.1\nLinkedid: 1001.1\nAccountCode: {ACTIONID}",
+    ]);
+    $noAccountProv = new AsteriskTelephonyProvider($astCfg, '', '', new FakeAmiConnector([$noAccountConn]), new FakeAriHttp(), $noAriEvents());
+    $noAccountRes = $noAccountProv->originate('101', '05320000000', '101');
+    t_check('Account kodu taşımayan yabancı Newchannel olayı aynı dahilde originate kanalı sanılmaz',
+        !empty($noAccountRes['ok']) && ($noAccountRes['channel_id'] ?? '') === 'PJSIP/101-000101'
+        && ($noAccountRes['uniqueid'] ?? '') === '1001.1', json_encode($noAccountRes));
+
     // OriginateResponse Failure
     $failConn = new FakeAmiConnection([
         $loginBlock,
@@ -307,6 +338,24 @@ try {
     $inboundDuplicateCount = (int)$pdo->query("SELECT COUNT(*) FROM calls WHERE provider = 'asterisk' AND provider_call_id = " . $pdo->quote($inboundDuplicateChannel))->fetchColumn();
     t_check('Gelen arama linkedid tek başına mevcut çağrıya bağlanmaz', (int)$inboundAmbiguous !== $otherLinkedCallId
         && $inboundDuplicateCount === 1, 'existing=' . $otherLinkedCallId . ' incoming=' . (int)$inboundAmbiguous);
+
+    $dedupLinked = 'qa-inbound-dedup-' . $suffix;
+    $dedupChA = 'PJSIP/trunk-dedup-a-' . $suffix;
+    $dedupChB = 'PJSIP/trunk-dedup-b-' . $suffix;
+    $dedupFirst = callsProcessProviderEvent($pdo, ['type' => 'incoming', 'channel_id' => $dedupChA,
+        'uniqueid' => $dedupLinked . '.1', 'linkedid' => $dedupLinked, 'number' => '00000000001', 'extension' => '101',
+        'agent_channel_id' => 'PJSIP/101-dedup-' . $suffix]);
+    if ((int)$dedupFirst > 0) { $callIds[] = (int)$dedupFirst; }
+    $dedupSecond = callsProcessProviderEvent($pdo, ['type' => 'incoming', 'channel_id' => $dedupChB,
+        'uniqueid' => '', 'linkedid' => $dedupLinked, 'number' => '00000000001', 'extension' => '101',
+        'agent_channel_id' => 'PJSIP/102-dedup-' . $suffix]);
+    if ((int)$dedupSecond > 0) { $callIds[] = (int)$dedupSecond; }
+    $dedupCountStmt = $pdo->prepare("SELECT COUNT(*) FROM calls WHERE provider = 'asterisk' AND provider_call_id IN (?, ?)");
+    $dedupCountStmt->execute([$dedupChA, $dedupChB]);
+    $dedupCount = (int)$dedupCountStmt->fetchColumn();
+    t_check('Gelen arama tekrarı farklı kanal ve boş uniqueid ile aynı linkedid çağrıyı çiftlemez',
+        (int)$dedupFirst > 0 && (int)$dedupSecond === (int)$dedupFirst && $dedupCount === 1,
+        'first=' . (int)$dedupFirst . ' second=' . (int)$dedupSecond . ' count=' . $dedupCount);
 
     // inbound_extensions dışı gelen arama kaydı açılmaz
     $oldInbound = $pdo->query("SELECT setting_value FROM settings WHERE setting_key = 'telephony_inbound_extensions' LIMIT 1")->fetchColumn();
@@ -539,6 +588,13 @@ try {
     $recAgentOnlyAfter = callsGet($pdo, $recAgentOnlyId) ?: [];
     t_check('Kurtarma aktif ajan kanalını provider_call_id olmadan da korur', ($recAgentOnlyAfter['status'] ?? '') === 'answered', json_encode($recAgentOnlyAfter));
 
+    $mockRecoveryAsterisk = callsCreate($pdo, ['direction' => 'outbound', 'provider' => 'asterisk', 'provider_call_id' => 'mock-recovery-ch-' . $suffix, 'to_number' => '05329990005', 'status' => 'answered'], 0);
+    $mockRecoveryAsteriskId = (int)($mockRecoveryAsterisk['id'] ?? 0); if ($mockRecoveryAsteriskId > 0) { $callIds[] = $mockRecoveryAsteriskId; }
+    $pdo->prepare('UPDATE calls SET started_at = DATE_SUB(NOW(), INTERVAL 2 HOUR), updated_at = DATE_SUB(NOW(), INTERVAL 2 HOUR), answered_at = DATE_SUB(NOW(), INTERVAL 2 HOUR) WHERE id = ?')->execute([$mockRecoveryAsteriskId]);
+    callsRecoverStale($pdo, new MockTelephonyProvider(), 60);
+    $mockRecoveryAsteriskAfter = callsGet($pdo, $mockRecoveryAsteriskId) ?: [];
+    t_check('Mock sağlayıcı kurtarması eski asterisk çağrısını kapatmaz', ($mockRecoveryAsteriskAfter['status'] ?? '') === 'answered', json_encode($mockRecoveryAsteriskAfter));
+
     // Worker yokken sonlandırma: mock çağrı DB'de ended olur, santral gerekmez.
     $noWorker = callsCreate($pdo, ['direction' => 'outbound', 'provider' => 'mock', 'provider_call_id' => 'mock-noworker-' . $suffix,
         'to_number' => '05329990010', 'status' => 'answered'], 0);
@@ -609,33 +665,45 @@ try {
         && ($throwAfter['status'] ?? '') === 'ended' && !empty($throwAfter['ended_at']),
         json_encode($throwEnd, JSON_UNESCAPED_UNICODE));
 
-    // Asılı kalan mock çağrılar (ringing/answered/held) grace süresinden sonra kurtarılır.
-    $staleMockIds = [];
-    foreach (['ringing', 'answered', 'held'] as $staleStatus) {
-        $sc = callsCreate($pdo, ['direction' => 'outbound', 'provider' => 'mock', 'provider_call_id' => null,
-            'to_number' => '05329990013', 'status' => $staleStatus], 0);
-        $sid = (int)($sc['id'] ?? 0);
-        if ($sid > 0) { $callIds[] = $sid; $staleMockIds[] = $sid; }
-    }
+    // Mock kurtarma: cevaplanmadan eski kalan ringing kapatılır; aktif answered/held korunur.
+    $staleMockRinging = callsCreate($pdo, ['direction' => 'outbound', 'provider' => 'mock', 'provider_call_id' => null,
+        'to_number' => '05329990013', 'status' => 'ringing'], 0);
+    $staleMockRingingId = (int)($staleMockRinging['id'] ?? 0); if ($staleMockRingingId > 0) { $callIds[] = $staleMockRingingId; }
+    $staleMockAnswered = callsCreate($pdo, ['direction' => 'outbound', 'provider' => 'mock', 'provider_call_id' => null,
+        'to_number' => '05329990013', 'status' => 'answered'], 0);
+    $staleMockAnsweredId = (int)($staleMockAnswered['id'] ?? 0); if ($staleMockAnsweredId > 0) { $callIds[] = $staleMockAnsweredId; }
+    $staleMockHeld = callsCreate($pdo, ['direction' => 'outbound', 'provider' => 'mock', 'provider_call_id' => null,
+        'to_number' => '05329990013', 'status' => 'held'], 0);
+    $staleMockHeldId = (int)($staleMockHeld['id'] ?? 0); if ($staleMockHeldId > 0) { $callIds[] = $staleMockHeldId; }
     $staleMockRecent = callsCreate($pdo, ['direction' => 'outbound', 'provider' => 'mock', 'provider_call_id' => null,
         'to_number' => '05329990014', 'status' => 'ringing'], 0);
     $staleMockRecentId = (int)($staleMockRecent['id'] ?? 0); if ($staleMockRecentId > 0) { $callIds[] = $staleMockRecentId; }
-    if ($staleMockIds) {
-        $inStale = implode(',', array_map('intval', $staleMockIds));
+    $staleMockOldIds = array_values(array_filter([$staleMockRingingId, $staleMockAnsweredId, $staleMockHeldId]));
+    if ($staleMockOldIds) {
+        $inStale = implode(',', array_map('intval', $staleMockOldIds));
         $pdo->exec("UPDATE calls SET started_at = DATE_SUB(NOW(), INTERVAL 2 HOUR), updated_at = DATE_SUB(NOW(), INTERVAL 2 HOUR), answered_at = DATE_SUB(NOW(), INTERVAL 2 HOUR) WHERE id IN ({$inStale})");
     }
     $mockRecovered = callsRecoverStale($pdo, $listProvider(['ok' => false, 'channels' => []]), 60);
-    $staleEnded = 0;
-    foreach ($staleMockIds as $sid) {
-        $sr = callsGet($pdo, $sid) ?: [];
-        if (($sr['status'] ?? '') === 'ended' && !empty($sr['ended_at'])) { $staleEnded++; }
-    }
-    $staleRecentAfter = callsGet($pdo, $staleMockRecentId) ?: [];
-    $staleRecEv = $staleMockIds ? (int)$pdo->query("SELECT COUNT(*) FROM call_events WHERE event_type = 'recovered' AND call_id IN (" . implode(',', array_map('intval', $staleMockIds)) . ")")->fetchColumn() : 0;
-    t_check('Asılı mock çağrılar (ringing/answered/held) listActive hatasında bile kurtarılır, yeni çağrı korunur',
-        $mockRecovered >= 3 && count($staleMockIds) === 3 && $staleEnded === 3 && $staleRecEv === 3
+    $staleRingingAfter = $staleMockRingingId > 0 ? (callsGet($pdo, $staleMockRingingId) ?: []) : [];
+    $staleAnsweredAfter = $staleMockAnsweredId > 0 ? (callsGet($pdo, $staleMockAnsweredId) ?: []) : [];
+    $staleHeldAfter = $staleMockHeldId > 0 ? (callsGet($pdo, $staleMockHeldId) ?: []) : [];
+    $staleRecentAfter = $staleMockRecentId > 0 ? (callsGet($pdo, $staleMockRecentId) ?: []) : [];
+    $mockRecEv = static function (int $id) use ($pdo): int {
+        return $id > 0 ? (int)$pdo->query("SELECT COUNT(*) FROM call_events WHERE event_type = 'recovered' AND call_id = {$id}")->fetchColumn() : -1;
+    };
+    $staleRingingEv = $mockRecEv($staleMockRingingId);
+    $staleAnsweredEv = $mockRecEv($staleMockAnsweredId);
+    $staleHeldEv = $mockRecEv($staleMockHeldId);
+    t_check('Asılı mock kurtarma yalnız eski ringing çağrıyı kapatır; aktif answered/held korunur',
+        $mockRecovered >= 1 && count($staleMockOldIds) === 3
+        && ($staleRingingAfter['status'] ?? '') === 'ended' && !empty($staleRingingAfter['ended_at']) && $staleRingingEv === 1
+        && ($staleAnsweredAfter['status'] ?? '') === 'answered' && $staleAnsweredEv === 0
+        && ($staleHeldAfter['status'] ?? '') === 'held' && $staleHeldEv === 0
         && ($staleRecentAfter['status'] ?? '') === 'ringing',
-        'recovered=' . $mockRecovered . ' ended=' . $staleEnded . ' ev=' . $staleRecEv . ' recent=' . ($staleRecentAfter['status'] ?? ''));
+        'recovered=' . $mockRecovered . ' ringing=' . ($staleRingingAfter['status'] ?? '') . '/' . $staleRingingEv
+        . ' answered=' . ($staleAnsweredAfter['status'] ?? '') . '/' . $staleAnsweredEv
+        . ' held=' . ($staleHeldAfter['status'] ?? '') . '/' . $staleHeldEv
+        . ' recent=' . ($staleRecentAfter['status'] ?? ''));
 
     // Ayrı çağrı CSRF jetonu ana form jetonundan bağımsızdır ve tüketilmez; POST, boş POST + başlık ve tekrar kullanım çalışır.
     $_SESSION = [];

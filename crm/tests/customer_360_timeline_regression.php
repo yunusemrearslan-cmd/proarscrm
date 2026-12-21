@@ -2,6 +2,7 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/../config/app.php';
+require_once __DIR__ . '/qa_http_helper.php';
 
 if (PHP_SAPI !== 'cli') {
     http_response_code(403);
@@ -32,66 +33,33 @@ $pdo->prepare("INSERT INTO users (username, email, password, full_name, role, is
     ->execute([$username, "{$username}@example.test", password_hash($password, PASSWORD_DEFAULT), "QA 360 Timeline {$suffix}"]);
 $userId = (int)$pdo->lastInsertId();
 
-$cookieFile = tempnam(sys_get_temp_dir(), '360timeline_');
-if ($cookieFile === false) {
-    fwrite(STDERR, "HATA: çerez dosyası oluşturulamadı.\n");
-    exit(2);
-}
+$client = new QaHttpClient($baseUrl, true);
+$cookieFiles = [$client->cookieFile];
+$createdUserIds = [$userId];
+$createdUsernames = [$username];
+$createdActivityIds = [];
+$cleanedUp = false;
+$cleanupErrors = [];
+$results = ['pass' => 0, 'fail' => 0, 'failures' => []];
 
-function req360(string $url, ?array $post, string $cookieFile): array
-{
-    $ch = curl_init($url);
-    curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
-    curl_setopt($ch, CURLOPT_COOKIEJAR, $cookieFile);
-    curl_setopt($ch, CURLOPT_COOKIEFILE, $cookieFile);
-    curl_setopt($ch, CURLOPT_FOLLOWLOCATION, true);
-    curl_setopt($ch, CURLOPT_TIMEOUT, 30);
-    if ($post !== null) {
-        curl_setopt($ch, CURLOPT_POST, true);
-        curl_setopt($ch, CURLOPT_POSTFIELDS, http_build_query($post));
-    }
-    $body = (string)curl_exec($ch);
-    $status = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
-    curl_close($ch);
-    return [$status, $body];
-}
-
-function checkTimeline(string $name, bool $cond, string $detail = ''): void
-{
-    global $pass, $fail, $failures;
-    if ($cond) {
-        $pass++;
-        echo "[PASS] {$name}\n";
-    } else {
-        $fail++;
-        $failures[] = $name . ($detail !== '' ? " — {$detail}" : '');
-        echo "[FAIL] {$name}" . ($detail !== '' ? " — {$detail}" : '') . "\n";
-    }
-}
-
-$pass = 0;
-$fail = 0;
-$failures = [];
+register_shutdown_function(static function () use ($pdo): void {
+    qa_http_cleanup($pdo);
+});
 
 // Login
-list($loginStatus, $loginHtml) = req360($baseUrl . 'index.php', null, $cookieFile);
-preg_match('/name="csrf_token" value="([^"]+)"/', $loginHtml, $csrfMatch);
-$csrfToken = $csrfMatch[1] ?? '';
-req360($baseUrl . 'index.php', [
-    'username' => $username,
-    'password' => $password,
-    'csrf_token' => $csrfToken,
-], $cookieFile);
+$client->login($username, $password);
 
 // Test 1: 360 page loads
-list($status, $body) = req360($baseUrl . "modules/customers/360.php?id={$customerId}", null, $cookieFile);
+$res = $client->request('GET', "modules/customers/360.php?id={$customerId}");
+$status = $res['status'];
+$body = $res['body'];
 $hasFatal = preg_match('/Fatal error/i', $body) === 1;
 $hasWarning = preg_match('/(Warning|Notice|Deprecated):/i', $body) === 1;
 $hasUndefined = preg_match('/Undefined (function|variable|constant)/i', $body) === 1;
-checkTimeline('360 sayfası HTTP 200', $status === 200, "status={$status}");
-checkTimeline('360 sayfasında PHP fatal yok', !$hasFatal);
-checkTimeline('360 sayfasında PHP warning yok', !$hasWarning);
-checkTimeline('360 sayfasında undefined yok', !$hasUndefined);
+qa_http_check('360 sayfası HTTP 200', $status === 200, "status={$status}");
+qa_http_check('360 sayfasında PHP fatal yok', !$hasFatal);
+qa_http_check('360 sayfasında PHP warning yok', !$hasWarning);
+qa_http_check('360 sayfasında undefined yok', !$hasUndefined);
 
 // Test 2: Each entity type filter tab exists and has expected content
 $filterTypes = [
@@ -108,27 +76,25 @@ $filterTypes = [
 
 foreach ($filterTypes as $typeKey => $typeLabel) {
     $urlParams = $typeKey !== '' ? '&type=' . urlencode($typeKey) : '';
-    list($fstatus, $fbody) = req360($baseUrl . "modules/customers/360.php?id={$customerId}{$urlParams}", null, $cookieFile);
+    $fres = $client->request('GET', "modules/customers/360.php?id={$customerId}{$urlParams}");
+    $fstatus = $fres['status'];
+    $fbody = $fres['body'];
     $typeHasFatal = preg_match('/Fatal error/i', $fbody) === 1;
-    checkTimeline("360 tip filtresi '{$typeKey}' render edilir", $fstatus === 200 && !$typeHasFatal, "status={$fstatus}");
+    qa_http_check("360 tip filtresi '{$typeKey}' render edilir", $fstatus === 200 && !$typeHasFatal, "status={$fstatus}");
 }
 
 // Test 3: Verify timeline renders with data from at least some entity types
 // Check that the page contains timeline markers (bi icons from 360.php)
 $hasTimelineIcons = preg_match('/bi-(file-earmark-text|bi-cart|bi-receipt|bi-headset|bi-envelope|bi-wrench-adjustable|bi-check2-square|bi-telephone)/', $body, $match);
-checkTimeline('360 zaman çizelgesinde en az bir icon türü var', $hasTimelineIcons > 0);
+qa_http_check('360 zaman çizelgesinde en az bir icon türü var', $hasTimelineIcons > 0);
 // Test 4: Check for status badges in timeline
 $hasStatusBadges = preg_match('/badge bg-/', $body);
-checkTimeline('360 zaman çizelgesinde status badges var', $hasStatusBadges > 0);
-// Cleanup
-$pdo->prepare("DELETE FROM login_attempts WHERE username = ?")->execute([$username]);
-$pdo->prepare("DELETE FROM users WHERE id = ?")->execute([$userId]);
-@unlink($cookieFile);
+qa_http_check('360 zaman çizelgesinde status badges var', $hasStatusBadges > 0);
 
 echo "\n=== SONUÇ ===\n";
-echo "Geçen: {$pass}\nBaşarısız: {$fail}\n";
-if ($fail > 0) {
-    foreach ($failures as $f) { echo "  - {$f}\n"; }
+echo "Geçen: {$results['pass']}\nBaşarısız: {$results['fail']}\n";
+if ($results['fail'] > 0) {
+    foreach ($results['failures'] as $f) { echo "  - {$f}\n"; }
     exit(1);
 }
 exit(0);

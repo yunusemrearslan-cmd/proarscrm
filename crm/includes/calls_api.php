@@ -88,17 +88,19 @@ if (!function_exists('callsApiOut')) {
                 $linkedType = 'none';
                 $linkedId = 0;
             } else {
-                $linkTables = ['customer' => 'customers', 'contact' => 'customer_contacts', 'quote' => 'quotes', 'order' => 'orders', 'ticket' => 'tickets'];
-                $linkTable = $linkTables[$linkedType] ?? '';
-                $linkOk = false;
-                if ($linkTable !== '') {
-                    $lk = $pdo->prepare("SELECT id FROM `$linkTable` WHERE id = ? LIMIT 1");
-                    $lk->execute([$linkedId]);
-                    $linkOk = (bool)$lk->fetchColumn();
+                $linkCheck = callsValidateLinkTarget($pdo, $linkedType, $linkedId);
+                if (empty($linkCheck['ok'])) {
+                    callsApiOut(['ok' => false, 'error' => (string)($linkCheck['error'] ?? 'Bağlantı hedefi doğrulanamadı.')], (int)($linkCheck['code'] ?? 422));
                 }
-                if (!$linkOk) {
-                    $linkedType = 'none';
-                    $linkedId = 0;
+                $targetCustomerId = (int)($linkCheck['customer_id'] ?? 0);
+                if ($targetCustomerId > 0) {
+                    if ($customerId > 0 && $customerId !== $targetCustomerId) {
+                        callsApiOut(['ok' => false, 'error' => 'Bağlanacak kayıt seçilen müşteriyle eşleşmiyor.'], 422);
+                    }
+                    $customerId = $targetCustomerId;
+                }
+                if ($linkedType === 'contact') {
+                    $contactId = $linkedId;
                 }
             }
             $settings = telephonySettings(true);
@@ -195,7 +197,7 @@ if (!function_exists('callsApiOut')) {
             $call = $loadCall($callId);
             $result = callsLinkRecord($pdo, $callId, (string)($_POST['linked_type'] ?? 'none'), (int)($_POST['linked_id'] ?? 0), $userId);
             if (empty($result['ok'])) {
-                callsApiOut(['ok' => false, 'error' => $result['error'] ?? 'Bağlantı kaydedilemedi.'], 422);
+                callsApiOut(['ok' => false, 'error' => $result['error'] ?? 'Bağlantı kaydedilemedi.'], (int)($result['code'] ?? 422));
             }
             callsApiOut(['ok' => true, 'call' => callsFormat(callsGet($pdo, $callId) ?? [])]);
         }

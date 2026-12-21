@@ -220,10 +220,20 @@ $canSeeLinkedCalls = canAccessModule('itsm.calls', 'view');
 try {
     if ($canSeeLinkedCalls) {
         require_once INCLUDES_PATH . 'calls.php';
-        $lcStmt = $pdo->prepare("SELECT c.*, co.label AS outcome_label, co.badge AS outcome_badge
+        $lcUserId = (int)($_SESSION['user_id'] ?? 0);
+        $lcRole = (string)($_SESSION['user_role'] ?? 'user');
+        $lcSql = "SELECT c.*, co.label AS outcome_label, co.badge AS outcome_badge
             FROM calls c LEFT JOIN call_outcomes co ON co.id = c.outcome_id
-            WHERE c.ticket_id = ? ORDER BY c.id DESC");
-        $lcStmt->execute([$id]);
+            WHERE (c.ticket_id = ? OR (c.linked_type = 'ticket' AND c.linked_id = ?))";
+        $lcParams = [$id, $id];
+        if ($lcRole !== 'admin') {
+            $lcSql .= ' AND (c.agent_user_id = ? OR c.agent_user_id IS NULL OR c.created_by = ?)';
+            $lcParams[] = $lcUserId;
+            $lcParams[] = $lcUserId;
+        }
+        $lcSql .= ' ORDER BY c.id DESC';
+        $lcStmt = $pdo->prepare($lcSql);
+        $lcStmt->execute($lcParams);
         $linkedCalls = $lcStmt->fetchAll(PDO::FETCH_ASSOC);
     }
 } catch (Throwable $e) {

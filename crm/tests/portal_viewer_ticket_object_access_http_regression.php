@@ -4,6 +4,7 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/../config/app.php';
+require_once __DIR__ . '/qa_http_helper.php';
 
 $crmBaseUrl = rtrim((string)(getenv('CRM_TEST_BASE_URL') ?: 'http://localhost:8080/crm/'), '/') . '/';
 $portalBaseEnv = trim((string)(getenv('PORTAL_TEST_BASE_URL') ?: ''));
@@ -30,96 +31,14 @@ $createdCustomerIds = [];
 $cookieFiles = [];
 $results = ['pass' => 0, 'fail' => 0, 'failures' => []];
 
-function qa_vc_check(string $name, bool $condition, string $detail = ''): void
-{
-    global $results;
-    if ($condition) {
-        $results['pass']++;
-        echo "[PASS] {$name}\n";
-    } else {
-        $results['fail']++;
-        $results['failures'][] = $name . ($detail !== '' ? ' — ' . $detail : '');
-        echo "[FAIL] {$name}" . ($detail !== '' ? " — {$detail}" : '') . "\n";
+register_shutdown_function(static function () use ($pdo): void {
+    global $createdCustomerIds;
+    static $done = false;
+    if ($done) {
+        return;
     }
-}
-
-class VcHttp
-{
-    public string $cookieFile;
-    private string $base;
-
-    public function __construct(string $base)
-    {
-        $this->base = rtrim($base, '/') . '/';
-        $this->cookieFile = tempnam(sys_get_temp_dir(), 'portal_vc_');
-        if ($this->cookieFile === false) {
-            throw new RuntimeException('Çerez dosyası oluşturulamadı.');
-        }
-        chmod($this->cookieFile, 0600);
-    }
-
-    public function login(string $email, string $password): bool
-    {
-        $page = $this->request('GET', 'index.php');
-        preg_match('/name="csrf_token"\s+value="([^"]+)"/', $page['body'], $m);
-        $token = $m[1] ?? '';
-        $res = $this->request('POST', 'index.php', [
-            'csrf_token' => $token,
-            'email' => $email,
-            'password' => $password,
-            'login' => '1',
-        ]);
-        return $res['status'] === 302 && str_contains((string)$res['location'], 'dashboard.php');
-    }
-
-    public function request(string $method, string $path, array $post = []): array
-    {
-        $url = $this->base . ltrim($path, '/');
-        $ch = curl_init($url);
-        if ($ch === false) {
-            throw new RuntimeException('curl başlatılamadı.');
-        }
-        $opts = [
-            CURLOPT_RETURNTRANSFER => true,
-            CURLOPT_HEADER => true,
-            CURLOPT_FOLLOWLOCATION => false,
-            CURLOPT_COOKIEJAR => $this->cookieFile,
-            CURLOPT_COOKIEFILE => $this->cookieFile,
-            CURLOPT_TIMEOUT => 30,
-        ];
-        if ($method === 'POST') {
-            $opts[CURLOPT_POST] = true;
-            $opts[CURLOPT_POSTFIELDS] = http_build_query($post);
-        }
-        curl_setopt_array($ch, $opts);
-        $raw = curl_exec($ch);
-        if ($raw === false) {
-            $err = curl_error($ch);
-            curl_close($ch);
-            throw new RuntimeException("HTTP isteği başarısız: {$method} {$url} — {$err}");
-        }
-        $status = (int)curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
-        $headerSize = (int)curl_getinfo($ch, CURLINFO_HEADER_SIZE);
-        curl_close($ch);
-        $headers = substr($raw, 0, $headerSize);
-        $body = substr($raw, $headerSize);
-        $location = '';
-        if (preg_match_all('/^Location:\s*(.+)$/mi', $headers, $lm)) {
-            $location = trim((string)end($lm[1]));
-        }
-        return ['status' => $status, 'headers' => $headers, 'body' => $body, 'location' => $location];
-    }
-
-    public function csrfFrom(string $html): string
-    {
-        if (preg_match('/name="csrf_token"\s+value="([^"]+)"/', $html, $m)) {
-            return $m[1];
-        }
-        return '';
-    }
-}
-
-register_shutdown_function(static function () use ($pdo, &$createdCustomerIds, &$cookieFiles): void {
+    $done = true;
+    $createdCustomerIds = is_array($createdCustomerIds) ? $createdCustomerIds : [];
     try {
         if ($createdCustomerIds) {
             $inC = implode(',', array_fill(0, count($createdCustomerIds), '?'));
@@ -137,11 +56,7 @@ register_shutdown_function(static function () use ($pdo, &$createdCustomerIds, &
     } catch (Throwable $e) {
         fwrite(STDERR, "TEMİZLİK HATASI: {$e->getMessage()}\n");
     }
-    foreach ($cookieFiles as $file) {
-        if (is_file($file)) {
-            @unlink($file);
-        }
-    }
+    qa_http_cleanup($pdo);
 });
 
 try {
@@ -171,16 +86,24 @@ try {
         ->execute(["QA-VC-B-{$suffix}", $customerB, "Object test B {$suffix}", 'Fixture B', $ownerId]);
     $ticketB = (int)$pdo->lastInsertId();
 
-    $clientViewer = new VcHttp($portalBaseUrl);
+    $clientViewer = new QaHttpClient($portalBaseUrl);
     $cookieFiles[] = $clientViewer->cookieFile;
-    if (!$clientViewer->login($emailViewer, $password)) {
+    $loginPage = $clientViewer->request('GET', 'index.php');
+    $token = $clientViewer->csrfFrom($loginPage['body']);
+    $loginRes = $clientViewer->request('POST', 'index.php', [
+        'csrf_token' => $token,
+        'email' => $emailViewer,
+        'password' => $password,
+        'login' => '1',
+    ]);
+    if ($loginRes['status'] !== 302 || !str_contains((string)$loginRes['location'], 'dashboard.php')) {
         fwrite(STDERR, "HATA: viewer girişi başarısız.\n");
         exit(2);
     }
 
     // 1. Viewer başka müşterinin ticket detayını açamaz.
     $res = $clientViewer->request('GET', 'ticket_detail.php?id=' . $ticketB);
-    qa_vc_check(
+    qa_http_check(
         'Viewer başka ticket detayı GET ile açılamaz',
         $res['status'] === 302 && str_ends_with((string)(parse_url($res['location'], PHP_URL_PATH) ?: ''), 'tickets.php'),
         'status=' . $res['status'] . ' loc=' . $res['location']
@@ -195,17 +118,17 @@ try {
         'ticket_id' => $ticketB,
         'message' => "QA viewer note {$suffix}",
     ]);
-    qa_vc_check(
+    qa_http_check(
         "Viewer başka ticket'a not ekleyemez",
         $res['status'] === 403,
         'status=' . $res['status']
     );
 
     $noteCount = (int)$pdo->query("SELECT COUNT(*) FROM ticket_events WHERE ticket_id = {$ticketB} AND type = 'note' AND message = " . $pdo->quote("QA viewer note {$suffix}"))->fetchColumn();
-    qa_vc_check('Viewer notu veritabanına yazılmadı', $noteCount === 0, "count={$noteCount}");
+    qa_http_check('Viewer notu veritabanına yazılmadı', $noteCount === 0, "count={$noteCount}");
 
 } catch (Throwable $e) {
-    qa_vc_check('test çalıştırma', false, $e->getMessage());
+    qa_http_check('test çalıştırma', false, $e->getMessage());
 }
 
 echo "\n=== PORTAL VIEWER TICKET NESNE ERİŞİMİ ÖZETİ ===\n";

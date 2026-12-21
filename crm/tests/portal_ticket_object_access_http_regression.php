@@ -12,6 +12,7 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/../config/app.php';
+require_once __DIR__ . '/qa_http_helper.php';
 
 $crmBaseUrl = rtrim((string)(getenv('CRM_TEST_BASE_URL') ?: 'http://localhost:8080/crm/'), '/') . '/';
 $portalBaseEnv = trim((string)(getenv('PORTAL_TEST_BASE_URL') ?: ''));
@@ -38,21 +39,15 @@ $createdCustomerIds = [];
 $cookieFiles = [];
 $results = ['pass' => 0, 'fail' => 0, 'failures' => []];
 
-function qa_obj_check(string $name, bool $condition, string $detail = ''): void
+function qa_obj_cleanup(PDO $pdo): void
 {
-    global $results;
-    if ($condition) {
-        $results['pass']++;
-        echo "[PASS] {$name}\n";
-    } else {
-        $results['fail']++;
-        $results['failures'][] = $name . ($detail !== '' ? ' — ' . $detail : '');
-        echo "[FAIL] {$name}" . ($detail !== '' ? " — {$detail}" : '') . "\n";
+    global $createdCustomerIds, $cookieFiles;
+    static $done = false;
+    if ($done) {
+        return;
     }
-}
-
-function qa_obj_cleanup(PDO $pdo, array $createdCustomerIds, array $cookieFiles): void
-{
+    $done = true;
+    $createdCustomerIds = is_array($createdCustomerIds) ? $createdCustomerIds : [];
     try {
         if ($createdCustomerIds) {
             $inC = implode(',', array_fill(0, count($createdCustomerIds), '?'));
@@ -70,92 +65,12 @@ function qa_obj_cleanup(PDO $pdo, array $createdCustomerIds, array $cookieFiles)
     } catch (Throwable $e) {
         fwrite(STDERR, "TEMİZLİK HATASI: {$e->getMessage()}\n");
     }
-    foreach ($cookieFiles as $file) {
-        if (is_file($file)) {
-            @unlink($file);
-        }
-    }
+    qa_http_cleanup($pdo);
 }
 
-register_shutdown_function(static function () use ($pdo, &$createdCustomerIds, &$cookieFiles): void {
-    qa_obj_cleanup($pdo, $createdCustomerIds, $cookieFiles);
+register_shutdown_function(static function () use ($pdo): void {
+    qa_obj_cleanup($pdo);
 });
-
-final class ObjHttp
-{
-    public string $cookieFile;
-
-    public function __construct(private string $base)
-    {
-        $this->cookieFile = tempnam(sys_get_temp_dir(), 'portal_obj_');
-        if ($this->cookieFile === false) {
-            throw new RuntimeException('Çerez dosyası oluşturulamadı.');
-        }
-        chmod($this->cookieFile, 0600);
-    }
-
-    public function request(string $method, string $path, array $post = []): array
-    {
-        $url = $this->base . ltrim($path, '/');
-        $ch = curl_init($url);
-        if ($ch === false) {
-            throw new RuntimeException('curl başlatılamadı.');
-        }
-        $opts = [
-            CURLOPT_RETURNTRANSFER => true,
-            CURLOPT_HEADER => true,
-            CURLOPT_FOLLOWLOCATION => false,
-            CURLOPT_COOKIEJAR => $this->cookieFile,
-            CURLOPT_COOKIEFILE => $this->cookieFile,
-            CURLOPT_TIMEOUT => 30,
-            CURLOPT_CONNECTTIMEOUT => 5,
-        ];
-        $method = strtoupper($method);
-        if ($method === 'GET') {
-            $opts[CURLOPT_HTTPGET] = true;
-        } else {
-            $opts[CURLOPT_CUSTOMREQUEST] = $method;
-            $opts[CURLOPT_POSTFIELDS] = http_build_query($post);
-        }
-        curl_setopt_array($ch, $opts);
-        $raw = curl_exec($ch);
-        if ($raw === false) {
-            $err = curl_error($ch);
-            curl_close($ch);
-            throw new RuntimeException("HTTP isteği başarısız: {$method} {$url} — {$err}");
-        }
-        $status = (int)curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
-        $headerSize = (int)curl_getinfo($ch, CURLINFO_HEADER_SIZE);
-        curl_close($ch);
-        $headers = substr($raw, 0, $headerSize);
-        $body = substr($raw, $headerSize);
-        $location = '';
-        if (preg_match_all('/^Location:\s*(.+)$/mi', $headers, $lm)) {
-            $location = trim((string)end($lm[1]));
-        }
-        return ['status' => $status, 'body' => $body, 'location' => $location];
-    }
-
-    public function csrfFrom(string $html): string
-    {
-        if (preg_match_all('/<input\b[^>]*>/i', $html, $tags)) {
-            foreach ($tags[0] as $tag) {
-                if (preg_match('/\bname=["\']csrf_token["\']/i', $tag)
-                    && preg_match('/\bvalue=["\']([^"\']*)["\']/i', $tag, $m)) {
-                    return html_entity_decode($m[1], ENT_QUOTES | ENT_HTML5, 'UTF-8');
-                }
-            }
-        }
-        return '';
-    }
-
-    public function login(string $email, string $password): bool
-    {
-        $res = $this->request('POST', 'index.php', ['email' => $email, 'password' => $password]);
-        $locPath = (string)(parse_url($res['location'], PHP_URL_PATH) ?: $res['location']);
-        return $res['status'] === 302 && str_ends_with($locPath, 'dashboard.php');
-    }
-}
 
 // İki müşteri ve portal kullanıcısı: biri editor, biri viewer; her birinin bir ticket'ı var.
 $pdo->prepare("INSERT INTO customers (customer_type, company_name, email, is_active, created_at, updated_at) VALUES ('corporate', ?, ?, 1, NOW(), NOW())")
@@ -179,16 +94,18 @@ $pdo->prepare("INSERT INTO tickets (ticket_no, customer_id, subject, description
     ->execute(["QA-OBJ-B-{$suffix}", $customerB, "Object test B {$suffix}", 'Fixture B', $userA]);
 $ticketB = (int)$pdo->lastInsertId();
 
-$clientA = new ObjHttp($portalBaseUrl);
+$clientA = new QaHttpClient($portalBaseUrl);
 $cookieFiles[] = $clientA->cookieFile;
-if (!$clientA->login($emailA, $password)) {
+$login = $clientA->request('POST', 'index.php', ['email' => $emailA, 'password' => $password]);
+$locPath = (string)(parse_url($login['location'], PHP_URL_PATH) ?: $login['location']);
+if ($login['status'] !== 302 || !str_ends_with($locPath, 'dashboard.php')) {
     fwrite(STDERR, "HATA: editor girişi başarısız.\n");
     exit(2);
 }
 
 // 1. Başka müşterinin ticket detayını GET ile açamaz.
 $res = $clientA->request('GET', 'ticket_detail.php?id=' . $ticketB);
-qa_obj_check(
+qa_http_check(
     'Başka ticket detayı GET ile açılamaz',
     $res['status'] === 302 && str_ends_with((string)(parse_url($res['location'], PHP_URL_PATH) ?: ''), 'tickets.php'),
     'status=' . $res['status'] . ' loc=' . $res['location']
@@ -204,7 +121,7 @@ $res = $clientA->request('POST', 'ticket_detail.php?id=' . $ticketB, [
     'message' => $noteMsg,
 ]);
 $noteCount = (int)$pdo->query("SELECT COUNT(*) FROM ticket_events WHERE ticket_id = {$ticketB} AND type = 'note' AND message = " . $pdo->quote($noteMsg))->fetchColumn();
-qa_obj_check(
+qa_http_check(
     'Başka ticket detayına not eklenemez',
     $res['status'] === 302 && $noteCount === 0,
     'status=' . $res['status'] . ' notes=' . $noteCount
@@ -220,7 +137,7 @@ $res = $clientA->request('POST', 'tickets.php', [
     'message' => $noteMsg . ' tickets',
 ]);
 $noteCount = (int)$pdo->query("SELECT COUNT(*) FROM ticket_events WHERE ticket_id = {$ticketB} AND type = 'note'")->fetchColumn();
-qa_obj_check(
+qa_http_check(
     "tickets.php ile başka ticket'a not eklenemez",
     $res['status'] === 302 && $noteCount === 0,
     'status=' . $res['status'] . ' notes=' . $noteCount
@@ -236,7 +153,7 @@ $res = $clientA->request('POST', 'ticket_detail.php?id=' . $ticketA, [
     'message' => $ownNote,
 ]);
 $ownNoteCount = (int)$pdo->query("SELECT COUNT(*) FROM ticket_events WHERE ticket_id = {$ticketA} AND type = 'note' AND message = " . $pdo->quote($ownNote))->fetchColumn();
-qa_obj_check(
+qa_http_check(
     "Kendi ticket'ına not eklenebilir",
     $res['status'] === 302 && $ownNoteCount === 1,
     'status=' . $res['status'] . ' notes=' . $ownNoteCount

@@ -91,6 +91,11 @@ $tests = [
         'script' => __DIR__ . DIRECTORY_SEPARATOR . 'telephony_adapter_regression.php',
         'http'   => false,
     ],
+    'telephony_worker_lock' => [
+        'label'  => 'Santral işçisi tek örnek kilidi: iki gerçek süreç, ikinci süreç iş yapmadan çıkar',
+        'script' => __DIR__ . DIRECTORY_SEPARATOR . 'telephony_worker_lock_regression.php',
+        'http'   => false,
+    ],
     'asterisk_ami_variables' => [
         'label'  => 'Asterisk AMI Originate çoklu kanal değişkeni gönderimi',
         'script' => __DIR__ . DIRECTORY_SEPARATOR . 'asterisk_ami_variables_regression.php',

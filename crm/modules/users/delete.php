@@ -41,15 +41,23 @@ $stmt = $pdo->prepare('SELECT full_name, username, email, role, is_active FROM u
 $stmt->execute([$id]);
 $before = $stmt->fetch(PDO::FETCH_ASSOC) ?: [];
 
-$stmt = $pdo->prepare("DELETE FROM users WHERE id = ?");
-$stmt->execute([$id]);
-// Çağrı kayıtları silinmez; silinen kullanıcının çağrıları işlemi yapan yöneticiye devredilir.
+// Çağrı kayıtları silinmez; silinen kullanıcının çağrıları işlemi yapan yöneticiye devredilir,
+// geçerli hedef yoksa havuza alınır. Devir, kullanıcı silinmeden önce yapılır (aktivite FK).
+require_once INCLUDES_PATH . 'calls.php';
+$pdo->beginTransaction();
 try {
-    require_once INCLUDES_PATH . 'calls.php';
     callsTransferOwnership($pdo, $id, (int)$_SESSION['user_id']);
     $pdo->prepare('DELETE FROM user_telephony WHERE user_id = ?')->execute([$id]);
+    $stmt = $pdo->prepare("DELETE FROM users WHERE id = ?");
+    $stmt->execute([$id]);
+    $pdo->commit();
 } catch (Throwable $e) {
-    error_log('[crm.users] çağrı devri hatası: ' . $e->getMessage());
+    if ($pdo->inTransaction()) {
+        $pdo->rollBack();
+    }
+    error_log('[crm.users] kullanıcı silme hatası: ' . $e->getMessage());
+    setFlashMessage('Kullanıcı silinemedi. Bağlı kayıtları devredin veya kullanıcıyı pasif yapın.', 'danger');
+    redirect(BASE_URL . 'modules/users/index.php');
 }
 auditLog('crm.users', 'users', $id, 'delete', null, $before);
 setFlashMessage('Kullanıcı silindi.', 'success');

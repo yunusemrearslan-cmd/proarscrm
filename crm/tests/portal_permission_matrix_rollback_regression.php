@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/../config/app.php';
 require_once INCLUDES_PATH . 'portal_rbac.php';
+require_once __DIR__ . '/qa_http_helper.php';
 
 if (PHP_SAPI !== 'cli') {
     http_response_code(403);
@@ -32,34 +33,25 @@ $freshMatrix = static function (PDO $pdo): array {
     return portalRolePermissionMatrix($pdo);
 };
 
-$cookieFile = tempnam(sys_get_temp_dir(), 'permrb_');
-function permrb_request(string $url, ?array $post, string $cookieFile): array
-{
-    $ch = curl_init($url);
-    curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
-    curl_setopt($ch, CURLOPT_COOKIEJAR, $cookieFile);
-    curl_setopt($ch, CURLOPT_COOKIEFILE, $cookieFile);
-    curl_setopt($ch, CURLOPT_FOLLOWLOCATION, true);
-    if ($post !== null) {
-        curl_setopt($ch, CURLOPT_POST, true);
-        curl_setopt($ch, CURLOPT_POSTFIELDS, http_build_query($post));
-    }
-    $body = (string)curl_exec($ch);
-    $status = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
-    curl_close($ch);
-    return [$status, $body];
-}
+$client = new QaHttpClient($baseUrl, true);
+$cookieFiles = [$client->cookieFile];
+$createdUserIds = [$adminId];
+$createdUsernames = [$username];
+$createdActivityIds = [];
+$cleanedUp = false;
+$cleanupErrors = [];
+$results = ['pass' => 0, 'fail' => 0, 'failures' => []];
+
+register_shutdown_function(static function () use ($pdo): void {
+    qa_http_cleanup($pdo);
+});
 
 // login
-list($ls, $lh) = permrb_request($baseUrl . 'index.php', null, $cookieFile);
-preg_match('/name="csrf_token" value="([^"]+)"/', $lh, $m);
-$csrf = $m[1] ?? '';
-permrb_request($baseUrl . 'index.php', ['username' => $username, 'password' => $password, 'csrf_token' => $csrf], $cookieFile);
+$client->login($username, $password);
 
 // roles page
-list($rs, $rh) = permrb_request($baseUrl . 'modules/settings/portal_roles.php', null, $cookieFile);
-preg_match('/name="csrf_token" value="([^"]+)"/', $rh, $m);
-$csrf = $m[1] ?? '';
+$rh = $client->request('GET', 'modules/settings/portal_roles.php')['body'];
+$csrf = $client->csrf($rh);
 
 $modified = $originalMatrix;
 $modified['viewer']['tickets']['create'] = empty($modified['viewer']['tickets']['create']);
@@ -70,34 +62,30 @@ if ($modified === $originalMatrix) {
 // rename history table to force log failure
 $pdo->exec("RENAME TABLE portal_rbac_history TO portal_rbac_history_backup");
 
-list($ss, $sb) = permrb_request($baseUrl . 'modules/settings/portal_roles.php', [
-    'csrf_token' => $csrf,
-    'action' => 'save',
-    'perm' => $modified,
-], $cookieFile);
+try {
+    $client->request('POST', 'modules/settings/portal_roles.php', [
+        'csrf_token' => $csrf,
+        'action' => 'save',
+        'perm' => $modified,
+    ]);
 
-$matrixAfter = $freshMatrix($pdo);
+    $matrixAfter = $freshMatrix($pdo);
 
-// restore table
-$pdo->exec("RENAME TABLE portal_rbac_history_backup TO portal_rbac_history");
+    // restore table
+    $pdo->exec("RENAME TABLE portal_rbac_history_backup TO portal_rbac_history");
 
-$passed = 0; $failed = 0; $failures = [];
-function permrb_check(string $name, bool $cond, string $detail = ''): void
-{
-    global $passed, $failed, $failures;
-    if ($cond) { $passed++; echo "[PASS] {$name}\n"; }
-    else { $failed++; $failures[] = $name; echo "[FAIL] {$name}" . ($detail ? " — {$detail}" : '') . "\n"; }
+    qa_http_check('Geçmiş kaydı yazılamadığında yetki matrisi geri alınır',
+        $matrixAfter === $originalMatrix,
+        'matrix changed despite log failure');
+} finally {
+    try {
+        $pdo->exec("RENAME TABLE portal_rbac_history_backup TO portal_rbac_history");
+    } catch (Throwable $e) {
+        // Already restored.
+    }
 }
 
-permrb_check('Geçmiş kaydı yazılamadığında yetki matrisi geri alınır',
-    $matrixAfter === $originalMatrix,
-    'matrix changed despite log failure');
-
-// cleanup
-$pdo->prepare("DELETE FROM login_attempts WHERE username = ?")->execute([$username]);
-$pdo->prepare("DELETE FROM users WHERE id = ?")->execute([$adminId]);
-@unlink($cookieFile);
-
 echo "\n=== İZİN MATRİSİ ROLLBACK REGRESYON ÖZETİ ===\n";
-echo "Geçen: {$passed}\nBaşarısız: {$failed}\nToplam: " . ($passed + $failed) . "\n";
-exit($failed > 0 ? 1 : 0);
+echo "Geçen: {$results['pass']}\n";
+echo "Başarısız: {$results['fail']}\nToplam: " . ($results['pass'] + $results['fail']) . "\n";
+exit($results['fail'] > 0 ? 1 : 0);

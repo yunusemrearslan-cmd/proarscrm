@@ -80,6 +80,29 @@ exit(crm_run_one($pdo, $file, $force));
 
 /* ------------------------------------------------------------------ */
 
+function crm_exec_migration_statements(PDO $pdo, array $statements, string $prefix): array
+{
+    $ok = 0;
+    $failed = 0;
+
+    foreach ($statements as $index => $statement) {
+        $no = $index + 1;
+        try {
+            $pdo->exec(trim($statement));
+            printf("[ok]   [%02d]\n", $no);
+            $ok++;
+        } catch (PDOException $e) {
+            $failed++;
+            printf("[FAIL] [%02d] %s\n", $no, $e->getMessage());
+            printf("\nStopped: %d ok, %d failed.\n", $ok, $failed);
+            return ['ok' => $ok, 'failed' => $failed];
+        }
+    }
+
+    printf("\nDone: %d ok, %d failed.\n", $ok, $failed);
+    return ['ok' => $ok, 'failed' => $failed];
+}
+
 function crm_run_one(PDO $pdo, string $file, bool $force): int
 {
     $name = basename($file);
@@ -117,20 +140,12 @@ function crm_run_one(PDO $pdo, string $file, bool $force): int
     }
 
 
-    $ok = 0;
-    foreach ($statements as $index => $statement) {
-        try {
-            $pdo->exec($statement);
-            printf("[ok]   [%02d]\n", $index + 1);
-            $ok++;
-        } catch (PDOException $e) {
-            printf("[FAIL] [%02d] %s\n", $index + 1, $e->getMessage());
-            printf("\nStopped: %d ok, %d failed.\n", $ok, count($statements) - $ok);
-            return 1;
-        }
+    $result = crm_exec_migration_statements($pdo, $statements, 'Migration');
+    if ($result['failed'] > 0) {
+        return 1;
     }
 
-    printf("\nDone: %d ok, 0 failed.\n", $ok);
+    printf("\nDone: %d ok, 0 failed.\n", $result['ok']);
 
     try {
         if ($ledger) {
@@ -396,21 +411,10 @@ function crm_run_rollback(PDO $pdo): int
             continue;
         }
 
-        $ok = 0;
-        $failed = 0;
-        foreach ($statements as $index => $statement) {
-            $no = $index + 1;
-            try {
-                $pdo->exec($statement);
-                printf("[ok]   [%02d]\n", $no);
-                $ok++;
-            } catch (PDOException $e) {
-                $failed++;
-                printf("[FAIL] [%02d] %s\n", $no, $e->getMessage());
-                printf("\nStopped: %d ok, %d failed.\n", $ok, $failed);
-                $anyFailed = true;
-                break;
-            }
+        $result = crm_exec_migration_statements($pdo, $statements, 'Rollback');
+        if ($result['failed'] > 0) {
+            $anyFailed = true;
+            break;
         }
 
         if ($failed > 0) {

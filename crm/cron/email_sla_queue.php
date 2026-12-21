@@ -183,8 +183,6 @@ try {
             try {
                 if ($dryRun) {
                     error_log("[quote_followup] DRY RUN: Would send follow-up to " . $cust['email'] . " for " . $quote['quote_no']);
-                    $pdo->prepare("UPDATE quotes SET reminder_sent_at = NOW() WHERE id = ?")
-                        ->execute([$quote['id']]);
                 } else {
                     $sent = sendMailWithSettings($pdo, [
                         'to'           => $cust['email'],

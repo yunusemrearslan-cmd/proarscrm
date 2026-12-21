@@ -211,3 +211,55 @@ if (!function_exists('activityArchive')) {
         return $stmt->rowCount();
     }
 }
+
+if (!function_exists('bulkIds')) {
+
+    /**
+     * Toplu islem icin ids parametresini parse eder.
+     * null, metin, sayi disi deger veya 0/negatif id varsa boş dizi doner.
+     */
+    function bulkIds($ids): array
+    {
+        if ($ids === null) {
+            return [];
+        }
+        if (is_int($ids)) {
+            return $ids > 0 ? [$ids] : [];
+        }
+        if (is_string($ids)) {
+            $parts = preg_split('/[\s,]+/', trim($ids), -1, PREG_SPLIT_NO_EMPTY);
+            if ($parts === false || $parts === []) {
+                return [];
+            }
+            $ids = $parts;
+        }
+        if (!is_array($ids)) {
+            return [];
+        }
+        $result = [];
+        foreach ($ids as $id) {
+            if (is_int($id)) {
+                if ($id <= 0) {
+                    return [];
+                }
+                $result[] = $id;
+            } elseif (is_string($id) && preg_match('/^\d+$/', trim($id)) && (int)$id > 0) {
+                $result[] = (int)$id;
+            } else {
+                return [];
+            }
+        }
+        return array_values(array_unique($result));
+    }
+}
+
+if (!function_exists('sqlPlaceholders')) {
+
+    /**
+     * $ids dizisinin SQL placeholder listesi ('?' adedir) uretir.
+     */
+    function sqlPlaceholders(array $ids): string
+    {
+        return implode(',', array_fill(0, count($ids), '?'));
+    }
+}

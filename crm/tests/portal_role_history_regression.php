@@ -17,6 +17,7 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/../config/app.php';
 require_once INCLUDES_PATH . 'portal_rbac.php';
+require_once __DIR__ . '/qa_http_helper.php';
 
 $baseUrl = rtrim((string)(getenv('CRM_TEST_BASE_URL') ?: 'http://localhost:8080/crm/'), '/') . '/';
 
@@ -39,26 +40,14 @@ $freshPermissionMatrix = static function (PDO $pdo): array {
     return portalRolePermissionMatrix($pdo);
 };
 
-function qa_prh_check(string $name, bool $condition, string $detail = ''): void
-{
-    global $results;
-    if ($condition) {
-        $results['pass']++;
-        echo "[PASS] {$name}\n";
-    } else {
-        $results['fail']++;
-        $results['failures'][] = $name . ($detail !== '' ? ' — ' . $detail : '');
-        echo "[FAIL] {$name}" . ($detail !== '' ? " — {$detail}" : '') . "\n";
-    }
-}
-
 function qa_prh_cleanup(PDO $pdo): void
 {
-    global $createdUserIds, $createdCustomerIds, $createdPortalUserIds, $cookieFiles, $cleanedUp, $originalPermissionMatrix;
-    if ($cleanedUp) {
+    global $createdUserIds, $createdCustomerIds, $createdPortalUserIds, $cookieFiles, $originalPermissionMatrix;
+    static $done = false;
+    if ($done) {
         return;
     }
-    $cleanedUp = true;
+    $done = true;
 
     try {
         if (is_array($originalPermissionMatrix) && $originalPermissionMatrix) {
@@ -94,105 +83,15 @@ function qa_prh_cleanup(PDO $pdo): void
         fwrite(STDERR, 'TEMİZLİK HATASI: ' . $e->getMessage() . "\n");
     }
 
-    foreach ($cookieFiles as $file) {
-        if (is_file($file)) {
-            @unlink($file);
-        }
-    }
+    qa_http_cleanup($pdo);
 }
 
 register_shutdown_function(static function () use ($pdo): void {
     qa_prh_cleanup($pdo);
 });
 
-final class QaPortalRoleHttp
-{
-    public string $cookieFile;
-
-    public function __construct(private string $base)
-    {
-        $this->cookieFile = tempnam(sys_get_temp_dir(), 'portal_role_history_qa_');
-        if ($this->cookieFile === false) {
-            throw new RuntimeException('Çerez dosyası oluşturulamadı.');
-        }
-        chmod($this->cookieFile, 0600);
-    }
-
-    /** @return array{status:int,body:string,location:string} */
-    public function request(string $method, string $path, array $post = [], bool $follow = false): array
-    {
-        $url = $this->base . ltrim($path, '/');
-        $ch = curl_init($url);
-        if ($ch === false) {
-            throw new RuntimeException('curl başlatılamadı.');
-        }
-        $opts = [
-            CURLOPT_RETURNTRANSFER => true,
-            CURLOPT_HEADER => true,
-            CURLOPT_FOLLOWLOCATION => $follow,
-            CURLOPT_COOKIEJAR => $this->cookieFile,
-            CURLOPT_COOKIEFILE => $this->cookieFile,
-            CURLOPT_TIMEOUT => 30,
-            CURLOPT_CONNECTTIMEOUT => 5,
-            CURLOPT_USERAGENT => 'ProarsCRM-QA-PortalRoleHistory/1.0',
-        ];
-        if ($method === 'POST') {
-            $opts[CURLOPT_POST] = true;
-            $opts[CURLOPT_POSTFIELDS] = http_build_query($post);
-        } else {
-            $opts[CURLOPT_HTTPGET] = true;
-        }
-        curl_setopt_array($ch, $opts);
-        $raw = curl_exec($ch);
-        if ($raw === false) {
-            $err = curl_error($ch);
-            curl_close($ch);
-            throw new RuntimeException("HTTP isteği başarısız: {$method} {$url} — {$err}");
-        }
-        $status = (int)curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
-        $headerSize = (int)curl_getinfo($ch, CURLINFO_HEADER_SIZE);
-        curl_close($ch);
-        $headers = substr($raw, 0, $headerSize);
-        $location = '';
-        if (preg_match('/^Location:\s*(.+)$/mi', $headers, $m)) {
-            $location = trim($m[1]);
-        }
-        return ['status' => $status, 'body' => substr($raw, $headerSize), 'location' => $location];
-    }
-
-    public function csrfFrom(string $html): string
-    {
-        if (preg_match_all('/<input\b[^>]*>/i', $html, $tags)) {
-            foreach ($tags[0] as $tag) {
-                if (preg_match('/\bname=["\']csrf_token["\']/i', $tag)
-                    && preg_match('/\bvalue=["\']([^"\']*)["\']/i', $tag, $m)) {
-                    return html_entity_decode($m[1], ENT_QUOTES | ENT_HTML5, 'UTF-8');
-                }
-            }
-        }
-        return '';
-    }
-
-    public function login(string $username, string $password): bool
-    {
-        $page = $this->request('GET', 'index.php');
-        $csrf = $this->csrfFrom($page['body']);
-        $res = $this->request('POST', 'index.php', [
-            'csrf_token' => $csrf,
-            'username' => $username,
-            'password' => $password,
-        ]);
-        return $res['status'] === 302 && str_contains($res['location'], 'dashboard.php');
-    }
-}
-
 /* Sunucu erişimi */
-$probe = curl_init($baseUrl . 'index.php');
-curl_setopt_array($probe, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 5, CURLOPT_CONNECTTIMEOUT => 3]);
-$probeBody = curl_exec($probe);
-$probeCode = (int)curl_getinfo($probe, CURLINFO_RESPONSE_CODE);
-curl_close($probe);
-if ($probeBody === false || $probeCode === 0) {
+if (!qa_http_probe($baseUrl . 'index.php')) {
     fwrite(STDERR, "HATA: CRM sunucusuna ulaşılamadı: {$baseUrl}\n");
     exit(2);
 }
@@ -225,9 +124,15 @@ try {
     $portalUserId = (int)$pdo->lastInsertId();
     $createdPortalUserIds[] = $portalUserId;
 
-    $client = new QaPortalRoleHttp($baseUrl);
+    $client = new QaHttpClient($baseUrl);
     $cookieFiles[] = $client->cookieFile;
-    qa_prh_check('Geçici yönetici ile CRM girişi yapılır', $client->login($adminUsername, $adminPassword));
+    $loginPage = $client->request('GET', 'index.php');
+    $loginRes = $client->request('POST', 'index.php', [
+        'csrf_token' => $client->csrfFrom($loginPage['body']),
+        'username' => $adminUsername,
+        'password' => $adminPassword,
+    ]);
+    qa_http_check('Geçici yönetici ile CRM girişi yapılır', $loginRes['status'] === 302 && str_contains($loginRes['location'], 'dashboard.php'));
 
     $portalPath = 'modules/customers/portal.php?customer_id=' . $customerId;
     $page = $client->request('GET', $portalPath);
@@ -235,7 +140,7 @@ try {
         && preg_match('/value="viewer"\s+selected/i', $sel[1]) === 1
         && str_contains($sel[1], 'value="editor"')
         && str_contains($sel[1], 'value="admin"');
-    qa_prh_check('Müşteri portal sayfası rol seçimini mevcut rol viewer seçili olarak gösterir',
+    qa_http_check('Müşteri portal sayfası rol seçimini mevcut rol viewer seçili olarak gösterir',
         $page['status'] === 200 && str_contains($page['body'], 'Portal Erişimi') && $selectOk,
         'status=' . $page['status']);
 
@@ -253,7 +158,7 @@ try {
     $afterNoCsrf = $client->request('GET', $portalPath);
     $roleAfterNoCsrf = (string)$pdo->query('SELECT role FROM portal_users WHERE id = ' . $portalUserId)->fetchColumn();
     $historyAfterNoCsrf = (int)$pdo->query('SELECT COUNT(*) FROM portal_rbac_history WHERE portal_user_id = ' . $portalUserId)->fetchColumn();
-    qa_prh_check('CSRF jetonu olmadan rol değişikliği reddedilir',
+    qa_http_check('CSRF jetonu olmadan rol değişikliği reddedilir',
         $noCsrf['status'] === 302 && str_contains($afterNoCsrf['body'], 'Güvenlik doğrulaması başarısız')
         && $roleAfterNoCsrf === 'viewer' && $historyAfterNoCsrf === 0,
         'status=' . $noCsrf['status'] . ' role=' . $roleAfterNoCsrf . ' history=' . $historyAfterNoCsrf);
@@ -290,7 +195,7 @@ try {
         && $historyBefore === ['role' => 'viewer']
         && $historyAfter === ['role' => 'editor']
         && str_contains((string)$history['summary'], 'Görüntüleme → Yetkili Kullanıcı');
-    qa_prh_check('Portal rolü editor olarak kaydedilir, parola korunur ve user_role geçmişi yazılır', $saveOk,
+    qa_http_check('Portal rolü editor olarak kaydedilir, parola korunur ve user_role geçmişi yazılır', $saveOk,
         'status=' . $save['status'] . ' role=' . $roleAfterSave . ' history=' . ($history ? 'var' : 'yok'));
 
     $historyId = (int)($history['id'] ?? 0);
@@ -310,7 +215,7 @@ try {
     $afterInvalid = $client->request('GET', $portalPath);
     $roleAfterInvalid = (string)$pdo->query('SELECT role FROM portal_users WHERE id = ' . $portalUserId)->fetchColumn();
     $historyCountAfterInvalid = (int)$pdo->query('SELECT COUNT(*) FROM portal_rbac_history WHERE portal_user_id = ' . $portalUserId)->fetchColumn();
-    qa_prh_check('Geçersiz portal rolü reddedilir',
+    qa_http_check('Geçersiz portal rolü reddedilir',
         $invalid['status'] === 302
         && str_contains($afterInvalid['body'], 'Geçersiz portal rolü seçildi.')
         && $roleAfterInvalid === 'editor'
@@ -326,7 +231,7 @@ try {
         && str_contains($rolesPage['body'], 'Görüntüleme → Yetkili Kullanıcı')
         && str_contains($rolesPage['body'], 'name="history_id" value="' . $historyId . '"')
         && str_contains($rolesPage['body'], 'name="action" value="revert"');
-    qa_prh_check('Portal Rolleri sayfası user_role kaydını ve Geri al formunu gösterir', $historyVisible,
+    qa_http_check('Portal Rolleri sayfası user_role kaydını ve Geri al formunu gösterir', $historyVisible,
         'status=' . $rolesPage['status'] . ' history_id=' . $historyId);
 
     $csrf = $client->csrfFrom($rolesPage['body']);
@@ -337,7 +242,7 @@ try {
     ], true);
     $roleAfterRevert = (string)$pdo->query('SELECT role FROM portal_users WHERE id = ' . $portalUserId)->fetchColumn();
     $revertedRow = $pdo->query('SELECT reverted_at, reverted_by_name FROM portal_rbac_history WHERE id = ' . $historyId)->fetch(PDO::FETCH_ASSOC);
-    qa_prh_check('user_role geçmişi geri alınınca portal kullanıcısının rolü viewer olur',
+    qa_http_check('user_role geçmişi geri alınınca portal kullanıcısının rolü viewer olur',
         $revert['status'] === 200
         && str_contains($revert['location'], 'modules/settings/portal_roles.php')
         && str_contains($revert['body'], 'Kullanıcı rolü önceki hâline döndürüldü.')
@@ -382,7 +287,7 @@ try {
         && $permHistory['changed_by_name'] === $adminFullName
         && $permHistoryBefore === $originalPermissionMatrix
         && $permHistoryAfter === $modifiedMatrix;
-    qa_prh_check('Portal rol yetkisi CSRF jetonuyla kaydedilir ve permissions geçmişi yazılır', $permissionSaveOk,
+    qa_http_check('Portal rol yetkisi CSRF jetonuyla kaydedilir ve permissions geçmişi yazılır', $permissionSaveOk,
         'status=' . $savePermissions['status'] . ' history=' . ($permHistory ? 'var' : 'yok'));
 
     $permissionHistoryId = (int)($permHistory['id'] ?? 0);
@@ -391,7 +296,7 @@ try {
         && str_contains($rolesPage['body'], 'Rol yetki matrisi')
         && str_contains($rolesPage['body'], 'name="history_id" value="' . $permissionHistoryId . '"')
         && str_contains($rolesPage['body'], 'name="action" value="revert"');
-    qa_prh_check('Portal Rolleri sayfası permissions geçmiş kaydını ve Geri al formunu gösterir', $permissionHistoryVisible,
+    qa_http_check('Portal Rolleri sayfası permissions geçmiş kaydını ve Geri al formunu gösterir', $permissionHistoryVisible,
         'status=' . $rolesPage['status'] . ' history_id=' . $permissionHistoryId);
 
     $csrf = $client->csrfFrom($rolesPage['body']);
@@ -402,7 +307,7 @@ try {
     ], true);
     $revertedMatrix = $freshPermissionMatrix($pdo);
     $permRevertedRow = $pdo->query('SELECT reverted_at, reverted_by_name FROM portal_rbac_history WHERE id = ' . $permissionHistoryId)->fetch(PDO::FETCH_ASSOC);
-    qa_prh_check('permissions geçmişi geri alınınca izin matrisi önceki hâline döner',
+    qa_http_check('permissions geçmişi geri alınınca izin matrisi önceki hâline döner',
         $revertPermissions['status'] === 200
         && str_contains($revertPermissions['body'], 'Rol yetki matrisi önceki hâline döndürüldü.')
         && $revertedMatrix === $originalPermissionMatrix
@@ -446,7 +351,7 @@ try {
         'action' => 'revert',
         'history_id' => $staleHistoryId,
     ], true);
-    qa_prh_check('Eski permissions kaydı geri alma reddedilir',
+    qa_http_check('Eski permissions kaydı geri alma reddedilir',
         $staleRevert['status'] === 200
         && str_contains($staleRevert['body'], 'Rol yetki matrisi bu kayıttan sonra değişti.'),
         'status=' . $staleRevert['status']);
@@ -461,7 +366,7 @@ try {
         'history_id' => $latestHistoryId,
     ], true);
 } catch (Throwable $e) {
-    qa_prh_check('Test çalıştırma hatası', false, $e->getMessage());
+    qa_http_check('Test çalıştırma hatası', false, $e->getMessage());
 }
 
 echo "\n=== PORTAL ROL SEÇİMİ VE GEÇMİŞ TESTİ ÖZETİ ===\n";
