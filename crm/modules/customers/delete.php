@@ -5,6 +5,7 @@
 require_once __DIR__ . '/../../config/app.php';
 startSecureSession();
 require_once INCLUDES_PATH . 'auth_check.php';
+require_once INCLUDES_PATH . 'audit.php';
 
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     redirect(BASE_URL . 'modules/customers/index.php');
@@ -30,6 +31,7 @@ if ($stmt->fetch()['cnt'] > 0) {
     if ($stmt->rowCount() === 0) {
         setFlashMessage('Müşteri bulunamadı veya zaten silinmiş.', 'danger');
     } else {
+        auditLog('crm.customers', 'customers', $id, 'delete', null, null, (int)($_SESSION['user_id'] ?? 0));
         setFlashMessage('Müşteri silindi.', 'success');
     }
 }

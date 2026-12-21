@@ -149,18 +149,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 ', [$invTotal, $invVat, $currency, $invId]);
             }
 
-            auditLog('crm.service', 'service_forms', (int)$formId, $existingId ? 'update' : 'create',
-                ['form_no' => $formNo ?? '', 'customer_name' => $customerName ?? '', 'plate_no' => $plateNo ?? ''],
-                null,
-                (int)($_SESSION['user_id'] ?? 0));
             setFlashMessage('Servis formu kaydedildi ve fatura draftı oluşturuldu.', 'success');
         } else {
-            auditLog('crm.service', 'service_forms', (int)$formId, $existingId ? 'update' : 'create',
-                ['form_no' => $formNo ?? '', 'customer_name' => $customerName ?? '', 'plate_no' => $plateNo ?? ''],
-                null,
-                (int)($_SESSION['user_id'] ?? 0));
             setFlashMessage('Servis formu kaydedildi.', 'success');
         }
+        auditLog('crm.service', 'service_forms', (int)$formId, $existingId ? 'update' : 'create',
+            ['form_no' => $formNo ?? '', 'customer_name' => $customerName ?? '', 'plate_no' => $plateNo ?? ''],
+            null,
+            (int)($_SESSION['user_id'] ?? 0));
     }
 
     redirect(BASE_URL . 'dashboard.php');

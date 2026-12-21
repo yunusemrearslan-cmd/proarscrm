@@ -138,6 +138,7 @@ if ($id > 0) {
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)"
     );
     $stmt->execute([$stock_code, $name, $description, $image, $unit_price, $cost_price, $currency, $vat_rate_id, $stock_quantity]);
+    $id = (int)$pdo->lastInsertId();
 }
 
     $pdo->commit();
@@ -150,7 +151,7 @@ if ($id > 0) {
     redirect(BASE_URL . 'modules/products/form.php' . ($id ? '?id=' . $id : ''));
 }
 
-auditLog('crm.products', 'products', (int)$id ?: (int)$pdo->lastInsertId(), $isUpdate ? 'update' : 'create',
+auditLog('crm.products', 'products', (int)$id, $isUpdate ? 'update' : 'create',
     ['stock_code' => $stock_code, 'name' => $name, 'unit_price' => $unit_price, 'currency' => $currency],
     null,
     (int)($_SESSION['user_id'] ?? 0));
