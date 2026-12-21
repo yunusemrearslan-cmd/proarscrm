@@ -21,7 +21,7 @@ if ($id <= 0) redirect(BASE_URL . 'modules/customers/index.php');
 
 $pdo = getDBConnection();
 
-$stmt = $pdo->prepare("SELECT COUNT(*) as cnt FROM quotes WHERE customer_id = ?");
+$stmt = $pdo->prepare("SELECT COUNT(*) as cnt FROM quotes WHERE customer_id = ? AND deleted_at IS NULL");
 $stmt->execute([$id]);
 if ($stmt->fetch()['cnt'] > 0) {
     setFlashMessage('Bu müşterinin teklifleri var, silinemez.', 'danger');
