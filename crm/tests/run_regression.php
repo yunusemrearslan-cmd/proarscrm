@@ -439,7 +439,31 @@ foreach (array_keys($selected) as $name) {
 
     }
 
-    $exitCode = proc_close($proc);
+    // Wait for the child with a per-test timeout so one hang/crash cannot stall the suite.
+    $timeout = 180;
+    $start = time();
+    $exitCode = null;
+    while (true) {
+        $status = proc_get_status($proc);
+        if (!$status['running']) {
+            $exitCode = $status['exitcode'];
+            break;
+        }
+        if (time() - $start >= $timeout) {
+            proc_terminate($proc);
+            usleep(200000);
+            $status = proc_get_status($proc);
+            if ($status['running']) {
+                proc_terminate($proc, 9);
+            }
+            $exitCode = 124;
+            break;
+        }
+        usleep(200000);
+    }
+    if (is_resource($proc)) {
+        proc_close($proc);
+    }
 
     if ($exitCode === 0) {
 
