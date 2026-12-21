@@ -17,6 +17,7 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/../config/app.php';
 require_once INCLUDES_PATH . 'email_module.php';
+require_once __DIR__ . '/qa_http_helper.php';
 
 $baseUrl = rtrim((string)(getenv('CRM_TEST_BASE_URL') ?: 'http://localhost:8080/crm/'), '/') . '/';
 if (!function_exists('curl_init')) {
@@ -31,27 +32,8 @@ $createdUsernames = [];
 $createdAccountIds = [];
 $cookieFiles = [];
 $results = ['pass' => 0, 'fail' => 0, 'failures' => []];
-$cleanedUp = false;
 $cleanupErrors = [];
 $smtpCapture = null;
-
-function qa_mail_check(string $name, bool $condition, string $detail = ''): void
-{
-    global $results;
-    if ($condition) {
-        $results['pass']++;
-        echo "[PASS] {$name}\n";
-    } else {
-        $results['fail']++;
-        $results['failures'][] = $name . ($detail !== '' ? ' — ' . $detail : '');
-        echo "[FAIL] {$name}" . ($detail !== '' ? " — {$detail}" : '') . "\n";
-    }
-}
-
-function qa_mail_in_list(array $ids): string
-{
-    return implode(',', array_fill(0, count($ids), '?'));
-}
 
 /** Yerel SMTP yakalayıcısı: taslak gönderimindeki MIME iletisini dosyaya yazar. */
 function qa_mail_start_smtp_capture(): array
@@ -178,22 +160,23 @@ function qa_mail_stop_smtp_capture(?array &$capture): void
 
 function qa_mail_cleanup(PDO $pdo): void
 {
-    global $createdUserIds, $createdUsernames, $createdAccountIds, $cookieFiles, $cleanedUp, $cleanupErrors;
-    if ($cleanedUp) {
+    global $createdUserIds, $createdUsernames, $createdAccountIds, $cleanupErrors;
+    static $done = false;
+    if ($done) {
         return;
     }
-    $cleanedUp = true;
+    $done = true;
 
     $userIds = array_values(array_filter(array_map('intval', $createdUserIds)));
     try {
         if ($userIds) {
-            $in = qa_mail_in_list($userIds);
+            $in = qa_http_in_list($userIds);
             $msgIds = [];
             $stmt = $pdo->prepare("SELECT id FROM mail_messages WHERE user_id IN ($in)");
             $stmt->execute($userIds);
             $msgIds = array_map('intval', $stmt->fetchAll(PDO::FETCH_COLUMN));
             if ($msgIds) {
-                $min = qa_mail_in_list($msgIds);
+                $min = qa_http_in_list($msgIds);
                 // Diskteki ek dosyalarini da temizle.
                 $fpStmt = $pdo->prepare("SELECT file_path FROM mail_attachments WHERE message_id IN ($min) AND file_path IS NOT NULL AND file_path <> ''");
                 $fpStmt->execute($msgIds);
@@ -237,23 +220,19 @@ function qa_mail_cleanup(PDO $pdo): void
         }
         $accountIds = array_values(array_filter(array_map('intval', $createdAccountIds)));
         if ($accountIds) {
-            $inA = qa_mail_in_list($accountIds);
+            $inA = qa_http_in_list($accountIds);
             $pdo->prepare("UPDATE mail_messages SET account_id = NULL WHERE account_id IN ($inA)")->execute($accountIds);
             $pdo->prepare("DELETE FROM mail_accounts WHERE id IN ($inA)")->execute($accountIds);
         }
         if ($createdUsernames) {
-            $inU = qa_mail_in_list($createdUsernames);
+            $inU = qa_http_in_list($createdUsernames);
             $pdo->prepare("DELETE FROM login_attempts WHERE username IN ($inU)")->execute($createdUsernames);
         }
     } catch (Throwable $e) {
         $cleanupErrors[] = 'temizlik: ' . $e->getMessage();
         fwrite(STDERR, "TEMİZLİK HATASI: " . $e->getMessage() . "\n");
     }
-    foreach ($cookieFiles as $file) {
-        if (is_file($file) && !@unlink($file)) {
-            $cleanupErrors[] = 'çerez silinemedi: ' . basename($file);
-        }
-    }
+    qa_http_cleanup($pdo);
 }
 
 register_shutdown_function(static function () use ($pdo, &$smtpCapture): void {
@@ -261,106 +240,10 @@ register_shutdown_function(static function () use ($pdo, &$smtpCapture): void {
     qa_mail_stop_smtp_capture($smtpCapture);
 });
 
-final class QaMailHttp
-{
-    public string $cookieFile;
-
-    public function __construct(private string $base)
-    {
-        $this->cookieFile = tempnam(sys_get_temp_dir(), 'crm_mail_qa_');
-        if ($this->cookieFile === false) {
-            throw new RuntimeException('Çerez dosyası oluşturulamadı.');
-        }
-        chmod($this->cookieFile, 0600);
-    }
-
-    /**
-     * @return array{status:int,headers:string,body:string,location:string,url:string}
-     */
-    public function request(string $method, string $path, array $post = [], bool $follow = false): array
-    {
-        $url = $this->base . ltrim($path, '/');
-        $ch = curl_init($url);
-        if ($ch === false) {
-            throw new RuntimeException('curl başlatılamadı.');
-        }
-        $opts = [
-            CURLOPT_RETURNTRANSFER => true,
-            CURLOPT_HEADER => true,
-            CURLOPT_FOLLOWLOCATION => $follow,
-            CURLOPT_MAXREDIRS => 5,
-            CURLOPT_COOKIEJAR => $this->cookieFile,
-            CURLOPT_COOKIEFILE => $this->cookieFile,
-            CURLOPT_TIMEOUT => 30,
-            CURLOPT_CONNECTTIMEOUT => 5,
-            CURLOPT_USERAGENT => 'ProarsCRM-QA-MailRegression/1.0',
-        ];
-        if ($method === 'POST') {
-            $opts[CURLOPT_POST] = true;
-            $hasFile = false;
-            foreach ($post as $value) {
-                if ($value instanceof CURLFile) {
-                    $hasFile = true;
-                    break;
-                }
-            }
-            $opts[CURLOPT_POSTFIELDS] = $hasFile ? $post : http_build_query($post);
-        } else {
-            $opts[CURLOPT_HTTPGET] = true;
-        }
-        curl_setopt_array($ch, $opts);
-        $raw = curl_exec($ch);
-        if ($raw === false) {
-            $err = curl_error($ch);
-            curl_close($ch);
-            throw new RuntimeException("HTTP isteği başarısız: {$method} {$url} — {$err}");
-        }
-        $status = (int)curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
-        $headerSize = (int)curl_getinfo($ch, CURLINFO_HEADER_SIZE);
-        $effectiveUrl = (string)curl_getinfo($ch, CURLINFO_EFFECTIVE_URL);
-        curl_close($ch);
-        $headers = substr($raw, 0, $headerSize);
-        $body = substr($raw, $headerSize);
-        $location = '';
-        if (preg_match_all('/^Location:\s*(.+)$/mi', $headers, $lm)) {
-            $location = trim((string)end($lm[1]));
-        }
-        return ['status' => $status, 'headers' => $headers, 'body' => $body, 'location' => $location, 'url' => $effectiveUrl];
-    }
-
-    public function csrf(string $html): string
-    {
-        if (preg_match_all('/<input\b[^>]*>/i', $html, $tags)) {
-            foreach ($tags[0] as $tag) {
-                if (preg_match('/\bname=["\']csrf_token["\']/i', $tag)
-                    && preg_match('/\bvalue=["\']([^"\']*)["\']/i', $tag, $m)) {
-                    return html_entity_decode($m[1], ENT_QUOTES | ENT_HTML5, 'UTF-8');
-                }
-            }
-        }
-        return '';
-    }
-
-    public function login(string $username, string $password): void
-    {
-        $page = $this->request('GET', 'index.php');
-        $csrf = $this->csrf($page['body']);
-        $res = $this->request('POST', 'index.php', [
-            'csrf_token' => $csrf,
-            'username' => $username,
-            'password' => $password,
-        ], true);
-        $loginPath = (string)(parse_url($res['url'], PHP_URL_PATH) ?: '');
-        if ($res['status'] !== 200 || str_ends_with($loginPath, '/index.php')) {
-            throw new RuntimeException("QA kullanıcısı ile giriş yapılamadı: {$username}");
-        }
-    }
-}
-
-function qa_mail_client(string $baseUrl): QaMailHttp
+function qa_mail_client(string $baseUrl): QaHttpClient
 {
     global $cookieFiles;
-    $client = new QaMailHttp($baseUrl);
+    $client = new QaHttpClient($baseUrl);
     $cookieFiles[] = $client->cookieFile;
     return $client;
 }
@@ -380,12 +263,7 @@ function qa_mail_insert_message(PDO $pdo, ?int $accountId, int $userId, string $
 /* Hazırlık: geçici QA kullanıcıları, hesapları, mailleri, ekleri     */
 /* ------------------------------------------------------------------ */
 
-$probe = curl_init($baseUrl . 'index.php');
-curl_setopt_array($probe, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 5, CURLOPT_CONNECTTIMEOUT => 3]);
-$probeBody = curl_exec($probe);
-$probeCode = (int)curl_getinfo($probe, CURLINFO_RESPONSE_CODE);
-curl_close($probe);
-if ($probeBody === false || $probeCode === 0) {
+if (!qa_http_probe($baseUrl . 'index.php')) {
     fwrite(STDERR, "HATA: Sunucuya ulaşılamadı: {$baseUrl}\n");
     exit(2);
 }
@@ -407,15 +285,15 @@ $makeUser = static function (string $label, array $permissions = [], string $rol
 };
 
 try {
-    qa_mail_check('crm.email modülü app_modules içinde etkin', (bool)$pdo->query("SELECT 1 FROM app_modules WHERE module_key = 'crm.email' AND is_enabled = 1")->fetchColumn());
+    qa_http_check('crm.email modülü app_modules içinde etkin', (bool)$pdo->query("SELECT 1 FROM app_modules WHERE module_key = 'crm.email' AND is_enabled = 1")->fetchColumn());
 
     $unsafeHtml = emailSanitizeHtml('<p onclick="alert(1)" style="color:#123456; background:url(//evil/x)">Merhaba</p><a href="javascript:alert(1)">x</a><img src="https://evil/x.png" alt="x">');
-    qa_mail_check('HTML temizleyici olay, uzak görsel ve javascript bağlantısını kaldırır',
+    qa_http_check('HTML temizleyici olay, uzak görsel ve javascript bağlantısını kaldırır',
         str_contains($unsafeHtml, 'Merhaba') && str_contains($unsafeHtml, '#123456')
         && !str_contains($unsafeHtml, 'onclick') && !str_contains($unsafeHtml, 'javascript:')
         && !str_contains($unsafeHtml, 'evil/x.png') && str_contains($unsafeHtml, 'data-blocked-image'));
     $escapedCss = emailSanitizeHtml('<span style="color:#123456; background-image:u\72l(//evil/x)">x</span>');
-    qa_mail_check('HTML temizleyici CSS kaçışıyla uzak kaynak yüklenmesini engeller',
+    qa_http_check('HTML temizleyici CSS kaçışıyla uzak kaynak yüklenmesini engeller',
         str_contains($escapedCss, '#123456') && !str_contains($escapedCss, 'background-image')
         && !str_contains($escapedCss, 'evil') && !str_contains($escapedCss, 'u\\72l'));
 
@@ -485,25 +363,25 @@ try {
     /* -------------------------------------------------------------- */
     /* 1) Fonksiyon düzeyi: veri görünürlüğü kuralları                */
     /* -------------------------------------------------------------- */
-    qa_mail_check('A kendi mesajını görür', emailFindVisibleMessage($pdo, $msgA, $userA['id'], false) !== null);
-    qa_mail_check('A, B mesajını görmez', emailFindVisibleMessage($pdo, $msgB, $userA['id'], false) === null);
-    qa_mail_check('A, B sistem mesajını görmez', emailFindVisibleMessage($pdo, $msgBSystem, $userA['id'], false) === null);
-    qa_mail_check('B sistem mesajını (account_id NULL) görür', emailFindVisibleMessage($pdo, $msgBSystem, $userB['id'], false) !== null);
-    qa_mail_check('Çapraz mesajı A görmez (hesap B sahibi)', emailFindVisibleMessage($pdo, $msgCross, $userA['id'], false) === null);
-    qa_mail_check('Çapraz mesajı B görmez (mesaj A sahibi)', emailFindVisibleMessage($pdo, $msgCross, $userB['id'], false) === null);
-    qa_mail_check('Admin çapraz mesajı görür', emailFindVisibleMessage($pdo, $msgCross, $userA['id'], true) !== null);
-    qa_mail_check('Kullanıcısız görünürlük filtresi mesaj ve hesap döndürmez',
+    qa_http_check('A kendi mesajını görür', emailFindVisibleMessage($pdo, $msgA, $userA['id'], false) !== null);
+    qa_http_check('A, B mesajını görmez', emailFindVisibleMessage($pdo, $msgB, $userA['id'], false) === null);
+    qa_http_check('A, B sistem mesajını görmez', emailFindVisibleMessage($pdo, $msgBSystem, $userA['id'], false) === null);
+    qa_http_check('B sistem mesajını (account_id NULL) görür', emailFindVisibleMessage($pdo, $msgBSystem, $userB['id'], false) !== null);
+    qa_http_check('Çapraz mesajı A görmez (hesap B sahibi)', emailFindVisibleMessage($pdo, $msgCross, $userA['id'], false) === null);
+    qa_http_check('Çapraz mesajı B görmez (mesaj A sahibi)', emailFindVisibleMessage($pdo, $msgCross, $userB['id'], false) === null);
+    qa_http_check('Admin çapraz mesajı görür', emailFindVisibleMessage($pdo, $msgCross, $userA['id'], true) !== null);
+    qa_http_check('Kullanıcısız görünürlük filtresi mesaj ve hesap döndürmez',
         emailFindVisibleMessage($pdo, $msgA, 0, false) === null
         && emailVisibleAccounts($pdo, 0, false) === []
         && emailVisibilitySql('m', 0, false)[0] === '0=1');
-    qa_mail_check('Geçersiz tablo takma adı görünürlük filtresini kapatır',
+    qa_http_check('Geçersiz tablo takma adı görünürlük filtresini kapatır',
         emailVisibilitySql('m; DROP TABLE x', 1, true)[0] === '0=1');
-    qa_mail_check('A, B hesabını göremez', !emailAccountVisible(['id' => $accB, 'user_id' => $userB['id']], $userA['id'], false));
-    qa_mail_check('B kendi hesabını görür', emailAccountVisible(['id' => $accB, 'user_id' => $userB['id']], $userB['id'], false));
+    qa_http_check('A, B hesabını göremez', !emailAccountVisible(['id' => $accB, 'user_id' => $userB['id']], $userA['id'], false));
+    qa_http_check('B kendi hesabını görür', emailAccountVisible(['id' => $accB, 'user_id' => $userB['id']], $userB['id'], false));
     $visibleA = array_map('intval', array_column(emailVisibleAccounts($pdo, $userA['id'], false), 'id'));
     $visibleB = array_map('intval', array_column(emailVisibleAccounts($pdo, $userB['id'], false), 'id'));
-    qa_mail_check('A hesap listesinde yalnız accA var', in_array($accA, $visibleA, true) && !in_array($accB, $visibleA, true));
-    qa_mail_check('B hesap listesinde yalnız accB var', in_array($accB, $visibleB, true) && !in_array($accA, $visibleB, true));
+    qa_http_check('A hesap listesinde yalnız accA var', in_array($accA, $visibleA, true) && !in_array($accB, $visibleA, true));
+    qa_http_check('B hesap listesinde yalnız accB var', in_array($accB, $visibleB, true) && !in_array($accA, $visibleB, true));
 
     /* -------------------------------------------------------------- */
     /* 2) HTTP oturumları                                             */
@@ -519,7 +397,7 @@ try {
     /* 3) Modül yetkisi (crm.email)                                   */
     /* -------------------------------------------------------------- */
     $res = $httpA->request('GET', 'modules/email/index.php');
-    qa_mail_check('Yetkili kullanıcı e-posta ana sayfasını açar (200)', $res['status'] === 200 && str_contains($res['body'], 'Gelen Kutusu'), 'durum=' . $res['status']);
+    qa_http_check('Yetkili kullanıcı e-posta ana sayfasını açar (200)', $res['status'] === 200 && str_contains($res['body'], 'Gelen Kutusu'), 'durum=' . $res['status']);
 
     foreach ([
         'ana sayfa' => 'modules/email/index.php',
@@ -527,65 +405,65 @@ try {
         'yeni mail' => 'modules/email/compose.php',
     ] as $label => $path) {
         $res = $httpC->request('GET', $path);
-        qa_mail_check("crm.email yetkisi kapalı kullanıcı {$label} sayfasına erişemez (403)", $res['status'] === 403, 'durum=' . $res['status']);
+        qa_http_check("crm.email yetkisi kapalı kullanıcı {$label} sayfasına erişemez (403)", $res['status'] === 403, 'durum=' . $res['status']);
     }
     $res = $httpC->request('GET', "modules/email/view.php?id={$msgA}");
-    qa_mail_check('crm.email yetkisi kapalı kullanıcı mail görüntüleyemez (403)', $res['status'] === 403, 'durum=' . $res['status']);
+    qa_http_check('crm.email yetkisi kapalı kullanıcı mail görüntüleyemez (403)', $res['status'] === 403, 'durum=' . $res['status']);
     $res = $httpC->request('GET', "modules/email/attachment.php?id={$attA}");
-    qa_mail_check('crm.email yetkisi kapalı kullanıcı ek indiremez (403)', $res['status'] === 403, 'durum=' . $res['status']);
+    qa_http_check('crm.email yetkisi kapalı kullanıcı ek indiremez (403)', $res['status'] === 403, 'durum=' . $res['status']);
     $res = $httpC->request('GET', "modules/email/action.php?message_id={$msgCsrf1}&action=mark_read");
-    qa_mail_check('crm.email yetkisi kapalı kullanıcı mail işlemi yapamaz (403)', $res['status'] === 403, 'durum=' . $res['status']);
+    qa_http_check('crm.email yetkisi kapalı kullanıcı mail işlemi yapamaz (403)', $res['status'] === 403, 'durum=' . $res['status']);
     $res = $httpC->request('GET', 'modules/email/ajax_entity_search.php?type=customer&q=qa');
-    qa_mail_check('crm.email yetkisi kapalı kullanıcı varlık araması yapamaz (403)', $res['status'] === 403, 'durum=' . $res['status']);
+    qa_http_check('crm.email yetkisi kapalı kullanıcı varlık araması yapamaz (403)', $res['status'] === 403, 'durum=' . $res['status']);
 
     $menuA = $httpA->request('GET', 'dashboard.php');
     $menuC = $httpC->request('GET', 'dashboard.php');
-    qa_mail_check('Yetkili kullanıcı üst menüde E-posta bağlantısını görür', str_contains($menuA['body'], 'modules/email/index.php'));
-    qa_mail_check('Yetkisiz kullanıcı üst menüde E-posta bağlantısını görmez', !str_contains($menuC['body'], 'modules/email/index.php'));
+    qa_http_check('Yetkili kullanıcı üst menüde E-posta bağlantısını görür', str_contains($menuA['body'], 'modules/email/index.php'));
+    qa_http_check('Yetkisiz kullanıcı üst menüde E-posta bağlantısını görmez', !str_contains($menuC['body'], 'modules/email/index.php'));
 
     $res = $httpA->request('GET', 'modules/email/ajax_entity_search.php?type=ticket&q=qa');
-    qa_mail_check('İzin verilmeyen kayıt türü araması 403 döner', $res['status'] === 403, 'durum=' . $res['status']);
+    qa_http_check('İzin verilmeyen kayıt türü araması 403 döner', $res['status'] === 403, 'durum=' . $res['status']);
     $res = $httpA->request('GET', 'modules/email/ajax_entity_search.php?type=customer&q=qa');
-    qa_mail_check('İzin verilen kayıt türü araması 200 döner', $res['status'] === 200, 'durum=' . $res['status']);
+    qa_http_check('İzin verilen kayıt türü araması 200 döner', $res['status'] === 200, 'durum=' . $res['status']);
 
     // İlgili Mailler kartı: yetkili görür, crm.email kapalı kullanıcı görmez.
     if ($relatedType !== '') {
         $cardNeedle = 'data-related-mails="' . $relatedType . '"';
         $resOn = $httpA->request('GET', $relatedPath);
-        qa_mail_check('Yetkili kullanıcı detay sayfasında İlgili Mailler kartını görür',
+        qa_http_check('Yetkili kullanıcı detay sayfasında İlgili Mailler kartını görür',
             $resOn['status'] === 200 && str_contains($resOn['body'], $cardNeedle) && str_contains($resOn['body'], 'İlgili Mailler'),
             'durum=' . $resOn['status'] . ' tür=' . $relatedType);
-        qa_mail_check('İlgili Mailler kartı A’ya yalnız kendi mailini gösterir',
+        qa_http_check('İlgili Mailler kartı A’ya yalnız kendi mailini gösterir',
             str_contains($resOn['body'], "QA-A-OWN-{$suffix}") && !str_contains($resOn['body'], "QA-B-OWN-{$suffix}"));
         $resOnB = $httpB->request('GET', $relatedPath);
-        qa_mail_check('İlgili Mailler kartı B’ye yalnız kendi mailini gösterir',
+        qa_http_check('İlgili Mailler kartı B’ye yalnız kendi mailini gösterir',
             $resOnB['status'] === 200 && str_contains($resOnB['body'], "QA-B-OWN-{$suffix}") && !str_contains($resOnB['body'], "QA-A-OWN-{$suffix}"),
             'durum=' . $resOnB['status']);
         $resOff = $httpC->request('GET', $relatedPath);
-        qa_mail_check('crm.email kapalı kullanıcıda İlgili Mailler kartı gizlenir',
+        qa_http_check('crm.email kapalı kullanıcıda İlgili Mailler kartı gizlenir',
             $resOff['status'] === 200 && !str_contains($resOff['body'], $cardNeedle) && !str_contains($resOff['body'], 'İlgili Mailler'),
             'durum=' . $resOff['status'] . ' tür=' . $relatedType);
     } else {
-        qa_mail_check('İlgili Mailler kartı testi için kayıt bulunamadı', false, 'teklif veya müşteri yok');
+        qa_http_check('İlgili Mailler kartı testi için kayıt bulunamadı', false, 'teklif veya müşteri yok');
     }
 
     /* -------------------------------------------------------------- */
     /* 4) HTTP veri görünürlüğü                                       */
     /* -------------------------------------------------------------- */
     $resAIndex = $httpA->request('GET', 'modules/email/index.php?folder=inbox');
-    qa_mail_check('A gelen kutusu kendi mailini listeler', str_contains($resAIndex['body'], "QA-A-OWN-{$suffix}"));
-    qa_mail_check('A gelen kutusu B mailini listelemez', !str_contains($resAIndex['body'], "QA-B-OWN-{$suffix}"));
-    qa_mail_check('A gelen kutusu B sistem mailini listelemez', !str_contains($resAIndex['body'], "QA-B-SYSTEM-{$suffix}"));
-    qa_mail_check('A gelen kutusu çapraz maili listelemez', !str_contains($resAIndex['body'], "QA-CROSS-{$suffix}"));
+    qa_http_check('A gelen kutusu kendi mailini listeler', str_contains($resAIndex['body'], "QA-A-OWN-{$suffix}"));
+    qa_http_check('A gelen kutusu B mailini listelemez', !str_contains($resAIndex['body'], "QA-B-OWN-{$suffix}"));
+    qa_http_check('A gelen kutusu B sistem mailini listelemez', !str_contains($resAIndex['body'], "QA-B-SYSTEM-{$suffix}"));
+    qa_http_check('A gelen kutusu çapraz maili listelemez', !str_contains($resAIndex['body'], "QA-CROSS-{$suffix}"));
 
     $resBIndex = $httpB->request('GET', 'modules/email/index.php?folder=inbox');
-    qa_mail_check('B gelen kutusu kendi mailini listeler', str_contains($resBIndex['body'], "QA-B-OWN-{$suffix}"));
-    qa_mail_check('B gelen kutusu sistem mailini listeler', str_contains($resBIndex['body'], "QA-B-SYSTEM-{$suffix}"));
-    qa_mail_check('B gelen kutusu A mailini listelemez', !str_contains($resBIndex['body'], "QA-A-OWN-{$suffix}"));
-    qa_mail_check('B gelen kutusu çapraz maili listelemez', !str_contains($resBIndex['body'], "QA-CROSS-{$suffix}"));
+    qa_http_check('B gelen kutusu kendi mailini listeler', str_contains($resBIndex['body'], "QA-B-OWN-{$suffix}"));
+    qa_http_check('B gelen kutusu sistem mailini listeler', str_contains($resBIndex['body'], "QA-B-SYSTEM-{$suffix}"));
+    qa_http_check('B gelen kutusu A mailini listelemez', !str_contains($resBIndex['body'], "QA-A-OWN-{$suffix}"));
+    qa_http_check('B gelen kutusu çapraz maili listelemez', !str_contains($resBIndex['body'], "QA-CROSS-{$suffix}"));
 
     $res = $httpA->request('GET', "modules/email/view.php?id={$msgA}");
-    qa_mail_check('A kendi mailini görüntüler (200)', $res['status'] === 200 && str_contains($res['body'], "QA-A-OWN-{$suffix}"), 'durum=' . $res['status']);
+    qa_http_check('A kendi mailini görüntüler (200)', $res['status'] === 200 && str_contains($res['body'], "QA-A-OWN-{$suffix}"), 'durum=' . $res['status']);
 
     foreach ([
         ['A → B mesajı', $httpA, $msgB],
@@ -595,20 +473,20 @@ try {
         ['B → A mesajı', $httpB, $msgA],
     ] as [$label, $client, $msgId]) {
         $res = $client->request('GET', "modules/email/view.php?id={$msgId}");
-        qa_mail_check("{$label} görüntüleme engellenir (yönlendirme)", $res['status'] >= 300 && $res['status'] < 400 && str_contains($res['location'], 'modules/email/index.php'), 'durum=' . $res['status'] . ' location=' . $res['location']);
+        qa_http_check("{$label} görüntüleme engellenir (yönlendirme)", $res['status'] >= 300 && $res['status'] < 400 && str_contains($res['location'], 'modules/email/index.php'), 'durum=' . $res['status'] . ' location=' . $res['location']);
     }
 
     $res = $httpA->request('GET', "modules/email/attachment.php?id={$attB}");
-    qa_mail_check('A, B ekini indiremez (403)', $res['status'] === 403, 'durum=' . $res['status']);
+    qa_http_check('A, B ekini indiremez (403)', $res['status'] === 403, 'durum=' . $res['status']);
     $res = $httpB->request('GET', "modules/email/attachment.php?id={$attA}");
-    qa_mail_check('B, A ekini indiremez (403)', $res['status'] === 403, 'durum=' . $res['status']);
+    qa_http_check('B, A ekini indiremez (403)', $res['status'] === 403, 'durum=' . $res['status']);
     $res = $httpA->request('GET', "modules/email/attachment.php?id={$attA}");
-    qa_mail_check('A kendi ekini indirir (200 + içerik)', $res['status'] === 200 && $res['body'] === $attAContent, 'durum=' . $res['status']);
-    qa_mail_check('Ek indirme yanıtında CSP sandbox ve nosniff başlığı var',
+    qa_http_check('A kendi ekini indirir (200 + içerik)', $res['status'] === 200 && $res['body'] === $attAContent, 'durum=' . $res['status']);
+    qa_http_check('Ek indirme yanıtında CSP sandbox ve nosniff başlığı var',
         stripos($res['headers'], 'Content-Security-Policy: sandbox') !== false && stripos($res['headers'], 'X-Content-Type-Options: nosniff') !== false);
 
     $res = $httpA->request('GET', "modules/email/attachment.php?id={$attAPdf}&inline=1");
-    qa_mail_check('PDF eki inline sunulur ve CSP sandbox + nosniff başlığı taşır',
+    qa_http_check('PDF eki inline sunulur ve CSP sandbox + nosniff başlığı taşır',
         $res['status'] === 200 && $res['body'] === $pdfAContent
         && stripos($res['headers'], 'Content-Type: application/pdf') !== false
         && stripos($res['headers'], 'Content-Disposition: inline') !== false
@@ -627,7 +505,7 @@ try {
         'csrf_token' => $token, 'action' => 'delete', 'id' => $accB,
     ]);
     $existsB = (int)$pdo->query("SELECT COUNT(*) FROM mail_accounts WHERE id = {$accB}")->fetchColumn();
-    qa_mail_check('A, B hesabını silemez (kayıt korunur)', $res['status'] >= 300 && $res['status'] < 400 && $existsB === 1, 'durum=' . $res['status'] . ' kalan=' . $existsB);
+    qa_http_check('A, B hesabını silemez (kayıt korunur)', $res['status'] >= 300 && $res['status'] < 400 && $existsB === 1, 'durum=' . $res['status'] . ' kalan=' . $existsB);
 
     $page = $httpA->request('GET', 'modules/email/accounts.php');
     $token = $httpA->csrf($page['body']);
@@ -635,7 +513,7 @@ try {
         'csrf_token' => $token, 'action' => 'toggle', 'id' => $accB,
     ]);
     $activeB = (int)$pdo->query("SELECT is_active FROM mail_accounts WHERE id = {$accB}")->fetchColumn();
-    qa_mail_check('A, B hesabının durumunu değiştiremez', $activeB === 1 && $res['status'] >= 300 && $res['status'] < 400, 'is_active=' . $activeB);
+    qa_http_check('A, B hesabının durumunu değiştiremez', $activeB === 1 && $res['status'] >= 300 && $res['status'] < 400, 'is_active=' . $activeB);
 
     // Başka kullanıcının hesabıyla taslak oluşturma denemesi
     $page = $httpA->request('GET', 'modules/email/compose.php?mode=new');
@@ -646,7 +524,7 @@ try {
         'to' => 'qa-alici@example.invalid', 'subject' => $crossDraftSubject, 'body' => 'QA',
     ]);
     $crossDraftCount = (int)$pdo->query("SELECT COUNT(*) FROM mail_messages WHERE subject = " . $pdo->quote($crossDraftSubject))->fetchColumn();
-    qa_mail_check('A, B hesabıyla taslak oluşturamaz', $res['status'] >= 300 && $res['status'] < 400 && $crossDraftCount === 0, 'durum=' . $res['status'] . ' taslak=' . $crossDraftCount);
+    qa_http_check('A, B hesabıyla taslak oluşturamaz', $res['status'] >= 300 && $res['status'] < 400 && $crossDraftCount === 0, 'durum=' . $res['status'] . ' taslak=' . $crossDraftCount);
 
     // Geçerli CSRF ile kayıt: sahip zorla A, parola şifreli saklanır
     $saveName = "QA-SAVE-{$suffix}";
@@ -659,12 +537,12 @@ try {
         'password' => $plainPass, 'folder' => 'INBOX', 'is_active' => 1, 'owner_user_id' => $userB['id'],
     ]);
     $saved = $pdo->query("SELECT * FROM mail_accounts WHERE name = " . $pdo->quote($saveName) . " LIMIT 1")->fetch(PDO::FETCH_ASSOC);
-    qa_mail_check('Geçerli CSRF ile hesap kaydı oluşur', $res['status'] >= 300 && $res['status'] < 400 && $saved !== false, 'durum=' . $res['status']);
+    qa_http_check('Geçerli CSRF ile hesap kaydı oluşur', $res['status'] >= 300 && $res['status'] < 400 && $saved !== false, 'durum=' . $res['status']);
     if ($saved) {
-        qa_mail_check('Normal kullanıcı hesap sahibini başkası olarak seçemez', (int)$saved['user_id'] === $userA['id'], 'user_id=' . $saved['user_id']);
+        qa_http_check('Normal kullanıcı hesap sahibini başkası olarak seçemez', (int)$saved['user_id'] === $userA['id'], 'user_id=' . $saved['user_id']);
         $savedVersion = secretCipherVersion((string)$saved['password']);
-        qa_mail_check('Hesap parolası etkin anahtar sürümüyle şifreli saklanır', secretIsEncrypted((string)$saved['password']) && $savedVersion === secretActiveKeyVersion() && $saved['password'] !== $plainPass, 'sürüm=' . $savedVersion);
-        qa_mail_check('Hesap parolası geri çözülebilir', secretDecrypt((string)$saved['password']) === $plainPass);
+        qa_http_check('Hesap parolası etkin anahtar sürümüyle şifreli saklanır', secretIsEncrypted((string)$saved['password']) && $savedVersion === secretActiveKeyVersion() && $saved['password'] !== $plainPass, 'sürüm=' . $savedVersion);
+        qa_http_check('Hesap parolası geri çözülebilir', secretDecrypt((string)$saved['password']) === $plainPass);
 
         $savedId = (int)$saved['id'];
         $prefixedPass = 'enc:v1:kullanici-parolasi-' . $suffix;
@@ -678,7 +556,7 @@ try {
             'smtp_host' => 'mock', 'smtp_port' => 587, 'smtp_password' => $prefixedSmtp, 'is_active' => 1,
         ]);
         $updated = $pdo->query("SELECT password, smtp_password FROM mail_accounts WHERE id = {$savedId}")->fetch(PDO::FETCH_ASSOC);
-        qa_mail_check('enc:v1: önekli düz parola şifrelenerek saklanır',
+        qa_http_check('enc:v1: önekli düz parola şifrelenerek saklanır',
             $res['status'] >= 300 && $res['status'] < 400 && $updated
             && $updated['password'] !== $prefixedPass && secretCipherVersion((string)$updated['password']) === secretActiveKeyVersion()
             && secretDecryptStrict((string)$updated['password']) === $prefixedPass
@@ -695,17 +573,11 @@ try {
             'smtp_host' => 'mock', 'smtp_port' => 587, 'smtp_password' => '', 'is_active' => 1,
         ]);
         $afterBlank = $pdo->query("SELECT password, smtp_password FROM mail_accounts WHERE id = {$savedId}")->fetch(PDO::FETCH_ASSOC);
-        qa_mail_check('Parola alanları boş bırakılınca mevcut şifreli değerler aynen korunur',
+        qa_http_check('Parola alanları boş bırakılınca mevcut şifreli değerler aynen korunur',
             $res['status'] >= 300 && $res['status'] < 400 && $beforeBlank && $afterBlank
             && $afterBlank['password'] === $beforeBlank['password']
             && $afterBlank['smtp_password'] === $beforeBlank['smtp_password'],
             'durum=' . $res['status']);
-    } else {
-        qa_mail_check('Normal kullanıcı hesap sahibini başkası olarak seçemez', false, 'kayıt bulunamadı');
-        qa_mail_check('Hesap parolası etkin anahtar sürümüyle şifreli saklanır', false, 'kayıt bulunamadı');
-        qa_mail_check('Hesap parolası geri çözülebilir', false, 'kayıt bulunamadı');
-        qa_mail_check('enc:v1: önekli düz parola şifrelenerek saklanır', false, 'kayıt bulunamadı');
-        qa_mail_check('Parola alanları boş bırakılınca mevcut şifreli değerler aynen korunur', false, 'kayıt bulunamadı');
     }
 
     // Geçersiz sunucu adı reddedilir
@@ -717,7 +589,7 @@ try {
         'port' => 993, 'encryption' => 'ssl', 'username' => 'qa@example.invalid', 'password' => 'Gizli123!', 'is_active' => 1,
     ]);
     $badHostCount = (int)$pdo->query("SELECT COUNT(*) FROM mail_accounts WHERE name = " . $pdo->quote($badHostName))->fetchColumn();
-    qa_mail_check('Geçersiz IMAP sunucu adı reddedilir', $badHostCount === 0, 'kayıt=' . $badHostCount);
+    qa_http_check('Geçersiz IMAP sunucu adı reddedilir', $badHostCount === 0, 'kayıt=' . $badHostCount);
 
     /* -------------------------------------------------------------- */
     /* 6) CSRF kontrolleri                                            */
@@ -730,12 +602,12 @@ try {
     // Token yok
     $res = $httpA->request('POST', 'modules/email/accounts.php', $csrfPayload);
     $count = (int)$pdo->query("SELECT COUNT(*) FROM mail_accounts WHERE name = " . $pdo->quote($csrfName))->fetchColumn();
-    qa_mail_check('CSRF tokensiz hesap kaydı reddedilir', $res['status'] >= 300 && $res['status'] < 400 && $count === 0, 'durum=' . $res['status'] . ' kayıt=' . $count);
+    qa_http_check('CSRF tokensiz hesap kaydı reddedilir', $res['status'] >= 300 && $res['status'] < 400 && $count === 0, 'durum=' . $res['status'] . ' kayıt=' . $count);
 
     // Yanlış token
     $res = $httpA->request('POST', 'modules/email/accounts.php', $csrfPayload + ['csrf_token' => str_repeat('a', 64)]);
     $count = (int)$pdo->query("SELECT COUNT(*) FROM mail_accounts WHERE name = " . $pdo->quote($csrfName))->fetchColumn();
-    qa_mail_check('CSRF yanlış token ile hesap kaydı reddedilir', $res['status'] >= 300 && $res['status'] < 400 && $count === 0, 'durum=' . $res['status'] . ' kayıt=' . $count);
+    qa_http_check('CSRF yanlış token ile hesap kaydı reddedilir', $res['status'] >= 300 && $res['status'] < 400 && $count === 0, 'durum=' . $res['status'] . ' kayıt=' . $count);
 
     // Başka oturumun token'ı
     $pageA = $httpA->request('GET', 'modules/email/accounts.php');
@@ -747,26 +619,26 @@ try {
     ];
     $res = $httpB->request('POST', 'modules/email/accounts.php', $payloadB);
     $count = (int)$pdo->query("SELECT COUNT(*) FROM mail_accounts WHERE name = " . $pdo->quote($csrfNameB))->fetchColumn();
-    qa_mail_check('Başka oturumun CSRF token\'ı reddedilir', $res['status'] >= 300 && $res['status'] < 400 && $count === 0, 'durum=' . $res['status'] . ' kayıt=' . $count);
+    qa_http_check('Başka oturumun CSRF token\'ı reddedilir', $res['status'] >= 300 && $res['status'] < 400 && $count === 0, 'durum=' . $res['status'] . ' kayıt=' . $count);
 
     // action.php: tokensiz / yanlış token / geçerli token / tek kullanımlık
     $res = $httpA->request('POST', 'modules/email/action.php', ['action' => 'mark_read', 'message_id' => $msgCsrf1]);
     $isRead = (int)$pdo->query("SELECT is_read FROM mail_messages WHERE id = {$msgCsrf1}")->fetchColumn();
-    qa_mail_check('CSRF tokensiz mail işlemi reddedilir', $isRead === 0 && $res['status'] >= 300 && $res['status'] < 400, 'durum=' . $res['status'] . ' is_read=' . $isRead);
+    qa_http_check('CSRF tokensiz mail işlemi reddedilir', $isRead === 0 && $res['status'] >= 300 && $res['status'] < 400, 'durum=' . $res['status'] . ' is_read=' . $isRead);
 
     $res = $httpA->request('POST', 'modules/email/action.php', ['csrf_token' => str_repeat('b', 64), 'action' => 'mark_read', 'message_id' => $msgCsrf1]);
     $isRead = (int)$pdo->query("SELECT is_read FROM mail_messages WHERE id = {$msgCsrf1}")->fetchColumn();
-    qa_mail_check('CSRF yanlış token ile mail işlemi reddedilir', $isRead === 0 && $res['status'] >= 300 && $res['status'] < 400, 'durum=' . $res['status'] . ' is_read=' . $isRead);
+    qa_http_check('CSRF yanlış token ile mail işlemi reddedilir', $isRead === 0 && $res['status'] >= 300 && $res['status'] < 400, 'durum=' . $res['status'] . ' is_read=' . $isRead);
 
     $page = $httpA->request('GET', 'modules/email/compose.php?mode=new');
     $token = $httpA->csrf($page['body']);
     $res = $httpA->request('POST', 'modules/email/action.php', ['csrf_token' => $token, 'action' => 'mark_read', 'message_id' => $msgCsrf1]);
     $isRead = (int)$pdo->query("SELECT is_read FROM mail_messages WHERE id = {$msgCsrf1}")->fetchColumn();
-    qa_mail_check('Geçerli CSRF token ile mail işlemi çalışır', $isRead === 1 && $res['status'] >= 300 && $res['status'] < 400, 'durum=' . $res['status'] . ' is_read=' . $isRead);
+    qa_http_check('Geçerli CSRF token ile mail işlemi çalışır', $isRead === 1 && $res['status'] >= 300 && $res['status'] < 400, 'durum=' . $res['status'] . ' is_read=' . $isRead);
 
     $res = $httpA->request('POST', 'modules/email/action.php', ['csrf_token' => $token, 'action' => 'mark_unread', 'message_id' => $msgCsrf2]);
     $isRead2 = (int)$pdo->query("SELECT is_read FROM mail_messages WHERE id = {$msgCsrf2}")->fetchColumn();
-    qa_mail_check('Aynı CSRF token ikinci kez kullanılamaz', $isRead2 === 0, 'is_read=' . $isRead2);
+    qa_http_check('Aynı CSRF token ikinci kez kullanılamaz', $isRead2 === 0, 'is_read=' . $isRead2);
 
     // compose.php: tokensiz taslak kaydı reddedilir
     $csrfDraftSubject = "QA-CSRF-DRAFT-{$suffix}";
@@ -775,7 +647,7 @@ try {
         'subject' => $csrfDraftSubject, 'body' => 'QA',
     ]);
     $count = (int)$pdo->query("SELECT COUNT(*) FROM mail_messages WHERE subject = " . $pdo->quote($csrfDraftSubject))->fetchColumn();
-    qa_mail_check('CSRF tokensiz taslak kaydı reddedilir', $res['status'] >= 300 && $res['status'] < 400 && $count === 0, 'durum=' . $res['status'] . ' taslak=' . $count);
+    qa_http_check('CSRF tokensiz taslak kaydı reddedilir', $res['status'] >= 300 && $res['status'] < 400 && $count === 0, 'durum=' . $res['status'] . ' taslak=' . $count);
 
     // compose.php: geçerli CSRF ile taslak kaydı çalışır
     $validDraftSubject = "QA-VALID-DRAFT-{$suffix}";
@@ -786,7 +658,7 @@ try {
         'to' => 'qa-alici@example.invalid', 'subject' => $validDraftSubject, 'body' => 'QA',
     ]);
     $validDraft = $pdo->query("SELECT user_id, folder, account_id FROM mail_messages WHERE subject = " . $pdo->quote($validDraftSubject) . " LIMIT 1")->fetch(PDO::FETCH_ASSOC);
-    qa_mail_check('Geçerli CSRF ile taslak kaydı oluşur (sahip A)',
+    qa_http_check('Geçerli CSRF ile taslak kaydı oluşur (sahip A)',
         $res['status'] >= 300 && $res['status'] < 400 && $validDraft !== false
         && (int)$validDraft['user_id'] === $userA['id'] && $validDraft['folder'] === 'drafts' && (int)$validDraft['account_id'] === $accA,
         'durum=' . $res['status']);
@@ -819,7 +691,7 @@ try {
         $st->execute([$draftSendId]);
         $draftAttStored = $st->fetch(PDO::FETCH_ASSOC);
     }
-    qa_mail_check('Taslak, yüklenen ekle kaydedilir',
+    qa_http_check('Taslak, yüklenen ekle kaydedilir',
         $res['status'] >= 300 && $res['status'] < 400 && $draftSendId > 0
         && $draftAttStored && $draftAttStored['filename'] === $draftAttName && emailAttachmentReadContent($draftAttStored) === $draftAttContent,
         'durum=' . $res['status'] . ' taslak=' . $draftSendId . ' ek=' . ($draftAttStored ? 'var' : 'yok'));
@@ -846,7 +718,7 @@ try {
     $mimeCompact = preg_replace('/\s+/', '', $rawMime) ?? '';
     $smtpHasContent = $rawMime !== '' && str_contains($mimeCompact, base64_encode($draftAttContent));
     $smtpHasFilename = $rawMime !== '' && stripos($rawMime, $draftAttName) !== false;
-    qa_mail_check('Taslaktan gönderimde önceden yüklenen ek SMTP iletisine eklenir',
+    qa_http_check('Taslaktan gönderimde önceden yüklenen ek SMTP iletisine eklenir',
         $res['status'] >= 300 && $res['status'] < 400 && $newSentId > 0 && $smtpHasContent && $smtpHasFilename,
         'durum=' . $res['status'] . ' yeni=' . $newSentId . ' mime=' . strlen($rawMime) . ' içerik=' . ($smtpHasContent ? 'var' : 'yok') . ' ad=' . ($smtpHasFilename ? 'var' : 'yok'));
 
@@ -859,7 +731,7 @@ try {
         $sentAtt = $st->fetch(PDO::FETCH_ASSOC);
     }
     $draftLeftCount = $draftSendId > 0 ? (int)$pdo->query("SELECT COUNT(*) FROM mail_messages WHERE id = {$draftSendId}")->fetchColumn() : -1;
-    qa_mail_check('Taslak gönderilince ek yeni gönderilen mesaja taşınır',
+    qa_http_check('Taslak gönderilince ek yeni gönderilen mesaja taşınır',
         $sentRow && $sentRow['folder'] === 'sent' && $sentRow['send_status'] === 'sent'
         && $sentAtt && $sentAtt['filename'] === $draftAttName && emailAttachmentReadContent($sentAtt) === $draftAttContent
         && $draftLeftCount === 0,
@@ -892,7 +764,7 @@ try {
     } else {
         $_SESSION = $previousSession;
     }
-    qa_mail_check('İlgili Mailler kartı hedef kayıt modülü yetkisi yoksa gizlenir',
+    qa_http_check('İlgili Mailler kartı hedef kayıt modülü yetkisi yoksa gizlenir',
         str_contains($cardForAdmin, 'data-related-mails="ticket"')
         && str_contains($cardForAdmin, "QA-A-OWN-{$suffix}")
         && $userAEmailAllowed && !$userATicketAllowed && $cardWithoutTargetPermission === '',
@@ -912,7 +784,7 @@ try {
     $res = $httpAdmin->request('POST', 'modules/email/accounts.php', $savePayload);
     $accOwnerRow = $pdo->query("SELECT user_id FROM mail_accounts WHERE id = {$accOwner}")->fetch(PDO::FETCH_ASSOC);
     $msgOwnerRow = $pdo->query("SELECT user_id, account_id FROM mail_messages WHERE id = {$msgOwner}")->fetch(PDO::FETCH_ASSOC);
-    qa_mail_check('Hesap sahibi değişince mevcut mailler yeni sahibe aktarılır ve yeni sahibe görünür',
+    qa_http_check('Hesap sahibi değişince mevcut mailler yeni sahibe aktarılır ve yeni sahibe görünür',
         $res['status'] >= 300 && $res['status'] < 400 && $accOwnerRow && (int)$accOwnerRow['user_id'] === $userB['id']
         && $msgOwnerRow && (int)$msgOwnerRow['user_id'] === $userB['id']
         && emailFindVisibleMessage($pdo, $msgOwner, $userB['id'], false) !== null
@@ -925,7 +797,7 @@ try {
     $res = $httpAdmin->request('POST', 'modules/email/accounts.php', $savePayload);
     $accOwnerRow = $pdo->query("SELECT user_id FROM mail_accounts WHERE id = {$accOwner}")->fetch(PDO::FETCH_ASSOC);
     $msgOwnerRow = $pdo->query("SELECT user_id, account_id FROM mail_messages WHERE id = {$msgOwner}")->fetch(PDO::FETCH_ASSOC);
-    qa_mail_check('Hesap sahipsiz sisteme alınınca mailler eski sahibinden ayrılmaz',
+    qa_http_check('Hesap sahipsiz sisteme alınınca mailler eski sahibinden ayrılmaz',
         $res['status'] >= 300 && $res['status'] < 400 && $accOwnerRow && $accOwnerRow['user_id'] === null
         && $msgOwnerRow && (int)$msgOwnerRow['user_id'] === $userB['id'] && $msgOwnerRow['account_id'] === null
         && emailFindVisibleMessage($pdo, $msgOwner, $userB['id'], false) !== null,
@@ -936,7 +808,7 @@ try {
     $res = $httpAdmin->request('POST', 'modules/email/accounts.php', ['csrf_token' => $token, 'action' => 'delete', 'id' => $accOwner]);
     $accStill = (int)$pdo->query("SELECT COUNT(*) FROM mail_accounts WHERE id = {$accOwner}")->fetchColumn();
     $msgOwnerRow = $pdo->query("SELECT user_id, account_id FROM mail_messages WHERE id = {$msgOwner}")->fetch(PDO::FETCH_ASSOC);
-    qa_mail_check('Hesap silinince mailler sahipliğini korur ve eski sahibe görünür',
+    qa_http_check('Hesap silinince mailler sahipliğini korur ve eski sahibe görünür',
         $res['status'] >= 300 && $res['status'] < 400 && $accStill === 0 && $msgOwnerRow
         && $msgOwnerRow['account_id'] === null && (int)$msgOwnerRow['user_id'] === $userB['id']
         && emailFindVisibleMessage($pdo, $msgOwner, $userB['id'], false) !== null,
@@ -948,7 +820,7 @@ try {
     $detachAccount = $pdo->query("SELECT * FROM mail_accounts WHERE id = {$accDetach}")->fetch(PDO::FETCH_ASSOC);
     emailAccountDetachMessages($pdo, $detachAccount, $admin['id']);
     $msgDetachRow = $pdo->query("SELECT user_id, account_id FROM mail_messages WHERE id = {$msgDetach}")->fetch(PDO::FETCH_ASSOC);
-    qa_mail_check('Silme öncesi eski sahipli mail hesabın güncel sahibine bağlanır',
+    qa_http_check('Silme öncesi eski sahipli mail hesabın güncel sahibine bağlanır',
         $msgDetachRow && (int)$msgDetachRow['user_id'] === $userB['id'] && $msgDetachRow['account_id'] === null
         && emailFindVisibleMessage($pdo, $msgDetach, $userB['id'], false) !== null
         && emailFindVisibleMessage($pdo, $msgDetach, $userA['id'], false) === null);
@@ -963,7 +835,7 @@ try {
     foreach ($pdo->query("SELECT id, user_id, account_id FROM mail_messages WHERE id IN ({$msgSysA}, {$msgSysB})")->fetchAll(PDO::FETCH_ASSOC) as $row) {
         $sysRows[(int)$row['id']] = $row;
     }
-    qa_mail_check('Sistem hesabı silinince sahipli mailler korunur ve hesapsız kalır',
+    qa_http_check('Sistem hesabı silinince sahipli mailler korunur ve hesapsız kalır',
         isset($sysRows[$msgSysA], $sysRows[$msgSysB])
         && (int)$sysRows[$msgSysA]['user_id'] === $userA['id'] && $sysRows[$msgSysA]['account_id'] === null
         && (int)$sysRows[$msgSysB]['user_id'] === $userB['id'] && $sysRows[$msgSysB]['account_id'] === null
@@ -995,7 +867,7 @@ try {
         'new_name' => "QA-HACKED-{$suffix}",
     ]);
     $aFolderStillThere = (int)$pdo->query("SELECT COUNT(*) FROM mail_folders WHERE user_id = {$userA['id']} AND name = " . $pdo->quote($folderA))->fetchColumn();
-    qa_mail_check('B, A\'nın klasörünü yeniden adlandıramaz', $aFolderStillThere === 1, 'durum=' . $res['status']);
+    qa_http_check('B, A\'nın klasörünü yeniden adlandıramaz', $aFolderStillThere === 1, 'durum=' . $res['status']);
 
     // B, A'nın klasörünü silmeye çalışır → başarısız olmalı
     $pageB = $httpB->request('GET', 'modules/email/compose.php?mode=new');
@@ -1006,10 +878,10 @@ try {
         'name' => $folderA,
     ]);
     $aFolderStillThere2 = (int)$pdo->query("SELECT COUNT(*) FROM mail_folders WHERE user_id = {$userA['id']} AND name = " . $pdo->quote($folderA))->fetchColumn();
-    qa_mail_check('B, A\'nın klasörünü silemez', $aFolderStillThere2 === 1, 'durum=' . $res['status']);
+    qa_http_check('B, A\'nın klasörünü silemez', $aFolderStillThere2 === 1, 'durum=' . $res['status']);
 
     // emailUserFolders admin için de sadece kendi klasörlerini döner
-    qa_mail_check('emailUserFolders admin için de sadece kendi klasörlerini döner',
+    qa_http_check('emailUserFolders admin için de sadece kendi klasörlerini döner',
         !in_array($folderA, emailUserFolders($pdo, $userB['id'], true), true));
 
     // Aynı adlı klasörler: B kendi sharedFolder'ını yeniden adlandırır, A'nınki korunur
@@ -1023,7 +895,7 @@ try {
     ]);
     $bRenamed = (int)$pdo->query("SELECT COUNT(*) FROM mail_folders WHERE user_id = {$userB['id']} AND name = " . $pdo->quote("QA-RENAMED-B-{$suffix}"))->fetchColumn();
     $aSharedUnchanged = (int)$pdo->query("SELECT COUNT(*) FROM mail_folders WHERE user_id = {$userA['id']} AND name = " . $pdo->quote($sharedFolder))->fetchColumn();
-    qa_mail_check('Aynı adlı klasörlerde B rename yalnız B\'yi etkiler (A korunur)',
+    qa_http_check('Aynı adlı klasörlerde B rename yalnız B\'yi etkiler (A korunur)',
         $bRenamed === 1 && $aSharedUnchanged === 1,
         'durum=' . $res['status'] . ' B_yenilendi=' . $bRenamed . ' A_korundu=' . $aSharedUnchanged);
 
@@ -1037,7 +909,7 @@ try {
     ]);
     $bDeleted = (int)$pdo->query("SELECT COUNT(*) FROM mail_folders WHERE user_id = {$userB['id']} AND name = " . $pdo->quote("QA-RENAMED-B-{$suffix}"))->fetchColumn();
     $aSharedStillThere = (int)$pdo->query("SELECT COUNT(*) FROM mail_folders WHERE user_id = {$userA['id']} AND name = " . $pdo->quote($sharedFolder))->fetchColumn();
-    qa_mail_check('Aynı adlı klasörlerde B delete yalnız B\'yi etkiler (A korunur)',
+    qa_http_check('Aynı adlı klasörlerde B delete yalnız B\'yi etkiler (A korunur)',
         $bDeleted === 0 && $aSharedStillThere === 1,
         'durum=' . $res['status'] . ' B_silindi=' . $bDeleted . ' A_korundu=' . $aSharedStillThere);
 
@@ -1059,14 +931,14 @@ try {
     // A'nın bildirim API'si A'nın verisini döner
     $resA = $httpA->request('GET', 'modules/email/notifications.php');
     $jsonA = json_decode($resA['body'], true);
-    qa_mail_check('Bildirim API A için okunur ve geçerli JSON döner',
+    qa_http_check('Bildirim API A için okunur ve geçerli JSON döner',
         is_array($jsonA) && ($jsonA['ok'] ?? false) === true && ($jsonA['user_id'] ?? 0) === $userA['id'],
         'durum=' . $resA['status'] . ' user_id=' . ($jsonA['user_id'] ?? 'yok'));
 
     // B'nins bildirim API'si B'nin verisini döner
     $resB = $httpB->request('GET', 'modules/email/notifications.php');
     $jsonB = json_decode($resB['body'], true);
-    qa_mail_check('Bildirim API B için okunur ve geçerli JSON döner',
+    qa_http_check('Bildirim API B için okunur ve geçerli JSON döner',
         is_array($jsonB) && ($jsonB['ok'] ?? false) === true && ($jsonB['user_id'] ?? 0) === $userB['id'],
         'durum=' . $resB['status'] . ' user_id=' . ($jsonB['user_id'] ?? 'yok'));
 
@@ -1075,8 +947,8 @@ try {
     $bSubjects = array_column($jsonB['mails'] ?? [], 'subject');
     $aHasBMail = in_array("QA-NOTIF-B-{$suffix}", $aSubjects, true);
     $bHasAMail = in_array("QA-NOTIF-A-{$suffix}", $bSubjects, true);
-    qa_mail_check('Bildirim API A, B\'nin okunmamış mailini görmez', !$aHasBMail, 'A_subjects=' . implode(',', $aSubjects));
-    qa_mail_check('Bildirim API B, A\'nin okunmamış mailini görmez', !$bHasAMail, 'B_subjects=' . implode(',', $bSubjects));
+    qa_http_check('Bildirim API A, B\'nin okunmamış mailini görmez', !$aHasBMail, 'A_subjects=' . implode(',', $aSubjects));
+    qa_http_check('Bildirim API B, A\'nin okunmamış mailini görmez', !$bHasAMail, 'B_subjects=' . implode(',', $bSubjects));
 
     // Temizlik: test maillerini sil
     $pdo->prepare("DELETE FROM mail_messages WHERE id IN (?, ?)")->execute([$notifMsgA, $notifMsgB]);
@@ -1093,7 +965,7 @@ try {
     // hesaplar, giriş denemeleri ve geçici çerez dosyaları dahil.
     $left = 0;
     if ($createdUserIds) {
-        $in = qa_mail_in_list($createdUserIds);
+        $in = qa_http_in_list($createdUserIds);
         foreach ([
             'users' => "id IN ($in)",
             'mail_accounts' => "user_id IN ($in)",
@@ -1109,13 +981,13 @@ try {
         }
     }
     if ($createdAccountIds) {
-        $inA = qa_mail_in_list($createdAccountIds);
+        $inA = qa_http_in_list($createdAccountIds);
         $stmt = $pdo->prepare("SELECT COUNT(*) FROM mail_accounts WHERE id IN ($inA)");
         $stmt->execute($createdAccountIds);
         $left += (int)$stmt->fetchColumn();
     }
     if ($createdUsernames) {
-        $inU = qa_mail_in_list($createdUsernames);
+        $inU = qa_http_in_list($createdUsernames);
         $stmt = $pdo->prepare("SELECT COUNT(*) FROM login_attempts WHERE username IN ($inU)");
         $stmt->execute($createdUsernames);
         $left += (int)$stmt->fetchColumn();
@@ -1126,8 +998,8 @@ try {
             $cookieLeft++;
         }
     }
-    qa_mail_check('Geçici QA kullanıcı, hesap, veri ve çerezleri temizlendi', $left === 0 && $cookieLeft === 0, 'kalan kayıt=' . $left . ' çerez=' . $cookieLeft);
-    qa_mail_check('Temizlik hatasız tamamlandı', $cleanupErrors === [], implode('; ', array_slice($cleanupErrors, 0, 3)));
+    qa_http_check('Geçici QA kullanıcı, hesap, veri ve çerezleri temizlendi', $left === 0 && $cookieLeft === 0, 'kalan kayıt=' . $left . ' çerez=' . $cookieLeft);
+    qa_http_check('Temizlik hatasız tamamlandı', $cleanupErrors === [], implode('; ', array_slice($cleanupErrors, 0, 3)));
 }
 
 echo "\nSonuç: {$results['pass']} geçti, {$results['fail']} başarısız.\n";

@@ -15,6 +15,7 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/../config/app.php';
 require_once INCLUDES_PATH . 'email_module.php';
+require_once __DIR__ . '/qa_http_helper.php';
 
 $pdo = getDBConnection();
 $suffix = bin2hex(random_bytes(4));
@@ -24,31 +25,13 @@ $createdAccountIds = [];
 $results = ['pass' => 0, 'fail' => 0, 'failures' => []];
 $cleanupErrors = [];
 
-function qa_mail_check(string $name, bool $condition, string $detail = ''): void
-{
-    global $results;
-    if ($condition) {
-        $results['pass']++;
-        echo "[PASS] {$name}\n";
-    } else {
-        $results['fail']++;
-        $results['failures'][] = $name . ($detail !== '' ? ' — ' . $detail : '');
-        echo "[FAIL] {$name}" . ($detail !== '' ? " — {$detail}" : "") . "\n";
-    }
-}
-
-function qa_mail_in_list(array $ids): string
-{
-    return implode(',', array_fill(0, count($ids), '?'));
-}
-
 /** Temizlik fonksiyonu. */
 function qa_mail_cleanup(PDO $pdo): void
 {
     global $createdUserIds, $createdAccountIds, $cleanupErrors;
     if (!$createdUserIds && !$createdAccountIds) { return; }
     try {
-        $inU = qa_mail_in_list($createdUserIds);
+        $inU = qa_http_in_list($createdUserIds);
         $pdo->prepare("DELETE FROM login_attempts WHERE username IN ($inU)")->execute($createdUserIds);
         $pdo->prepare("DELETE FROM users WHERE id IN ($inU)")->execute($createdUserIds);
         $pdo->prepare("DELETE FROM mail_messages WHERE user_id IN ($inU)")->execute($createdUserIds);
@@ -57,7 +40,7 @@ function qa_mail_cleanup(PDO $pdo): void
         $pdo->prepare("DELETE FROM audit_log WHERE user_id IN ($inU)")->execute($createdUserIds);
     } catch (Throwable $e) { $cleanupErrors[] = 'Temizlik uyarısı: ' . $e->getMessage(); }
     try {
-        $inA = qa_mail_in_list($createdAccountIds);
+        $inA = qa_http_in_list($createdAccountIds);
         $pdo->prepare("DELETE FROM mail_accounts WHERE id IN ($inA)")->execute($createdAccountIds);
         $pdo->prepare("DELETE FROM mail_messages WHERE account_id IN ($inA)")->execute($createdAccountIds);
     } catch (Throwable $e) { $cleanupErrors[] = 'Hesap temizleme uyarısı: ' . $e->getMessage(); }
@@ -117,7 +100,7 @@ $_SESSION['user_role'] = 'admin';
         'sync_interval_minutes' => 5,
     ];
     $due1 = emailAccountSyncDue($account1);
-    qa_mail_check('emailAccountSyncDue: active + NULL last_check → true', $due1 === true, 'due=' . ($due1 ? 'yes' : 'no'));
+    qa_http_check('emailAccountSyncDue: active + NULL last_check → true', $due1 === true, 'due=' . ($due1 ? 'yes' : 'no'));
 
     // Test 2: active ve last_checked_at eski (10 dakika önce) → due olmalı
     $account2 = [
@@ -126,7 +109,7 @@ $_SESSION['user_role'] = 'admin';
         'sync_interval_minutes' => 5,
     ];
     $due2 = emailAccountSyncDue($account2);
-    qa_mail_check('emailAccountSyncDue: active + eski last_check → true', $due2 === true, 'due=' . ($due2 ? 'yes' : 'no'));
+    qa_http_check('emailAccountSyncDue: active + eski last_check → true', $due2 === true, 'due=' . ($due2 ? 'yes' : 'no'));
 
     // Test 3: active ve last_checked_at yeni (1 dakika önce) → due olmamalı
     $account3 = [
@@ -135,7 +118,7 @@ $_SESSION['user_role'] = 'admin';
         'sync_interval_minutes' => 5,
     ];
     $due3 = emailAccountSyncDue($account3);
-    qa_mail_check('emailAccountSyncDue: active + yeni last_check → false', $due3 === false, 'due=' . ($due3 ? 'yes' : 'no'));
+    qa_http_check('emailAccountSyncDue: active + yeni last_check → false', $due3 === false, 'due=' . ($due3 ? 'yes' : 'no'));
 
     // Test 4: inactive → due olmamalı
     $account4 = [
@@ -144,14 +127,14 @@ $_SESSION['user_role'] = 'admin';
         'sync_interval_minutes' => 5,
     ];
     $due4 = emailAccountSyncDue($account4);
-    qa_mail_check('emailAccountSyncDue: inactive → false', $due4 === false, 'due=' . ($due4 ? 'yes' : 'no'));
+    qa_http_check('emailAccountSyncDue: inactive → false', $due4 === false, 'due=' . ($due4 ? 'yes' : 'no'));
 }
 
 /** 5. Session ve DB temizlik */{
     qa_mail_cleanup($pdo);
     // Temizlik doğrulaması: bu testte oluşturulan kullanıcıların silindiğini doğrula
     $leftover = (int)$pdo->query("SELECT COUNT(*) FROM users WHERE username = 'qa-sync-admin-{$suffix}' OR username = 'qa-sync-user2-{$suffix}'")->fetchColumn();
-    qa_mail_check('Temizlik: QA kullanıcılar silindi', $leftover === 0, 'leftover=' . $leftover);
+    qa_http_check('Temizlik: QA kullanıcılar silindi', $leftover === 0, 'leftover=' . $leftover);
 }
 
 /** Özet */{

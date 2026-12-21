@@ -15,6 +15,7 @@ function qa_http_precleanup(PDO $pdo): void {
             $pdo->exec("DELETE FROM activities WHERE user_id IN ($in)");
             $pdo->exec("DELETE FROM mail_links WHERE created_by IN ($in)");
             $pdo->exec("DELETE FROM mail_messages WHERE user_id IN ($in)");
+            $pdo->exec("DELETE FROM mail_accounts WHERE user_id IN ($in)");
             $pdo->exec("DELETE FROM user_module_permissions WHERE user_id IN ($in)");
             $pdo->exec("DELETE FROM time_entries WHERE user_id IN ($in)");
             $pdo->exec("DELETE FROM users WHERE id IN ($in)");
@@ -24,6 +25,11 @@ function qa_http_precleanup(PDO $pdo): void {
             }
         }
         $pdo->exec("DELETE FROM mail_messages WHERE user_id IS NOT NULL AND user_id NOT IN (SELECT id FROM users)");
+        $pdo->exec("DELETE FROM mail_accounts WHERE user_id IS NOT NULL AND user_id NOT IN (SELECT id FROM users)");
+        $pdo->exec("DELETE FROM mail_links WHERE created_by IS NOT NULL AND created_by NOT IN (SELECT id FROM users)");
+        $pdo->exec("DELETE FROM mail_links WHERE message_id IS NOT NULL AND message_id NOT IN (SELECT id FROM mail_messages)");
+        $pdo->exec("DELETE FROM activities WHERE user_id IS NOT NULL AND user_id NOT IN (SELECT id FROM users)");
+        $pdo->exec("DELETE FROM audit_log WHERE user_id IS NOT NULL AND user_id NOT IN (SELECT id FROM users)");
         $pdo->exec('SET FOREIGN_KEY_CHECKS = 1');
     } catch (Throwable $e) {
         // Ignore cleanup errors.
@@ -98,25 +104,7 @@ function qa_http_cleanup(PDO $pdo): void
         $userIds = array_values(array_filter(array_map('intval', $createdUserIds)));
         if ($userIds) {
             $in = qa_http_in_list($userIds);
-            try {
-                $msgStmt = $pdo->prepare("SELECT id FROM mail_messages WHERE user_id IN ($in)");
-                $msgStmt->execute($userIds);
-                $msgIds = array_values(array_filter(array_map('intval', $msgStmt->fetchAll(PDO::FETCH_COLUMN))));
-                if ($msgIds) {
-                    $min = qa_http_in_list($msgIds);
-                    qa_http_execute($pdo, "DELETE FROM mail_links WHERE message_id IN ($min)", $msgIds);
-                }
-                qa_http_execute($pdo, "DELETE FROM mail_links WHERE created_by IN ($in)", $userIds);
-                if ($activityIds) {
-                    $inA = qa_http_in_list($activityIds);
-                    qa_http_execute($pdo, "DELETE FROM mail_links WHERE entity_type = 'activity' AND entity_id IN ($inA)", $activityIds);
-                    qa_http_execute($pdo, "DELETE FROM activities WHERE id IN ($inA)", $activityIds);
-                }
-                qa_http_execute($pdo, "DELETE FROM activities WHERE user_id IN ($in)", $userIds);
-                qa_http_execute($pdo, "DELETE FROM mail_messages WHERE user_id IN ($in)", $userIds);
-            } catch (Throwable $e) {
-                $cleanupErrors[] = 'mail: ' . $e->getMessage();
-            }
+            qa_http_execute($pdo, "DELETE FROM activities WHERE user_id IN ($in)", $userIds);
             qa_http_execute($pdo, "DELETE FROM user_module_permissions WHERE user_id IN ($in)", $userIds);
             try {
                 qa_http_execute($pdo, "DELETE FROM audit_log WHERE user_id IN ($in) OR (table_name = 'users' AND record_id IN ($in))", array_merge($userIds, $userIds));
@@ -133,8 +121,7 @@ function qa_http_cleanup(PDO $pdo): void
         $pdo->exec('SET FOREIGN_KEY_CHECKS = 1');
     } catch (Throwable $e) {
         $cleanupErrors[] = 'temizlik: ' . $e->getMessage();
-        fwrite(STDERR, 'TEMİZLİK HATASI: ' . $e->getMessage() . "
-");
+        fwrite(STDERR, 'TEMİZLİK HATASI: ' . $e->getMessage() . "\n");
     }
 
     foreach ($cookieFiles as $file) {
