@@ -116,7 +116,6 @@ function crm_run_one(PDO $pdo, string $file, bool $force): int
         return 1;
     }
 
-    printf("Statements: %d\n\n", count($statements));
 
     $ok = 0;
     foreach ($statements as $index => $statement) {
