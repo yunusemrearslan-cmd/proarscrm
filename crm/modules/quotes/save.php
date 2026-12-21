@@ -6,6 +6,7 @@ require_once __DIR__ . '/../../config/app.php';
 startSecureSession();
 require_once INCLUDES_PATH . 'auth_check.php';
 require_once INCLUDES_PATH . 'quote_revisions.php';
+require_once INCLUDES_PATH . 'audit.php';
 
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     redirect(BASE_URL . 'modules/quotes/index.php');
@@ -301,6 +302,11 @@ try {
             'para_birimi' => $currency,
         ]);
     }
+
+    auditLog('crm.quotes', 'quotes', (int)$quoteId, $id ? 'update' : 'create',
+        ['quote_no' => $quote_no, 'customer_id' => $customer_id, 'status' => $status, 'currency' => $currency],
+        null,
+        (int)($_SESSION['user_id'] ?? 0));
 
     setFlashMessage(($id ? 'Teklif güncellendi' : 'Yeni teklif oluşturuldu') . $revSuffix . '.', 'success');
     redirect(BASE_URL . 'modules/quotes/view.php?id=' . $quoteId);

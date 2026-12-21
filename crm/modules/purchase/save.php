@@ -16,6 +16,7 @@ startSecureSession();
 require_once INCLUDES_PATH . 'auth_check.php';
 require_once INCLUDES_PATH . 'mailer.php';
 require_once INCLUDES_PATH . 'approval_workflow.php';
+require_once INCLUDES_PATH . 'audit.php';
 require_once __DIR__ . '/save_helpers.php';
 
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
@@ -257,6 +258,11 @@ if ($action === 'create' || $action === 'edit') {
     }
 
     poSyncApprovalStatus($pdo, $targetId);
+
+    auditLog('crm.purchase', 'purchase_orders', (int)$targetId, $isEdit ? 'update' : 'create',
+        ['po_no' => $parsed['po_no'] ?? '', 'status' => $parsed['status'] ?? ''],
+        null,
+        (int)($_SESSION['user_id'] ?? 0));
 
     if (purchaseIsAjax()) {
         header('Content-Type: application/json; charset=utf-8');

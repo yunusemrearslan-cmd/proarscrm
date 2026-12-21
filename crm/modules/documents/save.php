@@ -5,6 +5,7 @@
 require_once __DIR__ . '/../../config/app.php';
 startSecureSession();
 require_once INCLUDES_PATH . 'auth_check.php';
+require_once INCLUDES_PATH . 'audit.php';
 
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     redirect(BASE_URL . 'modules/documents/index.php');
@@ -82,6 +83,10 @@ if ($id > 0) {
     
     $stmt = $pdo->prepare($sql);
     $stmt->execute($params);
+    auditLog('crm.documents', 'documents', $id, 'update',
+        ['title' => $title, 'description' => $description],
+        null,
+        (int)($_SESSION['user_id'] ?? 0));
     setFlashMessage('Belge başarıyla güncellendi.', 'success');
 } else {
     // Yeni kayıt
@@ -92,6 +97,11 @@ if ($id > 0) {
     
     $stmt = $pdo->prepare("INSERT INTO documents (title, description, file_name) VALUES (?, ?, ?)");
     $stmt->execute([$title, $description, $fileName]);
+    $newId = (int)$pdo->lastInsertId();
+    auditLog('crm.documents', 'documents', $newId, 'create',
+        ['title' => $title, 'description' => $description, 'file_name' => $fileName],
+        null,
+        (int)($_SESSION['user_id'] ?? 0));
     setFlashMessage('Yeni belge başarıyla eklendi.', 'success');
 }
 

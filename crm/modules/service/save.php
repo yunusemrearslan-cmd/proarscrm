@@ -7,6 +7,7 @@
 require_once __DIR__ . '/../../config/app.php';
 startSecureSession();
 require_once INCLUDES_PATH . 'auth_check.php';
+require_once INCLUDES_PATH . 'audit.php';
 
 if (($_SESSION['user_role'] ?? '') !== 'admin') {
     setFlashMessage('Yetkiniz yok.', 'danger');
@@ -148,8 +149,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 ', [$invTotal, $invVat, $currency, $invId]);
             }
 
+            auditLog('crm.service', 'service_forms', (int)$formId, $existingId ? 'update' : 'create',
+                ['form_no' => $formNo ?? '', 'customer_name' => $customerName ?? '', 'plate_no' => $plateNo ?? ''],
+                null,
+                (int)($_SESSION['user_id'] ?? 0));
             setFlashMessage('Servis formu kaydedildi ve fatura draftı oluşturuldu.', 'success');
         } else {
+            auditLog('crm.service', 'service_forms', (int)$formId, $existingId ? 'update' : 'create',
+                ['form_no' => $formNo ?? '', 'customer_name' => $customerName ?? '', 'plate_no' => $plateNo ?? ''],
+                null,
+                (int)($_SESSION['user_id'] ?? 0));
             setFlashMessage('Servis formu kaydedildi.', 'success');
         }
     }

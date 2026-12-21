@@ -6,6 +6,7 @@
 require_once __DIR__ . '/../../config/app.php';
 startSecureSession();
 require_once INCLUDES_PATH . 'auth_check.php';
+require_once INCLUDES_PATH . 'audit.php';
 
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     redirect(BASE_URL . 'modules/demo/index.php');
@@ -146,5 +147,10 @@ foreach ($selectedItems as $sel) {
 }
 
 $pdo->commit();
+auditLog('crm.demo', 'demo_tracking', (int)$demoId, $id > 0 ? 'update' : 'create',
+    ['status' => $status ?? '', 'quote_id' => $quote_id ?? 0],
+    null,
+    (int)($_SESSION['user_id'] ?? 0));
+
 setFlashMessage($id > 0 ? 'Demo kaydı güncellendi.' : 'Yeni demo kaydı eklendi.', 'success');
 redirect(BASE_URL . 'modules/demo/view.php?id=' . $demoId);

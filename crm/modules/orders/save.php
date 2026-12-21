@@ -6,7 +6,8 @@
 require_once __DIR__ . '/../../config/app.php'; 
 startSecureSession(); 
 require_once INCLUDES_PATH . 'auth_check.php'; 
-require_once INCLUDES_PATH . 'mailer.php'; 
+require_once INCLUDES_PATH . 'mailer.php';
+require_once INCLUDES_PATH . 'audit.php'; 
 
 $pdo = getDBConnection(); 
 
@@ -513,6 +514,10 @@ if ($id > 0) {
         $updateQuote->execute([$quoteId]);
 
         $pdo->commit();
+        auditLog('crm.orders', 'orders', (int)$orderId, 'create',
+            ['order_no' => $orderNo, 'status' => 'pending'], null,
+            (int)($_SESSION['user_id'] ?? 0));
+
         setFlashMessage("Sipariş otomatik oluşturuldu: $orderNo. Teklif onaylandı ve sipariş oluşturuldu.", 'success');
         redirect(BASE_URL . 'modules/orders/index.php?id=' . $orderId . '&quote_id=' . $quoteId);
     } catch (Throwable $e) { 

@@ -8,6 +8,7 @@
 require_once __DIR__ . '/../../config/app.php';
 startSecureSession();
 require_once INCLUDES_PATH . 'auth_check.php';
+require_once INCLUDES_PATH . 'audit.php';
 requireModuleAccess('crm.purchase', 'manage');
 
 $pdo = getDBConnection();
@@ -128,6 +129,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         ]);
 
         $pdo->commit();
+        auditLog('crm.invoices', 'invoices', (int)$invoiceId, 'create',
+            ['invoice_no' => $invoiceNo, 'po_id' => $poId, 'status' => $status],
+            null,
+            (int)($_SESSION['user_id'] ?? 0));
         setFlashMessage('Faktür kaydedildi (1 satır).', 'success');
     } catch (Throwable $e) {
         if ($pdo->inTransaction()) {

@@ -7,6 +7,7 @@ require_once __DIR__ . '/../../config/app.php';
 startSecureSession();
 require_once INCLUDES_PATH . 'auth_check.php';
 require_once INCLUDES_PATH . 'mailer.php';
+require_once INCLUDES_PATH . 'audit.php';
 
 $canEditCost = canViewCosts();
 
@@ -148,6 +149,11 @@ if ($id > 0) {
     setFlashMessage('Ürün kaydedilirken bir hata oluştu.', 'danger');
     redirect(BASE_URL . 'modules/products/form.php' . ($id ? '?id=' . $id : ''));
 }
+
+auditLog('crm.products', 'products', (int)$id ?: (int)$pdo->lastInsertId(), $isUpdate ? 'update' : 'create',
+    ['stock_code' => $stock_code, 'name' => $name, 'unit_price' => $unit_price, 'currency' => $currency],
+    null,
+    (int)($_SESSION['user_id'] ?? 0));
 
 setFlashMessage($isUpdate ? 'Ürün güncellendi.' : 'Yeni ürün eklendi.', 'success');
 

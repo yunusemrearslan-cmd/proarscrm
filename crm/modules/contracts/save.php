@@ -133,12 +133,21 @@ if ($id > 0) {
                                           notes = ?, updated_at = NOW()
                    WHERE id = ?')
         ->execute([$contractNo, $customerId, $title, $type, $startDate, $endDate, $renewalMonths, $amount, $currency, $autoRenew, $notes, $id]);
+    auditLog('crm.contracts', 'contracts', $id, 'update',
+        ['contract_no' => $contractNo, 'customer_id' => $customerId, 'title' => $title],
+        null,
+        (int)($_SESSION['user_id'] ?? 0));
     setFlashMessage('Sözleşme güncellendi.', 'success');
 } else {
     $pdo->prepare('INSERT INTO contracts (contract_no, customer_id, title, contract_type, start_date, end_date,
                                           renewal_months, amount, currency, auto_renew, status, notes, created_by, created_at)
                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, \'active\', ?, ?, NOW())')
         ->execute([$contractNo, $customerId, $title, $type, $startDate, $endDate, $renewalMonths, $amount, $currency, $autoRenew, $notes, (int)($_SESSION['user_id'] ?? 0)]);
+    $newId = (int)$pdo->lastInsertId();
+    auditLog('crm.contracts', 'contracts', $newId, 'create',
+        ['contract_no' => $contractNo, 'customer_id' => $customerId, 'title' => $title, 'status' => 'active'],
+        null,
+        (int)($_SESSION['user_id'] ?? 0));
     setFlashMessage('Sözleşme oluşturuldu.', 'success');
 }
 
