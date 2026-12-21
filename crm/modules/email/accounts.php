@@ -53,9 +53,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $pdo->beginTransaction();
         try {
             emailAccountDetachMessages($pdo, $account, $userId);
-            $pdo->prepare('DELETE FROM mail_accounts WHERE id = ?')->execute([(int)$account['id']]);
+            hardDeleteRecord($pdo, 'mail_accounts', (int)$account['id'], 'crm.email');
             $pdo->commit();
-            auditLog('crm.email', 'mail_accounts', (int)$account['id'], 'delete');
         } catch (Throwable $e) {
             if ($pdo->inTransaction()) {
                 $pdo->rollBack();

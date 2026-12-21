@@ -35,8 +35,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         try {
             $actorId = (int)($_SESSION['user_id'] ?? 0) ?: null;
             emailAccountDetachMessages($pdo, $account, $actorId);
-            $pdo->prepare('DELETE FROM mail_accounts WHERE id = ?')->execute([$accountId]);
-            auditLog('itsm.mail', 'mail_accounts', $accountId, 'delete');
+            hardDeleteRecord($pdo, 'mail_accounts', $accountId, 'itsm.mail');
             $pdo->commit();
         } catch (Throwable $e) {
             if ($pdo->inTransaction()) {
