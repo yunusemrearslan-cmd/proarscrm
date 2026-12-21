@@ -40,6 +40,27 @@ try {
     die("Veritabanı bağlantısı kurulamadı: " . $e->getMessage() . "\n");
 }
 
+// Status tracking for cron monitoring
+$cronStatus = [
+    'started_at' => date('Y-m-d H:i:s'),
+    'finished_at' => null,
+    'dry_run' => $dryRun,
+    'success_count' => 0,
+    'fail_count' => 0,
+    'errors' => [],
+];
+
+function cronTrackSuccess(): void {
+    global $cronStatus;
+    $cronStatus['success_count']++;
+}
+
+function cronTrackFailure(string $error): void {
+    global $cronStatus;
+    $cronStatus['fail_count']++;
+    $cronStatus['errors'][] = $error;
+}
+
 // Ensure mailer is loaded
 if (!function_exists('sendMailWithSettings')) {
     require_once INCLUDES_PATH . 'mailer.php';
@@ -53,7 +74,7 @@ try {
         $pdo->exec("UPDATE mail_send_queue SET status = 'queued', send_after = NOW(), updated_at = NOW() WHERE status = 'sending' AND updated_at < DATE_SUB(NOW(), INTERVAL 5 MINUTE)");
     }
 } catch (Throwable $e) {
-    error_log("[email_sla_queue] Sending->queued recovery error: " . $e->getMessage());
+    cronTrackFailure("[email_sla_queue] Sending->queued recovery error: " . $e->getMessage());
 }
 
 try {
@@ -67,7 +88,7 @@ try {
         error_log("[email_sla_queue] Email retry: sent=$sent failed=$failed");
     }
 } catch (Throwable $e) {
-    error_log("[email_sla_queue] Email retry fatal error: " . $e->getMessage());
+    cronTrackFailure("[email_sla_queue] Email retry fatal error: " . $e->getMessage());
 }
 
 // === 2. Overdue fatura hatırlatması ===
@@ -118,7 +139,7 @@ try {
         }
     }
 } catch (Throwable $e) {
-    error_log("[email_sla_queue] Overdue invoice reminder fatal error: " . $e->getMessage());
+    cronTrackFailure("[email_sla_queue] Overdue invoice reminder fatal error: " . $e->getMessage());
 }
 
 // === 3. Quote follow-up hatırlatması ===
@@ -181,7 +202,7 @@ try {
         }
     }
 } catch (Throwable $e) {
-    error_log("[email_sla_queue] Quote follow-up reminder fatal error: " . $e->getMessage());
+    cronTrackFailure("[email_sla_queue] Quote follow-up reminder fatal error: " . $e->getMessage());
 }
 
 // === 4. Kuyruktaki SLA e-postalarını gönder ===
@@ -207,7 +228,7 @@ try {
         }
     }
 } catch (Throwable $e) {
-    error_log("[email_sla_queue] SLA email queue processing fatal error: " . $e->getMessage());
+    cronTrackFailure("[email_sla_queue] SLA email queue processing fatal error: " . $e->getMessage());
 }
 
 // === 5. SLA uyarı ve ihlal tespiti ===
@@ -215,14 +236,25 @@ try {
     itsmMarkSlaWarnings();
     error_log("[email_sla_queue] SLA warning check completed");
 } catch (Throwable $e) {
-    error_log("[email_sla_queue] SLA warning check fatal error: " . $e->getMessage());
+    cronTrackFailure("[email_sla_queue] SLA warning check fatal error: " . $e->getMessage());
 }
 try {
     itsmMarkBreaches();
     error_log("[email_sla_queue] SLA breach check completed");
 } catch (Throwable $e) {
-    error_log("[email_sla_queue] SLA breach check fatal error: " . $e->getMessage());
+    cronTrackFailure("[email_sla_queue] SLA breach check fatal error: " . $e->getMessage());
 }
 
-error_log("Cron email_sla_queue tamamlandı.\n");
+// Write status file for cron monitoring
+$cronStatus['finished_at'] = date('Y-m-d H:i:s');
+$statusPath = __DIR__ . '/cron_status.json';
+file_put_contents($statusPath, json_encode($cronStatus, JSON_PRETTY_PRINT));
+
+// Return non-zero exit code on failure
+if ($cronStatus['fail_count'] > 0) {
+    error_log("[email_sla_queue] Cron completed with " . $cronStatus['fail_count'] . " error(s)");
+    exit(1);
+}
+
+error_log("[email_sla_queue] Cron completed successfully\n");
 exit(0);
