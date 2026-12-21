@@ -1,5 +1,6 @@
 <?php
 require_once INCLUDES_PATH . 'audit.php';
+
 /**
  * Proars CRM / IT SM - Soft-delete ve hard-delete yardımcıları
  *
@@ -8,15 +9,13 @@ require_once INCLUDES_PATH . 'audit.php';
  * çağrısını unutamaz.
  */
 
+/** Soft-delete destekleyen tablolar (deleted_at kolonu olan). */
+const SOFT_DELETE_TABLES = ['calls', 'tickets', 'customers', 'quotes', 'orders'];
+
 if (!function_exists('softDeleteRecord')) {
-    /**
-     * Kaydı soft-delete yapar ve denetim kaydı yazar.
-     * @return bool Etkilenen satır varsa true
-     */
     function softDeleteRecord(PDO $pdo, string $table, int $id, string $moduleKey): bool
     {
-        $allowed = ['calls', 'tickets', 'customers', 'quotes', 'orders'];
-        if (!in_array($table, $allowed, true) || $id <= 0) {
+        if (!in_array($table, SOFT_DELETE_TABLES, true) || $id <= 0) {
             return false;
         }
 
@@ -30,14 +29,9 @@ if (!function_exists('softDeleteRecord')) {
         return false;
     }
 
-    /**
-     * Silinmiş kaydı geri yükler ve denetim kaydı yazar.
-     * @return bool Etkilenen satır varsa true
-     */
     function restoreRecord(PDO $pdo, string $table, int $id, string $moduleKey): bool
     {
-        $allowed = ['calls', 'tickets', 'customers', 'quotes', 'orders'];
-        if (!in_array($table, $allowed, true) || $id <= 0) {
+        if (!in_array($table, SOFT_DELETE_TABLES, true) || $id <= 0) {
             return false;
         }
 
@@ -53,16 +47,12 @@ if (!function_exists('softDeleteRecord')) {
 }
 
 if (!function_exists('hardDeleteRecord')) {
-    /**
-     * Kalıcı (hard) silme + denetim kaydı. Basit tek-tablo silmeleri için.
-     * Çok tablolu/iş mantıklı silmeler doğrudan auditLog çağırır.
-     * @return bool Etkilenen satır varsa true
-     */
     function hardDeleteRecord(PDO $pdo, string $table, int $id, string $moduleKey): bool
     {
         if ($id <= 0 || !preg_match('/^[a-z_]+$/', $table)) {
             return false;
         }
+
         $stmt = $pdo->prepare("DELETE FROM {$table} WHERE id = ?");
         $stmt->execute([$id]);
         if ($stmt->rowCount() > 0) {

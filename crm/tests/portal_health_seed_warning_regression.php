@@ -79,6 +79,8 @@ try {
     $pdo->prepare('UPDATE portal_role_capabilities SET allowed = 0 WHERE role_key = ? AND module_key = ? AND capability_key = ?')
         ->execute(['viewer', 'tickets', 'create']);
     $clean = $client->request('GET', $healthUrl);
+    file_put_contents('/tmp/health_debug.txt', $clean['body']);
+    error_log('Health status: ' . $clean['status'] . ' body len: ' . strlen($clean['body']));
     $cleanStatus = $clean['status'];
     $cleanBody = $clean['body'];
     qa_http_check(

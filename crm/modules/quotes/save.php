@@ -8,14 +8,7 @@ require_once INCLUDES_PATH . 'auth_check.php';
 require_once INCLUDES_PATH . 'quote_revisions.php';
 require_once INCLUDES_PATH . 'audit.php';
 
-if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
-    redirect(BASE_URL . 'modules/quotes/index.php');
-}
-
-if (!validateCSRFToken()) {
-    setFlashMessage('Güvenlik doğrulaması başarısız.', 'danger');
-    redirect(BASE_URL . 'modules/quotes/index.php');
-}
+requirePostModuleAccess('crm.quotes', BASE_URL . 'modules/quotes/index.php', 'view');
 
 $pdo = getDBConnection();
 $id = intval($_POST['id'] ?? 0);

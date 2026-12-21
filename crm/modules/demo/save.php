@@ -8,14 +8,7 @@ startSecureSession();
 require_once INCLUDES_PATH . 'auth_check.php';
 require_once INCLUDES_PATH . 'audit.php';
 
-if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
-    redirect(BASE_URL . 'modules/demo/index.php');
-}
-
-if (!validateCSRFToken()) {
-    setFlashMessage('Güvenlik doğrulaması başarısız.', 'danger');
-    redirect(BASE_URL . 'modules/demo/index.php');
-}
+requirePostModuleAccess('crm.demo', BASE_URL . 'modules/demo/index.php', 'view');
 
 $pdo = getDBConnection();
 

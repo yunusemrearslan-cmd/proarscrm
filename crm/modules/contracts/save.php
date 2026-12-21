@@ -10,14 +10,7 @@ require_once INCLUDES_PATH . 'audit.php';
 
 require_once INCLUDES_PATH . 'contracts.php';
 
-if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
-    redirect(BASE_URL . 'modules/contracts/index.php');
-}
-
-if (!validateCSRFToken()) {
-    setFlashMessage('Güvenlik doğrulaması başarısız.', 'danger');
-    redirect(BASE_URL . 'modules/contracts/index.php');
-}
+requirePostModuleAccess('crm.contracts', BASE_URL . 'modules/contracts/index.php');
 
 $pdo = getDBConnection();
 $action = $_POST['action'] ?? 'save';

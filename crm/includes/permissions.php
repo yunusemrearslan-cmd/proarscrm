@@ -140,6 +140,11 @@ if (!function_exists('appModules')) {
             'itsm.field'     => 'jobs.php',
             'itsm.reports'   => 'reports.php',
             'itsm.calls'     => 'calls.php',
+            'itsm.problems'  => 'problems.php',
+            'itsm.changes'   => 'changes.php',
+            'itsm.cmdb'      => 'cmdb.php',
+            'itsm.knowledge' => 'kb.php',
+            'itsm.settings'  => 'settings.php',
         ];
 
         foreach ($pages as $moduleKey => $page) {

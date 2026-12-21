@@ -16,10 +16,7 @@ if ($module !== 'orders') {
     redirect(BASE_URL . 'index.php'); 
 } 
 
-if (!validateCSRFToken()) { 
-    setFlashMessage('Güvenlik doğrulaması başarısız. Sayfayı yenileyip tekrar deneyin.', 'danger'); 
-    redirect(BASE_URL . 'modules/orders/index.php'); 
-} 
+requirePostModuleAccess('crm.orders', BASE_URL . 'modules/orders/index.php'); 
 
 // Get form data 
 $id = intval($_POST['id'] ?? 0); 
