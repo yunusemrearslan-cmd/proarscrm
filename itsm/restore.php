@@ -16,6 +16,11 @@ if (!validateCSRFToken()) {
     redirect(ITSM_URL . 'tickets.php?deleted=1');
 }
 
+if (!canAccessModule('itsm.tickets', 'manage')) {
+    setFlashMessage('Bu işlem için yetkiniz yok.', 'danger');
+    redirect(ITSM_URL . 'tickets.php?deleted=1');
+}
+
 $id = intval($_POST['id'] ?? 0);
 if ($id <= 0) {
     redirect(ITSM_URL . 'tickets.php?deleted=1');

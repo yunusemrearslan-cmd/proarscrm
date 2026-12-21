@@ -16,6 +16,11 @@ if (!validateCSRFToken()) {
     redirect(BASE_URL . 'modules/calls/index.php?deleted=1');
 }
 
+if (!canAccessModule('crm.calls', 'manage')) {
+    setFlashMessage('Bu işlem için yetkiniz yok.', 'danger');
+    redirect(BASE_URL . 'modules/calls/index.php?deleted=1');
+}
+
 $id = intval($_POST['id'] ?? 0);
 if ($id <= 0) {
     redirect(BASE_URL . 'modules/calls/index.php?deleted=1');
