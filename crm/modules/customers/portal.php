@@ -15,7 +15,7 @@ require_once INCLUDES_PATH . 'portal_rbac.php';
 $pdo = getDBConnection();
 $customerId = intval($_GET['customer_id'] ?? $_POST['customer_id'] ?? 0);
 
-$stmt = $pdo->prepare('SELECT * FROM customers WHERE id = ?');
+$stmt = $pdo->prepare('SELECT * FROM customers WHERE id = ? AND deleted_at IS NULL');
 $stmt->execute([$customerId]);
 $customer = $stmt->fetch();
 

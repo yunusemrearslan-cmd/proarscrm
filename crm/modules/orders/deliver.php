@@ -37,7 +37,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         redirect(BASE_URL . 'modules/orders/index.php');
     }
 
-    $orderStmt = $pdo->prepare('SELECT * FROM orders WHERE id = ?');
+    $orderStmt = $pdo->prepare('SELECT * FROM orders WHERE id = ? AND deleted_at IS NULL');
     $orderStmt->execute([$id]);
     $order = $orderStmt->fetch();
 

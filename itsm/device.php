@@ -18,7 +18,7 @@ if (!$device) {
     redirect(ITSM_URL . 'devices.php');
 }
 
-$tickets = $pdo->prepare("SELECT id, ticket_no, subject, status, priority, created_at FROM tickets WHERE device_id = ? ORDER BY created_at DESC LIMIT 20");
+$tickets = $pdo->prepare("SELECT id, ticket_no, subject, status, priority, created_at FROM tickets WHERE device_id = ? AND deleted_at IS NULL ORDER BY created_at DESC LIMIT 20");
 $tickets->execute([$id]);
 $tickets = $tickets->fetchAll();
 

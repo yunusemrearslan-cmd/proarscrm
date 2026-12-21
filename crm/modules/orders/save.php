@@ -40,7 +40,7 @@ $notes = $_POST['notes'] ?? '';
 
 if ($id > 0) { 
     // Existing order - update 
-    $stmt = $pdo->prepare("SELECT id, quote_id, status, customer_id FROM orders WHERE id = ?"); 
+    $stmt = $pdo->prepare("SELECT id, quote_id, status, customer_id FROM orders WHERE id = ? AND deleted_at IS NULL"); 
     $stmt->execute([$id]); 
     $order = $stmt->fetch(); 
 

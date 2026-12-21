@@ -95,7 +95,7 @@ function customerProfitability(PDO $pdo, string $from, string $to): array
     foreach ($grouped("SELECT o.customer_id, SUM(oi.line_total_base) AS amount
                        FROM orders o
                        JOIN order_items oi ON oi.order_id = o.id
-                       WHERE o.customer_id IS NOT NULL AND o.order_date BETWEEN ? AND ?
+                       WHERE o.customer_id IS NOT NULL AND o.deleted_at IS NULL AND o.order_date BETWEEN ? AND ?
                        GROUP BY o.customer_id", [$from, $to]) as $row) {
         $ordered[(int)$row['customer_id']] = (float)$row['amount'];
     }
@@ -130,7 +130,7 @@ function customerProfitability(PDO $pdo, string $from, string $to): array
     $tickets = [];
     foreach ($grouped("SELECT customer_id, COUNT(*) AS cnt
                        FROM tickets
-                       WHERE customer_id IS NOT NULL AND created_at BETWEEN ? AND ?
+                       WHERE customer_id IS NOT NULL AND deleted_at IS NULL AND created_at BETWEEN ? AND ?
                        GROUP BY customer_id", [$from . ' 00:00:00', $to . ' 23:59:59']) as $row) {
         $tickets[(int)$row['customer_id']] = (int)$row['cnt'];
     }
@@ -158,7 +158,7 @@ function customerProfitability(PDO $pdo, string $from, string $to): array
     }
 
     // --- Müşterilere birleştir --------------------------------------------
-    $customers = $pdo->query("SELECT * FROM customers ORDER BY company_name, first_name")->fetchAll();
+    $customers = $pdo->query("SELECT * FROM customers WHERE deleted_at IS NULL ORDER BY company_name, first_name")->fetchAll();
 
     $rows = [];
     $totals = ['revenue' => 0.0, 'cogs' => 0.0, 'support' => 0.0, 'risk' => 0.0, 'net' => 0.0,

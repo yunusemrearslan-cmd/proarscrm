@@ -357,7 +357,7 @@ if (!function_exists('itsmMatrixImpactLabels')) {
     function itsmSlaHandleStatusChange(PDO $pdo, int $ticketId, string $oldStatus, string $newStatus): void
     {
         try {
-            $st = $pdo->prepare("SELECT id, sla_paused_at, sla_paused_seconds, response_due_at, resolve_due_at FROM tickets WHERE id = ?");
+            $st = $pdo->prepare("SELECT id, sla_paused_at, sla_paused_seconds, response_due_at, resolve_due_at FROM tickets WHERE id = ? AND deleted_at IS NULL");
             $st->execute([$ticketId]);
             $row = $st->fetch(PDO::FETCH_ASSOC);
             if (!$row) {

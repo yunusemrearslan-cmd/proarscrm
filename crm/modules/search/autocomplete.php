@@ -55,7 +55,7 @@ if (canAccessModule('crm.purchase', 'view')) {
 
 // Tickets
 if (canAccessModule('itsm.tickets', 'view')) {
-    $s = $pdo->prepare('SELECT id, ticket_no FROM tickets WHERE ticket_no LIKE ? LIMIT 10');
+    $s = $pdo->prepare('SELECT id, ticket_no FROM tickets WHERE ticket_no LIKE ? AND deleted_at IS NULL LIMIT 10');
     $s->execute([$like]);
     foreach ($s->fetchAll(PDO::FETCH_ASSOC) as $t) {
         $suggestions[] = ['module' => 'tickets', 'label' => $t['ticket_no'] ?? ''];
@@ -73,7 +73,7 @@ if (canAccessModule('crm.calls', 'view')) {
 
 // Orders
 if (canAccessModule('crm.orders', 'view')) {
-    $s = $pdo->prepare('SELECT id, order_no FROM orders WHERE order_no LIKE ? LIMIT 10');
+    $s = $pdo->prepare('SELECT id, order_no FROM orders WHERE order_no LIKE ? AND deleted_at IS NULL LIMIT 10');
     $s->execute([$like]);
     foreach ($s->fetchAll(PDO::FETCH_ASSOC) as $o) {
         $suggestions[] = ['module' => 'orders', 'label' => $o['order_no'] ?? ''];

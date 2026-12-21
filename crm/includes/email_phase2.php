@@ -198,7 +198,7 @@ function emailRecipientSuggestions(PDO $pdo, string $q, int $limit = 8): array
         foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $r) {
             $add((string)$r['email'], (string)($r['name_surname'] ?: $r['company_name']), 'CRM kişisi');
         }
-        $st = $pdo->prepare("SELECT email, COALESCE(NULLIF(contact_person, ''), company_name) AS nm FROM customers
+        $st = $pdo->prepare("SELECT email, COALESCE(NULLIF(contact_person, ''), company_name) AS nm FROM customers WHERE deleted_at IS NULL
             WHERE is_active = 1 AND email <> '' AND (email LIKE ? OR company_name LIKE ? OR contact_person LIKE ?)
             ORDER BY id DESC LIMIT 8");
         $st->execute([$like, $like, $like]);

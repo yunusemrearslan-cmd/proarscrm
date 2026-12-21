@@ -30,7 +30,7 @@ $stats['approved_quotes'] = (int)$stmt->fetchColumn();
 $stmt = $pdo->query("SELECT COUNT(*) FROM quotes WHERE validity_date IS NOT NULL AND validity_date < CURRENT_DATE AND status NOT IN ('approved', 'rejected', 'cancelled') AND deleted_at IS NULL");
 $stats['expired_quotes'] = (int)$stmt->fetchColumn();
 
-$stmt = $pdo->query("SELECT COUNT(*) FROM customers WHERE is_active = 1");
+$stmt = $pdo->query("SELECT COUNT(*) FROM customers WHERE is_active = 1 AND deleted_at IS NULL");
 $stats['total_customers'] = (int)$stmt->fetchColumn();
 
 $stmt = $pdo->query("SELECT COUNT(*) FROM products WHERE is_active = 1");

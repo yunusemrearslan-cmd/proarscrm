@@ -247,7 +247,7 @@ function mailFindTicketId(PDO $pdo, array $parsed): ?int
     }
 
     if (preg_match('/\[(SRV-\d{4}-\d{5})\]/i', $parsed['subject'], $m)) {
-        $stmt = $pdo->prepare('SELECT id FROM tickets WHERE ticket_no = ? LIMIT 1');
+        $stmt = $pdo->prepare('SELECT id FROM tickets WHERE ticket_no = ? AND deleted_at IS NULL LIMIT 1');
         $stmt->execute([strtoupper($m[1])]);
         $ticketId = (int)$stmt->fetchColumn();
         if ($ticketId > 0) {
@@ -277,7 +277,7 @@ function mailProcessMessage(PDO $pdo, array $account, string $raw): array
     $ticketId = mailFindTicketId($pdo, $parsed);
 
     if ($ticketId !== null) {
-        $stmt = $pdo->prepare('SELECT ticket_no, status FROM tickets WHERE id = ? LIMIT 1');
+        $stmt = $pdo->prepare('SELECT ticket_no, status FROM tickets WHERE id = ? AND deleted_at IS NULL LIMIT 1');
         $stmt->execute([$ticketId]);
         $ticket = $stmt->fetch(PDO::FETCH_ASSOC);
         if (!$ticket) {
@@ -350,7 +350,7 @@ function mailProcessMessage(PDO $pdo, array $account, string $raw): array
         ]);
     $ticketId = (int)$pdo->lastInsertId();
 
-    $stmt = $pdo->prepare('SELECT ticket_no FROM tickets WHERE id = ?');
+    $stmt = $pdo->prepare('SELECT ticket_no FROM tickets WHERE id = ? AND deleted_at IS NULL');
     $stmt->execute([$ticketId]);
     $ticketNo = (string)$stmt->fetchColumn();
 

@@ -97,7 +97,7 @@ if (!function_exists('callsOutcomes')) {
             return null;
         }
         $like = '%' . $last10 . '%';
-        $stmt = $pdo->prepare("SELECT id, customer_type, company_name, first_name, last_name, phone FROM customers WHERE phone IS NOT NULL AND REPLACE(REPLACE(REPLACE(phone, ' ', ''), '-', ''), '(', '') LIKE ? LIMIT 20");
+        $stmt = $pdo->prepare("SELECT id, customer_type, company_name, first_name, last_name, phone FROM customers WHERE phone IS NOT NULL AND deleted_at IS NULL AND REPLACE(REPLACE(REPLACE(phone, ' ', ''), '-', ''), '(', '') LIKE ? LIMIT 20");
         $stmt->execute([$like]);
         foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $c) {
             if (callsPhoneLast10($c['phone']) === $last10) {
@@ -194,7 +194,7 @@ if (!function_exists('callsOutcomes')) {
             LEFT JOIN call_outcomes co ON co.id = c.outcome_id
             LEFT JOIN users u ON u.id = c.agent_user_id
             LEFT JOIN tickets t ON t.id = c.ticket_id
-            WHERE c.id = ? LIMIT 1");
+            WHERE c.id = ? AND c.deleted_at IS NULL LIMIT 1");
         $stmt->execute([$id]);
         $row = $stmt->fetch(PDO::FETCH_ASSOC);
         if (!$row) {
@@ -261,7 +261,7 @@ if (!function_exists('callsOutcomes')) {
         }
         try {
             if ($type === 'customer') {
-                $stmt = $pdo->prepare('SELECT id FROM customers WHERE id = ? LIMIT 1');
+                $stmt = $pdo->prepare('SELECT id FROM customers WHERE id = ? AND deleted_at IS NULL LIMIT 1');
                 $stmt->execute([$linkedId]);
                 if (!$stmt->fetchColumn()) {
                     return ['ok' => false, 'error' => 'Bağlanacak kayıt bulunamadı.', 'code' => 422];
@@ -323,7 +323,7 @@ if (!function_exists('callsOutcomes')) {
             return 0;
         }
         $orderParam = $channel !== '' ? $channel : ($uniqueid !== '' ? $uniqueid : $linkedid);
-        $sql = "SELECT id FROM calls WHERE provider = ? AND (" . implode(' OR ', $conds) . ") ORDER BY (provider_call_id = ?) DESC, (agent_channel_id = ?) DESC, id DESC LIMIT 1";
+        $sql = "SELECT id FROM calls WHERE provider = ? AND deleted_at IS NULL AND (" . implode(' OR ', $conds) . ") ORDER BY (provider_call_id = ?) DESC, (agent_channel_id = ?) DESC, id DESC LIMIT 1";
         $params[] = $orderParam;
         $params[] = $orderParam;
         $stmt = $pdo->prepare($sql);
@@ -771,6 +771,7 @@ if (!function_exists('callsFormat')) {
         }
         $stmt = $pdo->prepare("SELECT id FROM calls
             WHERE status IN ('ringing','answered','held')
+              AND deleted_at IS NULL
               AND (agent_user_id = ? OR agent_user_id IS NULL)
             ORDER BY (agent_user_id = ?) DESC, id DESC LIMIT 1");
         $stmt->execute([$userId, $userId]);
@@ -896,7 +897,7 @@ if (!function_exists('callsFormat')) {
                 }
             }
         }
-        $rows = $pdo->query("SELECT * FROM calls WHERE status IN ('ringing','answered','held') ORDER BY id ASC")->fetchAll(PDO::FETCH_ASSOC) ?: [];
+        $rows = $pdo->query("SELECT * FROM calls WHERE status IN ('ringing','answered','held') AND deleted_at IS NULL ORDER BY id ASC")->fetchAll(PDO::FETCH_ASSOC) ?: [];
         $endStmt = $pdo->prepare("UPDATE calls SET status = 'ended', ended_at = ?, duration_seconds = ?, updated_at = NOW() WHERE id = ? AND status <> 'ended'");
         $ended = 0;
         foreach ($rows as $row) {
@@ -1022,7 +1023,7 @@ if (!function_exists('callsFormat')) {
                 return null;
             }
             $stmt = $pdo->prepare("SELECT id FROM calls
-                WHERE provider = 'asterisk' AND provider_uniqueid = ? AND status <> 'ended'
+                WHERE provider = 'asterisk' AND provider_uniqueid = ? AND status <> 'ended' AND deleted_at IS NULL
                   AND (provider_call_id IS NULL OR provider_call_id = '' OR provider_call_id = agent_channel_id OR agent_channel_id IS NULL)
                 ORDER BY id DESC LIMIT 1");
             $stmt->execute([$linkedid]);
@@ -1036,7 +1037,7 @@ if (!function_exists('callsFormat')) {
             $actionId = trim((string)($event['action_id'] ?? ''));
             $callId = 0;
             if ($actionId !== '') {
-                $stmt = $pdo->prepare("SELECT id FROM calls WHERE provider = 'asterisk' AND originate_action_id = ? ORDER BY id DESC LIMIT 1");
+                $stmt = $pdo->prepare("SELECT id FROM calls WHERE provider = 'asterisk' AND originate_action_id = ? AND deleted_at IS NULL ORDER BY id DESC LIMIT 1");
                 $stmt->execute([$actionId]);
                 $callId = (int)($stmt->fetchColumn() ?: 0);
             }

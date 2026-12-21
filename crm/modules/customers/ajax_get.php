@@ -24,7 +24,7 @@ $pdo = getDBConnection();
 // Tek müşteri bilgisi
 if (isset($_GET['id'])) {
     $id = intval($_GET['id']);
-    $stmt = $pdo->prepare("SELECT * FROM customers WHERE id = ? AND is_active = 1");
+    $stmt = $pdo->prepare("SELECT * FROM customers WHERE id = ? AND is_active = 1 AND deleted_at IS NULL");
     $stmt->execute([$id]);
     $customer = $stmt->fetch();
     if ($customer) {

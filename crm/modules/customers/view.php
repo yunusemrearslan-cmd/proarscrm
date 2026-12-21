@@ -16,7 +16,7 @@ if ($id <= 0) {
 }
 
 // Müşteriyi getir
-$stmt = $pdo->prepare("SELECT * FROM customers WHERE id = ?");
+$stmt = $pdo->prepare("SELECT * FROM customers WHERE id = ? AND deleted_at IS NULL");
 $stmt->execute([$id]);
 $customer = $stmt->fetch();
 
@@ -41,7 +41,7 @@ $activitiesStmt->execute([$id]);
 $activities = $activitiesStmt->fetchAll();
 
 // Müşterinin siparişlerini getir
-$stmt = $pdo->prepare("SELECT o.*, oi.product_name, oi.quantity, oi.line_total, o.order_date FROM orders o LEFT JOIN order_items oi ON oi.order_id = o.id WHERE o.customer_id = ? ORDER BY o.order_date DESC");
+$stmt = $pdo->prepare("SELECT o.*, oi.product_name, oi.quantity, oi.line_total, o.order_date FROM orders o LEFT JOIN order_items oi ON oi.order_id = o.id WHERE o.customer_id = ? AND o.deleted_at IS NULL ORDER BY o.order_date DESC");
 $stmt->execute([$id]);
 $orders = $stmt->fetchAll();
 

@@ -51,7 +51,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $ref = trim((string)($_POST['ticket_ref'] ?? ''));
         $tid = (int)$ref;
         if ($tid <= 0 && $ref !== '') {
-            $q = $pdo->prepare("SELECT id FROM tickets WHERE ticket_no = ? LIMIT 1");
+            $q = $pdo->prepare("SELECT id FROM tickets WHERE ticket_no = ? AND deleted_at IS NULL LIMIT 1");
             $q->execute([$ref]);
             $tid = (int)$q->fetchColumn();
         }

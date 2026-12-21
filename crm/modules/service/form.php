@@ -55,7 +55,7 @@ require_once INCLUDES_PATH . 'header.php'; ?>
                     <?php
                     // Tickets listesi
                     $pdo = getDBConnection();
-                    $tickets = $pdo->query('SELECT id, ticket_no, subject FROM tickets WHERE status IN (\'assigned\', \'in_progress\', \'waiting_customer\') ORDER BY created_at DESC')->fetchAll();
+                    $tickets = $pdo->query('SELECT id, ticket_no, subject FROM tickets WHERE status IN (\'assigned\', \'in_progress\', \'waiting_customer\') AND deleted_at IS NULL ORDER BY created_at DESC')->fetchAll();
                     foreach ($tickets as $t) {
                         echo '<option value="' . $t['id'] . '">' . e($t['ticket_no']) . ' - ' . e($t['subject']) . '</option>';
                     }

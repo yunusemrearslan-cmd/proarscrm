@@ -22,7 +22,7 @@ $params = $filters['params'];
 
 $customerName = '';
 if ($customerFilter > 0) {
-    $customerStmt = $pdo->prepare('SELECT company_name, first_name, last_name FROM customers WHERE id = ?');
+    $customerStmt = $pdo->prepare('SELECT company_name, first_name, last_name FROM customers WHERE id = ? AND deleted_at IS NULL');
     $customerStmt->execute([$customerFilter]);
     $customer = $customerStmt->fetch(PDO::FETCH_ASSOC);
     if ($customer) {

@@ -80,13 +80,13 @@ $ciItems = $ciStmt->fetchAll();
 
 $tickets = [];
 if (!empty($change['ticket_id'])) {
-    $q = $pdo->prepare("SELECT id, ticket_no, subject, status FROM tickets WHERE id = ?");
+    $q = $pdo->prepare("SELECT id, ticket_no, subject, status FROM tickets WHERE id = ? AND deleted_at IS NULL");
     $q->execute([(int)$change['ticket_id']]);
     if ($t = $q->fetch()) {
         $tickets[] = $t;
     }
 }
-$q = $pdo->prepare("SELECT id, ticket_no, subject, status FROM tickets WHERE change_id = ? ORDER BY created_at DESC");
+$q = $pdo->prepare("SELECT id, ticket_no, subject, status FROM tickets WHERE change_id = ? AND deleted_at IS NULL ORDER BY created_at DESC");
 $q->execute([$id]);
 foreach ($q->fetchAll() as $t) {
     $tickets[$t['id']] = $t;

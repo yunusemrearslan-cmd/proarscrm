@@ -109,7 +109,7 @@ function generateOrderNumber(?PDO $pdo = null): string
 
     for ($attempt = 0; $attempt < 20; $attempt++) {
         $candidate = nextDocumentNumber($pdo, 'orders:SIP', 'SIP', 6, 'orders', 'order_no');
-        $check = $pdo->prepare('SELECT 1 FROM orders WHERE order_no = ? LIMIT 1');
+        $check = $pdo->prepare('SELECT 1 FROM orders WHERE order_no = ? AND deleted_at IS NULL LIMIT 1');
         $check->execute([$candidate]);
         if (!$check->fetchColumn()) {
             return $candidate;

@@ -69,7 +69,7 @@ if (!function_exists('callsApiOut')) {
                     $phone = callsNormalizePhone((string)$contact['phone']);
                 }
             } elseif ($customerId > 0) {
-                $stmt = $pdo->prepare('SELECT id, phone FROM customers WHERE id = ? LIMIT 1');
+                $stmt = $pdo->prepare('SELECT id, phone FROM customers WHERE id = ? AND deleted_at IS NULL LIMIT 1');
                 $stmt->execute([$customerId]);
                 $customer = $stmt->fetch(PDO::FETCH_ASSOC);
                 if (!$customer) {

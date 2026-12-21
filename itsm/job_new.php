@@ -12,7 +12,7 @@ $ticketId = (int)($_GET['ticket_id'] ?? $_POST['ticket_id'] ?? 0);
 $ticket = null;
 if ($ticketId > 0) {
     $stmt = $pdo->prepare("SELECT t.*, c.customer_type, c.company_name, c.first_name, c.last_name, c.phone, c.address, c.city
-                           FROM tickets t JOIN customers c ON c.id = t.customer_id WHERE t.id = ?");
+                           FROM tickets t JOIN customers c ON c.id = t.customer_id WHERE t.id = ? AND t.deleted_at IS NULL");
     $stmt->execute([$ticketId]);
     $ticket = $stmt->fetch();
     if (!$ticket) {

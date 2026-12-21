@@ -31,7 +31,7 @@ function itsmTicketNotificationLoad(PDO $pdo, int $ticketId): ?array
            JOIN customers c ON c.id = t.customer_id
            LEFT JOIN customer_contacts cc ON cc.id = t.contact_id
            LEFT JOIN users u ON u.id = t.assigned_user_id AND u.is_active = 1
-          WHERE t.id = ?
+          WHERE t.id = ? AND t.deleted_at IS NULL
           LIMIT 1"
     );
     $stmt->execute([$ticketId]);

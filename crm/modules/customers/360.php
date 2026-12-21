@@ -18,7 +18,7 @@ if ($id <= 0) {
 }
 
 // Müşteriyi getir
-$stmt = $pdo->prepare("SELECT * FROM customers WHERE id = ?");
+$stmt = $pdo->prepare("SELECT * FROM customers WHERE id = ? AND deleted_at IS NULL");
 $stmt->execute([$id]);
 $customer = $stmt->fetch();
 
@@ -55,7 +55,7 @@ try {
 
 // --- Siparişler ---
 try {
-    $stmt = $pdo->prepare("SELECT o.id, o.order_no, o.order_date, o.status, o.grand_total, o.currency, (SELECT oi.product_name FROM order_items oi WHERE oi.order_id = o.id LIMIT 1) AS product_name, (SELECT oi.quantity FROM order_items oi WHERE oi.order_id = o.id LIMIT 1) AS quantity FROM orders o WHERE o.customer_id = ? ORDER BY o.order_date DESC LIMIT 100)");
+    $stmt = $pdo->prepare("SELECT o.id, o.order_no, o.order_date, o.status, o.grand_total, o.currency, (SELECT oi.product_name FROM order_items oi WHERE oi.order_id = o.id LIMIT 1) AS product_name, (SELECT oi.quantity FROM order_items oi WHERE oi.order_id = o.id LIMIT 1) AS quantity FROM orders o WHERE o.customer_id = ? AND o.deleted_at IS NULL ORDER BY o.order_date DESC LIMIT 100)");
     $stmt->execute([$id]);
     foreach ($stmt->fetchAll() as $o) {
         $timelineItems[] = [
@@ -97,7 +97,7 @@ try {
 
 // --- Ticket'lar ---
 try {
-    $stmt = $pdo->prepare("SELECT t.id, t.ticket_no, t.subject, t.priority, t.status, t.created_at, t.resolved_at, u.full_name AS assignee FROM tickets t LEFT JOIN users u ON u.id = t.assigned_user_id WHERE t.customer_id = ? ORDER BY t.created_at DESC LIMIT 100)");
+    $stmt = $pdo->prepare("SELECT t.id, t.ticket_no, t.subject, t.priority, t.status, t.created_at, t.resolved_at, u.full_name AS assignee FROM tickets t LEFT JOIN users u ON u.id = t.assigned_user_id WHERE t.customer_id = ? AND t.deleted_at IS NULL ORDER BY t.created_at DESC LIMIT 100)");
     $stmt->execute([$id]);
     foreach ($stmt->fetchAll() as $t) {
         $timelineItems[] = [
@@ -118,7 +118,7 @@ try {
 
 // --- Çağrılar ---
 try {
-    $stmt = $pdo->prepare("SELECT c.id, c.call_no, c.direction, c.status, c.duration_seconds, c.started_at, c.created_at, c.interaction_note, u.full_name AS agent FROM calls c LEFT JOIN users u ON u.id = c.agent_user_id WHERE c.customer_id = ? ORDER BY c.created_at DESC LIMIT 100)");
+    $stmt = $pdo->prepare("SELECT c.id, c.call_no, c.direction, c.status, c.duration_seconds, c.started_at, c.created_at, c.interaction_note, u.full_name AS agent FROM calls c LEFT JOIN users u ON u.id = c.agent_user_id WHERE c.customer_id = ? AND c.deleted_at IS NULL ORDER BY c.created_at DESC LIMIT 100)");
     $stmt->execute([$id]);
     foreach ($stmt->fetchAll() as $c) {
         $dir = ($c['direction'] === 'inbound') ? 'Gelen' : 'Giden';

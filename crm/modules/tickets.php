@@ -19,7 +19,7 @@ try {
                 pu.full_name AS creator_name
          FROM tickets t
          LEFT JOIN portal_users pu ON pu.id = t.created_by
-         WHERE t.customer_id = ?
+         WHERE t.customer_id = ? AND t.deleted_at IS NULL
          ORDER BY t.created_at DESC
          LIMIT 50'
     );

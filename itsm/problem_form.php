@@ -21,7 +21,7 @@ if ($id > 0) {
 }
 $sourceTicket = null;
 if ($ticketId > 0) {
-    $st = $pdo->prepare("SELECT * FROM tickets WHERE id = ?");
+    $st = $pdo->prepare("SELECT * FROM tickets WHERE id = ? AND deleted_at IS NULL");
     $st->execute([$ticketId]);
     $sourceTicket = $st->fetch() ?: null;
 }

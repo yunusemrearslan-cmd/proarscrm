@@ -25,9 +25,13 @@ $stmt->execute([$id]);
 if ($stmt->fetch()['cnt'] > 0) {
     setFlashMessage('Bu müşterinin teklifleri var, silinemez.', 'danger');
 } else {
-    $stmt = $pdo->prepare("DELETE FROM customers WHERE id = ?");
+    $stmt = $pdo->prepare("UPDATE customers SET deleted_at = NOW() WHERE id = ? AND deleted_at IS NULL");
     $stmt->execute([$id]);
-    setFlashMessage('Müşteri silindi.', 'success');
+    if ($stmt->rowCount() === 0) {
+        setFlashMessage('Müşteri bulunamadı veya zaten silinmiş.', 'danger');
+    } else {
+        setFlashMessage('Müşteri silindi.', 'success');
+    }
 }
 
 redirect(BASE_URL . 'modules/customers/index.php');

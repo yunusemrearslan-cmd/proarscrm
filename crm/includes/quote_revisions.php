@@ -49,7 +49,7 @@ function buildQuoteSnapshot(PDO $pdo, int $quoteId): ?array
     $stmt->execute([$quoteId]);
     $items = $stmt->fetchAll();
 
-    $stmt = $pdo->prepare("SELECT c.* FROM customers c WHERE c.id = ?");
+    $stmt = $pdo->prepare("SELECT c.* FROM customers c WHERE c.id = ? AND c.deleted_at IS NULL");
     $stmt->execute([$quote['customer_id']]);
     $customer = $stmt->fetch() ?: null;
 
@@ -135,7 +135,7 @@ function restoreQuoteRevision(PDO $pdo, int $quoteId, int $revisionNo, ?int $use
     }
 
     $customerId = (int)($quote['customer_id'] ?? 0);
-    $stmt = $pdo->prepare("SELECT COUNT(*) FROM customers WHERE id = ?");
+    $stmt = $pdo->prepare("SELECT COUNT(*) FROM customers WHERE id = ? AND deleted_at IS NULL");
     $stmt->execute([$customerId]);
     if (!(int)$stmt->fetchColumn()) {
         return null;

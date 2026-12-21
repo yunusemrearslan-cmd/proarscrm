@@ -29,7 +29,7 @@ if ($ticketId <= 0) {
 $stmt = $pdo->prepare("SELECT t.*, c.customer_type, c.company_name, c.first_name, c.last_name, cat.name AS category_name
                        FROM tickets t JOIN customers c ON c.id = t.customer_id
                        LEFT JOIN ticket_categories cat ON cat.id = t.category_id
-                       WHERE t.id = ?");
+                       WHERE t.id = ? AND t.deleted_at IS NULL");
 $stmt->execute([$ticketId]);
 $ticket = $stmt->fetch();
 if (!$ticket) {

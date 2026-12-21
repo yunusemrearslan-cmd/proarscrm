@@ -18,7 +18,7 @@ $userInitial = mb_strtoupper(mb_substr($itsmUser['full_name'], 0, 1, 'UTF-8'), '
 $itsmHome = ITSM_URL . (itsmLandingPage() ?? '');
 $openTickets = 0;
 try {
-    $openTickets = (int)getDBConnection()->query("SELECT COUNT(*) FROM tickets WHERE status NOT IN ('resolved','closed','cancelled')")->fetchColumn();
+    $openTickets = (int)getDBConnection()->query("SELECT COUNT(*) FROM tickets WHERE status NOT IN ('resolved','closed','cancelled') AND deleted_at IS NULL")->fetchColumn();
 } catch (Throwable $e) {
     $openTickets = 0;
 }

@@ -51,7 +51,7 @@ $wasUpdate = $id > 0;
 // Fetch old values for audit log
 $oldValues = null;
 if ($wasUpdate) {
-    $oldStmt = $pdo->prepare('SELECT * FROM customers WHERE id = ?');
+    $oldStmt = $pdo->prepare('SELECT * FROM customers WHERE id = ? AND deleted_at IS NULL');
     $oldStmt->execute([$id]);
     $oldValues = $oldStmt->fetch(PDO::FETCH_ASSOC) ?: null;
 }

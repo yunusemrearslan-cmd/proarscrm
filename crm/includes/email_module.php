@@ -264,7 +264,7 @@ function emailSearchEntities(PDO $pdo, string $type, string $query, int $limit =
         switch ($type) {
             case 'customer':
                 $stmt = $pdo->prepare("SELECT id, customer_type, company_name, first_name, last_name, email
-                    FROM customers WHERE is_active = 1
+                    FROM customers WHERE is_active = 1 AND deleted_at IS NULL
                       AND (company_name LIKE ? OR first_name LIKE ? OR last_name LIKE ? OR email LIKE ?)
                     ORDER BY company_name ASC, first_name ASC LIMIT $limit");
                 $stmt->execute([$like, $like, $like, $like]);
@@ -309,7 +309,7 @@ function emailSearchEntities(PDO $pdo, string $type, string $query, int $limit =
             case 'ticket':
                 $stmt = $pdo->prepare("SELECT t.id, t.ticket_no, t.subject, t.status, c.company_name, c.first_name, c.last_name
                     FROM tickets t LEFT JOIN customers c ON c.id = t.customer_id
-                    WHERE t.ticket_no LIKE ? OR t.subject LIKE ?
+                    WHERE (t.ticket_no LIKE ? OR t.subject LIKE ?) AND t.deleted_at IS NULL
                     ORDER BY t.id DESC LIMIT $limit");
                 $stmt->execute([$like, $like]);
                 foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $r) {
@@ -426,7 +426,7 @@ function emailEntitySummary(PDO $pdo, string $type, int $id): array
     try {
         switch ($type) {
             case 'customer':
-                $s = $pdo->prepare('SELECT company_name, first_name, last_name FROM customers WHERE id = ?');
+                $s = $pdo->prepare('SELECT company_name, first_name, last_name FROM customers WHERE id = ? AND deleted_at IS NULL');
                 $s->execute([$id]); $r = $s->fetch(PDO::FETCH_ASSOC);
                 if ($r) { $title = emailCustomerLabel($r) ?: ('Müşteri #' . $id); } else { $exists = false; }
                 break;

@@ -43,7 +43,7 @@ if ($query !== '') {
 
     // Tickets
     if (canAccessModule('itsm.tickets', 'view')) {
-        $s = $pdo->prepare('SELECT id, ticket_no FROM tickets WHERE ticket_no LIKE ? OR subject LIKE ? LIMIT 20');
+        $s = $pdo->prepare('SELECT id, ticket_no FROM tickets WHERE (ticket_no LIKE ? OR subject LIKE ?) AND deleted_at IS NULL LIMIT 20');
         $s->execute([$like, $like]);
         foreach ($s->fetchAll(PDO::FETCH_ASSOC) as $t) {
             $results[] = ['module' => 'tickets', 'id' => $t['id'], 'label' => $t['ticket_no'] ?? 'Ticket #' . $t['id'], 'link' => BASE_URL . 'itsm/ticket.php?id=' . $t['id']];
@@ -75,7 +75,7 @@ if ($query !== '') {
 
     // Orders
     if (canAccessModule('crm.orders', 'view')) {
-        $s = $pdo->prepare('SELECT o.id, o.order_no, c.company_name, c.first_name, c.last_name FROM orders o LEFT JOIN customers c ON c.id = o.customer_id WHERE o.order_no LIKE ? OR c.company_name LIKE ? OR c.first_name LIKE ? OR c.last_name LIKE ? LIMIT 20');
+        $s = $pdo->prepare('SELECT o.id, o.order_no, c.company_name, c.first_name, c.last_name FROM orders o LEFT JOIN customers c ON c.id = o.customer_id WHERE o.deleted_at IS NULL AND o.order_no LIKE ? OR c.company_name LIKE ? OR c.first_name LIKE ? OR c.last_name LIKE ? LIMIT 20');
         $s->execute([$like, $like, $like, $like]);
         foreach ($s->fetchAll(PDO::FETCH_ASSOC) as $o) {
             $cust = trim(($o['company_name'] ?? '') ?: (($o['first_name'] ?? '') . ' ' . ($o['last_name'] ?? '')));

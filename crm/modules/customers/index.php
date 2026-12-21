@@ -11,7 +11,7 @@ $pdo = getDBConnection();
 
 // Arama
 $search = trim($_GET['q'] ?? '');
-$where = "WHERE is_active = 1";
+$where = "WHERE is_active = 1 AND deleted_at IS NULL";
 $params = [];
 
 if ($search) {

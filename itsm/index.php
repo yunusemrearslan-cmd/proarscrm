@@ -12,11 +12,11 @@ $pageTitle = 'Servis Paneli';
 require_once INCLUDES_PATH . 'sla_escalation.php';
 itsmEscalationRun($pdo);
 
-$openCount = (int)$pdo->query("SELECT COUNT(*) FROM tickets WHERE status NOT IN ('resolved','closed','cancelled')")->fetchColumn();
-$breachCount = (int)$pdo->query("SELECT COUNT(*) FROM tickets WHERE sla_breached = 1 AND status NOT IN ('resolved','closed','cancelled')")->fetchColumn();
-$unassigned = (int)$pdo->query("SELECT COUNT(*) FROM tickets WHERE assigned_user_id IS NULL AND status NOT IN ('resolved','closed','cancelled')")->fetchColumn();
-$todayResolved = (int)$pdo->query("SELECT COUNT(*) FROM tickets WHERE DATE(resolved_at) = CURDATE()")->fetchColumn();
-$dueSoon = (int)$pdo->query("SELECT COUNT(*) FROM tickets WHERE status NOT IN ('resolved','closed','cancelled')
+$openCount = (int)$pdo->query("SELECT COUNT(*) FROM tickets WHERE status NOT IN ('resolved','closed','cancelled') AND deleted_at IS NULL")->fetchColumn();
+$breachCount = (int)$pdo->query("SELECT COUNT(*) FROM tickets WHERE sla_breached = 1 AND status NOT IN ('resolved','closed','cancelled') AND deleted_at IS NULL")->fetchColumn();
+$unassigned = (int)$pdo->query("SELECT COUNT(*) FROM tickets WHERE assigned_user_id IS NULL AND status NOT IN ('resolved','closed','cancelled') AND deleted_at IS NULL")->fetchColumn();
+$todayResolved = (int)$pdo->query("SELECT COUNT(*) FROM tickets WHERE DATE(resolved_at) = CURDATE() AND deleted_at IS NULL")->fetchColumn();
+$dueSoon = (int)$pdo->query("SELECT COUNT(*) FROM tickets WHERE status NOT IN ('resolved','closed','cancelled') AND deleted_at IS NULL
                              AND sla_paused_at IS NULL
                              AND resolve_due_at BETWEEN NOW() AND DATE_ADD(NOW(), INTERVAL 2 HOUR)")->fetchColumn();
 
@@ -24,9 +24,9 @@ $recent = $pdo->query("SELECT t.*, c.customer_type, c.company_name, c.first_name
                        FROM tickets t
                        JOIN customers c ON c.id = t.customer_id
                        LEFT JOIN users u ON u.id = t.assigned_user_id
-                       ORDER BY t.created_at DESC LIMIT 8")->fetchAll();
+                       WHERE t.deleted_at IS NULL ORDER BY t.created_at DESC LIMIT 8")->fetchAll();
 
-$byPriority = $pdo->query("SELECT priority, COUNT(*) cnt FROM tickets WHERE status NOT IN ('resolved','closed','cancelled') GROUP BY priority")->fetchAll();
+$byPriority = $pdo->query("SELECT priority, COUNT(*) cnt FROM tickets WHERE status NOT IN ('resolved','closed','cancelled') AND deleted_at IS NULL GROUP BY priority")->fetchAll();
 
 require_once __DIR__ . '/includes/header.php';
 ?>

@@ -12,7 +12,7 @@ $customer = null;
 $pageTitle = 'Yeni Müşteri';
 
 if ($editId > 0) {
-    $stmt = $pdo->prepare("SELECT * FROM customers WHERE id = ?");
+    $stmt = $pdo->prepare("SELECT * FROM customers WHERE id = ? AND deleted_at IS NULL");
     $stmt->execute([$editId]);
     $customer = $stmt->fetch();
     if (!$customer) {

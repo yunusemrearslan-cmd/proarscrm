@@ -20,7 +20,7 @@ $stmt = $pdo->prepare("SELECT t.*, c.customer_type, c.company_name, c.first_name
                        LEFT JOIN ticket_categories cat ON cat.id = t.category_id
                        LEFT JOIN users u ON u.id = t.assigned_user_id
                        LEFT JOIN customer_devices d ON d.id = t.device_id
-                       WHERE t.id = ?");
+                       WHERE t.id = ? AND t.deleted_at IS NULL");
 $stmt->execute([$id]);
 $ticket = $stmt->fetch();
 

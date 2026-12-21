@@ -56,7 +56,7 @@ if (!function_exists('orderStatusLabels')) {
         $searchRaw = trim((string)($query['q'] ?? ''));
         $search = str_replace(['%', '_'], ['\%', '\_'], $searchRaw);
 
-        $where = [];
+        $where = ['o.deleted_at IS NULL'];
         $params = [];
 
         if ($statusFilter !== '') {

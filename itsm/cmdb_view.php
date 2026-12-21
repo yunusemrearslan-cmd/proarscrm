@@ -33,7 +33,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     redirect(ITSM_URL . 'cmdb_view.php?id=' . $id);
 }
 
-$ticketsStmt = $pdo->prepare("SELECT id, ticket_no, subject, status, priority, created_at FROM tickets WHERE cmdb_item_id = ? ORDER BY created_at DESC LIMIT 30");
+$ticketsStmt = $pdo->prepare("SELECT id, ticket_no, subject, status, priority, created_at FROM tickets WHERE cmdb_item_id = ? AND deleted_at IS NULL ORDER BY created_at DESC LIMIT 30");
 $ticketsStmt->execute([$id]);
 $tickets = $ticketsStmt->fetchAll();
 

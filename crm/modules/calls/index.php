@@ -17,7 +17,7 @@ $statusFilter = (string)($_GET['status'] ?? 'all');
 $direction = (string)($_GET['direction'] ?? '');
 $outcomeFilter = (int)($_GET['outcome'] ?? 0);
 
-$where = [];
+$where = ['c.deleted_at IS NULL'];
 $params = [];
 if (!$isAdmin) {
     $where[] = '(c.agent_user_id = ? OR c.agent_user_id IS NULL OR c.created_by = ?)';

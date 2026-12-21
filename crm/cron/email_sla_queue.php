@@ -98,7 +98,7 @@ try {
     $overdueInvoices = $overdueStmt->fetchAll(PDO::FETCH_ASSOC);
 
     foreach ($overdueInvoices as $invoice) {
-        $cStmt = $pdo->prepare("SELECT company_name, first_name, last_name, email FROM customers WHERE id = ?");
+        $cStmt = $pdo->prepare("SELECT company_name, first_name, last_name, email FROM customers WHERE id = ? AND deleted_at IS NULL");
         $cStmt->execute([$invoice['customer_id']]);
         $cust = $cStmt->fetch(PDO::FETCH_ASSOC);
         $custName = trim($cust['company_name'] ?? '');
@@ -154,7 +154,7 @@ try {
     $oldQuotes = $quoteStmt->fetchAll(PDO::FETCH_ASSOC);
 
     foreach ($oldQuotes as $quote) {
-        $cStmt = $pdo->prepare("SELECT company_name, first_name, last_name, email FROM customers WHERE id = ?");
+        $cStmt = $pdo->prepare("SELECT company_name, first_name, last_name, email FROM customers WHERE id = ? AND deleted_at IS NULL");
         $cStmt->execute([$quote['customer_id']]);
         $cust = $cStmt->fetch(PDO::FETCH_ASSOC);
 

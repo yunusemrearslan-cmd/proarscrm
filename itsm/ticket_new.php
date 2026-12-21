@@ -7,7 +7,7 @@ requireModuleAccess('itsm.tickets', 'manage');
 
 $pdo = getDBConnection();
 $pageTitle = 'Yeni Çağrı';
-$customers = $pdo->query("SELECT id, customer_type, company_name, first_name, last_name FROM customers ORDER BY company_name, first_name")->fetchAll();
+$customers = $pdo->query("SELECT id, customer_type, company_name, first_name, last_name FROM customers WHERE deleted_at IS NULL ORDER BY company_name, first_name")->fetchAll();
 $devices = $pdo->query("SELECT id, customer_id, brand, model, serial_no FROM customer_devices ORDER BY brand, model")->fetchAll();
 $categories = $pdo->query("SELECT id, name FROM ticket_categories WHERE is_active = 1 ORDER BY sort_order")->fetchAll();
 $assignableUsers = itsmAssignableUsers();

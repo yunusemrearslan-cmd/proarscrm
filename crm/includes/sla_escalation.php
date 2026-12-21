@@ -591,6 +591,7 @@ function itsmEscalationRun(PDO $pdo, bool $force = false): array
          FROM tickets t
          JOIN customers c ON c.id = t.customer_id
          WHERE t.status IN ($placeholders)
+           AND t.deleted_at IS NULL
            AND t.resolve_due_at IS NOT NULL
            AND t.created_at IS NOT NULL
          ORDER BY t.resolve_due_at ASC"

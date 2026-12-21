@@ -68,7 +68,7 @@ if (!function_exists('itsmStatusLabels')) {
         $pdo = getDBConnection();
         $year = date('Y');
         $prefix = 'SRV-' . $year . '-';
-        $stmt = $pdo->prepare("SELECT MAX(CAST(SUBSTRING_INDEX(ticket_no, '-', -1) AS UNSIGNED)) FROM tickets WHERE ticket_no LIKE ?");
+        $stmt = $pdo->prepare("SELECT MAX(CAST(SUBSTRING_INDEX(ticket_no, '-', -1) AS UNSIGNED)) FROM tickets WHERE ticket_no LIKE ? AND deleted_at IS NULL");
         $stmt->execute([$prefix . '%']);
         $next = ((int)$stmt->fetchColumn()) + 1;
         return $prefix . str_pad((string)$next, 5, '0', STR_PAD_LEFT);
