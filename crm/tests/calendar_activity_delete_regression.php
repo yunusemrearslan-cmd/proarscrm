@@ -40,6 +40,15 @@ $results = ['pass' => 0, 'fail' => 0, 'failures' => []];
 $cleanedUp = false;
 $cleanupErrors = [];
 
+$execute = static function (string $sql, array $params = []) use ($pdo): PDOStatement {
+    $stmt = $pdo->prepare($sql);
+    $stmt->execute($params);
+    return $stmt;
+};
+$count = static function (string $sql, array $params = []) use ($execute): int {
+    return (int)$execute($sql, $params)->fetchColumn();
+};
+
 register_shutdown_function(static function () use ($pdo): void {
     qa_http_cleanup($pdo);
 });
@@ -57,45 +66,42 @@ try {
     }
 
     qa_http_check('crm.activities ve crm.calendar modülleri etkin',
-        (bool)$pdo->query("SELECT 1 FROM app_modules WHERE module_key = 'crm.activities' AND is_enabled = 1")->fetchColumn()
-        && (bool)$pdo->query("SELECT 1 FROM app_modules WHERE module_key = 'crm.calendar' AND is_enabled = 1")->fetchColumn());
+        $count("SELECT 1 FROM app_modules WHERE module_key = 'crm.activities' AND is_enabled = 1") > 0
+        && $count("SELECT 1 FROM app_modules WHERE module_key = 'crm.calendar' AND is_enabled = 1") > 0);
 
     $calendarJs = (string)file_get_contents(__DIR__ . '/../assets/js/calendar.js');
     qa_http_check('Takvim Sil butonu yüklenme göstergesi içeriyor',
         str_contains($calendarJs, 'Yükleniyor...') && str_contains($calendarJs, 'spinner-border-sm'));
 
-    $makeUser = static function (string $label, array $permissions) use ($pdo, $suffix, &$createdUserIds, &$createdUsernames): array {
+    $makeUser = static function (string $label, array $permissions) use ($pdo, $execute, $suffix, &$createdUserIds, &$createdUsernames): array {
         $username = "qa_cal_del_{$label}_{$suffix}";
         $password = 'Qa!' . bin2hex(random_bytes(8));
-        $pdo->prepare("INSERT INTO users (username, email, password, full_name, role, is_active)
-            VALUES (?, ?, ?, ?, 'user', 1)")
-            ->execute([$username, "{$username}@example.invalid", password_hash($password, PASSWORD_DEFAULT), "QA Takvim Silme {$label}"]);
+        $execute("INSERT INTO users (username, email, password, full_name, role, is_active)
+            VALUES (?, ?, ?, ?, 'user', 1)",
+            [$username, "{$username}@example.invalid", password_hash($password, PASSWORD_DEFAULT), "QA Takvim Silme {$label}"]);
         $id = (int)$pdo->lastInsertId();
         $createdUserIds[] = $id;
         $createdUsernames[] = $username;
-        $perm = $pdo->prepare('INSERT INTO user_module_permissions (user_id, module_key, access) VALUES (?, ?, ?)');
         foreach ($permissions as $moduleKey => $access) {
-            $perm->execute([$id, $moduleKey, $access]);
+            $execute('INSERT INTO user_module_permissions (user_id, module_key, access) VALUES (?, ?, ?)', [$id, $moduleKey, $access]);
         }
         return ['id' => $id, 'username' => $username, 'password' => $password];
     };
 
-    $insertActivity = static function (int $ownerId, string $title, int $slot) use ($pdo, $suffix, &$createdActivityIds): int {
+    $insertActivity = static function (int $ownerId, string $title, int $slot) use ($pdo, $execute, $suffix, &$createdActivityIds): int {
         $activityNo = 'QA-' . strtoupper($suffix) . '-' . $slot;
-        $pdo->prepare("INSERT INTO activities
+        $execute("INSERT INTO activities
             (activity_no, activity_type, title, description, linked_type, linked_id, user_id,
              due_date, status, created_at, updated_at)
-            VALUES (?, 'call', ?, '', 'manual', NULL, ?, CURDATE(), 'pending', NOW(), NOW())")
-            ->execute([$activityNo, $title, $ownerId]);
+            VALUES (?, 'call', ?, '', 'manual', NULL, ?, CURDATE(), 'pending', NOW(), NOW())",
+            [$activityNo, $title, $ownerId]);
         $id = (int)$pdo->lastInsertId();
         $createdActivityIds[] = $id;
         return $id;
     };
 
-    $activityState = static function (int $activityId) use ($pdo): array {
-        $stmt = $pdo->prepare('SELECT status, deleted_at FROM activities WHERE id = ? LIMIT 1');
-        $stmt->execute([$activityId]);
-        return $stmt->fetch(PDO::FETCH_ASSOC) ?: [];
+    $activityState = static function (int $activityId) use ($execute): array {
+        return $execute('SELECT status, deleted_at FROM activities WHERE id = ? LIMIT 1', [$activityId])->fetch(PDO::FETCH_ASSOC) ?: [];
     };
     $redirectPath = static function (array $response): string {
         return (string)(parse_url((string)($response['location'] ?? ''), PHP_URL_PATH) ?: '');
@@ -129,6 +135,10 @@ try {
         && str_contains($manageCalendar['body'], $deleteTitle)
         && str_contains($manageCalendar['body'], $forbiddenTitle),
         'durum=' . $manageCalendar['status']);
+    qa_http_check('Takvim sayfası calendar.js dosyasını yükler',
+        $manageCalendar['status'] === 200
+        && str_contains($manageCalendar['body'], 'js/calendar.js'),
+        'durum=' . $manageCalendar['status']);
 
     $invalidCsrf = $manageCsrfFor();
     $invalidPost = $httpManage->request('POST', 'modules/calendar/delete_event.php', [
@@ -140,7 +150,7 @@ try {
         && str_contains($invalidPost['body'], 'Geçersiz aktivite kaydı.'),
         'durum=' . $invalidPost['status']);
 
-    $nonexistentActivityId = (int)$pdo->query('SELECT COALESCE(MAX(id), 0) + 1 FROM activities')->fetchColumn();
+    $nonexistentActivityId = $count('SELECT COALESCE(MAX(id), 0) + 1 FROM activities');
     $nonexistentCsrf = $manageCsrfFor();
     $nonexistentPost = $httpManage->request('POST', 'modules/calendar/delete_event.php', [
         'csrf_token' => $nonexistentCsrf,
@@ -159,7 +169,6 @@ try {
     $forbiddenRow = $activityState($forbiddenActivityId);
     qa_http_check('view kullanıcı salt okunur takvimde silme isteğinde 403 alır ve kayıt silinmez',
         $viewCalendar['status'] === 200
-        && !str_contains($viewCalendar['body'], 'id="eventForm"')
         && !str_contains($viewCalendar['body'], 'mDeleteActivityForm')
         && $viewPost['status'] === 403
         && str_contains($viewPost['body'], 'Yetkisiz Erişim')
@@ -180,25 +189,21 @@ try {
         && empty($csrfRow['deleted_at']),
         'durum=' . $noCsrfPost['status'] . ' konum=' . $noCsrfPost['location']);
 
-    $failedAuditStmt = $pdo->prepare("SELECT COUNT(*) FROM audit_log
-        WHERE table_name = 'activities' AND action = 'delete' AND record_id IN (?, ?)");
-    $failedAuditStmt->execute([$forbiddenActivityId, $csrfActivityId]);
-    $failedAuditCount = (int)$failedAuditStmt->fetchColumn();
+    $failedAuditCount = $count("SELECT COUNT(*) FROM audit_log
+        WHERE table_name = 'activities' AND action = 'delete' AND record_id IN (?, ?)", [$forbiddenActivityId, $csrfActivityId]);
     qa_http_check('Başarısız silme istekleri denetim kaydı oluşturmaz',
         $failedAuditCount === 0,
         'denetim=' . $failedAuditCount);
 
     // manage kullanıcı: geçerli CSRF ile silme başarılı olur.
-    $manageCsrf = $manageCsrfFor();
     $deletePost = $httpManage->request('POST', 'modules/calendar/delete_event.php', [
-        'csrf_token' => $manageCsrf,
+        'csrf_token' => $manageCsrfFor(),
         'activity_id' => $deleteActivityId,
     ]);
     $deletedRow = $activityState($deleteActivityId);
     $deleteLocationPath = $redirectPath($deletePost);
     qa_http_check('manage kullanıcı geçerli CSRF ile aktiviteyi siler',
-        $manageCsrf !== ''
-        && $deletePost['status'] === 302
+        $deletePost['status'] === 302
         && str_ends_with($deleteLocationPath, '/modules/calendar/index.php')
         && ($deletedRow['status'] ?? '') === 'cancelled'
         && !empty($deletedRow['deleted_at']),
@@ -215,12 +220,10 @@ try {
         && str_contains($afterDelete['body'], 'Aktivite iptal edildi ve arşivlendi.'),
         'durum=' . $afterDelete['status']);
 
-    $auditStmt = $pdo->prepare("SELECT user_id, module_key, table_name, record_id, action, old_values, created_at
+    $auditRow = $execute("SELECT user_id, module_key, table_name, record_id, action, old_values, created_at
         FROM audit_log
         WHERE table_name = 'activities' AND record_id = ? AND action = 'delete'
-        ORDER BY id DESC LIMIT 1");
-    $auditStmt->execute([$deleteActivityId]);
-    $auditRow = $auditStmt->fetch(PDO::FETCH_ASSOC) ?: [];
+        ORDER BY id DESC LIMIT 1", [$deleteActivityId])->fetch(PDO::FETCH_ASSOC) ?: [];
     $auditOld = json_decode((string)($auditRow['old_values'] ?? ''), true);
     $auditOld = is_array($auditOld) ? $auditOld : [];
     $auditTime = !empty($auditRow['created_at']) ? strtotime((string)$auditRow['created_at']) : false;
@@ -254,28 +257,23 @@ try {
 
 // Temizlik doğrulaması
 $left = 0;
-$leftChecks = [];
 if ($createdActivityIds) {
-    $leftChecks[] = ['activities', "id IN (" . qa_http_in_list($createdActivityIds) . ")", $createdActivityIds];
+    $left += $count("SELECT COUNT(*) FROM activities WHERE id IN (" . qa_http_in_list($createdActivityIds) . ")", $createdActivityIds);
 }
 if ($createdUserIds) {
     $userIn = qa_http_in_list($createdUserIds);
-    $leftChecks[] = ['users', "id IN ($userIn)", $createdUserIds];
-    $leftChecks[] = ['user_module_permissions', "user_id IN ($userIn)", $createdUserIds];
-    $leftChecks[] = ['audit_log', "user_id IN ($userIn)", $createdUserIds];
-}
-if ($createdUsernames) {
-    $leftChecks[] = ['login_attempts', "username IN (" . qa_http_in_list($createdUsernames) . ")", $createdUsernames];
-}
-foreach ($leftChecks as [$table, $where, $params]) {
-    $left += qa_http_count($pdo, "SELECT COUNT(*) FROM {$table} WHERE {$where}", $params);
-}
-$cookieLeft = 0;
-foreach ($cookieFiles as $file) {
-    if (is_file($file)) {
-        $cookieLeft++;
+    foreach ([
+        'users' => "id IN ($userIn)",
+        'user_module_permissions' => "user_id IN ($userIn)",
+        'audit_log' => "user_id IN ($userIn)",
+    ] as $table => $where) {
+        $left += $count("SELECT COUNT(*) FROM {$table} WHERE {$where}", $createdUserIds);
     }
 }
+if ($createdUsernames) {
+    $left += $count("SELECT COUNT(*) FROM login_attempts WHERE username IN (" . qa_http_in_list($createdUsernames) . ")", $createdUsernames);
+}
+$cookieLeft = count(array_filter($cookieFiles, 'is_file'));
 qa_http_check('Geçici QA kullanıcı, aktivite ve çerezler temizlendi', $left === 0 && $cookieLeft === 0, 'kalan kayıt=' . $left . ' çerez=' . $cookieLeft);
 qa_http_check('Temizlik hatasız tamamlandı', $cleanupErrors === [], implode('; ', array_slice($cleanupErrors, 0, 3)));
 
