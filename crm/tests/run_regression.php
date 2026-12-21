@@ -227,15 +227,31 @@ if (getenv('CRM_DB_NAME') === false) {
 // For a full run, clone the live DB into the QA DB so tests start clean.
 $isFullRun = (count($selected) === count($tests));
 if ($isFullRun) {
-    $qaDb = getenv('CRM_DB_NAME');
-    $liveDb = 'proars_crm';
-    $mysqlBin = (PHP_OS_FAMILY === 'Windows')
+    $qaDb = getenv('CRM_DB_NAME') ?: 'proars_crm_qa';
+    $liveDb = getenv('CRM_LIVE_DB_NAME') ?: 'proars_crm';
+    $dbHost = getenv('CRM_DB_HOST') ?: '127.0.0.1';
+    $dbPort = getenv('CRM_DB_PORT') ?: '3307';
+    $dbUser = getenv('CRM_DB_USER') ?: 'proars_app';
+    $mysqlBin = getenv('CRM_MYSQL_BIN') ?: ((PHP_OS_FAMILY === 'Windows')
         ? 'C:/Program Files/MySQL/MySQL Server 8.0/bin/mysql.exe'
-        : 'mysql';
-    $dumpBin = (PHP_OS_FAMILY === 'Windows')
+        : 'mysql');
+    $dumpBin = getenv('CRM_MYSQLDUMP_BIN') ?: ((PHP_OS_FAMILY === 'Windows')
         ? 'C:/Program Files/MySQL/MySQL Server 8.0/bin/mysqldump.exe'
-        : 'mysqldump';
-    $dbPass = 'CUpT_ibbGCoeOlcR5u-8oogsYNvyKTnh';
+        : 'mysqldump');
+    // Resolve DB password from env, or fall back to local.php.
+    $dbPass = getenv('CRM_DB_PASS');
+    if ($dbPass === false) {
+        $localFile = dirname(__DIR__, 2) . '/crm/config/local.php';
+        if (is_file($localFile)) {
+            require_once $localFile;
+            if (defined('DB_PASS')) { $dbPass = DB_PASS; }
+        }
+    }
+    if ($dbPass === false || $dbPass === '') {
+        fwrite(STDERR, "CRM_DB_PASS not set and not found in local.php.
+");
+        exit(1);
+    }
     $optFile = tempnam(sys_get_temp_dir(), 'qa_mysql_');
     file_put_contents($optFile, "[client]
 password=" . $dbPass . "
@@ -244,7 +260,7 @@ password=" . $dbPass . "
     echo "Cloning {$liveDb} -> {$qaDb} ...
 ";
     // Drop + recreate QA DB.
-    exec("\"" . $mysqlBin . "\" --defaults-extra-file=\"" . $optFile . "\" -h 127.0.0.1 -P 3307 -u proars_app -e \"DROP DATABASE IF EXISTS " . $qaDb . "; CREATE DATABASE " . $qaDb . ";\"", $o, $rc);
+    exec("\"" . $mysqlBin . "\" --defaults-extra-file=\"" . $optFile . "\" -h " . $dbHost . " -P " . $dbPort . " -u " . $dbUser . " -e \"DROP DATABASE IF EXISTS " . $qaDb . "; CREATE DATABASE " . $qaDb . ";\"", $o, $rc);
     if ($rc !== 0) { @unlink($optFile); fwrite(STDERR, "DB drop/create failed
 "); exit(1); }
     // Dump live DB to file (capture output, avoid shell redirect issues on Windows).
