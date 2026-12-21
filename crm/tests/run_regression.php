@@ -270,6 +270,11 @@ password=" . $dbPass . "
     $dumpSql = implode("
 ", $dumpLines);
     $dumpSql = preg_replace('/DEFINER=`[^`]*`@`[^`]*`/', '', $dumpSql);
+    // Strip foreign-key constraints so the clone can be imported by a non-privileged user.
+    $dumpSql = preg_replace('/^\s*CONSTRAINT\s+`[^`]*`\s+FOREIGN KEY.*$/m', '', $dumpSql);
+    $dumpSql = preg_replace('/,\s*
+\s*\)/', '
+)', $dumpSql);
     file_put_contents($dumpFile, $dumpSql);
     if ($rc2 !== 0) { @unlink($optFile); @unlink($dumpFile); fwrite(STDERR, "DB dump failed
 "); exit(1); }
