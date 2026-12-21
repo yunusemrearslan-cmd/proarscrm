@@ -52,28 +52,27 @@ if ($subscriptionData === null) {
         redirect(BASE_URL . 'index.php');
     }
     require_once INCLUDES_PATH . 'auth_check.php';
-    if (($_GET['view'] ?? '') === 'subscription' && canAccessModule('crm.calendar', 'manage')) {
+    if (($_GET['view'] ?? '') === 'subscription') {
+        requireModuleAccess('crm.calendar', 'manage');
         $pageMode = 'subscription';
+        $pdo = getDBConnection();
+        $userId = (int)($_SESSION['user_id'] ?? 0);
+        $stmt = $pdo->prepare(
+            'SELECT id, allowed_type FROM calendar_subscriptions
+             WHERE user_id = ? AND revoked_at IS NULL
+             ORDER BY created_at DESC LIMIT 1'
+        );
+        $stmt->execute([$userId]);
+        $sub = $stmt->fetch(PDO::FETCH_ASSOC);
+        if ($sub) {
+            $subscriptionData = [
+                'id' => $sub['id'] ?? null,
+                'user_id' => $userId,
+                'allowed_type' => $sub['allowed_type'] ?? '',
+            ];
+        }
     }
 
-    $pdo = getDBConnection();
-    $userId = (int)($_SESSION['user_id'] ?? 0);
-    $stmt = $pdo->prepare(
-        'SELECT id, allowed_type FROM calendar_subscriptions
-         WHERE user_id = ? AND revoked_at IS NULL
-         ORDER BY created_at DESC LIMIT 1'
-    );
-    $stmt->execute([$userId]);
-    $sub = $stmt->fetch(PDO::FETCH_ASSOC);
-
-    if ($sub) {
-        $subscriptionData = [
-            'id' => $sub['id'] ?? null,
-            'user_id' => $userId,
-            'allowed_type' => $sub['allowed_type'] ?? '',
-        ];
-        // Token yalnızca oluşturulduğu anda gösterilir; DB'de yalnızca hash saklanır.
-    }
 }
 
 $pageTitle = 'Takvim';
@@ -214,23 +213,22 @@ endif;
 $pdo = getDBConnection();
 $events = [];
 
-$calendarCan = static function (string $moduleKey, string $required = 'view') use ($tokenMode, $subscriptionData): bool {
+$tokenAllowedType = $tokenMode ? (string)($subscriptionData['allowed_type'] ?? '') : '';
+$tokenAllows = static fn(string $type): bool => !$tokenMode || calendarTokenAllowsType($tokenAllowedType, $type);
+$canViewModule = static function (string $moduleKey) use ($tokenMode, $subscriptionData): bool {
     if ($tokenMode && $subscriptionData !== null) {
-        return calendarUserCan($subscriptionData, $moduleKey, $required);
+        return calendarUserCan($subscriptionData, $moduleKey, 'view');
     }
-    return canAccessModule($moduleKey, $required);
+    return canAccessModule($moduleKey, 'view');
 };
-$tokenAllowedType = $tokenMode ? (string)($subscriptionData['allowed_type'] ?? 'both') : 'both';
-$canViewActivities = $calendarCan('crm.activities', 'view')
-    && (!$tokenMode || in_array($tokenAllowedType, ['activities', 'both'], true));
-$canManageActivities = !$tokenMode && $calendarCan('crm.activities', 'manage');
-$canViewPurchase = $calendarCan('crm.purchase', 'view')
-    && (!$tokenMode || in_array($tokenAllowedType, ['pos', 'both'], true));
+$canViewActivities = $tokenAllows('activities') && $canViewModule('crm.activities');
+$canManageActivities = !$tokenMode && canAccessModule('crm.activities', 'manage');
+$canViewPurchase = $tokenAllows('pos') && $canViewModule('crm.purchase');
 // Token yalnız aktivite ve PO paylaşımı için tanımlı; diğer kayıt türleri oturum moduna özeldir.
-$canViewQuotes = !$tokenMode && $calendarCan('crm.quotes', 'view');
-$canViewContracts = !$tokenMode && $calendarCan('crm.contracts', 'view');
-$canViewDemo = !$tokenMode && $calendarCan('crm.demo', 'view');
-$canViewCustomers = $canManageActivities && $calendarCan('crm.customers', 'view');
+$canViewQuotes = !$tokenMode && $canViewModule('crm.quotes');
+$canViewContracts = !$tokenMode && $canViewModule('crm.contracts');
+$canViewDemo = !$tokenMode && $canViewModule('crm.demo');
+$canViewCustomers = $canManageActivities && $canViewModule('crm.customers');
 
 // --- Aktiviteler ---
 if ($canViewActivities) {

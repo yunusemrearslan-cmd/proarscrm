@@ -106,7 +106,7 @@ if (!function_exists('portalModules')) {
         return $roleKey === '' ? 'viewer' : $roleKey;
     }
 
-    /** Yetki tablosu yoksa veya boşsa yerleşik roller için güvenli varsayılanlar.
+    /** Yetki tablosu yoksa veya boşsa migrate_116 rol varsayılanlarını döndürür.
      * @param string $roleKey
      * @return array<string, array<string, bool>>
      */
@@ -117,23 +117,14 @@ if (!function_exists('portalModules')) {
         if (!isset(portalRoleCatalog()[$roleKey])) {
             return $perms;
         }
-        if ($roleKey === 'admin') {
-            foreach ($perms as $moduleKey => $caps) {
-                foreach (array_keys($caps) as $capabilityKey) {
-                    $perms[$moduleKey][$capabilityKey] = true;
-                }
+        foreach (portalRoleSeedDefaults() as $key => $allowed) {
+            if ($allowed !== 1) {
+                continue;
             }
-            return $perms;
-        }
-        foreach ($perms as $moduleKey => $caps) {
-            if (isset($caps['view'])) {
-                $perms[$moduleKey]['view'] = true;
+            [$seedRole, $moduleKey, $capabilityKey] = explode('.', $key, 3);
+            if ($seedRole === $roleKey && isset($perms[$moduleKey][$capabilityKey])) {
+                $perms[$moduleKey][$capabilityKey] = true;
             }
-        }
-        if ($roleKey === 'editor') {
-            $perms['tickets']['create'] = true;
-            $perms['tickets']['update'] = true;
-            $perms['profile']['update'] = true;
         }
         return $perms;
     }
@@ -186,26 +177,14 @@ if (!function_exists('portalModules')) {
             return $cache[$userId];
         }
 
-        $sql = "SELECT pu.id, pu.customer_id, pu.email, pu.full_name, %s AS role, pu.is_active,
-                       c.company_name, c.first_name, c.last_name, c.email AS customer_email
-                FROM portal_users pu
-                LEFT JOIN customers c ON c.id = pu.customer_id
-                WHERE pu.id = ? AND pu.is_active = 1 LIMIT 1";
-        try {
-            $stmt = $pdo->prepare(sprintf($sql, 'pu.role'));
-            $stmt->execute([$userId]);
-        } catch (PDOException $e) {
-            $driverCode = (int)($e->errorInfo[1] ?? 0);
-            $sqlState = (string)($e->errorInfo[0] ?? $e->getCode());
-            $isMissingRoleColumn = ($driverCode === 1054 || $sqlState === '42S22')
-                && str_contains(strtolower($e->getMessage()), 'role');
-            if (!$isMissingRoleColumn) {
-                throw $e;
-            }
-            // migrate_115 öncesi kurulum: role sütunu yoksa eski kullanıcıları kilitleme.
-            $stmt = $pdo->prepare(sprintf($sql, "'editor'"));
-            $stmt->execute([$userId]);
-        }
+        $stmt = $pdo->prepare(
+            "SELECT pu.id, pu.customer_id, pu.email, pu.full_name, pu.role, pu.is_active,
+                    c.company_name, c.first_name, c.last_name, c.email AS customer_email
+             FROM portal_users pu
+             LEFT JOIN customers c ON c.id = pu.customer_id
+             WHERE pu.id = ? AND pu.is_active = 1 LIMIT 1"
+        );
+        $stmt->execute([$userId]);
         $user = $stmt->fetch(PDO::FETCH_ASSOC);
 
         return $cache[$userId] = $user ?: null;
@@ -300,9 +279,8 @@ if (!function_exists('portalModules')) {
     {
         return [
             'view'    => ['label' => 'Görüntüleme',      'description' => 'Modülü ve kayıtlarını görüntüleme'],
-            'approve' => ['label' => 'Onaylama',          'description' => 'Bekleyen teklifi veya siparişi onaylama / reddetme'],
             'create'  => ['label' => 'Talep Oluşturma',   'description' => 'Yeni destek talebi oluşturma'],
-            'update'  => ['label' => 'Değiştirme',        'description' => 'Talebe not ekleme, sevk edilen siparişi teslim alma ve profil güncelleme'],
+            'update'  => ['label' => 'Değiştirme',        'description' => 'Talebe not ekleme ve profil güncelleme'],
             'manage'  => ['label' => 'İşlem Yapma',       'description' => 'Modüldeki tüm işlemler (görüntüleme dahil)'],
         ];
     }

@@ -2,8 +2,8 @@
 /**
  * Proars CRM - Müşteri Portalı · Modül ve İşlem Yetki Yönetimi
  *
- * Portal modülleri için işlem bazlı yetkileri (Görüntüleme, Onaylama,
- * Talep Oluşturma, Değiştirme, İşlem Yapma) rol bazında tanımlar.
+ * Portal modülleri için işlem bazlı yetkileri (Görüntüleme, Talep Oluşturma,
+ * Değiştirme, İşlem Yapma) rol bazında tanımlar.
  * Portal kullanıcılarına rol ataması müşteri kartındaki
  * "Portal Erişimi" ekranından yapılır.
  */
@@ -120,9 +120,8 @@ require_once INCLUDES_PATH . 'header.php';
     <i class="bi bi-info-circle me-1"></i>
     Yetkisi olmayan (<strong>Görüntüleme</strong> kapalı) modüller portal menüsünde görünmez ve doğrudan adresle
     açılmaya çalışıldığında <strong>403</strong> yetkisiz erişim yanıtı döner.
-    <strong>Onaylama</strong> bekleyen teklifi onaylama/reddetme veya bekleyen siparişi onaylama, <strong>Talep Oluşturma</strong> yeni destek talebi açma,
-    <strong>Değiştirme</strong> talebe not ekleme, sevk edilen siparişi teslim alma ve profil güncelleme yetkisi verir.
-    <strong>İşlem Yapma</strong> seçildiğinde sipariş iptali dahil modüldeki tüm işlemler (görüntüleme dahil) serbest olur.
+    <strong>Talep Oluşturma</strong> yeni destek talebi açma, <strong>Değiştirme</strong> talebe not ekleme ve profil güncelleme yetkisi verir.
+    <strong>İşlem Yapma</strong> seçildiğinde destek talepleri modülündeki tüm işlemler (görüntüleme dahil) serbest olur.
     Kullanıcıya rol ataması, müşteri kartındaki <strong>Portal Erişimi</strong> ekranından yapılır.
     <strong>Panel</strong> modülünde görüntüleme her rolde açık kalır.
 </div>

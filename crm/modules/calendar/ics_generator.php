@@ -189,7 +189,7 @@ $user_id = (int)$subscription['user_id'];
 $allowedType = (string)$subscription['allowed_type'];
 
 // Token tek türe kısıtlıysa farklı tür istenemez.
-if ($allowedType !== 'both' && $requestedType !== $allowedType) {
+if (!calendarTokenAllowsType($allowedType, $requestedType)) {
     icsForbidden('403 Forbidden: token bu veri türüne erişim izni vermiyor.');
 }
 

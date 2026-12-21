@@ -50,6 +50,14 @@ if (!function_exists('calendarUserCan')) {
     }
 }
 
+if (!function_exists('calendarTokenAllowsType')) {
+    /** Token'ın izin verdiği veri türü istenen türü kapsıyor mu? */
+    function calendarTokenAllowsType(string $allowedType, string $requestedType): bool
+    {
+        return $allowedType === 'both' || $allowedType === $requestedType;
+    }
+}
+
 if (!function_exists('calendarSubscriptionFromToken')) {
     /**
      * Token'ı doğrular ve abonelik bilgisini döndürür. Token sahibi pasifse,
