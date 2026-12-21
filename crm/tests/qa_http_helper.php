@@ -101,16 +101,12 @@ function qa_http_cleanup(PDO $pdo): void
         $activityIds = array_values(array_filter(array_map('intval', $createdActivityIds)));
         if ($activityIds) {
             $in = qa_http_in_list($activityIds);
-            qa_http_execute($pdo, "DELETE FROM mail_links WHERE entity_type = 'activity' AND entity_id IN ($in)", $activityIds);
             qa_http_execute($pdo, "DELETE FROM activities WHERE id IN ($in)", $activityIds);
         }
 
         $userIds = array_values(array_filter(array_map('intval', $createdUserIds)));
         if ($userIds) {
             $in = qa_http_in_list($userIds);
-            qa_http_execute($pdo, "DELETE FROM mail_links WHERE created_by IN ($in)", $userIds);
-            qa_http_execute($pdo, "DELETE FROM mail_messages WHERE user_id IN ($in)", $userIds);
-            qa_http_execute($pdo, "DELETE FROM mail_accounts WHERE user_id IN ($in)", $userIds);
             qa_http_execute($pdo, "DELETE FROM activities WHERE user_id IN ($in)", $userIds);
             qa_http_execute($pdo, "DELETE FROM user_module_permissions WHERE user_id IN ($in)", $userIds);
             try {
