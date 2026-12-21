@@ -10,7 +10,6 @@
  *   php crm/bin/telephony_worker.php --once     (tek tur)
  *   php crm/bin/telephony_worker.php --interval=3
  *   --lock-file=PATH  kilit dosyasını değiştirir (test yalıtımı)
- *   --lock-hold       yalnız kilidi alıp bekler (kilit regresyon testi)
  *   --offline         santral ağına çıkmadan mock sağlayıcıyla çalışır
  */
 if (PHP_SAPI !== 'cli') {
@@ -24,7 +23,6 @@ require_once INCLUDES_PATH . 'calls.php';
 
 $once = in_array('--once', $argv, true);
 $offline = in_array('--offline', $argv, true);
-$lockHold = in_array('--lock-hold', $argv, true);
 $lockFileArg = '';
 $interval = 3;
 foreach (array_slice($argv, 1) as $arg) {
@@ -57,12 +55,6 @@ ftruncate($lockFp, 0);
 fwrite($lockFp, (string)getmypid() . ' ' . date('c'));
 fflush($lockFp);
 
-if ($lockHold) {
-    $log('Çağrı işçisi kilit testi modunda bekliyor. PID: ' . getmypid());
-    while (true) {
-        sleep(1);
-    }
-}
 
 $pdo = getDBConnection();
 $log('Çağrı işçisi başladı. PID: ' . getmypid() . ' Aralık: ' . $interval . ' sn' . ($once ? ' (tek tur)' : ''));

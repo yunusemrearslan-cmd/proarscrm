@@ -92,7 +92,7 @@ $tests = [
         'http'   => false,
     ],
     'telephony_worker_lock' => [
-        'label'  => 'Santral işçisi tek örnek kilidi: iki gerçek süreç, ikinci süreç iş yapmadan çıkar',
+        'label'  => 'Santral işçisi tek örnek kilidi: kilit doluysa süreç iş yapmadan çıkar',
         'script' => __DIR__ . DIRECTORY_SEPARATOR . 'telephony_worker_lock_regression.php',
         'http'   => false,
     ],
