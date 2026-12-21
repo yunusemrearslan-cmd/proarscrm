@@ -249,7 +249,12 @@ password=" . $dbPass . "
     exec("\"" . $mysqlBin . "\" --defaults-extra-file=\"" . $optFile . "\" -h " . $dbHost . " -P " . $dbPort . " -u " . $dbUser . " -e \"DROP DATABASE IF EXISTS " . $qaDb . "; CREATE DATABASE " . $qaDb . ";\"", $o, $rc);
     if ($rc !== 0) { @unlink($optFile); fwrite(STDERR, "DB drop/create failed
 "); exit(1); }
-    exec("\"" . $mysqlBin . "\" --defaults-extra-file=\"" . $optFile . "\" -h " . $dbHost . " -P " . $dbPort . " -u " . $dbUser . " " . $qaDb . " < \"" . $schemaFile . "\"", $o2, $rc2);
+    $schemaSql = file_get_contents($schemaFile);
+    $schemaSql = preg_replace('/DEFINER=`[^`]*`@`[^`]*`/', '', $schemaSql);
+    $schemaTmp = sys_get_temp_dir() . '/qa_schema_tmp.sql';
+    file_put_contents($schemaTmp, $schemaSql);
+    exec("\"" . $mysqlBin . "\" --defaults-extra-file=\"" . $optFile . "\" -h " . $dbHost . " -P " . $dbPort . " -u " . $dbUser . " " . $qaDb . " < \"" . $schemaTmp . "\"", $o2, $rc2);
+    @unlink($schemaTmp);
     if ($rc2 !== 0) { @unlink($optFile); fwrite(STDERR, "Schema import failed: " . implode(' ', $o2) . "
 "); exit(1); }
     @unlink($optFile);
