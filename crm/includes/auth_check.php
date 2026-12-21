@@ -46,21 +46,7 @@ $__moduleByDir = [
     'calls'     => ['crm.calls', 'view'],
 ];
 $__scriptDir = basename(dirname($_SERVER['SCRIPT_NAME'] ?? ''));
-$__scriptName = basename($_SERVER['SCRIPT_NAME'] ?? '');
-// Mutating scripts are gated at manage level automatically, so a handler
-// cannot forget the permission check. Match the verb as a whole filename
-// token (delete_event, restore_revision) to avoid false positives.
-$__mutating = preg_match('/(^|_)(delete|restore|remove|destroy|purge)(_|$)/i', pathinfo($__scriptName, PATHINFO_FILENAME));
-
-// ITSM mutating endpoints use itsm.tickets manage.
-if ($__scriptDir === 'itsm' && $__mutating) {
-    requireModuleAccess('itsm.tickets', 'manage');
-}
 if (isset($__moduleByDir[$__scriptDir])) {
     [$__modKey, $__modLevel] = $__moduleByDir[$__scriptDir];
-    // Skip calendar: its handlers use mixed module keys (crm.activities / crm.calendar).
-    if ($__scriptDir !== 'calendar' && $__mutating) {
-        $__modLevel = 'manage';
-    }
     requireModuleAccess($__modKey, $__modLevel);
 }

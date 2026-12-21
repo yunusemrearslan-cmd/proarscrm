@@ -6,15 +6,7 @@ require_once __DIR__ . '/../../config/app.php';
 startSecureSession();
 require_once INCLUDES_PATH . 'auth_check.php';
 require_once INCLUDES_PATH . 'audit.php';
-
-if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
-    redirect(BASE_URL . 'modules/products/index.php');
-}
-
-if (!validateCSRFToken()) {
-    setFlashMessage('Güvenlik doğrulaması başarısız.', 'danger');
-    redirect(BASE_URL . 'modules/products/index.php');
-}
+requirePostModuleAccess('crm.products', BASE_URL . 'modules/products/index.php');
 
 $id = intval($_POST['id'] ?? 0);
 if ($id <= 0) redirect(BASE_URL . 'modules/products/index.php');
