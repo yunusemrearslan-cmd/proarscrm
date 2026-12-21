@@ -46,3 +46,7 @@ crm/tmp/
 crm/storage/backups/
 crm/uploads/
 crm/vendor/
+
+# Node / Playwright
+node_modules/
+test-results/
