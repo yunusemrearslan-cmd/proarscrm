@@ -200,6 +200,13 @@ require_once INCLUDES_PATH . 'header.php';
                             <?php if ($canManage && $c['status'] !== 'ended'): ?>
                             <button type="button" class="btn btn-sm btn-outline-primary" data-call-open="<?= (int)$c['id'] ?>" title="Çağrı penceresi"><i class="bi bi-telephone"></i></button>
                             <?php endif; ?>
+                            <?php if ($canManage): ?>
+                            <form method="POST" action="delete.php" class="d-inline" onsubmit="return confirm('Bu çağrı silinecek. Silinenler listesinden geri yükleyebilirsiniz. Emin misiniz?')">
+                                <?= csrfField() ?>
+                                <input type="hidden" name="id" value="<?= (int)$c['id'] ?>">
+                                <button type="submit" class="btn btn-sm btn-outline-danger" title="Sil"><i class="bi bi-trash"></i></button>
+                            </form>
+                            <?php endif; ?>
                         </td>
                     </tr>
                 <?php endforeach; ?>

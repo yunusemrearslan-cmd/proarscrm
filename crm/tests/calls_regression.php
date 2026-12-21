@@ -266,7 +266,7 @@ try {
     $r = $hManage->request('GET', 'modules/calls/detail.php?id=' . $callId);
     qa_http_check('Çağrı detay sayfası 200 ve içerik doğru', $r['status'] === 200 && str_contains($r['body'], $note2) && str_contains($r['body'], (string)$dbCall['call_no']));
     $r = $hManage2->request('GET', 'modules/calls/index.php');
-    $token2 = $hManage2->csrf($r['body']);
+    $token2 = $hManage2->callsCsrf($r['body']);
     qa_http_check('Diğer ajan listesinde bu çağrı görünmez', !str_contains($r['body'], (string)$dbCall['call_no']));
     $r = $hManage2->request('GET', 'modules/calls/detail.php?id=' . $callId);
     qa_http_check('Diğer ajan detay sayfasında 403', $r['status'] === 403, "HTTP {$r['status']}");
@@ -422,7 +422,7 @@ try {
 
     // Başlatma ve bağlama: hedef kayıt yetkisi ve tutarlılığı doğrulanır.
     $r = $hManage2->request('GET', 'modules/calls/index.php');
-    $tokenM2 = $hManage2->csrf($r['body']);
+    $tokenM2 = $hManage2->callsCsrf($r['body']);
     $beforeTicketLinkCount = (int)$pdo->query("SELECT COUNT(*) FROM calls WHERE agent_user_id = " . (int)$manage2['id'] . " AND linked_type = 'ticket' AND linked_id = {$ticketId}")->fetchColumn();
     $r = apiPost($hManage2, $apiUrl, ['action' => 'start', 'customer_id' => $customerId, 'phone' => $phone,
         'linked_type' => 'ticket', 'linked_id' => $ticketId], $tokenM2);

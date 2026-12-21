@@ -139,7 +139,7 @@ require_once __DIR__ . '/includes/header.php';
                         <th scope="col">Atanan</th>
                         <th scope="col">SLA</th>
                         <th scope="col" class="text-end">Tarih</th>
-                        <?php if ($showDeleted): ?><th scope="col" class="text-end">İşlem</th><?php endif; ?>
+                        <?php if ($showDeleted || canAccessModule('itsm.tickets', 'manage')): ?><th scope="col" class="text-end">İşlem</th><?php endif; ?>
                     </tr>
                 </thead>
                 <tbody>
@@ -155,13 +155,21 @@ require_once __DIR__ . '/includes/header.php';
                         <td class="small"><?= e($t['assignee'] ?? '—') ?></td>
                         <td><span class="badge bg-<?= $slaColor ?>-subtle text-<?= $slaColor ?>-emphasis border border-<?= $slaColor ?>-subtle"><?= e($slaLabel) ?></span></td>
                         <td class="text-end small text-muted"><?= formatDate($t['created_at'], 'd.m.Y H:i') ?></td>
-                        <?php if ($showDeleted): ?>
+                        <?php if ($showDeleted || canAccessModule('itsm.tickets', 'manage')): ?>
                         <td class="text-end">
-                            <form method="POST" action="restore.php" class="d-inline" onsubmit="return confirm('Bu çağrı geri yüklenecek. Emin misiniz?')">
+                            <?php if ($showDeleted): ?>
+                            <form method="POST" action="restore.php" class="d-inline" onsubmit="return confirm('Bu talep geri yüklenecek. Emin misiniz?')">
                                 <?= csrfField() ?>
                                 <input type="hidden" name="id" value="<?= (int)$t['id'] ?>">
                                 <button type="submit" class="btn btn-sm btn-outline-success" title="Geri Yükle"><i class="bi bi-arrow-counterclockwise"></i></button>
                             </form>
+                            <?php elseif (canAccessModule('itsm.tickets', 'manage')): ?>
+                            <form method="POST" action="delete.php" class="d-inline" onsubmit="return confirm('Bu talep silinecek. Silinenler listesinden geri yükleyebilirsiniz. Emin misiniz?')">
+                                <?= csrfField() ?>
+                                <input type="hidden" name="id" value="<?= (int)$t['id'] ?>">
+                                <button type="submit" class="btn btn-sm btn-outline-danger" title="Sil"><i class="bi bi-trash"></i></button>
+                            </form>
+                            <?php endif; ?>
                         </td>
                         <?php endif; ?>
                     </tr>
