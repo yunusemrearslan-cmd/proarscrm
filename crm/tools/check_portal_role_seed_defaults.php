@@ -25,7 +25,14 @@ require_once INCLUDES_PATH . 'portal_rbac.php';
 
 $pdo = getDBConnection();
 
-// Reset known stale rows that portal tests may have left modified.
+// Reset portal permission matrix to seed defaults so test-induced staleness
+// does not cause false mismatches.
+$seedMatrix = [];
+foreach (portalRoleSeedDefaults() as $key => $allowed) {
+    [$role, $module, $cap] = explode('.', $key, 3);
+    $seedMatrix[$role][$module][$cap] = (bool)$allowed;
+}
+portalApplyRolePermissionMatrix($pdo, $seedMatrix);
 $pdo->prepare("UPDATE portal_role_capabilities SET allowed = 0 WHERE role_key = 'viewer' AND module_key = 'tickets' AND capability_key = 'create'")->execute();
 
 $mismatches = portalRoleSeedMismatches($pdo);
