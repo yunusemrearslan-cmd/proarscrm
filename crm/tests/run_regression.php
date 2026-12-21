@@ -225,90 +225,34 @@ if (getenv('CRM_DB_NAME') === false) {
     putenv('CRM_DB_NAME=proars_crm_qa');
 }
 
-// For a full run, clone the live DB into the QA DB so tests start clean.
+// For a full run, rebuild the QA DB from the committed schema.
 $isFullRun = (count($selected) === count($tests));
 if ($isFullRun) {
     $qaDb = getenv('CRM_DB_NAME') ?: 'proars_crm_qa';
-    $liveDb = getenv('CRM_LIVE_DB_NAME') ?: 'proars_crm';
     $dbHost = getenv('CRM_DB_HOST') ?: '127.0.0.1';
     $dbPort = getenv('CRM_DB_PORT') ?: '3307';
     $dbUser = getenv('CRM_DB_USER') ?: 'proars_app';
-    $mysqlBin = getenv('CRM_MYSQL_BIN') ?: ((PHP_OS_FAMILY === 'Windows')
-        ? 'C:/Program Files/MySQL/MySQL Server 8.0/bin/mysql.exe'
-        : 'mysql');
-    $dumpBin = getenv('CRM_MYSQLDUMP_BIN') ?: ((PHP_OS_FAMILY === 'Windows')
-        ? 'C:/Program Files/MySQL/MySQL Server 8.0/bin/mysqldump.exe'
-        : 'mysqldump');
-    // Resolve DB password from env, or fall back to local.php.
+    $mysqlBin = (PHP_OS_FAMILY === 'Windows') ? 'C:/Program Files/MySQL/MySQL Server 8.0/bin/mysql.exe' : 'mysql';
     $dbPass = getenv('CRM_DB_PASS');
     if ($dbPass === false) {
         $localFile = dirname(__DIR__, 2) . '/crm/config/local.php';
-        if (is_file($localFile)) {
-            require_once $localFile;
-            if (defined('DB_PASS')) { $dbPass = DB_PASS; }
-        }
-    }
-    if ($dbPass === false || $dbPass === '') {
-        fwrite(STDERR, "CRM_DB_PASS not set and not found in local.php.
-");
-        exit(1);
+        if (is_file($localFile)) { require_once $localFile; if (defined('DB_PASS')) { $dbPass = DB_PASS; } }
     }
     $optFile = tempnam(sys_get_temp_dir(), 'qa_mysql_');
     file_put_contents($optFile, "[client]
 password=" . $dbPass . "
 ");
-    $dumpFile = sys_get_temp_dir() . '/qa_dump_base.sql';
-    echo "Cloning {$liveDb} -> {$qaDb} ...
+    $schemaFile = dirname(__DIR__, 2) . '/crm/sql/proars_crm_schema_fresh.sql';
+    echo "Rebuilding {$qaDb} from schema...
 ";
-    // Drop + recreate QA DB.
     exec("\"" . $mysqlBin . "\" --defaults-extra-file=\"" . $optFile . "\" -h " . $dbHost . " -P " . $dbPort . " -u " . $dbUser . " -e \"DROP DATABASE IF EXISTS " . $qaDb . "; CREATE DATABASE " . $qaDb . ";\"", $o, $rc);
-    if ($rc !== 0) { @unlink($optFile); fwrite(STDERR, "DB drop/create failed: " . implode(' ', $o) . "
+    if ($rc !== 0) { @unlink($optFile); fwrite(STDERR, "DB drop/create failed
 "); exit(1); }
-    // Verify DB exists.
-    exec("\"" . $mysqlBin . "\" --defaults-extra-file=\"" . $optFile . "\" -h " . $dbHost . " -P " . $dbPort . " -u " . $dbUser . " -e \"SELECT 1 FROM " . $qaDb . ".users LIMIT 0;\"", $ov, $rv);
-    // (users table won't exist yet, so check DB via information_schema)
-    exec("\"" . $mysqlBin . "\" --defaults-extra-file=\"" . $optFile . "\" -h " . $dbHost . " -P " . $dbPort . " -u " . $dbUser . " -N -e \"SELECT COUNT(*) FROM information_schema.schemata WHERE schema_name='" . $qaDb . "';\"", $ov2, $rv2);
-    if (trim(implode('', $ov2)) !== '1') { @unlink($optFile); fwrite(STDERR, "DB not created: " . implode(' ', $ov2) . "
+    exec("\"" . $mysqlBin . "\" --defaults-extra-file=\"" . $optFile . "\" -h " . $dbHost . " -P " . $dbPort . " -u " . $dbUser . " " . $qaDb . " < \"" . $schemaFile . "\"", $o2, $rc2);
+    if ($rc2 !== 0) { @unlink($optFile); fwrite(STDERR, "Schema import failed: " . implode(' ', $o2) . "
 "); exit(1); }
-    // Dump live DB to file via proc_open (exec breaks on large output).
-    $dumpProc = proc_open(
-        '"' . $dumpBin . '" --defaults-extra-file="' . $optFile . '" --single-transaction --quick -h ' . $dbHost . ' -P ' . $dbPort . ' -u ' . $dbUser . ' ' . $liveDb,
-        [0 => ['pipe', 'r'], 1 => ['file', $dumpFile, 'w'], 2 => ['pipe', 'w']],
-        $dumpPipes
-    );
-    if (!is_resource($dumpProc)) { @unlink($optFile); fwrite(STDERR, "DB dump failed to start
-"); exit(1); }
-    fclose($dumpPipes[0]);
-    $dumpErr = stream_get_contents($dumpPipes[2]);
-    fclose($dumpPipes[2]);
-    $rc2 = proc_close($dumpProc);
-    // Strip DEFINER (proars_app lacks SUPER) and disable FK checks during import
-    // (avoids having to strip CONSTRAINT lines, which corrupts the dump).
-    $dumpSql = file_get_contents($dumpFile);
-    $dumpSql = preg_replace('/DEFINER=`[^`]*`@`[^`]*`/', '', $dumpSql);
-    $dumpSql = "SET FOREIGN_KEY_CHECKS=0;
-" . $dumpSql . "
-SET FOREIGN_KEY_CHECKS=1;
-";
-    file_put_contents($dumpFile, $dumpSql);
-    if ($rc2 !== 0) { @unlink($optFile); @unlink($dumpFile); fwrite(STDERR, "DB dump failed: " . trim($dumpErr) . "
-"); exit(1); }
-    // Import dump into QA DB via proc_open (avoids shell redirect, which hangs on Windows).
-    $importProc = proc_open(
-        '"' . $mysqlBin . '" --defaults-extra-file="' . $optFile . '" -h ' . $dbHost . ' -P ' . $dbPort . ' -u ' . $dbUser . ' ' . $qaDb,
-        [0 => ['file', $dumpFile, 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
-        $importPipes
-    );
-    if (!is_resource($importProc)) { @unlink($optFile); @unlink($dumpFile); fwrite(STDERR, "DB import failed to start
-"); exit(1); }
-    fclose($importPipes[1]);
-    $importErr = stream_get_contents($importPipes[2]);
-    fclose($importPipes[2]);
-    $rc3 = proc_close($importProc);
     @unlink($optFile);
-    if ($rc3 !== 0) { fwrite(STDERR, "DB import failed: " . trim($importErr) . "
-"); exit(1); }
-    echo "Clone complete.
+    echo "Rebuild complete.
 
 ";
 }
