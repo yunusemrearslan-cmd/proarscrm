@@ -150,11 +150,12 @@ foreach ($accounts as $account) {
             }
             if (function_exists('sendMailWithSettings')) {
                 $sent = sendMailWithSettings($pdo, [
-                    'to'       => $adminEmail,
-                    'subject'  => $subject,
-                    'body'     => $message,
-                    'alt_body' => strip_tags($message),
-                    'context'  => 'mail_fetch_alert',
+                    'to'         => $adminEmail,
+                    'subject'    => $subject,
+                    'body'       => $message,
+                    'alt_body'   => strip_tags($message),
+                    'context'    => 'mail_fetch_alert',
+                    'account_id'  => (int)$account['id'],
                 ]);
                 if (!$sent) {
                     error_log('[mail_fetch] Uyari e-postasi gonderilemedi: ' . mailLastError());

@@ -196,6 +196,7 @@ function itsmTicketSendNotification(PDO $pdo, array $ticket, string $audience, s
         'related_type' => 'ticket',
         'related_id'   => (int)$ticket['id'],
         'user_id'      => $actorId,
+        'account_id'   => mailResolveDefaultAccountId($pdo, $actorId),
     ]);
 
     $label = $audience === 'customer' ? 'Müşteri' : 'Atanan kişi';
