@@ -1,4 +1,5 @@
 <?php
+if (defined('INCLUDES_PATH')) { @require_once INCLUDES_PATH . 'audit.php'; }
 /**
  * Purchase save helpers.
  *
@@ -223,6 +224,9 @@ if (!function_exists('purchaseSyncItems')) {
                 "DELETE FROM purchase_order_items WHERE po_id = ? AND id IN ($in)"
             );
             $deleteStmt->execute([$poId, ...$removedIds]);
+            foreach ($removedIds as $rid) {
+                auditLog('crm.purchase', 'purchase_order_items', (int)$rid, 'delete', ['po_id' => $poId]);
+            }
         }
     }
 }

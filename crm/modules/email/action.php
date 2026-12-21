@@ -4,6 +4,7 @@ require_once __DIR__ . '/../../config/app.php';
 startSecureSession();
 require_once INCLUDES_PATH . 'auth_check.php';
 require_once INCLUDES_PATH . 'email_module.php';
+require_once INCLUDES_PATH . 'audit.php';
 
 $pdo = getDBConnection();
 $userId = emailCurrentUserId();
@@ -83,6 +84,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if (isset(emailEntityTypes()[$type]) && $entityId > 0 && emailCanAccessEntity($type)) {
             $pdo->prepare('DELETE FROM mail_links WHERE message_id = ? AND entity_type = ? AND entity_id = ?')
                 ->execute([$messageId, $type, $entityId]);
+            auditLog('crm.email', 'mail_links', $messageId, 'unlink', ['entity_type' => $type, 'entity_id' => $entityId]);
             if ($isAjax) {
                 $jsonOut(['ok' => true, 'message' => 'Bağlantı kaldırıldı.', 'links' => emailMessageLinks($pdo, $messageId), 'csrf_token' => generateCSRFToken()]);
             }
@@ -407,6 +409,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         try {
             $pdo->beginTransaction();
             $pdo->prepare('DELETE FROM mail_folders WHERE user_id = ? AND name = ?')->execute([$userId, $name]);
+            auditLog('crm.email', 'mail_folders', $userId, 'delete', ['name' => $name]);
             $stmt = $pdo->prepare("UPDATE mail_messages m SET m.custom_folder = NULL, m.updated_at = NOW() WHERE m.user_id = ? AND m.custom_folder = ?");
             $stmt->execute([$userId, $name]);
             $pdo->commit();
@@ -530,6 +533,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $st = $pdo->prepare('DELETE FROM mail_saved_searches WHERE id = ? AND user_id = ?');
             $st->execute([$savedId, $userId]);
             $deleted = $st->rowCount();
+            if ($deleted > 0) { auditLog('crm.email', 'mail_saved_searches', $savedId, 'delete'); }
         } catch (Throwable $e) {
             $deleted = 0;
         }

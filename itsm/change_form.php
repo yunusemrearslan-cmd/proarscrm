@@ -4,6 +4,7 @@
  * ticket_id ve/veya problem_id verilirse çağrı/sorundan türetilmiş taslak ön doldurulur.
  */
 require_once __DIR__ . '/includes/auth.php';
+require_once INCLUDES_PATH . 'audit.php';
 requireModuleAccess('itsm.changes', 'manage');
 
 $pdo = getDBConnection();
@@ -149,6 +150,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 }
             }
             $pdo->prepare("DELETE FROM change_cmdb_items WHERE change_id = ?")->execute([$changeId]);
+            auditLog('itsm.changes', 'change_cmdb_items', $changeId, 'sync');
             $ins = $pdo->prepare("INSERT IGNORE INTO change_cmdb_items (change_id, cmdb_item_id) VALUES (?, ?)");
             $validCi = array_column($cmdbItems, 'id');
             foreach ($defaultCi as $ciId) {

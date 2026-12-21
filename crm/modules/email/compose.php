@@ -4,6 +4,7 @@ require_once __DIR__ . '/../../config/app.php';
 startSecureSession();
 require_once INCLUDES_PATH . 'auth_check.php';
 require_once INCLUDES_PATH . 'email_module.php';
+require_once INCLUDES_PATH . 'audit.php';
 
 $pdo = getDBConnection();
 $userId = emailCurrentUserId();
@@ -295,6 +296,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $pdo->prepare('UPDATE mail_attachments SET message_id = ? WHERE message_id = ?')->execute([$newId, $draftId]);
             $pdo->prepare('DELETE FROM mail_links WHERE message_id = ?')->execute([$draftId]);
             $pdo->prepare("DELETE FROM mail_messages WHERE id = ? AND folder = 'drafts'")->execute([$draftId]);
+            auditLog('crm.email', 'mail_messages', $draftId, 'delete_draft');
         } elseif ($sourceMsg) {
             emailCopyAttachments($pdo, (int)$sourceMsg['id'], $newId);
         }
