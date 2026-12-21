@@ -66,7 +66,145 @@ if ($id > 0) {
 
     setFlashMessage("Sipariş #$orderNo güncellendi.", 'success'); 
 
+    // === Stock management (independent of email sending) ===
+
+    // 1. Reserve stock when order is confirmed (skip if already reserved at creation)
+    if ($status === 'confirmed' && $previousStatus !== 'confirmed') {
+        // Check if stock was already reserved (e.g., at order creation from quote)
+        $existingReserve = $pdo->prepare("SELECT COUNT(*) FROM stock_movements WHERE reference_type = 'order' AND reference_id = ? AND movement_type = 'reservation'");
+        $existingReserve->execute([$id]);
+        $alreadyReserved = (int)$existingReserve->fetchColumn() > 0;
+
+        if (!$alreadyReserved) {
+            $reserveStmt = $pdo->prepare("SELECT oi.product_id, oi.quantity, oi.product_code, oi.product_name, oi.unit_price, oi.unit_currency FROM order_items oi WHERE oi.order_id = ?");
+            $reserveStmt->execute([$id]);
+            $orderItems = $reserveStmt->fetchAll(PDO::FETCH_ASSOC);
+
+            foreach ($orderItems as $item) {
+            $productId = (int)$item['product_id'];
+            $reserveQty = (int)$item['quantity'];
+
+            // Check available stock (stock_quantity - reserved_quantity)
+            $prodStmt = $pdo->prepare("SELECT stock_quantity, reserved_quantity FROM products WHERE id = ?");
+            $prodStmt->execute([$productId]);
+            $prodRow = $prodStmt->fetch();
+            $availableStock = (int)($prodRow['stock_quantity'] ?? 0) - (int)($prodRow['reserved_quantity'] ?? 0);
+
+            if ($availableStock < $reserveQty) {
+                // Insufficient stock - block the confirmation
+                $pdo->rollBack();
+                setFlashMessage('Stok yetersiz: Ürün ID ' . $productId . ', ' . $reserveQty . ' adet istendi ama sadece ' . $availableStock . ' adet stok var. Sipariş onaylanamadı.', 'danger');
+                redirect(BASE_URL . 'modules/orders/index.php');
+            }
+
+            // Increase reserved quantity
+            $pdo->prepare("UPDATE products SET reserved_quantity = reserved_quantity + ? WHERE id = ?")
+                ->execute([$reserveQty, $productId]);
+
+            // Write stock movement record for audit trail (reservation)
+            $movementStmt = $pdo->prepare("INSERT INTO stock_movements (movement_type, reference_type, reference_id, product_id, stock_code, product_name, quantity, unit_cost, total_cost, currency, reason, notes) VALUES ('reservation', 'order', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
+            $movementStmt->execute([$id, $productId,
+                $item['product_code'] ?? '', $item['product_name'] ?? '',
+                $reserveQty, (float)$item['unit_price'] ?? 0,
+                ((float)$item['unit_price'] ?? 0) * (int)$item['quantity'],
+                $item['unit_currency'] ?? 'TRY',
+                'Sipariş onaylandı, stok rezerve edildi',
+                'Sipariş ' . $status . ' durumunda stok rezerve edildi, qty:' . $reserveQty
+            ]);
+            }
+        }
+    }
+
+    // 2. Release reservation on cancellation
+    if ($previousStatus === 'confirmed' && $status === 'cancelled') {
+        $releaseStmt = $pdo->prepare("SELECT oi.product_id, oi.quantity, oi.product_code, oi.product_name, oi.unit_price, oi.unit_currency FROM order_items oi WHERE oi.order_id = ?");
+        $releaseStmt->execute([$id]);
+        $orderItems = $releaseStmt->fetchAll(PDO::FETCH_ASSOC);
+
+        foreach ($orderItems as $item) {
+            $productId = (int)$item['product_id'];
+            $releaseQty = (int)$item['quantity'];
+
+            // Decrease reserved quantity (release) - do NOT touch stock_quantity
+            $pdo->prepare("UPDATE products SET reserved_quantity = reserved_quantity - ? WHERE id = ? AND reserved_quantity >= ?")
+                ->execute([$releaseQty, $productId, $releaseQty]);
+
+            // Write stock movement record for audit trail (release)
+            $movementStmt = $pdo->prepare("INSERT INTO stock_movements (movement_type, reference_type, reference_id, product_id, stock_code, product_name, quantity, unit_cost, total_cost, currency, reason, notes) VALUES ('release', 'order', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
+            $movementStmt->execute([$id, $productId,
+                $item['product_code'] ?? '', $item['product_name'] ?? '',
+                $releaseQty, (float)$item['unit_price'] ?? 0,
+                ((float)$item['unit_price'] ?? 0) * (int)$item['quantity'],
+                $item['unit_currency'] ?? 'TRY',
+                'Sipariş iptal edildi, rezervasyon serbest bırakıldı',
+                'Sipariş iptal edildiğinde rezervasyon serbest bırakıldı, qty:' . $releaseQty
+            ]);
+        }
+    }
+
+    // 3. Deduct from stock on shipped/delivered (release reservation + consume stock)
+    if ($status !== $previousStatus && in_array($status, ['shipped', 'delivered'])) {
+        $itemStmt = $pdo->prepare("SELECT oi.product_id, oi.quantity, oi.product_code, oi.product_name, oi.unit_price, oi.unit_currency FROM order_items oi WHERE oi.order_id = ?");
+        $itemStmt->execute([$id]);
+        $orderItems = $itemStmt->fetchAll(PDO::FETCH_ASSOC);
+
+        $canFulfill = true;
+        $stockErrors = [];
+
+        // Check stock
+        foreach ($orderItems as $item) {
+            $productId = (int)$item['product_id'];
+            $orderedQty = (int)$item['quantity'];
+            $prodStmt = $pdo->prepare("SELECT stock_quantity FROM products WHERE id = ?");
+            $prodStmt->execute([$productId]);
+            $prodRow = $prodStmt->fetch();
+            $currentStock = (int)($prodRow['stock_quantity'] ?? 0);
+
+            if ($currentStock < $orderedQty) {
+                $canFulfill = false;
+                $stockErrors[] = [
+                    'product_id' => $productId,
+                    'requested' => $orderedQty,
+                    'available' => $currentStock,
+                    'shortfall' => abs($currentStock - $orderedQty)
+                ];
+            }
+        }
+
+        if ($canFulfill) {
+            foreach ($orderItems as $item) {
+                $productId = (int)$item['product_id'];
+                $orderedQty = (int)$item['quantity'];
+
+                // Deduct from stock_quantity AND release reserved_quantity
+                $pdo->prepare("UPDATE products SET stock_quantity = stock_quantity - ?, reserved_quantity = reserved_quantity - ? WHERE id = ? AND reserved_quantity >= ?")
+                    ->execute([$orderedQty, $orderedQty, $productId, $orderedQty]);
+
+                // Write stock movement record for audit trail (sale)
+                $movementStmt = $pdo->prepare("INSERT INTO stock_movements (movement_type, reference_type, reference_id, product_id, stock_code, product_name, quantity, unit_cost, total_cost, currency, reason, notes) VALUES ('sale', 'order', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
+                $movementStmt->execute([$id, $productId,
+                    $item['product_code'] ?? '', $item['product_name'] ?? '',
+                    $item['quantity'],
+                    (float)$item['unit_price'] ?? 0,
+                    ((float)$item['unit_price'] ?? 0) * (int)$item['quantity'],
+                    $item['unit_currency'] ?? 'TRY',
+                    'Sipariş sevk edildi, stok tüketildi',
+                    'Sipariş ' . $status . ' indirildi, qty:' . (int)$item['quantity'] . ' stok düşüldü'
+                ]);
+            }
+            setFlashMessage('Stock updated: Order ' . $status . ' qty reduced from stock_quantity.', 'success');
+        } else {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            $errorDetail = $stockErrors[0] ?? 'Bilinmeyen hata';
+            setFlashMessage('Stok yetersiz: Ürün ID ' . $errorDetail['product_id'] . ', ' . $errorDetail['requested'] . ' adet istendi ama sadece ' . $errorDetail['available'] . ' adet stok var. (Eksik: ' . $errorDetail['shortfall'] . ' adet). Sipariş kaydedilemedi.', 'danger');
+            redirect(BASE_URL . 'modules/orders/index.php');
+        }
+    }
+
     // Send notification email if status changed to shipped or delivered 
+
     if ($status !== $previousStatus && in_array($status, ['shipped', 'delivered', 'confirmed'])) { 
         try { 
             $customerEmailStmt = $pdo->prepare("SELECT email FROM customers WHERE id = ?"); 
@@ -99,143 +237,14 @@ if ($id > 0) {
                     setFlashMessage('Sipariş durumu güncellendi, ancak bilgilendirme e-postası gönderilemedi.', 'warning'); 
                 } 
             } 
-        } catch (Throwable $e) { 
-            error_log('[order_status_email] Hata: ' . $e->getMessage()); 
-
-        // Stock reservation: allocate stock when order is confirmed 
-        // When order status changes to 'confirmed', reserve the ordered quantity 
-        // When order is shipped/delivered, the reserved quantity is subtracted from stock_quantity 
-        // When order is cancelled, the reserved quantity is released back to available stock 
-        if ($status === 'confirmed' && $previousStatus !== 'confirmed') { 
-            // Get order items with product IDs AND all needed fields for stock movement records
-            $reserveStmt = $pdo->prepare("SELECT oi.product_id, oi.quantity, oi.product_code, oi.product_name, oi.unit_price, oi.unit_currency FROM order_items oi WHERE oi.order_id = ?"); 
-            $reserveStmt->execute([$id]); 
-            $orderItems = $reserveStmt->fetchAll(PDO::FETCH_ASSOC); 
-
-            foreach ($orderItems as $item) { 
-                $productId = (int)$item['product_id']; 
-                $reserveQty = (int)$item['quantity']; 
-
-                // Increase reserved quantity 
-                $pdo->prepare("UPDATE products SET reserved_quantity = reserved_quantity + ? WHERE id = ?") 
-                    ->execute([$reserveQty, $productId]); 
-
-                // Write stock movement record for audit trail (reservation) 
-                // stock_movements has 12 columns: movement_type, reference_type, reference_id, product_id, stock_code, product_name, quantity, unit_cost, total_cost, currency, reason, notes
-                $movementStmt = $pdo->prepare("INSERT INTO stock_movements (movement_type, reference_type, reference_id, product_id, stock_code, product_name, quantity, unit_cost, total_cost, currency, reason, notes) VALUES ('reservation', 'order', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"); 
-                $movementStmt->execute([$id, $productId,
-                    $item['product_code'] ?? '', $item['product_name'] ?? '',
-                    $reserveQty, (float)$item['unit_price'] ?? 0,
-                    ((float)$item['unit_price'] ?? 0) * (int)$item['quantity'],
-                    $item['unit_currency'] ?? 'TRY',
-                    'Siparis onaylandigina gore stok ayrildi',
-                    'Siparis ' . $status . ' durumunda stok ayrildi, qty:' . $reserveQty
-                ]); 
-            } 
-        } 
-
-        // Release reserved stock on cancellation 
-        if ($previousStatus !== null && $previousStatus === 'confirmed' && $status !== 'confirmed' && $status !== 'shipped' && $status !== 'delivered') { 
-            // Get order items with all needed fields 
-            $releaseStmt = $pdo->prepare("SELECT oi.product_id, oi.quantity, oi.product_code, oi.product_name, oi.unit_price, oi.unit_currency FROM order_items oi WHERE oi.order_id = ?"); 
-            $releaseStmt->execute([$id]); 
-            $orderItems = $releaseStmt->fetchAll(PDO::FETCH_ASSOC); 
-
-            foreach ($orderItems as $item) { 
-                $productId = (int)$item['product_id']; 
-                $releaseQty = (int)$item['quantity']; 
-
-                // Decrease reserved quantity (release) 
-                $pdo->prepare("UPDATE products SET reserved_quantity = reserved_quantity - ? WHERE id = ? AND reserved_quantity >= ?") 
-                    ->execute([$releaseQty, $productId, $releaseQty]); 
-
-                // Increase available stock back 
-                $pdo->prepare("UPDATE products SET stock_quantity = stock_quantity + ? WHERE id = ?") 
-                    ->execute([$releaseQty, $productId]); 
-
-                // Write stock movement record for audit trail (release) 
-                $movementStmt = $pdo->prepare("INSERT INTO stock_movements (movement_type, reference_type, reference_id, product_id, stock_code, product_name, quantity, unit_cost, total_cost, currency, reason, notes) VALUES ('release', 'order', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"); 
-                $movementStmt->execute([$id, $productId,
-                    $item['product_code'] ?? '', $item['product_name'] ?? '',
-                    $releaseQty, (float)$item['unit_price'] ?? 0,
-                    ((float)$item['unit_price'] ?? 0) * (int)$item['quantity'],
-                    $item['unit_currency'] ?? 'TRY',
-                    'Siparis iptal edildi, stok serbest bitti',
-                    'Siparis iptal edildiginde stok serbest bitti, qty:' . $releaseQty
-                ]); 
-            } 
-        } 
-
-            setFlashMessage('Sipariş durumu güncellendi, e-posta gönderilirken hata oluştu.', 'warning'); 
+                    } catch (Throwable $e) {
+            error_log('[order_status_email] Hata: ' . $e->getMessage());
+            setFlashMessage('Sipariş durumu güncellendi, ancak bilgilendirme e-postası gönderilemedi.', 'warning');
         } 
     } 
 
-    // Outbound stock movement: reduce product stock when order is shipped or delivered 
-    // Prevent overselling by checking stock before deduction 
-    if ($status !== $previousStatus && in_array($status, ['shipped', 'delivered', 'confirmed'])) { 
-        // Get all order items with product IDs AND all needed fields for stock deduction and stock movement records 
-        $itemStmt = $pdo->prepare("SELECT oi.product_id, oi.quantity, oi.product_code, oi.product_name, oi.unit_price, oi.unit_currency FROM order_items oi WHERE oi.order_id = ?"); 
-        $itemStmt->execute([$id]); 
-        $orderItems = $itemStmt->fetchAll(PDO::FETCH_ASSOC); 
+    // (Stock deduction handled above in shipped/delivered block)
 
-        $canFulfill = true; 
-        $stockErrors = []; 
-
-        // Check stock and calculate new quantities 
-        foreach ($orderItems as $item) { 
-            $productId = (int)$item['product_id']; 
-            $orderedQty = (int)$item['quantity']; 
-            $currentStock = (int)($item['stock_quantity'] ?? 0); 
-            // Note: stock_quantity is on the products table, not order_items. We need to join or get it separately.
-            // For now, let's query products table for stock.
-            $prodStmt = $pdo->prepare("SELECT stock_quantity FROM products WHERE id = ?"); 
-            $prodStmt->execute([$productId]); 
-            $prodRow = $prodStmt->fetch(); 
-            $currentStock = (int)($prodRow['stock_quantity'] ?? 0); 
-            $newStock = $currentStock - $orderedQty; 
-
-            // Block if stock would go negative (overselling prevention) 
-            if ($newStock < 0) { 
-                $canFulfill = false; 
-                $stockErrors[] = [ 
-                    'product_id' => $productId, 
-                    'requested' => $orderedQty, 
-                    'available' => $currentStock, 
-                    'shortfall' => abs($newStock) 
-                ]; 
-            } 
-        } 
-
-        // If all items have sufficient stock, deduct from products 
-        if ($canFulfill) { 
-            foreach ($orderItems as $item) { 
-                $productId = (int)$item['product_id']; 
-                $orderedQty = (int)$item['quantity']; 
-                $pdo->prepare("UPDATE products SET stock_quantity = stock_quantity - ? WHERE id = ?") 
-                    ->execute([$orderedQty, $productId]); 
-                // Write stock movement record for audit trail 
-                $movementStmt = $pdo->prepare("INSERT INTO stock_movements (movement_type, reference_type, reference_id, product_id, stock_code, product_name, quantity, unit_cost, total_cost, currency, reason, notes) VALUES ('sale', 'order', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"); 
-                $movementStmt->execute([$id, $productId,
-                    $item['product_code'] ?? '', $item['product_name'] ?? '',
-                    $item['quantity'], 
-                    (float)$item['unit_price'] ?? 0,
-                    ((float)$item['unit_price'] ?? 0) * (int)$item['quantity'],
-                    $item['unit_currency'] ?? 'TRY',
-                    'Siparis tamamlandigina ulasti',
-                    'Siparis ' . $status . ' indirildi, qty:' . (int)$item['quantity'] . ' stok dusuldu'
-                ]); 
-            } 
-            setFlashMessage('Stock updated: Order ' . $status . ' qty reduced from stock_quantity.', 'success'); 
-        } else { 
-            // Roll back the whole update so status, audit and stock stay in sync. 
-            if ($pdo->inTransaction()) { 
-                $pdo->rollBack(); 
-            } 
-            $errorDetail = $stockErrors[0] ?? 'Bilinmeyen hata'; 
-            setFlashMessage('Stok yetersiz: Urun ID ' . $errorDetail['product_id'] . ', ' . $errorDetail['requested'] . ' adet istendi ama sadece ' . $errorDetail['available'] . ' adet stok var. (Eksik: ' . $errorDetail['shortfall'] . ' adet). Sipari kaydedilemedi.', 'danger'); 
-            redirect(BASE_URL . 'modules/orders/index.php'); 
-        } 
-    } 
 
     $pdo->commit(); 
     } catch (Throwable $e) { 
@@ -455,21 +464,63 @@ if ($id > 0) {
             ]); 
         } 
 
-        // Update quote status to approved 
-        $updateQuote = $pdo->prepare("UPDATE quotes SET status = 'approved' WHERE id = ?"); 
-        $updateQuote->execute([$quoteId]); 
+                // Reserve stock for order items (available stock check)
+        $reserveOk = true;
+        foreach ($itemsData as $item) {
+            $productId = !empty($item['product_id']) ? (int)$item['product_id'] : null;
+            if ($productId <= 0) continue;
+            $reserveQty = (int)$item['quantity'];
 
-        $pdo->commit(); 
-        setFlashMessage("Sipariş otomatik oluşturuldu: $orderNo. Teklif onaylandı ve sipariş oluşturuldu.", 'success'); 
-        redirect(BASE_URL . 'modules/orders/index.php?id=' . $orderId . '&quote_id=' . $quoteId); 
+            // Check available stock
+            $prodStmt = $pdo->prepare("SELECT stock_quantity, reserved_quantity FROM products WHERE id = ?");
+            $prodStmt->execute([$productId]);
+            $prodRow = $prodStmt->fetch();
+            $availableStock = (int)($prodRow['stock_quantity'] ?? 0) - (int)($prodRow['reserved_quantity'] ?? 0);
+
+            if ($availableStock < $reserveQty) {
+                $reserveOk = false;
+                setFlashMessage('Stok yetersiz: Ürün ID ' . $productId . ', ' . $reserveQty . ' adet istendi ama sadece ' . $availableStock . ' adet stok var. Sipariş oluşturulamadı.', 'danger');
+                break;
+            }
+        }
+
+        if ($reserveOk) {
+            // Reserve stock for all order items
+            foreach ($itemsData as $item) {
+                $productId = !empty($item['product_id']) ? (int)$item['product_id'] : null;
+                if ($productId <= 0) continue;
+                $reserveQty = (int)$item['quantity'];
+
+                $pdo->prepare("UPDATE products SET reserved_quantity = reserved_quantity + ? WHERE id = ?")
+                    ->execute([$reserveQty, $productId]);
+
+                $movementStmt = $pdo->prepare("INSERT INTO stock_movements (movement_type, reference_type, reference_id, product_id, stock_code, product_name, quantity, unit_cost, total_cost, currency, reason, notes) VALUES ('reservation', 'order', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
+                $movementStmt->execute([$orderId, $productId,
+                    $item['product_code'] ?? '', $item['product_name'] ?? '',
+                    $reserveQty, (float)$item['unit_price'] ?? 0,
+                    ((float)$item['unit_price'] ?? 0) * (int)$item['quantity'],
+                    $item['currency'] ?? 'TRY',
+                    'Sipariş oluşturuldu, stok rezerve edildi',
+                    'Yeni sipariş oluşturuldu, qty:' . $reserveQty
+                ]);
+            }
+        }
+
+        // Update quote status to approved 
+        $updateQuote = $pdo->prepare("UPDATE quotes SET status = 'approved' WHERE id = ?");
+        $updateQuote->execute([$quoteId]);
+
+        $pdo->commit();
+        setFlashMessage("Sipariş otomatik oluşturuldu: $orderNo. Teklif onaylandı ve sipariş oluşturuldu.", 'success');
+        redirect(BASE_URL . 'modules/orders/index.php?id=' . $orderId . '&quote_id=' . $quoteId);
     } catch (Throwable $e) { 
         if ($pdo->inTransaction()) { 
             $pdo->rollBack(); 
-        } 
-        error_log('Sipariş oluşturma hatası: ' . $e->getMessage()); 
-        setFlashMessage('Sipariş oluşturulurken hata oluştu.', 'danger'); 
-        redirect(BASE_URL . 'modules/quotes/index.php?id=' . $quoteId); 
-    } 
+        }
+        error_log('Sipariş oluşturma hatası: ' . $e->getMessage());
+        setFlashMessage('Sipariş oluşturulurken hata oluştu.', 'danger');
+        redirect(BASE_URL . 'modules/quotes/index.php?id=' . $quoteId);
+    }
 
 } else { 
     // Direct order save (editing existing) 
