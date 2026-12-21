@@ -6,8 +6,8 @@
 
 // Ortam değişkeni CRM_DB_NAME varsa önceliklidir (test koşularında QA veritabanına geçiş).
 $envDbName = getenv('CRM_DB_NAME');
-if ($envDbName !== false && $envDbName !== '') {
-    @define('DB_NAME', $envDbName);
+if ($envDbName !== false && $envDbName !== '' && !defined('DB_NAME')) {
+    define('DB_NAME', $envDbName);
 }
 
 // Lokal ayarlar (local.php .gitignore'dadır, prod bilgilerini içermemeli)
