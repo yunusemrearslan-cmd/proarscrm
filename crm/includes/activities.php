@@ -215,24 +215,11 @@ if (!function_exists('activityArchive')) {
 if (!function_exists('bulkIds')) {
 
     /**
-     * Toplu islem icin ids parametresini parse eder.
-     * null, metin, sayi disi deger veya 0/negatif id varsa boş dizi doner.
+     * Toplu islem icin ids dizisini parse eder.
+     * Dizi degilse, sayi disi deger veya 0/negatif id varsa boş dizi doner.
      */
     function bulkIds($ids): array
     {
-        if ($ids === null) {
-            return [];
-        }
-        if (is_int($ids)) {
-            return $ids > 0 ? [$ids] : [];
-        }
-        if (is_string($ids)) {
-            $parts = preg_split('/[\s,]+/', trim($ids), -1, PREG_SPLIT_NO_EMPTY);
-            if ($parts === false || $parts === []) {
-                return [];
-            }
-            $ids = $parts;
-        }
         if (!is_array($ids)) {
             return [];
         }

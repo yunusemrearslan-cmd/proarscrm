@@ -1,0 +1,106 @@
+<?php
+declare(strict_types=1);
+if (PHP_SAPI !== 'cli') { http_response_code(403); echo "CLI only.\n"; exit(1); }
+require_once __DIR__ . '/qa_bootstrap.php';
+$baseUrl = rtrim((string)(getenv('CRM_TEST_BASE_URL') ?: 'http://localhost:8080/crm/'), '/') . '/';
+$suffix = bin2hex(random_bytes(4));
+$results = ['pass' => 0, 'fail' => 0, 'failures' => []];
+register_shutdown_function(static function () use ($pdo) { qa_http_cleanup($pdo); });
+$probe = curl_init($baseUrl . 'index.php');
+curl_setopt_array($probe, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 5, CURLOPT_CONNECTTIMEOUT => 3]);
+if (curl_exec($probe) === false) { fwrite(STDERR, "HATA: sunucu yok\n"); exit(2); }
+curl_close($probe);
+
+$makeUser = static function (string $label, array $perms) use ($pdo, $suffix): array {
+    $u = "qa_sv_{$label}_{$suffix}";
+    $p = 'Qa!' . bin2hex(random_bytes(8));
+    $pdo->prepare("INSERT INTO users (username,email,password,full_name,role,is_active) VALUES (?,?,?,?,?,1)")
+        ->execute([$u, "{$u}@example.invalid", password_hash($p, PASSWORD_DEFAULT), "QA SV {$label}", 'user']);
+    $id = (int)$pdo->lastInsertId();
+    $st = $pdo->prepare('INSERT INTO user_module_permissions (user_id,module_key,access) VALUES (?,?,?)');
+    foreach ($perms as $mk => $acc) { $st->execute([$id, $mk, $acc]); }
+    return ['id'=>$id,'username'=>$u,'password'=>$p];
+};
+$allowed = $makeUser('ok', ['crm.customers'=>'view','crm.products'=>'view']);
+$denied  = $makeUser('no', ['crm.customers'=>'none','crm.products'=>'none']);
+$login = static function (QaHttpClient $h, array $u) { $h->login($u['username'], $u['password']); };
+$check = static function (string $l, bool $c, string $d='') use (&$results): void {
+    if ($c) { $results['pass']++; } else { $results['fail']++; $results['failures'][] = $d !== '' ? "{$l}: {$d}" : $l; }
+};
+$checkRedirect = static function (string $l, array $r, int $e=302) use ($check): void {
+    $check($l, $r['status'] === $e, "beklenen {$e}, gelen {$r['status']}");
+};
+
+$hOk = new QaHttpClient($baseUrl); $hNo = new QaHttpClient($baseUrl); $hAnon = new QaHttpClient($baseUrl);
+$login($hOk, $allowed); $login($hNo, $denied);
+
+// ---- customers/save.php ----
+$custEmail = "qa_sv_cust_{$suffix}@example.invalid";
+$custPayload = ['id'=>0,'customer_type'=>'individual','first_name'=>'QA','last_name'=>"Save {$suffix}",'phone'=>'5550000000','email'=>$custEmail];
+$custSave='modules/customers/save.php'; $custForm='modules/customers/form.php';
+
+$res=$hAnon->request('POST',$custSave,$custPayload+['csrf_token'=>'bad']);
+$checkRedirect('customers save: oturumsuz',$res);
+$st=$pdo->prepare('SELECT COUNT(*) FROM customers WHERE email=?'); $st->execute([$custEmail]);
+$check('customers save: oturumsuz DB no-op',(int)$st->fetchColumn()===0);
+
+$tok=$hNo->csrf($hNo->request('GET',$custForm)['body']);
+$res=$hNo->request('POST',$custSave,$custPayload+['csrf_token'=>$tok]);
+$checkRedirect('customers save: yetkisiz',$res);
+$st=$pdo->prepare('SELECT COUNT(*) FROM customers WHERE email=?'); $st->execute([$custEmail]);
+$check('customers save: yetkisiz DB no-op',(int)$st->fetchColumn()===0);
+
+$tok=$hOk->csrf($hOk->request('GET',$custForm)['body']);
+$res=$hOk->request('POST',$custSave,$custPayload+['csrf_token'=>'wrongtoken123']);
+$checkRedirect('customers save: yanlis CSRF',$res);
+$st=$pdo->prepare('SELECT COUNT(*) FROM customers WHERE email=?'); $st->execute([$custEmail]);
+$check('customers save: yanlis CSRF DB no-op',(int)$st->fetchColumn()===0);
+
+$tok=$hOk->csrf($hOk->request('GET',$custForm)['body']);
+$res=$hOk->request('POST',$custSave,$custPayload+['csrf_token'=>$tok]);
+$checkRedirect('customers save: gecerli',$res);
+$st=$pdo->prepare('SELECT id FROM customers WHERE email=? AND deleted_at IS NULL LIMIT 1'); $st->execute([$custEmail]);
+$custRow=$st->fetch(PDO::FETCH_ASSOC);
+$check('customers save: gecerli DB insert',is_array($custRow)&&(int)$custRow['id']>0);
+$custId=(int)($custRow['id']??0);
+
+// ---- products/save.php ----
+$prodCode="QA-SV-{$suffix}";
+$prodPayload=['id'=>0,'stock_code'=>$prodCode,'name'=>"QA Save Product {$suffix}",'description'=>'test','unit_price'=>'10.00','cost_price'=>'5.00','currency'=>'TRY','vat_rate_id'=>'','stock_quantity'=>'1'];
+$prodSave='modules/products/save.php'; $prodForm='modules/products/form.php';
+
+$res=$hAnon->request('POST',$prodSave,$prodPayload+['csrf_token'=>'bad']);
+$checkRedirect('products save: oturumsuz',$res);
+$st=$pdo->prepare('SELECT COUNT(*) FROM products WHERE stock_code=?'); $st->execute([$prodCode]);
+$check('products save: oturumsuz DB no-op',(int)$st->fetchColumn()===0);
+
+$tok=$hNo->csrf($hNo->request('GET',$prodForm)['body']);
+$res=$hNo->request('POST',$prodSave,$prodPayload+['csrf_token'=>$tok]);
+$checkRedirect('products save: yetkisiz',$res);
+$st=$pdo->prepare('SELECT COUNT(*) FROM products WHERE stock_code=?'); $st->execute([$prodCode]);
+$check('products save: yetkisiz DB no-op',(int)$st->fetchColumn()===0);
+
+$tok=$hOk->csrf($hOk->request('GET',$prodForm)['body']);
+$res=$hOk->request('POST',$prodSave,$prodPayload+['csrf_token'=>'wrongtoken123']);
+$checkRedirect('products save: yanlis CSRF',$res);
+$st=$pdo->prepare('SELECT COUNT(*) FROM products WHERE stock_code=?'); $st->execute([$prodCode]);
+$check('products save: yanlis CSRF DB no-op',(int)$st->fetchColumn()===0);
+
+$tok=$hOk->csrf($hOk->request('GET',$prodForm)['body']);
+$res=$hOk->request('POST',$prodSave,$prodPayload+['csrf_token'=>$tok]);
+$checkRedirect('products save: gecerli',$res);
+$st=$pdo->prepare('SELECT id FROM products WHERE stock_code=? LIMIT 1'); $st->execute([$prodCode]);
+$prodRow=$st->fetch(PDO::FETCH_ASSOC);
+$check('products save: gecerli DB insert',is_array($prodRow)&&(int)$prodRow['id']>0);
+$prodId=(int)($prodRow['id']??0);
+
+// cleanup
+if ($prodId>0) { $pdo->prepare('DELETE FROM products WHERE id=?')->execute([$prodId]); }
+if ($custId>0) { $pdo->prepare('DELETE FROM customers WHERE id=?')->execute([$custId]); }
+foreach ([$allowed,$denied] as $u) {
+    $pdo->prepare('DELETE FROM user_module_permissions WHERE user_id=?')->execute([$u['id']]);
+    $pdo->prepare('DELETE FROM users WHERE id=?')->execute([$u['id']]);
+}
+echo "\n=== SONUC ===\n"; echo "Gecen: {$results['pass']}\n"; echo "Basarisiz: {$results['fail']}\n";
+if ($results['fail']>0) { foreach ($results['failures'] as $f) echo " - {$f}\n"; exit(1); }
+exit(0);

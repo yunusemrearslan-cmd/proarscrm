@@ -18,6 +18,9 @@ function qa_http_precleanup(PDO $pdo): void {
             $pdo->exec("DELETE FROM mail_accounts WHERE user_id IN ($in)");
             $pdo->exec("DELETE FROM user_module_permissions WHERE user_id IN ($in)");
             $pdo->exec("DELETE FROM time_entries WHERE user_id IN ($in)");
+            $pdo->exec("DELETE FROM sales_targets WHERE user_id IN ($in)");
+            $pdo->exec("DELETE FROM ticket_escalations WHERE recipient_user_id IN ($in)");
+            $pdo->exec("DELETE FROM quotes WHERE user_id IN ($in)");
             $pdo->exec("DELETE FROM users WHERE id IN ($in)");
             if ($usernames) {
                 $placeholders = implode(',', array_map(fn($u) => $pdo->quote($u), $usernames));
@@ -26,6 +29,8 @@ function qa_http_precleanup(PDO $pdo): void {
             // Test ortaminda IP tabanli basarisiz giris denemelerini temizle.
             $pdo->exec("DELETE FROM login_attempts WHERE ip_address IN ('127.0.0.1','::1','0.0.0.0')");
         }
+        // Remove orphaned call outcomes with empty/null code.
+        $pdo->exec("DELETE FROM call_outcomes WHERE code = '' OR code IS NULL");
         $pdo->exec("DELETE FROM mail_messages WHERE user_id IS NOT NULL AND user_id NOT IN (SELECT id FROM users)");
         $pdo->exec("DELETE FROM mail_accounts WHERE user_id IS NOT NULL AND user_id NOT IN (SELECT id FROM users)");
         $pdo->exec("DELETE FROM mail_links WHERE created_by IS NOT NULL AND created_by NOT IN (SELECT id FROM users)");

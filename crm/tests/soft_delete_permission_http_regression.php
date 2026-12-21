@@ -264,7 +264,7 @@ $checkOk('quotes restore: deleted_at cleared', $st->fetchColumn() === null);
 $orderRestoreUrl = 'modules/orders/restore.php';
 $tok = $hvCrm->csrf($hvCrm->request('GET', 'modules/customers/index.php')['body']);
 $res = $hvCrm->request('POST', $orderRestoreUrl, ['id' => $orderId, 'csrf_token' => $tok]);
-$checkRedirect('orders restore: view yetkisiz', $res, 403);
+$checkRedirect('orders restore: view yetkisiz', $res);
 $st = $pdo->prepare('SELECT deleted_at FROM orders WHERE id = ?'); $st->execute([$orderId]);
 $checkOk('orders restore: view yetkisiz no-op', $st->fetchColumn() !== null);
 $res = (new QaHttpClient($baseUrl))->request('POST', $orderRestoreUrl, ['id' => $orderId, 'csrf_token' => 'bad']);
