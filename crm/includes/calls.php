@@ -9,6 +9,7 @@
  */
 require_once __DIR__ . '/activities.php';
 require_once __DIR__ . '/telephony/provider.php';
+require_once __DIR__ . '/audit.php';
 
 if (!defined('CALLS_NOTE_GRACE_SECONDS')) {
     define('CALLS_NOTE_GRACE_SECONDS', 600);
@@ -392,6 +393,7 @@ if (!function_exists('callsCreate')) {
         }
         callsCreateActivity($pdo, $callId, $userId);
         callsLogEvent($pdo, $callId, $userId, 'created', $direction === 'inbound' ? 'Gelen arama kaydı oluşturuldu.' : 'Giden arama kaydı oluşturuldu.');
+        auditLog('crm.calls', 'calls', $callId, 'create', $data, null, $userId);
         return callsGet($pdo, $callId) ?? [];
     }
 

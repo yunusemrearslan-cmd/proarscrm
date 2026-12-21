@@ -5,6 +5,7 @@
 require_once __DIR__ . '/includes/auth.php';
 requireModuleAccess('itsm.tickets', 'view');
 require_once INCLUDES_PATH . 'sla_escalation.php';
+require_once INCLUDES_PATH . 'audit.php';
 require_once __DIR__ . '/includes/ticket_notifications.php';
 
 $pdo = getDBConnection();
@@ -107,6 +108,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             itsmLogEvent($id, 'status', ($resolution !== '' ? 'Çözüm: ' . $resolution : null),
                 $statusLabels[$oldStatus] ?? $oldStatus, $statusLabels[$newStatus]);
             $pdo->commit();
+
+            // Audit log
+            auditLog('itsm.tickets', 'tickets', (int)$id, 'status_change',
+                ['new_status' => $newStatus, 'old_status' => $oldStatus, 'resolution' => $resolution],
+                null,
+                (int)($_SESSION['user_id'] ?? 0));
         } catch (Throwable $e) {
             if ($pdo->inTransaction()) {
                 $pdo->rollBack();

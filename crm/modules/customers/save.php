@@ -5,6 +5,7 @@
 require_once __DIR__ . '/../../config/app.php';
 startSecureSession();
 require_once INCLUDES_PATH . 'auth_check.php';
+require_once INCLUDES_PATH . 'audit.php';
 
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     redirect(BASE_URL . 'modules/customers/index.php');
@@ -46,6 +47,14 @@ if ($type === 'individual' && (empty($data['first_name']) || empty($data['last_n
 }
 
 $wasUpdate = $id > 0;
+
+// Fetch old values for audit log
+$oldValues = null;
+if ($wasUpdate) {
+    $oldStmt = $pdo->prepare('SELECT * FROM customers WHERE id = ?');
+    $oldStmt->execute([$id]);
+    $oldValues = $oldStmt->fetch(PDO::FETCH_ASSOC) ?: null;
+}
 
 try {
     $pdo->beginTransaction();
@@ -99,6 +108,17 @@ if (isset($_POST['contacts']) && is_array($_POST['contacts']) && isset($_POST['c
 }
 
     $pdo->commit();
+
+    // Audit log
+    auditLog(
+        'crm.customers',
+        'customers',
+        (int)$id,
+        $wasUpdate ? 'update' : 'create',
+        $data,
+        $oldValues,
+        (int)($_SESSION['user_id'] ?? 0)
+    );
 } catch (Throwable $e) {
     if ($pdo->inTransaction()) {
         $pdo->rollBack();

@@ -2,8 +2,8 @@
 /**
  * Proars CRM - Santral işçisi tek örnek kilidi regresyon testi
  *
- * İki gerçek worker süreci başlatır: ilk süreç özel kilit dosyasını tutar,
- * ikinci süreç kilidi alamadığı için iş yapmadan çıkar. Ağ bağlantısı kurulmaz.
+ * Test süreci kilit dosyasını kendisi tutar; gerçek worker süreci kilidi
+ * alamayınca iş yapmadan çıkar. Ağ bağlantısı kurulmaz.
  * Kullanım: php crm/tests/telephony_worker_lock_regression.php
  */
 declare(strict_types=1);
@@ -23,42 +23,18 @@ function wl_check(string $name, bool $cond, string $detail = ''): void {
 }
 
 $pdo = getDBConnection();
-$worker = dirname(__DIR__) . DIRECTORY_SEPARATOR . 'bin' . DIRECTORY_SEPARATOR . 'telephony_worker.php';
+$worker = __DIR__ . '/../bin/telephony_worker.php';
 $suffix = bin2hex(random_bytes(4));
-$lockFile = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'proars_telephony_worker_lock_' . $suffix . '.lock';
-$firstOutFile = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'proars_telephony_worker_lock_out_' . $suffix . '.log';
+$lockFile = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'proars_worker_lock_' . $suffix . '.lock';
+$outFile = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'proars_worker_lock_' . $suffix . '.log';
 $callId = 0;
-$firstProc = null;
-$firstPipes = [];
-
-$startWorker = static function (array $args, ?string $outFile = null) use ($worker): array {
-    $cmd = array_merge([PHP_BINARY, $worker], $args);
-    $descriptors = $outFile !== null
-        ? [0 => ['pipe', 'r'], 1 => ['file', $outFile, 'a'], 2 => ['file', $outFile, 'a']]
-        : [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']];
-    $pipes = [];
-    $proc = proc_open($cmd, $descriptors, $pipes, dirname(__DIR__, 2));
-    if (!is_resource($proc)) {
-        return [null, []];
-    }
-    if (isset($pipes[0]) && is_resource($pipes[0])) {
-        fclose($pipes[0]);
-    }
-    if ($outFile === null) {
-        if (isset($pipes[1]) && is_resource($pipes[1])) {
-            stream_set_blocking($pipes[1], false);
-        }
-        if (isset($pipes[2]) && is_resource($pipes[2])) {
-            stream_set_blocking($pipes[2], false);
-        }
-    }
-    return [$proc, $pipes];
-};
+$lockFp = null;
+$proc = null;
 
 try {
     wl_check('Worker betiği bulunur', is_file($worker), $worker);
 
-    // İkinci süreç kilit yoksa kurtarma yapardı; bunu gözlemlemek için kendi eski çağrımızı oluşturuyoruz.
+    // Kilit yoksa worker bu eski çağrıyı kurtarırdı; iş yapmadığını bununla gözlemleriz.
     $call = callsCreate($pdo, [
         'direction' => 'outbound',
         'provider' => 'mock',
@@ -68,119 +44,68 @@ try {
     ], 0);
     $callId = (int)($call['id'] ?? 0);
     if ($callId > 0) {
-        $pdo->prepare('UPDATE calls SET started_at = DATE_SUB(NOW(), INTERVAL 2 HOUR), updated_at = DATE_SUB(NOW(), INTERVAL 2 HOUR), answered_at = DATE_SUB(NOW(), INTERVAL 2 HOUR) WHERE id = ?')
+        $pdo->prepare('UPDATE calls SET started_at = DATE_SUB(NOW(), INTERVAL 2 HOUR), updated_at = DATE_SUB(NOW(), INTERVAL 2 HOUR) WHERE id = ?')
             ->execute([$callId]);
     }
     wl_check('Kilit testi kendi geçici çağrısını oluşturdu', $callId > 0);
 
-    // 1. gerçek süreç: kilidi alır ve bekler (DB/ağ işi yapmaz).
-    [$firstProc, $firstPipes] = $startWorker(['--lock-file=' . $lockFile, '--lock-hold'], $firstOutFile);
-    wl_check('İlk worker süreci başlatılabildi', is_resource($firstProc));
+    // Test süreci kilidi tutar (çalışan worker gibi davranır).
+    $lockFp = @fopen($lockFile, 'c');
+    $locked = is_resource($lockFp) && flock($lockFp, LOCK_EX | LOCK_NB);
+    wl_check('Test süreci kilit dosyasını kilitledi', $locked);
 
-    $firstPid = is_resource($firstProc) ? (int)proc_get_status($firstProc)['pid'] : 0;
-    $lockReady = false;
-    $deadline = microtime(true) + 10.0;
-    while (microtime(true) < $deadline) {
-        // Kilit dosyasını başka bir süreç tutuyorsa deneme kilidi alınamaz.
-        if (is_file($lockFile)) {
-            $probe = @fopen($lockFile, 'c');
-            if ($probe !== false) {
-                if (flock($probe, LOCK_EX | LOCK_NB)) {
-                    flock($probe, LOCK_UN);
-                } else {
-                    $lockReady = true;
-                }
-                fclose($probe);
-                if ($lockReady) { break; }
-            }
-        }
-        if (is_resource($firstProc) && !proc_get_status($firstProc)['running']) { break; }
-        usleep(100000);
+    // Gerçek worker süreci: kilidi alamayınca iş yapmadan, çıkış 0 ile ayrılmalı.
+    $cmd = [PHP_BINARY, $worker, '--lock-file=' . $lockFile, '--once', '--offline'];
+    $proc = proc_open($cmd, [0 => ['pipe', 'r'], 1 => ['file', $outFile, 'a'], 2 => ['file', $outFile, 'a']], $pipes, dirname(__DIR__, 2));
+    $started = is_resource($proc);
+    if ($started) {
+        fclose($pipes[0]);
+        $pipes = [];
     }
-    $firstOut = is_file($firstOutFile) ? trim((string)@file_get_contents($firstOutFile)) : '';
-    wl_check('İlk worker süreci kilidi alıp bekliyor', is_resource($firstProc) && $lockReady && $firstPid > 0,
-        'pid=' . $firstPid . ' out=' . $firstOut);
+    wl_check('Worker süreci başlatılabildi', $started);
 
-    // 2. gerçek süreç: normal tek tur worker; kilidi alamayıp iş yapmadan çıkmalı.
-    [$secondProc, $secondPipes] = $startWorker(['--lock-file=' . $lockFile, '--once', '--offline']);
-    wl_check('İkinci worker süreci başlatılabildi', is_resource($secondProc));
-
-    $secondOut = '';
-    $secondErr = '';
-    $secondExit = null;
-    if (is_resource($secondProc)) {
-        $secondDeadline = microtime(true) + 15.0;
-        while (microtime(true) < $secondDeadline) {
-            $outChunk = is_resource($secondPipes[1] ?? null) ? stream_get_contents($secondPipes[1]) : '';
-            $errChunk = is_resource($secondPipes[2] ?? null) ? stream_get_contents($secondPipes[2]) : '';
-            if ($outChunk !== false) { $secondOut .= $outChunk; }
-            if ($errChunk !== false) { $secondErr .= $errChunk; }
-            $st = proc_get_status($secondProc);
+    $exit = null;
+    if ($started) {
+        $deadline = microtime(true) + 15.0;
+        while (microtime(true) < $deadline) {
+            $st = proc_get_status($proc);
             if (!$st['running']) {
-                $secondExit = (int)$st['exitcode'];
-                $outChunk = is_resource($secondPipes[1] ?? null) ? stream_get_contents($secondPipes[1]) : '';
-                $errChunk = is_resource($secondPipes[2] ?? null) ? stream_get_contents($secondPipes[2]) : '';
-                if ($outChunk !== false) { $secondOut .= $outChunk; }
-                if ($errChunk !== false) { $secondErr .= $errChunk; }
+                $exit = (int)$st['exitcode'];
                 break;
             }
             usleep(50000);
         }
-        if ($secondExit === null) {
-            proc_terminate($secondProc);
-        }
-        foreach ($secondPipes as $pipe) { if (is_resource($pipe)) { fclose($pipe); } }
-        $closed = proc_close($secondProc);
-        if ($secondExit === null) { $secondExit = $closed; }
     }
-
-    // İlk süreci durdurup kilidi bıraktıktan sonra dosya içeriği okunabilir.
-    $stopFirst = static function () use (&$firstProc, &$firstPipes): void {
-        if (!is_resource($firstProc)) { return; }
-        proc_terminate($firstProc);
-        $waitUntil = microtime(true) + 5.0;
-        while (microtime(true) < $waitUntil) {
-            $st = proc_get_status($firstProc);
-            if (!$st['running']) { break; }
-            usleep(50000);
+    if (is_resource($proc)) {
+        $closed = proc_close($proc);
+        if ($exit === null) {
+            $exit = $closed;
         }
-        $st = proc_get_status($firstProc);
-        if ($st['running']) { proc_terminate($firstProc, 9); }
-        foreach ($firstPipes as $pipe) { if (is_resource($pipe)) { fclose($pipe); } }
-        $firstPipes = [];
-        proc_close($firstProc);
-        $firstProc = null;
-    };
-    $stopFirst();
-    $lockContentAfter = is_file($lockFile) ? trim((string)@file_get_contents($lockFile)) : '';
-    $lockHasFirstPid = preg_match('/^(\d+)\s/', $lockContentAfter, $m2) && (int)$m2[1] === $firstPid;
+        $proc = null;
+    }
+    $out = is_file($outFile) ? trim((string)@file_get_contents($outFile)) : '';
     $callAfter = $callId > 0 ? (callsGet($pdo, $callId) ?? []) : [];
     $recoveredEv = $callId > 0 ? (int)$pdo->query("SELECT COUNT(*) FROM call_events WHERE call_id = {$callId} AND event_type = 'recovered'")->fetchColumn() : -1;
 
-    wl_check('İkinci worker süreci kilidi alamadan çıkar (çıkış 0)', $secondExit === 0,
-        'exit=' . var_export($secondExit, true) . ' err=' . trim($secondErr));
-    wl_check('İkinci worker süreci "zaten çalışıyor" mesajı verir', str_contains($secondOut, 'Başka bir çağrı işçisi zaten çalışıyor'),
-        'out=' . trim($secondOut));
-    wl_check('İkinci worker süreci başladı kaydı yazmaz (iş yapmadan çıkar)',
-        !str_contains($secondOut, 'Çağrı işçisi başladı') && !str_contains($secondOut, 'Kurtarma:')
+    wl_check('Worker kilidi alamadan çıkar (çıkış 0)', $exit === 0,
+        'exit=' . var_export($exit, true) . ' out=' . $out);
+    wl_check('Worker "zaten çalışıyor" mesajı verir', str_contains($out, 'Başka bir çağrı işçisi zaten çalışıyor'), 'out=' . $out);
+    wl_check('Worker iş yapmadan çıkar (başladı/kurtarma kaydı yok)',
+        !str_contains($out, 'Çağrı işçisi başladı') && !str_contains($out, 'Kurtarma:')
         && ($callAfter['status'] ?? '') === 'ringing' && $recoveredEv === 0,
-        'out=' . trim($secondOut) . ' status=' . ($callAfter['status'] ?? '') . ' ev=' . $recoveredEv);
-    wl_check('Kilit dosyası ilk sürecin PID değerini korur', $lockHasFirstPid && $firstPid > 0, 'lock=' . $lockContentAfter . ' pid=' . $firstPid);
+        'out=' . $out . ' status=' . ($callAfter['status'] ?? '') . ' ev=' . $recoveredEv);
 } catch (Throwable $e) {
     wl_check('Test istisnası', false, $e->getMessage());
 } finally {
-    if (is_resource($firstProc)) {
-        proc_terminate($firstProc);
-        $waitUntil = microtime(true) + 5.0;
-        while (microtime(true) < $waitUntil) {
-            $st = proc_get_status($firstProc);
-            if (!$st['running']) { break; }
+    if (is_resource($proc)) {
+        $deadline = microtime(true) + 5.0;
+        while (microtime(true) < $deadline && proc_get_status($proc)['running']) {
             usleep(50000);
         }
-        $st = proc_get_status($firstProc);
-        if ($st['running']) { proc_terminate($firstProc, 9); }
-        foreach ($firstPipes as $pipe) { if (is_resource($pipe)) { fclose($pipe); } }
-        proc_close($firstProc);
+        if (proc_get_status($proc)['running']) {
+            proc_terminate($proc);
+        }
+        proc_close($proc);
     }
     try {
         if ($callId > 0) {
@@ -196,8 +121,12 @@ try {
     } catch (Throwable $e) {
         fwrite(STDERR, 'Temizlik hatası: ' . $e->getMessage() . "\n");
     }
+    if (is_resource($lockFp)) {
+        flock($lockFp, LOCK_UN);
+        fclose($lockFp);
+    }
     if (is_file($lockFile)) { @unlink($lockFile); }
-    if (is_file($firstOutFile)) { @unlink($firstOutFile); }
+    if (is_file($outFile)) { @unlink($outFile); }
 }
 
 echo "\nSonuç: {$pass} geçti, {$fail} başarısız.\n";

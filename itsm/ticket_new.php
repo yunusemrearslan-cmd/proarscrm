@@ -111,6 +111,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
 
         itsmLogEvent($ticketId, 'create', 'Çağrı oluşturuldu. Öncelik: ' . (itsmPriorityLabels()[$form['priority']] ?? $form['priority']));
+
+        // Audit log
+        require_once INCLUDES_PATH . 'audit.php';
+        auditLog('itsm.tickets', 'tickets', $ticketId, 'create',
+            ['ticket_no' => $ticketNo, 'subject' => $form['subject'], 'priority' => $form['priority'], 'status' => $status],
+            null,
+            (int)($_SESSION['user_id'] ?? 0));
         if ($form['assigned_user_id'] > 0) {
             itsmLogEvent($ticketId, 'assign', 'Çağrı oluşturulurken atandı.', null, (string)$form['assigned_user_id']);
         }
