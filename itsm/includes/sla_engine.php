@@ -204,18 +204,13 @@ if (!function_exists('itsmMatrixImpactLabels')) {
 
         $toWarn = [];
         foreach ($candidates as $ticket) {
-            // SLA süresinin yüzde kaçının geçtiğini hesapla
-            $st = $pdo->prepare("SELECT created_at, resolve_due_at FROM tickets WHERE id = ?");
-            $st->execute([$ticket['id']]);
-            $row = $st->fetch(PDO::FETCH_ASSOC);
-            if (!$row) continue;
-            $created = !empty($row['created_at']) ? strtotime((string)$row['created_at']) : time();
-            $due = strtotime((string)$row['resolve_due_at']);
-            $now = time();
+            // Use already-fetched columns from initial query
+            $created = !empty($ticket['created_at']) ? strtotime((string)$ticket['created_at']) : time();
+            $due = !empty($ticket['resolve_due_at']) ? strtotime((string)$ticket['resolve_due_at']) : 0;
             $total = max(1, $due - $created);
             $elapsedPct = (($now - $created) / $total) * 100;
+            $diff = $due - time();
             // Uyarı eşiğini aştıysa veya 2 saat içinde bitiyorsa uyarı gönder
-            $diff = $due - $now;
             if ($elapsedPct >= $warnPct || $diff <= 7200) {
                 $toWarn[] = $ticket;
             }
