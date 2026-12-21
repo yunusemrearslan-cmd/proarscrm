@@ -40,7 +40,7 @@ if ($search !== '') {
 }
 
 $sql = "SELECT d.*, c.customer_type, c.company_name, c.first_name, c.last_name,
-               (SELECT COUNT(*) FROM tickets t WHERE t.device_id = d.id) ticket_count,
+               (SELECT COUNT(*) FROM tickets t WHERE t.device_id = d.id AND t.deleted_at IS NULL) ticket_count,
                (SELECT COUNT(*) FROM service_forms sf WHERE sf.device_id = d.id) form_count
         FROM customer_devices d
         JOIN customers c ON c.id = d.customer_id";

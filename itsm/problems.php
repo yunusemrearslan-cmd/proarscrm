@@ -34,7 +34,7 @@ if ($search !== '') {
 
 $sql = "SELECT p.*, u.full_name AS assignee, c.customer_type, c.company_name, c.first_name, c.last_name,
                (SELECT COUNT(*) FROM problem_tickets pt WHERE pt.problem_id = p.id) AS ticket_count,
-               (SELECT COUNT(*) FROM tickets t WHERE t.problem_id = p.id) AS direct_ticket_count,
+               (SELECT COUNT(*) FROM tickets t WHERE t.problem_id = p.id AND t.deleted_at IS NULL) AS direct_ticket_count,
                (SELECT COUNT(*) FROM changes ch WHERE ch.problem_id = p.id) AS change_count
         FROM problems p
         LEFT JOIN users u ON u.id = p.assigned_user_id

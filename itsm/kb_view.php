@@ -45,7 +45,7 @@ try {
 
 $linksStmt = $pdo->prepare("SELECT l.entity_type, l.entity_id, l.link_type,
                                    CASE l.entity_type
-                                        WHEN 'ticket' THEN (SELECT CONCAT(t.ticket_no, ' · ', t.subject) FROM tickets t WHERE t.id = l.entity_id)
+                                        WHEN 'ticket' THEN (SELECT CONCAT(t.ticket_no, ' · ', t.subject) FROM tickets t WHERE t.id = l.entity_id AND t.deleted_at IS NULL)
                                         WHEN 'problem' THEN (SELECT CONCAT(p.problem_no, ' · ', p.title) FROM problems p WHERE p.id = l.entity_id)
                                         WHEN 'change' THEN (SELECT CONCAT(c.change_no, ' · ', c.title) FROM changes c WHERE c.id = l.entity_id)
                                         WHEN 'cmdb' THEN (SELECT CONCAT(ci.ci_no, ' · ', ci.name) FROM cmdb_items ci WHERE ci.id = l.entity_id)

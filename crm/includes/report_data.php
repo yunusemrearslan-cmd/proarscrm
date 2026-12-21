@@ -109,7 +109,7 @@ function reportTicketChannelLabels(): array
  */
 function buildCallDetailData(PDO $pdo, array $f): array
 {
-    $where = ["t.created_at >= ?", "t.created_at < ?"];
+    $where = ["t.created_at >= ?", "t.created_at < ?", "t.deleted_at IS NULL"];
     $params = [$f['from_dt'], $f['to_dt']];
     if ($f['customer'] > 0) {
         $where[] = 't.customer_id = ?';
@@ -361,7 +361,7 @@ function buildItsmReportData(PDO $pdo, array $f): array
         'open_by_customer' => [], 'open_workload' => [],
     ];
 
-    $where = ["t.created_at >= ?", "t.created_at < ?"];
+    $where = ["t.created_at >= ?", "t.created_at < ?", "t.deleted_at IS NULL"];
     $params = [$f['from_dt'], $f['to_dt']];
     if ($f['customer'] > 0) {
         $where[] = 't.customer_id = ?';

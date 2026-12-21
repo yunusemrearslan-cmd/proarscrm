@@ -97,7 +97,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     if ($action === 'backfill') {
         $updated = 0;
-        $rows = $pdo->query("SELECT * FROM tickets WHERE response_due_at IS NULL OR resolve_due_at IS NULL")->fetchAll();
+        $rows = $pdo->query("SELECT * FROM tickets WHERE (response_due_at IS NULL OR resolve_due_at IS NULL) AND deleted_at IS NULL")->fetchAll();
         foreach ($rows as $t) {
             $priority = in_array($t['priority'], ['low', 'normal', 'high', 'critical'], true) ? $t['priority'] : 'normal';
             $base = strtotime((string)($t['created_at'] ?? date('Y-m-d H:i:s'))) ?: time();

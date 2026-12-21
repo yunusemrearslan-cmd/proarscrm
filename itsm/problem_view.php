@@ -87,7 +87,7 @@ $priorityBadges = itsmPriorityBadges();
 $tickets = $pdo->prepare("SELECT DISTINCT t.id, t.ticket_no, t.subject, t.status, t.priority, t.created_at
                           FROM tickets t
                           LEFT JOIN problem_tickets pt ON pt.ticket_id = t.id
-                          WHERE pt.problem_id = ? OR t.problem_id = ?
+                          WHERE (pt.problem_id = ? OR t.problem_id = ?) AND t.deleted_at IS NULL
                           ORDER BY t.created_at DESC");
 $tickets->execute([$id, $id]);
 $tickets = $tickets->fetchAll();

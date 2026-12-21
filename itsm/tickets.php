@@ -13,7 +13,7 @@ $priorityFilter = $_GET['priority'] ?? '';
 $assigneeFilter = (int)($_GET['assigned'] ?? 0);
 $search = trim($_GET['q'] ?? '');
 
-$where = [];
+$where = ['t.deleted_at IS NULL'];
 $params = [];
 
 if ($statusFilter === 'open') {
@@ -58,7 +58,7 @@ $statusBadges = itsmStatusBadges();
 $priorityLabels = itsmPriorityLabels();
 $priorityBadges = itsmPriorityBadges();
 $counts = [];
-foreach ($pdo->query("SELECT status, COUNT(*) cnt FROM tickets GROUP BY status")->fetchAll() as $row) {
+foreach ($pdo->query("SELECT status, COUNT(*) cnt FROM tickets WHERE deleted_at IS NULL GROUP BY status")->fetchAll() as $row) {
     $counts[$row['status']] = (int)$row['cnt'];
 }
 

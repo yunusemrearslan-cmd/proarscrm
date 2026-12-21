@@ -34,7 +34,7 @@ if ($search !== '') {
 }
 
 $sql = "SELECT ci.*, c.customer_type, c.company_name, c.first_name, c.last_name,
-               (SELECT COUNT(*) FROM tickets t WHERE t.cmdb_item_id = ci.id) AS ticket_count,
+               (SELECT COUNT(*) FROM tickets t WHERE t.cmdb_item_id = ci.id AND t.deleted_at IS NULL) AS ticket_count,
                (SELECT COUNT(*) FROM change_cmdb_items x WHERE x.cmdb_item_id = ci.id) AS change_count
         FROM cmdb_items ci
         LEFT JOIN customers c ON c.id = ci.customer_id";

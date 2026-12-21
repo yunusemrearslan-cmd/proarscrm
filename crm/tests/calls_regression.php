@@ -5,15 +5,11 @@
  */
 declare(strict_types=1);
 if (PHP_SAPI !== 'cli') { http_response_code(403); echo "CLI only\n"; exit(1); }
-require_once __DIR__ . '/../config/app.php';
+require_once __DIR__ . '/qa_bootstrap.php';
 require_once INCLUDES_PATH . 'calls.php';
-require_once __DIR__ . '/qa_http_helper.php';
 
 $baseUrl = rtrim((string)(getenv('CRM_TEST_BASE_URL') ?: 'http://localhost:8080/crm/'), '/') . '/';
 $itsmUrl = preg_replace('#/crm/$#', '/itsm/', $baseUrl);
-$pdo = getDBConnection();
-qa_http_precleanup($pdo);
-$pdo->exec("UPDATE app_modules SET is_enabled = 1 WHERE module_key IN ('crm.calls','itsm.calls')");
 $suffix = bin2hex(random_bytes(4));
 $created = ['users' => [], 'usernames' => [], 'calls' => [], 'customers' => [], 'tickets' => [], 'outcomes' => []];
 $cookieFiles = [];

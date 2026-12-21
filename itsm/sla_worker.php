@@ -57,7 +57,7 @@ $say = static function (string $line) use ($verbose): void {
 
 $statuses = ['new', 'assigned', 'in_progress', 'waiting_customer', 'waiting_vendor'];
 $ph = implode(',', array_fill(0, count($statuses), '?'));
-$st = $pdo->prepare("SELECT * FROM tickets WHERE status IN ($ph) ORDER BY id ASC LIMIT " . (int)$limit);
+$st = $pdo->prepare("SELECT * FROM tickets WHERE status IN ($ph) AND deleted_at IS NULL ORDER BY id ASC LIMIT " . (int)$limit);
 $st->execute($statuses);
 $tickets = $st->fetchAll(PDO::FETCH_ASSOC);
 

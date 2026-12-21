@@ -198,7 +198,8 @@ if (!function_exists('itsmMatrixImpactLabels')) {
               AND t.resolve_due_at IS NOT NULL
               AND t.resolve_due_at > NOW()
               AND t.sla_paused_at IS NULL
-              AND t.status NOT IN ('resolved','closed','cancelled')");
+              AND t.status NOT IN ('resolved','closed','cancelled')
+              AND t.deleted_at IS NULL");
         $warnStmt->execute();
         $candidates = $warnStmt->fetchAll(PDO::FETCH_ASSOC);
 
@@ -308,7 +309,8 @@ if (!function_exists('itsmMatrixImpactLabels')) {
             LEFT JOIN users u ON u.id = t.assigned_user_id
             LEFT JOIN users mgr ON mgr.id = u.manager_id
             WHERE t.sla_breached = 0 AND t.resolve_due_at IS NOT NULL AND t.resolve_due_at < NOW()
-              AND t.sla_paused_at IS NULL AND t.status NOT IN ('resolved','closed','cancelled')");
+              AND t.sla_paused_at IS NULL AND t.status NOT IN ('resolved','closed','cancelled')
+              AND t.deleted_at IS NULL");
         $breachedStmt->execute();
         $breachedTickets = $breachedStmt->fetchAll(PDO::FETCH_ASSOC);
 

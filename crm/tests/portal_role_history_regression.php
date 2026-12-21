@@ -15,9 +15,8 @@
 
 declare(strict_types=1);
 
-require_once __DIR__ . '/../config/app.php';
+require_once __DIR__ . '/qa_bootstrap.php';
 require_once INCLUDES_PATH . 'portal_rbac.php';
-require_once __DIR__ . '/qa_http_helper.php';
 
 $baseUrl = rtrim((string)(getenv('CRM_TEST_BASE_URL') ?: 'http://localhost:8080/crm/'), '/') . '/';
 
@@ -26,15 +25,6 @@ if (!function_exists('curl_init')) {
     exit(2);
 }
 
-$pdo = getDBConnection();
-qa_http_precleanup($pdo);
-// Reset portal permission matrix to seed defaults so earlier tests cannot affect baseline.
-$seedMatrix = [];
-foreach (portalRoleSeedDefaults() as $key => $allowed) {
-    [$role, $module, $cap] = explode('.', $key, 3);
-    $seedMatrix[$role][$module][$cap] = (bool)$allowed;
-}
-portalApplyRolePermissionMatrix($pdo, $seedMatrix);
 $suffix = bin2hex(random_bytes(4));
 $createdUserIds = [];
 $createdCustomerIds = [];

@@ -46,7 +46,7 @@ if ($id > 0) {
             $form['labor_rate'] = 0;
         }
     } elseif ($ticketId > 0) {
-        $stmt = $pdo->prepare("SELECT * FROM tickets WHERE id = ?");
+        $stmt = $pdo->prepare("SELECT * FROM tickets WHERE id = ? AND deleted_at IS NULL");
         $stmt->execute([$ticketId]);
         if ($ticket = $stmt->fetch()) {
             $form['ticket_id'] = (int)$ticket['id'];
@@ -162,7 +162,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 }
             }
             if ($data['ticket_id'] > 0) {
-                $oldStatusStmt = $pdo->prepare("SELECT status FROM tickets WHERE id = ? LIMIT 1");
+                $oldStatusStmt = $pdo->prepare("SELECT status FROM tickets WHERE id = ? AND deleted_at IS NULL LIMIT 1");
                 $oldStatusStmt->execute([$data['ticket_id']]);
                 $oldTicketStatus = (string)$oldStatusStmt->fetchColumn();
                 $resolution = trim('Servis formu ' . $form['form_no'] . ' imzalandı. ' . ($data['work_done'] ?: $data['diagnosis']));
