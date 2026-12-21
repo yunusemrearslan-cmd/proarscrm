@@ -30,7 +30,7 @@ try {
         redirect(BASE_URL . 'modules/orders/index.php?deleted=1');
     }
 
-    auditLog('crm.orders', 'orders', $id, 'restore', null, null);
+    auditLog('crm.orders', 'orders', $id, 'restore');
     setFlashMessage('Sipariş geri yüklendi.', 'success');
     redirect(BASE_URL . 'modules/orders/form.php?id=' . $id);
 } catch (Exception $e) {

@@ -35,7 +35,7 @@ try {
     if ($stmt->rowCount() === 0) {
         setFlashMessage('Çağrı bulunamadı veya zaten silinmiş.', 'danger');
     } else {
-        auditLog('crm.calls', 'calls', $id, 'delete', null, null);
+        auditLog('crm.calls', 'calls', $id, 'delete');
         setFlashMessage('Çağrı silindi. Gerekirse Silinenler listesinden geri yükleyebilirsiniz.', 'success');
     }
 } catch (Exception $e) {

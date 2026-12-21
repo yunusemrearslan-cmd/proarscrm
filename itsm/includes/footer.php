@@ -13,5 +13,6 @@ $callsWidgetApiUrl = ITSM_URL . 'calls_api.php';
 require INCLUDES_PATH . 'calls_widget.php';
 ?>
 <?php endif; ?>
+
 </body>
 </html>

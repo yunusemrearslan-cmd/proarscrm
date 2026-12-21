@@ -31,7 +31,7 @@ if ($stmt->fetch()['cnt'] > 0) {
     if ($stmt->rowCount() === 0) {
         setFlashMessage('Müşteri bulunamadı veya zaten silinmiş.', 'danger');
     } else {
-        auditLog('crm.customers', 'customers', $id, 'delete', null, null);
+        auditLog('crm.customers', 'customers', $id, 'delete');
         setFlashMessage('Müşteri silindi.', 'success');
     }
 }

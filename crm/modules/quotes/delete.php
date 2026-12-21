@@ -28,7 +28,7 @@ try {
     if ($stmt->rowCount() === 0) {
         setFlashMessage('Teklif bulunamadı veya zaten silinmiş.', 'danger');
     } else {
-        auditLog('crm.quotes', 'quotes', $id, 'delete', null, null);
+        auditLog('crm.quotes', 'quotes', $id, 'delete');
         setFlashMessage('Teklif silindi. Gerekirse Silinenler listesinden geri yükleyebilirsiniz.', 'success');
     }
 } catch (Exception $e) {

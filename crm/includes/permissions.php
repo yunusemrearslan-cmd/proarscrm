@@ -20,6 +20,11 @@ if (!function_exists('appModules')) {
      */
     function appModules(): array
     {
+        static $modules = null;
+        if ($modules !== null) {
+            return $modules;
+        }
+
         $modules = [];
         try {
             $rows = getDBConnection()->query("SELECT * FROM app_modules ORDER BY scope ASC, sort_order ASC")->fetchAll();
@@ -50,13 +55,8 @@ if (!function_exists('appModules')) {
             return 'manage';
         }
 
-        // Çağrı merkezi modülleri varsayılan olarak kapalıdır; yalnız admin
-        // tarafından yetkilendirilen kullanıcılar kullanabilir (Admin Kontrol).
-        if (in_array($moduleKey, ['crm.calls', 'itsm.calls'], true)) {
-            return 'none';
-        }
-
         $isItsm = str_starts_with($moduleKey, 'itsm.');
+        $isCalls = in_array($moduleKey, ['crm.calls', 'itsm.calls'], true);
         $adminOnly = in_array($moduleKey, ['crm.reports', 'crm.users', 'crm.settings', 'crm.audit', 'crm.integrations', 'crm.commission', 'crm.kvkk'], true);
 
         if ($role === 'manager') {
@@ -71,9 +71,10 @@ if (!function_exists('appModules')) {
             return 'view';
         }
 
-        // user: IT SM varsayılan olarak kapalıdır; IT destek teknisyenlerine
-        // kullanıcı bazlı yetki kaydı (user_module_permissions) ile açılır.
-        if ($isItsm || $adminOnly) {
+        // user: IT SM ve çağrı merkezi varsayılan olarak kapalıdır; IT destek
+        // teknisyenlerine kullanıcı bazlı yetki kaydı (user_module_permissions)
+        // ile açılır.
+        if ($isItsm || $adminOnly || $isCalls) {
             return 'none';
         }
         return 'view';
@@ -91,19 +92,22 @@ if (!function_exists('appModules')) {
 
         $role = $role ?? ($_SESSION['user_role'] ?? 'user');
 
-        $perms = [];
-        try {
-            $stmt = getDBConnection()->prepare("SELECT module_key, access FROM user_module_permissions WHERE user_id = ?");
-            $stmt->execute([$userId]);
-            foreach ($stmt->fetchAll() as $row) {
-                $perms[$row['module_key']] = $row['access'];
+        static $perUser = [];
+        if (!isset($perUser[$userId])) {
+            $perUser[$userId] = [];
+            try {
+                $stmt = getDBConnection()->prepare("SELECT module_key, access FROM user_module_permissions WHERE user_id = ?");
+                $stmt->execute([$userId]);
+                foreach ($stmt->fetchAll() as $row) {
+                    $perUser[$userId][$row['module_key']] = $row['access'];
+                }
+            } catch (Throwable $e) {
+                // Tablo yoksa varsayılanlarla devam et
             }
-        } catch (Throwable $e) {
-            // Tablo yoksa varsayılanlarla devam et
         }
 
-        if (isset($perms[$moduleKey])) {
-            return $perms[$moduleKey];
+        if (isset($perUser[$userId][$moduleKey])) {
+            return $perUser[$userId][$moduleKey];
         }
 
         return defaultModuleAccess($role, $moduleKey);
@@ -132,10 +136,10 @@ if (!function_exists('appModules')) {
         $pages = [
             'itsm.dashboard' => '',
             'itsm.tickets'   => 'tickets.php',
-            'itsm.calls'     => 'calls.php',
             'itsm.devices'   => 'devices.php',
             'itsm.field'     => 'jobs.php',
             'itsm.reports'   => 'reports.php',
+            'itsm.calls'     => 'calls.php',
         ];
 
         foreach ($pages as $moduleKey => $page) {

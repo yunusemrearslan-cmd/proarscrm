@@ -157,7 +157,7 @@ require_once __DIR__ . '/includes/header.php';
                         <td class="text-end small text-muted"><?= formatDate($t['created_at'], 'd.m.Y H:i') ?></td>
                         <?php if ($showDeleted): ?>
                         <td class="text-end">
-                            <form method="POST" action="ticket_restore.php" class="d-inline" onsubmit="return confirm('Bu çağrı geri yüklenecek. Emin misiniz?')">
+                            <form method="POST" action="restore.php" class="d-inline" onsubmit="return confirm('Bu çağrı geri yüklenecek. Emin misiniz?')">
                                 <?= csrfField() ?>
                                 <input type="hidden" name="id" value="<?= (int)$t['id'] ?>">
                                 <button type="submit" class="btn btn-sm btn-outline-success" title="Geri Yükle"><i class="bi bi-arrow-counterclockwise"></i></button>

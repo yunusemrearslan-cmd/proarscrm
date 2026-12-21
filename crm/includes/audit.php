@@ -101,12 +101,11 @@ if (!function_exists('auditClientIp')) {
     function auditActionBadge(string $action): string
     {
         return match ($action) {
-            'create', 'approve' => 'success',
+            'create', 'approve', 'restore', 'unrelease' => 'success',
             'delete', 'login_failed', 'reject' => 'danger',
             'login_blocked', 'cancel' => 'warning text-dark',
             'permission_change', 'module_toggle' => 'primary',
             'login', 'logout', 'release' => 'info',
-            'restore', 'unrelease' => 'success',
             default => 'secondary',
         };
     }

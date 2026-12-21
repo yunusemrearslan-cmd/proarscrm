@@ -8,8 +8,9 @@ require_once INCLUDES_PATH . 'audit.php';
 require_once INCLUDES_PATH . 'calls.php';
 
 if (($_SESSION['user_role'] ?? '') !== 'admin') {
-    setFlashMessage('Bu sayfaya yalnızca sistem yöneticisi erişebilir.', 'danger');
-    redirect(BASE_URL . 'modules/calls/index.php');
+    http_response_code(403);
+    echo 'Forbidden';
+    exit;
 }
 
 $pdo = getDBConnection();

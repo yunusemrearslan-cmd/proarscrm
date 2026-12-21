@@ -30,7 +30,7 @@ try {
         redirect(BASE_URL . 'modules/customers/index.php?deleted=1');
     }
 
-    auditLog('crm.customers', 'customers', $id, 'restore', null, null);
+    auditLog('crm.customers', 'customers', $id, 'restore');
     setFlashMessage('Müşteri geri yüklendi.', 'success');
     redirect(BASE_URL . 'modules/customers/view.php?id=' . $id);
 } catch (Exception $e) {

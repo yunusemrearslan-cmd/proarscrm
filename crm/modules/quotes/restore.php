@@ -30,7 +30,7 @@ try {
         redirect(BASE_URL . 'modules/quotes/index.php?deleted=1');
     }
 
-    auditLog('crm.quotes', 'quotes', $id, 'restore', null, null);
+    auditLog('crm.quotes', 'quotes', $id, 'restore');
     setFlashMessage('Teklif geri yüklendi.', 'success');
     redirect(BASE_URL . 'modules/quotes/view.php?id=' . $id);
 } catch (Exception $e) {
