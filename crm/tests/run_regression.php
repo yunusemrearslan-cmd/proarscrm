@@ -77,6 +77,7 @@ $tests = [
     'email_retry' => ['label' => 'E-posta kuyruk retry / backoff / stuck recovery', 'script' => 'email_retry_regression.php'],
 
     'calls' => ['label' => 'Çağrı modülü: yetki, CSRF, sahiplik, arama/not/kapanış, kontroller, aktarma, ITSM bağlama', 'script' => 'calls_regression.php'],
+    'soft_delete_permission' => ['label' => 'Soft-delete işleyicileri: yetki, CSRF ve geçerli başarı (calls, customers, quotes, orders, tickets)', 'script' => 'soft_delete_permission_http_regression.php'],
 
     'calls_widget_js' => ['label' => 'Çağrı penceresi JS: çağrı CSRF jetonu, uzaktan kapanan çağrıda not kaybını önleme', 'script' => 'calls_widget_js_regression.php'],
 
@@ -264,7 +265,7 @@ password=" . $dbPass . "
     if ($rc !== 0) { @unlink($optFile); fwrite(STDERR, "DB drop/create failed
 "); exit(1); }
     // Dump live DB to file (capture output, avoid shell redirect issues on Windows).
-    $dumpCmd = "\"" . $dumpBin . "\" --defaults-extra-file=\"" . $optFile . "\" -h 127.0.0.1 -P 3307 -u proars_app " . $liveDb;
+    $dumpCmd = "\"" . $dumpBin . "\" --defaults-extra-file=\"" . $optFile . "\" --single-transaction --quick -h " . $dbHost . " -P " . $dbPort . " -u " . $dbUser . " " . $liveDb;
     exec($dumpCmd, $dumpLines, $rc2);
     $dumpSql = implode("
 ", $dumpLines);
