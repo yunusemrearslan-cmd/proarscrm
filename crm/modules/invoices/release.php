@@ -39,6 +39,15 @@ function invoice_release($pdo, int $invoiceId, int $userId, string $reason = '')
         "INSERT INTO invoice_payment_releases (invoice_id, user_id, released_at, reason)
          VALUES (?, ?, ?, ?)",
         [$invoiceId, $userId, $now, $reason]);
+
+    // system audit log
+    if (!function_exists('auditLog')) {
+        require_once __DIR__ . '/../../includes/audit.php';
+    }
+    auditLog('crm.invoices', 'invoices', $invoiceId, 'release',
+        ['status' => 'released', 'reason' => $reason],
+        null,
+        $userId);
 }
 
 // --------------------------------------------------------------
@@ -61,6 +70,15 @@ function invoice_unrelease($pdo, int $invoiceId, int $userId, string $reason = '
         "INSERT INTO invoice_payment_releases (invoice_id, user_id, released_at, reason)
          VALUES (?, ?, ?, ?)",
         [$invoiceId, $userId, $now, $reason]);
+
+    // system audit log
+    if (!function_exists('auditLog')) {
+        require_once __DIR__ . '/../../includes/audit.php';
+    }
+    auditLog('crm.invoices', 'invoices', $invoiceId, 'unrelease',
+        ['status' => 'draft', 'reason' => $reason],
+        null,
+        $userId);
 }
 
 // --------------------------------------------------------------
