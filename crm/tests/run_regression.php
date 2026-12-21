@@ -456,29 +456,6 @@ foreach (array_keys($selected) as $name) {
         continue;
     }
 
-    // Reset QA DB before portal tests: they are sensitive to leftover state from
-    // earlier tests (CSRF/state checks assume a clean baseline).
-    if (strpos($name, 'portal') === 0 && is_file($dumpFile)) {
-        $rOpt = tempnam(sys_get_temp_dir(), 'qa_mysql_');
-        file_put_contents($rOpt, "[client]
-password=" . $dbPass . "
-");
-        exec("\"" . $mysqlBin . "\" --defaults-extra-file=\"" . $rOpt . "\" -h " . $dbHost . " -P " . $dbPort . " -u " . $dbUser . " -e \"DROP DATABASE IF EXISTS " . $qaDb . "; CREATE DATABASE " . $qaDb . ";\"", $ro, $rrc);
-        if ($rrc === 0) {
-            $rProc = proc_open(
-                '"' . $mysqlBin . '" --defaults-extra-file="' . $rOpt . '" -h ' . $dbHost . ' -P ' . $dbPort . ' -u ' . $dbUser . ' ' . $qaDb,
-                [0 => ['file', $dumpFile, 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
-                $rPipes
-            );
-            if (is_resource($rProc)) {
-                if (isset($rPipes[1])) fclose($rPipes[1]);
-                if (isset($rPipes[2])) { stream_get_contents($rPipes[2]); fclose($rPipes[2]); }
-                proc_close($rProc);
-            }
-        }
-        @unlink($rOpt);
-    }
-
     $outLog = sys_get_temp_dir() . '/qa_test_' . $name . '.log';
     $descriptors = [0 => ['pipe', 'r'], 1 => ['file', $outLog, 'w'], 2 => ['file', $outLog, 'a']];
 
