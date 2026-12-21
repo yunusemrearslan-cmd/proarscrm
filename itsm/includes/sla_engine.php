@@ -230,6 +230,42 @@ if (!function_exists('itsmMatrixImpactLabels')) {
         }
     }
 
+    /**
+     * SLA e-postası konusu ve body'sini oluşturur.
+     * @return array ['subject', 'plain', 'html', 'logMsg']
+     */
+    function itsmSLAEmailSubjectAndBody(string $type, array $ticket, array $priorityLabels, array $statusLabels, string $url): array
+    {
+        if ($type === 'breach') {
+            $subject = '[' . $ticket['ticket_no'] . '] SLA SURESİ AŞILDI - ' . $ticket['subject'];
+            $plain = "SLA süresi aşıldı: " . $ticket['ticket_no'] . " (" . $ticket['subject'] . ")\n\n";
+            $html = '<p><strong>SLA süresi aşıldı</strong></p>'
+                . '<p><strong>Çağrı:</strong> ' . $ticket['ticket_no'] . ' - ' . $ticket['subject'] . '</p>'
+                . '<p><strong>Öncelik:</strong> ' . $priorityLabels[$ticket['priority']] ?? (string)$ticket['priority'] . '</p>'
+                . '<p><strong>Durum:</strong> ' . $statusLabels[$ticket['status']] ?? (string)$ticket['status'] . '</p>'
+                . '<p><strong>Çözüm SLA tarihi:</strong> ' . ($ticket['resolve_due_at'] ? formatDate($ticket['resolve_due_at'], 'd.m.Y H:i') : 'Bilinmiyor') . '</p>'
+                . '<p><a href="' . $url . '">Çağrıyı aç</a></p>'
+                . '<p style="color:#777;font-size:12px;">Bu e-posta otomatik gönderilmiştir.</p>';
+            $logMsg = 'SLA ihlal e-postası kuyruğa alındı';
+        } else {
+            $subject = '[' . $ticket['ticket_no'] . '] SLA Süresi Yaklaşıyor - ' . $ticket['subject'];
+            $plain = "SLA süresi yaklaşıyor: " . $ticket['ticket_no'] . " (" . $ticket['subject'] . ")\n\n";
+            $plain .= 'Öncelik: ' . ($priorityLabels[$ticket['priority']] ?? (string)$ticket['priority']) . "\n";
+            $plain .= 'Durum: ' . ($statusLabels[$ticket['status']] ?? (string)$ticket['status']) . "\n";
+            $plain .= 'Çözüm SLA tarihi: ' . ($ticket['resolve_due_at'] ? formatDate($ticket['resolve_due_at'], 'd.m.Y H:i') : 'Bilinmiyor') . "\n";
+            $plain .= 'Çağrıyı kontrol et: ' . $url . "\n\n";
+            $html = '<p><strong>SLA süresi yaklaşıyor</strong></p>'
+                . '<p><strong>Çağrı:</strong> ' . $ticket['ticket_no'] . ' - ' . $ticket['subject'] . '</p>'
+                . '<p><strong>Öncelik:</strong> ' . ($priorityLabels[$ticket['priority']] ?? (string)$ticket['priority']) . '</p>'
+                . '<p><strong>Durum:</strong> ' . ($statusLabels[$ticket['status']] ?? (string)$ticket['status']) . '</p>'
+                . '<p><strong>Çözüm SLA tarihi:</strong> ' . ($ticket['resolve_due_at'] ? formatDate($ticket['resolve_due_at'], 'd.m.Y H:i') : 'Bilinmiyor') . '</p>'
+                . '<p><a href="' . $url . '">Çağrıyı aç</a></p>'
+                . '<p style="color:#777;font-size:12px;">Bu e-posta otomatik gönderilmiştir.</p>';
+            $logMsg = 'SLA uyarı e-postası kuyruğa alındı';
+        }
+        return [$subject, $plain, $html, $logMsg];
+    }
+
     /** SLA süresi yaklaşan uyarı e-postası gönderir. */
     function itsmQueueSLAEmail(PDO $pdo, int $ticketId, string $type, string $audience, string $email): void
     {
@@ -241,37 +277,9 @@ if (!function_exists('itsmMatrixImpactLabels')) {
             return;
         }
         $priorityLabels = itsmPriorityLabels();
-        $priority = $priorityLabels[$ticket['priority']] ?? (string)$ticket['priority'];
         $statusLabels = itsmStatusLabels();
-        $status = $statusLabels[$ticket['status']] ?? (string)$ticket['status'];
         $url = ITSM_URL . 'ticket.php?id=' . (int)$ticket['id'];
-        if ($type === 'breach') {
-            $subject = '[' . $ticket['ticket_no'] . '] SLA SURESİ AŞILDI - ' . $ticket['subject'];
-            $plain = "SLA süresi aşıldı: " . $ticket['ticket_no'] . " (" . $ticket['subject'] . ")\n\n";
-            $html = '<p><strong>SLA süresi aşıldı</strong></p>'
-                . '<p><strong>Çağrı:</strong> ' . $ticket['ticket_no'] . ' - ' . $ticket['subject'] . '</p>'
-                . '<p><strong>Öncelik:</strong> ' . $priority . '</p>'
-                . '<p><strong>Durum:</strong> ' . $status . '</p>'
-                . '<p><strong>Çözüm SLA tarihi:</strong> ' . ($ticket['resolve_due_at'] ? formatDate($ticket['resolve_due_at'], 'd.m.Y H:i') : 'Bilinmiyor') . '</p>'
-                . '<p><a href="' . $url . '">Çağrıyı aç</a></p>'
-                . '<p style="color:#777;font-size:12px;">Bu e-posta otomatik gönderilmiştir.</p>';
-            $logMsg = 'SLA ihlal e-postası kuyruğa alındı';
-        } else {
-            $subject = '[' . $ticket['ticket_no'] . '] SLA Süresi Yaklaşıyor - ' . $ticket['subject'];
-            $plain = "SLA süresi yaklaşıyor: " . $ticket['ticket_no'] . " (" . $ticket['subject'] . ")\n\n";
-            $plain .= 'Öncelik: ' . $priority . "\n";
-            $plain .= 'Durum: ' . $status . "\n";
-            $plain .= 'Çözüm SLA tarihi: ' . ($ticket['resolve_due_at'] ? formatDate($ticket['resolve_due_at'], 'd.m.Y H:i') : 'Bilinmiyor') . "\n";
-            $plain .= 'Çağrıyı kontrol et: ' . $url . "\n\n";
-            $html = '<p><strong>SLA süresi yaklaşıyor</strong></p>'
-                . '<p><strong>Çağrı:</strong> ' . $ticket['ticket_no'] . ' - ' . $ticket['subject'] . '</p>'
-                . '<p><strong>Öncelik:</strong> ' . $priority . '</p>'
-                . '<p><strong>Durum:</strong> ' . $status . '</p>'
-                . '<p><strong>Çözüm SLA tarihi:</strong> ' . ($ticket['resolve_due_at'] ? formatDate($ticket['resolve_due_at'], 'd.m.Y H:i') : 'Bilinmiyor') . '</p>'
-                . '<p><a href="' . $url . '">Çağrıyı aç</a></p>'
-                . '<p style="color:#777;font-size:12px;">Bu e-posta otomatik gönderilmiştir.</p>';
-            $logMsg = 'SLA uyarı e-postası kuyruğa alındı';
-        }
+        list($subject, $plain, $html, $logMsg) = itsmSLAEmailSubjectAndBody($type, $ticket, $priorityLabels, $statusLabels, $url);
 
         try {
             $pdo->prepare("INSERT INTO mail_outbox (to_emails, subject, body, status, context, related_type, related_id, user_id, created_at) VALUES (?, ?, ?, 'queued', 'itsm', 'ticket', ?, 0, NOW())")
