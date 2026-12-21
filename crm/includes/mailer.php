@@ -241,6 +241,30 @@ function getSmtpSettings(PDO $db): array
 }
 
 /**
+ * Kullanıcının varsayılan aktif mail hesabı kimliğini döndürür.
+ * Kullanıcının aktif hesabı yoksa 0 döner (global SMTP kullanılır).
+ */
+function mailResolveDefaultAccountId(PDO $db, ?int $userId = null): int
+{
+    $userId = $userId ?? (int)($_SESSION['user_id'] ?? 0);
+    if ($userId <= 0) {
+        return 0;
+    }
+    try {
+        $stmt = $db->prepare(
+            "SELECT id FROM mail_accounts
+             WHERE user_id = ? AND is_active = 1
+             ORDER BY is_default DESC, id ASC
+             LIMIT 1"
+        );
+        $stmt->execute([$userId]);
+        return (int)$stmt->fetchColumn();
+    } catch (Throwable $e) {
+        return 0;
+    }
+}
+
+/**
  * Tek e-posta gönderir; sonucu döndürür ve denemeyi mail_outbox'a kaydeder.
  */
 function sendMailWithSettings(PDO $db, array $opts): bool
@@ -291,7 +315,13 @@ function sendMailWithSettings(PDO $db, array $opts): bool
             $s['smtp_encryption'] = trim((string)($acct['smtp_encryption'] ?? ''));
             $s['smtp_username']   = $acct['smtp_username']; // keep null vs empty distinction
             $s['smtp_password']   = secretDecrypt((string)($acct['smtp_password'] ?? ''));
-            $s['mail_from_email'] = trim((string)($acct['smtp_from_email'] ?? ''));
+            $acctFrom = trim((string)($acct['smtp_from_email'] ?? ''));
+            if ($acctFrom === '') {
+                $acctFrom = trim((string)($acct['username'] ?? ''));
+            }
+            if ($acctFrom !== '') {
+                $s['mail_from_email'] = $acctFrom;
+            }
             $s['auth_type']       = (string)($acct['auth_type'] ?? 'password');
             $s['account']         = $acct;
         }
@@ -514,6 +544,7 @@ function sendPasswordResetMail(PDO $pdo, array $user, string $token): bool
         'context'      => 'password_reset',
         'related_type' => 'user',
         'related_id'   => (int)($user['id'] ?? 0),
+        'account_id'   => mailResolveDefaultAccountId($pdo),
     ]);
 
     if (!$ok) {
@@ -579,6 +610,7 @@ function sendActivityReminderEmail(PDO $pdo, int $activityId, string $status): b
         'context'      => 'activity_reminder',
         'related_type' => 'activity',
         'related_id'   => $activityId,
+        'account_id'   => mailResolveDefaultAccountId($pdo),
     ]);
 }
 
@@ -660,6 +692,7 @@ function sendPurchaseOrderApprovalAlert(PDO $pdo, int $poId): bool
         'context'      => 'po_approval',
         'related_type' => 'purchase_order',
         'related_id'   => $poId,
+        'account_id'   => mailResolveDefaultAccountId($pdo),
     ]);
 }
 
@@ -698,7 +731,8 @@ function sendTestEmail(PDO $db, string $to): bool
         'subject'  => 'Proars CRM Test E-postası',
         'body'     => $html,
         'alt_body' => strip_tags($html),
-        'context'  => 'test',
+        'context'    => 'test',
+        'account_id' => mailResolveDefaultAccountId($db),
     ]);
 }
 
@@ -888,6 +922,7 @@ function resendMailOutboxEntry(PDO $db, int $outboxId): bool
         'related_type'     => (string)($row['related_type'] ?? ''),
         'related_id'       => (int)($row['related_id'] ?? 0),
         'resend_outbox_id' => $outboxId,
+        'account_id'       => mailResolveDefaultAccountId($db, (int)($row['user_id'] ?? 0)),
     ];
     if ($attachments) {
         $options['attachments'] = $attachments;

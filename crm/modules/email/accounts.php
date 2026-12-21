@@ -263,6 +263,113 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         redirect($backUrl);
     }
 
+    if ($action === 'save_smtp' && $account) {
+        $smtpHost = trim((string)($_POST['smtp_host'] ?? ''));
+        $smtpPort = (int)($_POST['smtp_port'] ?? 0);
+        $smtpEncryption = (string)($_POST['smtp_encryption'] ?? '');
+        $smtpUsername = trim((string)($_POST['smtp_username'] ?? ''));
+        $smtpPassword = (string)($_POST['smtp_password'] ?? '');
+        $smtpFrom = trim((string)($_POST['smtp_from_email'] ?? ''));
+        if (!in_array($smtpEncryption, ['', 'ssl', 'tls'], true)) {
+            $smtpEncryption = '';
+        }
+        if ($smtpHost !== '' && ($smtpPort <= 0 || $smtpPort > 65535)) {
+            $smtpPort = $smtpEncryption === 'ssl' ? 465 : 587;
+        } elseif ($smtpHost === '') {
+            $smtpPort = null;
+        }
+        if ($smtpFrom !== '' && !filter_var($smtpFrom, FILTER_VALIDATE_EMAIL)) {
+            setFlashMessage('Gönderen e-posta adresi geçersiz.', 'danger');
+            redirect($backUrl . '?smtp=' . (int)$account['id'] . '#smtpForm');
+        }
+        $smtpHostPattern = '/^[A-Za-z0-9](?:[A-Za-z0-9.-]{0,188}[A-Za-z0-9])?$/';
+        if ($smtpHost !== '' && !preg_match($smtpHostPattern, $smtpHost)) {
+            setFlashMessage('SMTP sunucu adı geçersiz.', 'danger');
+            redirect($backUrl . '?smtp=' . (int)$account['id'] . '#smtpForm');
+        }
+        if ($smtpPassword === '') {
+            $smtpPassword = (string)($account['smtp_password'] ?? '');
+        } else {
+            $smtpPassword = secretEncrypt($smtpPassword);
+        }
+        $pdo->prepare('UPDATE mail_accounts SET smtp_host = ?, smtp_port = ?, smtp_encryption = ?, smtp_username = ?, smtp_password = ?, smtp_from_email = ?, updated_at = NOW() WHERE id = ?')
+            ->execute([
+                $smtpHost ?: null,
+                $smtpPort,
+                $smtpEncryption ?: null,
+                $smtpUsername ?: null,
+                $smtpPassword !== '' ? $smtpPassword : null,
+                $smtpFrom ?: null,
+                (int)$account['id'],
+            ]);
+        setFlashMessage('SMTP ayarları güncellendi.', 'success');
+        redirect($backUrl . '?smtp=' . (int)$account['id'] . '#smtpForm');
+    }
+
+    if ($action === 'test_smtp_form' && $account) {
+        $host = trim((string)($_POST['smtp_host'] ?? ''));
+        $port = (int)($_POST['smtp_port'] ?? 0);
+        $enc = (string)($_POST['smtp_encryption'] ?? '');
+        if ($host === '') {
+            $host = trim((string)($account['smtp_host'] ?? ''));
+        }
+        if ($port <= 0) {
+            $port = (int)($account['smtp_port'] ?? 0);
+        }
+        if ($enc === '') {
+            $enc = (string)($account['smtp_encryption'] ?? '');
+        }
+        $pass = (string)($_POST['smtp_password'] ?? '');
+        if ($pass === '') {
+            $pass = secretDecrypt((string)($account['smtp_password'] ?? ''));
+        }
+        if ($host === '') {
+            setFlashMessage('SMTP sunucusu boş. Önce host girin.', 'danger');
+            redirect($backUrl . '?smtp=' . (int)$account['id'] . '#smtpForm');
+        }
+        if ($port <= 0 || $port > 65535) {
+            $port = $enc === 'ssl' ? 465 : 587;
+        }
+        $transport = ($enc === 'ssl') ? 'ssl://' : 'tcp://';
+        $errno = 0; $errstr = '';
+        $fp = @stream_socket_client($transport . $host . ':' . $port, $errno, $errstr, 5);
+        if (!$fp) {
+            setFlashMessage('SMTP bağlantısı kurulamadı (' . $host . ':' . $port . '): ' . ($errstr ?: 'yanıt yok') . ' — port/şifreleme uyumsuzluğu olabilir.', 'danger');
+            redirect($backUrl . '?smtp=' . (int)$account['id'] . '#smtpForm');
+        }
+        stream_set_timeout($fp, 5);
+        $resultMsg = 'SMTP bağlantısı başarılı (' . $host . ':' . $port . ')';
+        if ($enc === 'tls') {
+            $greeting = fgets($fp, 512);
+            fwrite($fp, "EHLO proars\r\n");
+            $ehlo = '';
+            while (($line = fgets($fp, 512)) !== false) {
+                $ehlo .= $line;
+                if (isset($line[3]) && $line[3] === ' ') break;
+            }
+            if (stripos($ehlo, 'STARTTLS') === false) {
+                $resultMsg = 'SMTP bağlantısı kuruldu ancak STARTTLS desteklenmiyor (' . $host . ':' . $port . ').';
+            } else {
+                fwrite($fp, "STARTTLS\r\n");
+                $resp = fgets($fp, 512);
+                if (strpos($resp, '220') === 0) {
+                    $cryptoOk = @stream_socket_enable_crypto($fp, true, STREAM_CRYPTO_METHOD_TLS_CLIENT);
+                    if ($cryptoOk) {
+                        $resultMsg = 'SMTP STARTTLS bağlantısı başarılı (' . $host . ':' . $port . ')';
+                    } else {
+                        $resultMsg = 'SMTP STARTTLS el sıkışması başarısız (' . $host . ':' . $port . ') — port/şifreleme uyumsuzluğu.';
+                    }
+                } else {
+                    $resultMsg = 'SMTP STARTTLS komutu reddedildi (' . $host . ':' . $port . ').';
+                }
+            }
+        }
+        fclose($fp);
+        $isFail = (strpos($resultMsg, 'başarısız') !== false || strpos($resultMsg, 'reddedildi') !== false || strpos($resultMsg, 'desteklenmiyor') !== false);
+        setFlashMessage($resultMsg, $isFail ? 'danger' : 'success');
+        redirect($backUrl . '?smtp=' . (int)$account['id'] . '#smtpForm');
+    }
+
     redirect($backUrl);
 }
 
@@ -381,6 +488,59 @@ require_once INCLUDES_PATH . 'header.php';
         <?php endforeach; ?>
     </div>
 
+<?php if ($smtpAccount): ?>
+    <div class="card form-card email-account-form mt-4" id="smtpForm">
+        <div class="card-header">
+            <span><i class="bi bi-send-gear me-2"></i><?= e((string)$smtpAccount['name']) ?> — SMTP Ayarları</span>
+            <a class="btn btn-sm btn-outline-secondary" href="accounts.php">Kapat</a>
+        </div>
+        <form method="POST" action="accounts.php" autocomplete="off">
+            <?= csrfField() ?>
+            <input type="hidden" name="action" value="save_smtp">
+            <input type="hidden" name="id" value="<?= (int)$smtpAccount['id'] ?>">
+            <div class="card-body">
+                <p class="form-text mb-3">Boş bırakılırsa bu hesap için genel Mail Ayarları (Ayarlar &gt; Mail Ayarları) kullanılır.</p>
+                <div class="row g-3">
+                    <div class="col-md-4">
+                        <label class="form-label" for="smtpHost">SMTP sunucusu</label>
+                        <input type="text" class="form-control" id="smtpHost" name="smtp_host" maxlength="190" value="<?= e((string)($smtpAccount['smtp_host'] ?? '')) ?>" placeholder="smtp.firma.com">
+                    </div>
+                    <div class="col-md-2">
+                        <label class="form-label" for="smtpPort">Port</label>
+                        <input type="number" class="form-control" id="smtpPort" name="smtp_port" min="1" max="65535" value="<?= e((string)($smtpAccount['smtp_port'] ?? 587)) ?>">
+                    </div>
+                    <div class="col-md-3">
+                        <label class="form-label" for="smtpEnc">Şifreleme</label>
+                        <select class="form-select" id="smtpEnc" name="smtp_encryption">
+                            <option value="" <?= empty($smtpAccount['smtp_encryption']) ? 'selected' : '' ?>>Yok / otomatik</option>
+                            <option value="ssl" <?= (($smtpAccount['smtp_encryption'] ?? '') === 'ssl') ? 'selected' : '' ?>>SSL/TLS (465)</option>
+                            <option value="tls" <?= (($smtpAccount['smtp_encryption'] ?? '') === 'tls') ? 'selected' : '' ?>>STARTTLS (587)</option>
+                        </select>
+                    </div>
+                    <div class="col-md-3">
+                        <label class="form-label" for="smtpFrom">Gönderen e-posta</label>
+                        <input type="email" class="form-control" id="smtpFrom" name="smtp_from_email" maxlength="190" value="<?= e((string)($smtpAccount['smtp_from_email'] ?? '')) ?>" placeholder="satis@firma.com">
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label" for="smtpUser">SMTP kullanıcı adı</label>
+                        <input type="text" class="form-control" id="smtpUser" name="smtp_username" maxlength="190" autocomplete="off" value="<?= e((string)($smtpAccount['smtp_username'] ?? '')) ?>">
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label" for="smtpPass">SMTP parolası</label>
+                        <?php if (!empty($smtpAccount['smtp_password']) && str_starts_with((string)$smtpAccount['smtp_password'], 'enc:v1:')): ?>
+                        <div class="alert alert-warning py-1 mb-1 small"><i class="bi bi-exclamation-triangle me-1"></i> Eski (v1) anahtarla şifreli. Yeniden girin ve kaydedin.</div>
+                        <?php endif; ?>
+                        <input type="password" class="form-control" id="smtpPass" name="smtp_password" autocomplete="new-password" placeholder="<?= !empty($smtpAccount['smtp_password']) ? 'Mevcut parola korunur' : 'Parola' ?>">
+                    </div>
+                </div>
+            </div>
+            <div class="email-compose-actions">
+                <button type="submit" name="action" value="test_smtp_form" class="btn btn-outline-primary"><i class="bi bi-plug me-1"></i> Bağlantıyı Test Et</button>
+                <button type="submit" class="btn btn-primary"><i class="bi bi-check2 me-1"></i> SMTP Ayarlarını Kaydet</button>
+            </div>
+        </form>
+    </div>
+<?php endif; ?>
     <div class="card form-card email-account-form mt-4" id="accountForm">
         <div class="card-header">
             <span><i class="bi <?= $editAccount ? 'bi-pencil' : 'bi-plus-circle' ?> me-2"></i><?= $editAccount ? 'Hesabı Düzenle' : 'Yeni Hesap Ekle' ?></span>
