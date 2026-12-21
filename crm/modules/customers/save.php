@@ -7,9 +7,8 @@ startSecureSession();
 require_once INCLUDES_PATH . 'auth_check.php';
 require_once INCLUDES_PATH . 'audit.php';
 
-requirePostModuleAccess('crm.customers', BASE_URL . 'modules/customers/index.php', 'view');
-
-$pdo = getDBConnection();
+$result = saveRecord('crm.customers', BASE_URL . 'modules/customers/index.php', 'view', 'customers', function () {
+    $pdo = getDBConnection();
 $id = intval($_POST['id'] ?? 0);
 $type = $_POST['customer_type'] ?? 'corporate';
 
@@ -102,16 +101,12 @@ if (isset($_POST['contacts']) && is_array($_POST['contacts']) && isset($_POST['c
 
     $pdo->commit();
 
-    // Audit log
-    auditLog(
-        'crm.customers',
-        'customers',
-        (int)$id,
-        $wasUpdate ? 'update' : 'create',
-        $data,
-        $oldValues,
-        (int)($_SESSION['user_id'] ?? 0)
-    );
+    return [
+        'id' => (int)$id,
+        'action' => $wasUpdate ? 'update' : 'create',
+        'data' => $data,
+        'old' => $oldValues,
+    ];
 } catch (Throwable $e) {
     if ($pdo->inTransaction()) {
         $pdo->rollBack();
@@ -121,5 +116,8 @@ if (isset($_POST['contacts']) && is_array($_POST['contacts']) && isset($_POST['c
     redirect(BASE_URL . 'modules/customers/form.php' . ($id ? '?id=' . $id : ''));
 }
 
+});
+
+$wasUpdate = ($result['action'] ?? '') === 'update';
 setFlashMessage($wasUpdate ? 'Müşteri güncellendi.' : 'Yeni müşteri eklendi.', 'success');
 redirect(BASE_URL . 'modules/customers/index.php');

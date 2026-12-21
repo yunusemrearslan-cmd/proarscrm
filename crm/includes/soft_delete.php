@@ -62,3 +62,24 @@ if (!function_exists('hardDeleteRecord')) {
         return false;
     }
 }
+
+
+if (!function_exists('saveRecord')) {
+    function saveRecord(string $moduleKey, string $redirectUrl, string $required, string $table, callable $work): mixed
+    {
+        requirePostModuleAccess($moduleKey, $redirectUrl, $required);
+        $result = $work();
+        if (is_array($result) && isset($result['id'])) {
+            auditLog(
+                $moduleKey,
+                $table,
+                (int)$result['id'],
+                (string)($result['action'] ?? 'save'),
+                $result['data'] ?? null,
+                $result['old'] ?? null,
+                (int)($_SESSION['user_id'] ?? 0)
+            );
+        }
+        return $result;
+    }
+}
