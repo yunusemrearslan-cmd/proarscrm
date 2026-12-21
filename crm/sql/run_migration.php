@@ -5,29 +5,20 @@ if (PHP_SAPI !== 'cli') {
     echo "This script can only run from the command line.\n";
     exit;
 }
+
 /**
  * crm/sql/run_migration.php - idempotent SQL migration runner.
  *
- * Tracks applied migrations in the `schema_migrations` table (filename,
- * MD5 checksum, applied_at). Re-running an already applied migration is
- * a no-op unless --force is given. A failed run is not recorded.
- * `status` (or --status) lists applied and pending migrations.
- *
- * Each migration file is executed as one unit. Files that contain a
- * DELIMITER directive are split on that delimiter (for triggers and
- * procedures); other files are sent to the server as-is, which lets a
- * file contain several statements.
+ * Tracks applied migrations in the `schema_migrations` table.
+ * Re-running an already applied migration is a no-op unless --force.
+ * `status` lists applied and pending migrations.
+ * `down` runs rollback files in reverse order.
  *
  * Usage:
  *   php crm/sql/run_migration.php status
  *   php crm/sql/run_migration.php <file.sql> [--force]
  *   php crm/sql/run_migration.php --all [--force]
  *   php crm/sql/run_migration.php down
- *
- * Rollback: each migration file may optionally have a matching
- * .rollback.sql file (e.g. migrate_026_email_snooze.rollback.sql).
- * The `down` command runs all pending rollback files in reverse order
- * and removes their ledger entries.
  */
 
 $file   = null;
@@ -44,17 +35,11 @@ foreach (array_slice($argv, 1) as $arg) {
 
 require_once __DIR__ . '/../config/app.php';
 
-// A dedicated connection with multi-statement support: a migration file
-// may contain several statements, and they are sent to the server as one
-// batch instead of being split in PHP.
 $pdo = new PDO(
     'mysql:host=' . DB_HOST . ';port=' . DB_PORT . ';dbname=' . DB_NAME . ';charset=utf8mb4',
     DB_USER,
     DB_PASS,
-    [
-        PDO::ATTR_ERRMODE            => PDO::ERRMODE_EXCEPTION,
-        PDO::MYSQL_ATTR_MULTI_STATEMENTS => true,
-    ]
+    [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION, PDO::MYSQL_ATTR_MULTI_STATEMENTS => true]
 );
 
 try {
@@ -64,19 +49,16 @@ try {
     exit(1);
 }
 
-// down command: run rollback files in reverse order
 if (isset($argv[1]) && $argv[1] === 'down') {
     crm_run_rollback($pdo);
     exit(0);
 }
 
-// ---- status command ----
 if ($status) {
     crm_print_status($pdo);
     exit(0);
 }
 
-// ---- --all: run every pending migration in order ----
 if ($all) {
     $targets = crm_pending_migration_files($pdo);
     $anyFailed = false;
@@ -89,52 +71,44 @@ if ($all) {
     exit($anyFailed ? 1 : 0);
 }
 
-// ---- single file ----
 if ($file === null || !is_file($file) || !is_readable($file)) {
-    fwrite(STDERR, "Kullanım: php crm/sql/run_migration.php <dosya.sql|status|--all> [--force]\n");
+    fwrite(STDERR, "Usage: php crm/sql/run_migration.php <file.sql|status|--all> [--force]\n");
     exit(2);
 }
 
-$rc = crm_run_one($pdo, $file, $force);
-exit($rc);
+exit(crm_run_one($pdo, $file, $force));
 
 /* ------------------------------------------------------------------ */
 
 function crm_run_one(PDO $pdo, string $file, bool $force): int
 {
-    $migrationName = basename($file);
+    $name = basename($file);
     $checksum = md5_file($file);
     if ($checksum === false) {
-        fwrite(STDERR, "Migration checksum could not be read: $file\n");
+        fwrite(STDERR, "Cannot read migration: $file\n");
         return 1;
     }
 
     $content = (string) file_get_contents($file);
-    $ledger = crm_schema_migration_row($pdo, $migrationName);
+    $ledger = crm_schema_migration_row($pdo, $name);
 
-    printf("Dosya: %s\n", $file);
+    printf("File: %s\n", $file);
 
     if ($ledger) {
-        printf("[ledger] already applied: %s\n", $migrationName);
-        printf("         applied_at: %s\n", $ledger['applied_at'] ?? 'unknown');
-        printf("         checksum:   %s\n", ($ledger['checksum'] ?? '') !== '' ? $ledger['checksum'] : '(none)');
+        printf("[ledger] already applied: %s (applied_at: %s)\n", $name, $ledger['applied_at'] ?? 'unknown');
         if (!hash_equals((string) ($ledger['checksum'] ?? ''), (string) $checksum)) {
-            printf("[ledger] warning: file checksum changed since it was applied.\n");
+            printf("[ledger] warning: file checksum changed since applied.\n");
         }
         if (!$force) {
-            printf("[ledger] skipped. Use --force to run it again.\n");
+            printf("[ledger] skipped. Use --force to run again.\n");
             return 0;
         }
         printf("[ledger] --force set; running again.\n\n");
     }
 
-    // Files with a DELIMITER directive need splitting (triggers / procedures);
-    // everything else is sent to the server as one batch.
-    if (stripos($content, 'DELIMITER') !== false) {
-        $statements = crm_split_sql($content);
-    } else {
-        $statements = [trim($content)];
-    }
+    $statements = stripos($content, 'DELIMITER') !== false
+        ? crm_split_sql($content)
+        : [trim($content)];
     $statements = array_values(array_filter($statements, 'strlen'));
 
     if (count($statements) === 0) {
@@ -142,49 +116,35 @@ function crm_run_one(PDO $pdo, string $file, bool $force): int
         return 1;
     }
 
-    printf("İfade sayısı: %d\n\n", count($statements));
+    printf("Statements: %d\n\n", count($statements));
 
     $ok = 0;
-    $failed = 0;
-
     foreach ($statements as $index => $statement) {
-        $no = $index + 1;
         try {
             $pdo->exec($statement);
-            printf("[ok]   [%02d]\n", $no);
+            printf("[ok]   [%02d]\n", $index + 1);
             $ok++;
         } catch (PDOException $e) {
-            $failed++;
-            printf("[FAIL] [%02d] %s\n", $no, $e->getMessage());
-            printf("\nDurduruldu: %d başarılı, %d hatalı.\n", $ok, $failed);
+            printf("[FAIL] [%02d] %s\n", $index + 1, $e->getMessage());
+            printf("\nStopped: %d ok, %d failed.\n", $ok, count($statements) - $ok);
             return 1;
         }
     }
 
-    printf("\nSonuç: %d başarılı, %d hatalı.\n", $ok, $failed);
+    printf("\nDone: %d ok, 0 failed.\n", $ok);
 
     try {
         if ($ledger) {
-            $ledgerStmt = $pdo->prepare(
-                "UPDATE `schema_migrations` SET `checksum` = ? WHERE `filename` = ?"
-            );
-            $ledgerStmt->execute([$checksum, $migrationName]);
-            printf(
-                "[ledger] forced re-run recorded for %s; applied_at kept: %s.\n",
-                $migrationName,
-                $ledger['applied_at'] ?? 'unknown'
-            );
+            $pdo->prepare("UPDATE `schema_migrations` SET `checksum` = ? WHERE `filename` = ?")
+                ->execute([$checksum, $name]);
+            printf("[ledger] forced re-run recorded; applied_at kept: %s.\n", $ledger['applied_at'] ?? 'unknown');
         } else {
-            $ledgerStmt = $pdo->prepare(
-                "INSERT INTO `schema_migrations` (`filename`, `checksum`, `applied_at`)
-                 VALUES (?, ?, CURRENT_TIMESTAMP)
-                 ON DUPLICATE KEY UPDATE `checksum` = VALUES(`checksum`)"
-            );
-            $ledgerStmt->execute([$migrationName, $checksum]);
-            printf("[ledger] recorded %s (checksum: %s).\n", $migrationName, $checksum);
+            $pdo->prepare("INSERT INTO `schema_migrations` (`filename`, `checksum`, `applied_at`) VALUES (?, ?, CURRENT_TIMESTAMP) ON DUPLICATE KEY UPDATE `checksum` = VALUES(`checksum`)")
+                ->execute([$checksum, $name]);
+            printf("[ledger] recorded %s (checksum: %s).\n", $name, $checksum);
         }
     } catch (PDOException $e) {
-        fwrite(STDERR, "Migration ledger write failed: " . $e->getMessage() . "\n");
+        fwrite(STDERR, "Ledger write failed: " . $e->getMessage() . "\n");
         return 1;
     }
 
@@ -200,19 +160,16 @@ function crm_migration_files(): array
 
 function crm_rollback_migration_files(): array
 {
-    $rollbackFiles = glob(__DIR__ . '/migrate_*.rollback.sql') ?: [];
-    $mapped = [];
-    foreach ($rollbackFiles as $rb) {
-        $rbBase = basename($rb, '.rollback.sql');
-        // Match migrate_026 with migrate_026.rollback
+    $files = [];
+    foreach (glob(__DIR__ . '/migrate_*.rollback.sql') ?: [] as $rb) {
+        $base = basename($rb, '.rollback.sql');
         foreach (glob(__DIR__ . '/migrate_*.sql') as $f) {
-            $fBase = basename($f, '.sql');
-            if ($fBase === $rbBase) {
-                $mapped[] = $rb;
+            if (basename($f, '.sql') === $base) {
+                $files[] = $rb;
             }
         }
     }
-    return $mapped;
+    return $files;
 }
 
 function crm_pending_migration_files(PDO $pdo): array
@@ -265,10 +222,6 @@ function crm_print_status(PDO $pdo): void
     printf("Total: %d files, %d applied, %d pending.\n", count($files), count($files) - $pendingCount, $pendingCount);
 }
 
-/**
- * Create the schema_migrations ledger and upgrade older tables.
- * Also migrates any rows from the legacy `migrations` table.
- */
 function crm_ensure_schema_migrations(PDO $pdo): void
 {
     $pdo->exec("
@@ -287,43 +240,12 @@ function crm_ensure_schema_migrations(PDO $pdo): void
     if (!in_array('applied_at', $columns, true)) {
         $pdo->exec("ALTER TABLE `schema_migrations` ADD COLUMN `applied_at` timestamp NULL DEFAULT current_timestamp()");
     }
-
-    try {
-        $legacyExists = $pdo->query("SHOW TABLES LIKE 'migrations'")->fetchColumn();
-        if ($legacyExists) {
-            $pdo->exec("INSERT IGNORE INTO `schema_migrations` (`filename`, `checksum`, `applied_at`)
-                        SELECT `filename`, `checksum`, `applied_at` FROM `migrations`");
-        }
-    } catch (Throwable $e) {
-        // ignore
-    }
-
-    $count = (int) $pdo->query('SELECT COUNT(*) FROM `schema_migrations`')->fetchColumn();
-    if ($count === 0) {
-        foreach (crm_migration_files() as $migrationFile) {
-            $migrationName = basename($migrationFile);
-            $migrationChecksum = md5_file($migrationFile);
-            if ($migrationChecksum === false) {
-                continue;
-            }
-            $seedStmt = $pdo->prepare(
-                "INSERT IGNORE INTO `schema_migrations` (`filename`, `checksum`, `applied_at`)
-                 VALUES (?, ?, CURRENT_TIMESTAMP)"
-            );
-            $seedStmt->execute([$migrationName, $migrationChecksum]);
-        }
-    }
 }
 
-/**
- * Return one ledger row, or null when the table or row is absent.
- */
 function crm_schema_migration_row(PDO $pdo, string $filename): ?array
 {
     try {
-        $stmt = $pdo->prepare(
-            'SELECT `filename`, `checksum`, `applied_at` FROM `schema_migrations` WHERE `filename` = ?'
-        );
+        $stmt = $pdo->prepare('SELECT `filename`, `checksum`, `applied_at` FROM `schema_migrations` WHERE `filename` = ?');
         $stmt->execute([$filename]);
         $row = $stmt->fetch(PDO::FETCH_ASSOC);
         return $row ?: null;
@@ -332,7 +254,6 @@ function crm_schema_migration_row(PDO $pdo, string $filename): ?array
     }
 }
 
-/** Find the next delimiter outside quotes and comments. */
 function crm_find_delimiter(string $buffer, string $delimiter): ?int
 {
     $len = strlen($buffer);
@@ -386,7 +307,6 @@ function crm_find_delimiter(string $buffer, string $delimiter): ?int
     return null;
 }
 
-/** Split an SQL file into single statements (used for DELIMITER files). */
 function crm_split_sql(string $sql): array
 {
     $sql = str_replace(["\r\n", "\r"], "\n", $sql);
@@ -424,7 +344,7 @@ function crm_split_sql(string $sql): array
 
 function crm_is_comment_only(string $chunk): bool
 {
-    $stripped = preg_replace('~\s*(?://[^\n]*|/\*.*?\*/)~', '', $chunk);
+    $stripped = preg_replace('~\s*(?://[^\\n]*|/\*.*?\*/)~', '', $chunk);
     return trim($stripped) === '';
 }
 
@@ -436,7 +356,6 @@ function crm_run_rollback(PDO $pdo): int
         return 0;
     }
 
-    // Build list of applied migrations that have rollback files
     $appliedRollbacks = [];
     foreach ($rollbackFiles as $rb) {
         $rbBase = basename($rb, '.rollback.sql');
@@ -451,7 +370,6 @@ function crm_run_rollback(PDO $pdo): int
         return 0;
     }
 
-    // Sort in reverse order (highest number first)
     usort($appliedRollbacks, function ($a, $b) {
         return strcmp($b[0], $a[0]);
     });
@@ -490,7 +408,7 @@ function crm_run_rollback(PDO $pdo): int
             } catch (PDOException $e) {
                 $failed++;
                 printf("[FAIL] [%02d] %s\n", $no, $e->getMessage());
-                printf("\nDurduruldu: %d başarılı, %d hatalı.\n", $ok, $failed);
+                printf("\nStopped: %d ok, %d failed.\n", $ok, $failed);
                 $anyFailed = true;
                 break;
             }
@@ -501,9 +419,8 @@ function crm_run_rollback(PDO $pdo): int
             break;
         }
 
-        printf("\nSonuç: %d başarılı, %d hatalı.\n", $ok, $failed);
+        printf("\nDone: %d ok, %d failed.\n", $ok, $failed);
 
-        // Remove ledger entry
         try {
             $pdo->prepare("DELETE FROM `schema_migrations` WHERE `filename` = ?")
                 ->execute([$migrationName]);
