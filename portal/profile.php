@@ -36,7 +36,7 @@ if (!portalGuardWriteRequest(static function (): void {
 $profileErrors = [];
 $fullName = trim((string)($user['full_name'] ?? ''));
 $company = trim((string)($user['company_name'] ?? ''));
-$email = trim((string)($user['customer_email'] ?? ''));
+$email = trim((string)($user['email'] ?? ''));
 
 // Get filter parameters from query string
 $orderStatus = $_GET['order_status'] ?? '';
@@ -67,8 +67,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && !isset($_POST['ticket_action'])) {
     if ($newEmail !== '') {
         if (!filter_var($newEmail, FILTER_VALIDATE_EMAIL)) {
             $profileErrors['email'] = 'Geçersiz e-posta formatı.';
-        } elseif ($newEmail !== $email) {
-            // Check if email already exists for another user
+        } else {
             $check = $pdo->prepare('SELECT id FROM portal_users WHERE email = ? AND id != ?');
             $check->execute([$newEmail, (int)$user['id']]);
             if ($check->fetch()) {
@@ -79,23 +78,33 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && !isset($_POST['ticket_action'])) {
 
     // Doğrulama başarılıysa yaz; başarısızsa isim/firma DB'ye yazılmaz.
     if (empty($profileErrors)) {
-        if ($newFullName !== '' && $newFullName !== $fullName) {
-            $pdo->prepare('UPDATE portal_users SET full_name = ?, updated_at = NOW() WHERE id = ?')
-                ->execute([$newFullName, (int)$user['id']]);
+        try {
+            $pdo->beginTransaction();
+            if ($newFullName !== '' && $newFullName !== $fullName) {
+                $pdo->prepare('UPDATE portal_users SET full_name = ?, updated_at = NOW() WHERE id = ?')
+                    ->execute([$newFullName, (int)$user['id']]);
+            }
+            if ($newCompany !== '' && $newCompany !== $company) {
+                $pdo->prepare('UPDATE customers SET company_name = ? WHERE id = ?')
+                    ->execute([$newCompany, $customerId]);
+            }
+            if ($newEmail !== '' && $newEmail !== $email) {
+                $pdo->prepare('UPDATE portal_users SET email = ?, updated_at = NOW() WHERE id = ?')
+                    ->execute([$newEmail, (int)$user['id']]);
+            }
+            $pdo->commit();
             $fullName = $newFullName;
+            $company = $newCompany !== '' ? $newCompany : $company;
+            $email = $newEmail !== '' ? $newEmail : $email;
+            setFlashMessage('Profil bilgileriniz güncellendi.', 'success');
+            redirect('profile.php');
+        } catch (Throwable $e) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            error_log('[portal-profile] ' . $e->getMessage());
+            $profileErrors['general'] = 'Profil bilgileriniz güncellenemedi.';
         }
-        if ($newCompany !== '' && $newCompany !== $company) {
-            $pdo->prepare('UPDATE customers SET company_name = ? WHERE id = ?')
-                ->execute([$newCompany, $customerId]);
-            $company = $newCompany;
-        }
-        if ($newEmail !== '' && $newEmail !== $email) {
-            $pdo->prepare('UPDATE portal_users SET email = ?, updated_at = NOW() WHERE id = ?')
-                ->execute([$newEmail, (int)$user['id']]);
-            $email = $newEmail;
-        }
-        setFlashMessage('Profil bilgileriniz güncellendi.', 'success');
-        redirect('profile.php');
     }
 }
 

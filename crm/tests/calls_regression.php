@@ -231,14 +231,14 @@ try {
     // Kapanış durumu (admin tanımlı olanlardan ilki)
     $outcome = $pdo->query("SELECT id, label FROM call_outcomes WHERE is_active = 1 ORDER BY id LIMIT 1")->fetch(PDO::FETCH_ASSOC);
     if (!$outcome) {
-        $pdo->exec("INSERT INTO call_outcomes (label, badge, sort_order, is_active, created_at, updated_at) VALUES ('QA Ulaşıldı', 'success', 1, 1, NOW(), NOW())");
+        $pdo->exec("INSERT INTO call_outcomes (code, label, badge, sort_order, is_active, created_at, updated_at) VALUES ('qa_ulasti_{$suffix}', 'QA Ulaşıldı', 'success', 1, 1, NOW(), NOW())");
         $outcome = ['id' => (int)$pdo->lastInsertId(), 'label' => 'QA Ulaşıldı'];
         $created['outcomes'][] = (int)$outcome['id'];
     }
     $outcomeId = (int)$outcome['id'];
     $outcomeLabel = (string)$outcome['label'];
-    $pdo->prepare("INSERT INTO call_outcomes (label, badge, sort_order, is_active, created_at, updated_at) VALUES (?, 'secondary', 999, 1, NOW(), NOW())")
-        ->execute(['QA Gecici Durum ' . $suffix]);
+    $pdo->prepare("INSERT INTO call_outcomes (code, label, badge, sort_order, is_active, created_at, updated_at) VALUES (?, ?, 'secondary', 999, 1, NOW(), NOW())")
+        ->execute(['qa_gecici_' . $suffix, 'QA Gecici Durum ' . $suffix]);
     $created['outcomes'][] = (int)$pdo->lastInsertId();
 
     // 1. Arama başlatma + aktivite
