@@ -4,6 +4,11 @@
  * PDO ile güvenli MySQL bağlantısı 
  */ 
 
+// Varsayılan: QA veritabanı (proars_crm_qa). Ortam değişkeni CRM_DB_NAME ayarlıysa o önceliklidir.
+if (getenv('CRM_DB_NAME') === false || getenv('CRM_DB_NAME') === '') {
+    putenv('CRM_DB_NAME=proars_crm_qa');
+}
+
 // Ortam değişkeni CRM_DB_NAME varsa önceliklidir (test koşularında QA veritabanına geçiş).
 $envDbName = getenv('CRM_DB_NAME');
 if ($envDbName !== false && $envDbName !== '' && !defined('DB_NAME')) {
