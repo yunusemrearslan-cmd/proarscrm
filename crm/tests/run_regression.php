@@ -260,9 +260,9 @@ password=" . $dbPass . "
     $dumpFile = sys_get_temp_dir() . '/qa_dump_base.sql';
     echo "Cloning {$liveDb} -> {$qaDb} ...
 ";
-    // Drop + recreate QA DB.
-    exec("\"" . $mysqlBin . "\" --defaults-extra-file=\"" . $optFile . "\" -h " . $dbHost . " -P " . $dbPort . " -u " . $dbUser . " -e \"DROP DATABASE IF EXISTS " . $qaDb . "; CREATE DATABASE " . $qaDb . ";\"", $o, $rc);
-    if ($rc !== 0) { @unlink($optFile); fwrite(STDERR, "DB drop/create failed
+    // Ensure QA DB exists (import's DROP TABLE IF EXISTS handles per-table reset).
+    exec("\"" . $mysqlBin . "\" --defaults-extra-file=\"" . $optFile . "\" -h " . $dbHost . " -P " . $dbPort . " -u " . $dbUser . " -e \"CREATE DATABASE IF NOT EXISTS " . $qaDb . ";\"", $o, $rc);
+    if ($rc !== 0) { @unlink($optFile); fwrite(STDERR, "DB create failed
 "); exit(1); }
     // Dump live DB to file via proc_open (exec breaks on large output).
     $dumpProc = proc_open(
@@ -419,6 +419,57 @@ foreach (array_keys($selected) as $name) {
 
     // Make sure the built-in server is responsive before starting the test.
     // A previous hung/killed test can leave the single-threaded server busy.
+    $ready = false;
+    for ($i = 0; $i < 25; $i++) {
+        $fp = @fsockopen($serverHost, $serverPort, $errno, $errstr, 0.2);
+        if ($fp) { fclose($fp); $ready = true; break; }
+        usleep(200000);
+    }
+    if (!$ready && is_resource($serverProc)) {
+        proc_terminate($serverProc);
+        proc_close($serverProc);
+        $serverProc = proc_open($serverCmd, $serverDescriptors, $serverPipes, $projectRoot, $serverEnv);
+        if (is_resource($serverProc) && isset($serverPipes[0])) { fclose($serverPipes[0]); }
+        for ($i = 0; $i < 50; $i++) {
+            $fp = @fsockopen($serverHost, $serverPort, $errno, $errstr, 0.2);
+            if ($fp) { fclose($fp); $ready = true; break; }
+            usleep(100000);
+        }
+    }
+    if (!$ready) {
+        echo "[FAIL] Built-in PHP server not ready before {$name}.
+
+";
+        $failed++;
+        $failedNames[] = $name;
+        continue;
+    }
+
+    // Reset QA DB to the clean baseline before each test to avoid state leakage.
+    echo "[DEBUG] dumpFile exists: " . (is_file($dumpFile) ? "yes" : "no") . ", dumpFile: $dumpFile
+";
+    if (is_file($dumpFile)) {
+        $rOpt = tempnam(sys_get_temp_dir(), 'qa_mysql_');
+        file_put_contents($rOpt, "[client]
+password=" . $dbPass . "
+");
+        exec("\"" . $mysqlBin . "\" --defaults-extra-file=\"" . $rOpt . "\" -h " . $dbHost . " -P " . $dbPort . " -u " . $dbUser . " -e \"DROP DATABASE IF EXISTS " . $qaDb . "; CREATE DATABASE " . $qaDb . ";\"", $ro, $rrc);
+        if ($rrc === 0) {
+            $rProc = proc_open(
+                '"' . $mysqlBin . '" --defaults-extra-file="' . $rOpt . '" -h ' . $dbHost . ' -P ' . $dbPort . ' -u ' . $dbUser . ' ' . $qaDb,
+                [0 => ['file', $dumpFile, 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
+                $rPipes
+            );
+            if (is_resource($rProc)) {
+                if (isset($rPipes[1])) fclose($rPipes[1]);
+                if (isset($rPipes[2])) { stream_get_contents($rPipes[2]); fclose($rPipes[2]); }
+                proc_close($rProc);
+            }
+        }
+        @unlink($rOpt);
+    }
+
+    // Make sure the built-in server is responsive before starting the test.
     $ready = false;
     for ($i = 0; $i < 25; $i++) {
         $fp = @fsockopen($serverHost, $serverPort, $errno, $errstr, 0.2);
