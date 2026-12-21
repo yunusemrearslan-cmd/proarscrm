@@ -89,6 +89,9 @@ if (!function_exists('auditClientIp')) {
             'approve' => 'Onay',
             'reject' => 'Red',
             'cancel' => 'İptal',
+            'restore' => 'Geri yükleme',
+            'release' => 'Serbest bırakma',
+            'unrelease' => 'Geri alma',
         ];
     }
 
@@ -102,7 +105,8 @@ if (!function_exists('auditClientIp')) {
             'delete', 'login_failed', 'reject' => 'danger',
             'login_blocked', 'cancel' => 'warning text-dark',
             'permission_change', 'module_toggle' => 'primary',
-            'login', 'logout' => 'info',
+            'login', 'logout', 'release' => 'info',
+            'restore', 'unrelease' => 'success',
             default => 'secondary',
         };
     }

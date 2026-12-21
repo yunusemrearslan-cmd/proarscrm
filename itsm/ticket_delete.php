@@ -30,7 +30,7 @@ try {
     if ($stmt->rowCount() === 0) {
         setFlashMessage('Çağrı bulunamadı veya zaten silinmiş.', 'danger');
     } else {
-        auditLog('itsm.tickets', 'tickets', $id, 'delete', null, null, (int)($_SESSION['user_id'] ?? 0));
+        auditLog('itsm.tickets', 'tickets', $id, 'delete', null, null);
         setFlashMessage('Çağrı silindi. Gerekirse Silinenler listesinden geri yükleyebilirsiniz.', 'success');
     }
 } catch (Exception $e) {

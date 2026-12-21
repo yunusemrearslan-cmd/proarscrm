@@ -32,7 +32,7 @@ try {
         redirect(BASE_URL . 'modules/calls/index.php?deleted=1');
     }
 
-    auditLog('crm.calls', 'calls', $id, 'restore', null, null, (int)($_SESSION['user_id'] ?? 0));
+    auditLog('crm.calls', 'calls', $id, 'restore', null, null);
     setFlashMessage('Arama geri yüklendi.', 'success');
     redirect(BASE_URL . 'modules/calls/detail.php?id=' . $id);
 } catch (Exception $e) {

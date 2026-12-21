@@ -32,7 +32,7 @@ try {
         redirect(ITSM_URL . 'tickets.php?deleted=1');
     }
 
-    auditLog('itsm.tickets', 'tickets', $id, 'restore', null, null, (int)($_SESSION['user_id'] ?? 0));
+    auditLog('itsm.tickets', 'tickets', $id, 'restore', null, null);
     setFlashMessage('Çağrı geri yüklendi.', 'success');
     redirect(ITSM_URL . 'ticket.php?id=' . $id);
 } catch (Exception $e) {
