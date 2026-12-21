@@ -11,9 +11,6 @@ $pdo = getDBConnection();
 // Clean leftover QA state from earlier/crashed runs.
 qa_http_precleanup($pdo);
 
-// Ensure required modules are enabled.
-$pdo->exec("UPDATE app_modules SET is_enabled = 1 WHERE module_key IN ('crm.calls','itsm.calls','crm.activities','crm.calendar')");
-
 // Reset portal permission matrix to seed defaults.
 $seedMatrix = [];
 foreach (portalRoleSeedDefaults() as $key => $allowed) {
