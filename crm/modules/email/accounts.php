@@ -4,6 +4,7 @@ require_once __DIR__ . '/../../config/app.php';
 startSecureSession();
 require_once INCLUDES_PATH . 'auth_check.php';
 require_once INCLUDES_PATH . 'email_module.php';
+require_once INCLUDES_PATH . 'audit.php';
 
 $pdo = getDBConnection();
 $userId = emailCurrentUserId();
@@ -54,6 +55,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             emailAccountDetachMessages($pdo, $account, $userId);
             $pdo->prepare('DELETE FROM mail_accounts WHERE id = ?')->execute([(int)$account['id']]);
             $pdo->commit();
+            auditLog('crm.email', 'mail_accounts', (int)$account['id'], 'delete');
         } catch (Throwable $e) {
             if ($pdo->inTransaction()) {
                 $pdo->rollBack();

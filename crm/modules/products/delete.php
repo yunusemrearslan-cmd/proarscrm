@@ -5,6 +5,7 @@
 require_once __DIR__ . '/../../config/app.php';
 startSecureSession();
 require_once INCLUDES_PATH . 'auth_check.php';
+require_once INCLUDES_PATH . 'audit.php';
 
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     redirect(BASE_URL . 'modules/products/index.php');
@@ -32,6 +33,7 @@ if ($stmt->fetch()['cnt'] > 0) {
 
     $stmt = $pdo->prepare("DELETE FROM products WHERE id = ?");
     $stmt->execute([$id]);
+    auditLog('crm.products', 'products', $id, 'delete');
     setFlashMessage('Ürün silindi.', 'success');
 }
 

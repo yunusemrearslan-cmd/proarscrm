@@ -12,6 +12,7 @@ require_once __DIR__ . '/../../config/app.php';
 startSecureSession();
 require_once INCLUDES_PATH . 'auth_check.php';
 require_once INCLUDES_PATH . 'orders.php';
+require_once INCLUDES_PATH . 'audit.php';
 
 $pdo = getDBConnection();
 
@@ -121,6 +122,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             ->execute([$newStatus, $id]);
 
         $pdo->commit();
+        auditLog('crm.orders', 'orders', $id, 'deliver', ['status' => $newStatus]);
     } catch (Throwable $e) {
         if ($pdo->inTransaction()) {
             $pdo->rollBack();

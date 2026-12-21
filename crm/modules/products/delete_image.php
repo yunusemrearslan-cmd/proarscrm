@@ -5,6 +5,7 @@
 require_once __DIR__ . '/../../config/app.php';
 startSecureSession();
 require_once INCLUDES_PATH . 'auth_check.php';
+require_once INCLUDES_PATH . 'audit.php';
 requireModuleAccess('crm.products', 'manage');
 require_once __DIR__ . '/upload_helpers.php';
 
@@ -55,6 +56,7 @@ try {
     }
 
     $pdo->commit();
+    auditLog('crm.products', 'product_images', $imageId, 'delete');
     productDeleteImageFile($fileName);
     setFlashMessage('Görsel silindi.', 'success');
 } catch (Throwable $e) {

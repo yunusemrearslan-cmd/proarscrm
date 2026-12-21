@@ -7,6 +7,7 @@
  */
 require_once __DIR__ . '/includes/auth.php';
 require_once INCLUDES_PATH . 'email_module.php';
+require_once INCLUDES_PATH . 'audit.php';
 require_once __DIR__ . '/includes/mail_to_ticket.php';
 requireModuleAccess('itsm.tickets', 'manage');
 
@@ -35,6 +36,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $actorId = (int)($_SESSION['user_id'] ?? 0) ?: null;
             emailAccountDetachMessages($pdo, $account, $actorId);
             $pdo->prepare('DELETE FROM mail_accounts WHERE id = ?')->execute([$accountId]);
+            auditLog('itsm.mail', 'mail_accounts', $accountId, 'delete');
             $pdo->commit();
         } catch (Throwable $e) {
             if ($pdo->inTransaction()) {

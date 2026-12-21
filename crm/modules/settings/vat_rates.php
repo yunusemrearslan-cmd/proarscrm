@@ -26,8 +26,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['delete_id'])) {
     if ($stmt->fetch()['cnt'] > 0) {
         setFlashMessage('Bu KDV oranı ürünlerde kullanılıyor, silinemez.', 'danger');
     } else {
-        $stmt = $pdo->prepare("DELETE FROM vat_rates WHERE id = ?");
-        $stmt->execute([$id]);
+        hardDeleteRecord($pdo, 'vat_rates', $id, 'crm.settings');
         setFlashMessage('KDV oranı silindi.', 'success');
     }
     redirect(BASE_URL . 'modules/settings/vat_rates.php');

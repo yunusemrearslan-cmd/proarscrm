@@ -8,6 +8,7 @@ require_once __DIR__ . '/../../config/app.php';
 startSecureSession();
 require_once INCLUDES_PATH . 'auth_check.php';
 require_once INCLUDES_PATH . 'quote_revisions.php';
+require_once INCLUDES_PATH . 'audit.php';
 
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     redirect(BASE_URL . 'modules/quotes/index.php');
@@ -53,6 +54,10 @@ if (!$revision) {
 }
 
 $newRevision = restoreQuoteRevision($pdo, $quoteId, $revNo, (int)$_SESSION['user_id']);
+
+if ($newRevision !== null) {
+    auditLog('crm.quotes', 'quotes', $quoteId, 'restore_revision', ['rev' => $revNo, 'new_rev' => $newRevision]);
+}
 
 if ($newRevision === null) {
     setFlashMessage('Rev. ' . $revNo . ' geri yüklenemedi. Teklif değiştirilmedi.', 'danger');

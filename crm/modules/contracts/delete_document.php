@@ -5,6 +5,7 @@
 require_once __DIR__ . '/../../config/app.php';
 startSecureSession();
 require_once INCLUDES_PATH . 'auth_check.php';
+require_once INCLUDES_PATH . 'audit.php';
 requireModuleAccess('crm.contracts', 'manage');
 require_once __DIR__ . '/document_helpers.php';
 
@@ -42,6 +43,7 @@ $storedName = (string)$document['stored_name'];
 try {
     $pdo->prepare('DELETE FROM contract_documents WHERE id = ? AND contract_id = ?')
         ->execute([$documentId, $contractId]);
+    auditLog('crm.contracts', 'contract_documents', $documentId, 'delete');
     contractDeleteDocumentFile($storedName);
     setFlashMessage('Belge silindi.', 'success');
 } catch (Throwable $e) {

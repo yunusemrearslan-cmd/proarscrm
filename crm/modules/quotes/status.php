@@ -5,6 +5,7 @@
 require_once __DIR__ . '/../../config/app.php';
 startSecureSession();
 require_once INCLUDES_PATH . 'auth_check.php';
+require_once INCLUDES_PATH . 'audit.php';
 
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     redirect(BASE_URL . 'modules/quotes/index.php');
@@ -35,6 +36,7 @@ if (!$quoteRow) {
 
 $stmt = $pdo->prepare("UPDATE quotes SET status = ? WHERE id = ? AND deleted_at IS NULL");
 $stmt->execute([$status, $id]);
+auditLog('crm.quotes', 'quotes', $id, 'status_change', ['from' => $quoteRow['status'], 'to' => $status]);
 
 if ($quoteRow) {
     require_once INCLUDES_PATH . 'integrations.php';

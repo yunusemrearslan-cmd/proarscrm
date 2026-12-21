@@ -13,6 +13,7 @@ require_once __DIR__ . '/../../config/app.php';
 startSecureSession();
 require_once INCLUDES_PATH . 'auth_check.php';
 require_once INCLUDES_PATH . 'activities.php';
+require_once INCLUDES_PATH . 'audit.php';
 
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     http_response_code(405);
@@ -119,6 +120,10 @@ try {
          VALUES (?, ?, ?, '', 'manual', NULL, ?, ?, ?, ?, NULL, 'pending', NULL, ?, 0, 0.00, ?, ?, NOW(), NOW())"
     );
     $stmt->execute([$activityNo, $activityType, $title, $ownerId, $date, $start, $end, $notes !== '' ? $notes : null, $customerId, $projectId]);
+    $newActivityId = (int)$pdo->lastInsertId();
+    if ($newActivityId > 0) {
+        auditLog('crm.activities', 'activities', $newActivityId, 'create');
+    }
 } catch (Throwable $e) {
     error_log('[calendar/save_event] INSERT hatası: ' . $e->getMessage());
     setFlashMessage('Etkinlik kaydedilemedi. Lütfen tekrar deneyin.', 'danger');

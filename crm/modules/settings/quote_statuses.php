@@ -35,8 +35,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['delete_id'])) {
         if ($stmt->fetch()['cnt'] > 0) {
             setFlashMessage('Bu durum tekliflerde kullanılıyor, silinemez.', 'danger');
         } else {
-            $stmt = $pdo->prepare("DELETE FROM quote_statuses WHERE id = ?");
-            $stmt->execute([$id]);
+            hardDeleteRecord($pdo, 'quote_statuses', $id, 'crm.settings');
             setFlashMessage('Teklif durumu silindi.', 'success');
         }
     }

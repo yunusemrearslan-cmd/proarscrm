@@ -9,6 +9,7 @@ $pageTitle = 'Portal Erişimi';
 require_once __DIR__ . '/../../config/app.php';
 startSecureSession();
 require_once INCLUDES_PATH . 'auth_check.php';
+require_once INCLUDES_PATH . 'audit.php';
 requireModuleAccess('crm.customers', 'manage');
 require_once INCLUDES_PATH . 'portal_rbac.php';
 
@@ -37,6 +38,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     if ($action === 'delete') {
         $pdo->prepare('DELETE FROM portal_users WHERE customer_id = ?')->execute([$customerId]);
+        auditLog('crm.customers', 'portal_users', $customerId, 'delete');
         setFlashMessage('Portal hesabı silindi.', 'success');
         redirect($backUrl);
     }

@@ -21,8 +21,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['delete_id'])) {
         redirect(BASE_URL . 'modules/settings/footnotes.php');
     }
     $id = (int) $_POST['delete_id'];
-    $stmt = $pdo->prepare("DELETE FROM footnotes WHERE id = ?");
-    $stmt->execute([$id]);
+    hardDeleteRecord($pdo, 'footnotes', $id, 'crm.settings');
     setFlashMessage('Dipnot silindi.', 'success');
     redirect(BASE_URL . 'modules/settings/footnotes.php');
 }

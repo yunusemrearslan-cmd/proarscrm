@@ -21,8 +21,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['delete_id'])) {
         redirect(BASE_URL . 'modules/settings/frontpages.php');
     }
     $id = (int) $_POST['delete_id'];
-    $stmt = $pdo->prepare("DELETE FROM frontpages WHERE id = ?");
-    $stmt->execute([$id]);
+    hardDeleteRecord($pdo, 'frontpages', $id, 'crm.settings');
     setFlashMessage('Önsayfa silindi.', 'success');
     redirect(BASE_URL . 'modules/settings/frontpages.php');
 }

@@ -3,6 +3,7 @@
 require_once __DIR__ . '/../../config/app.php';
 startSecureSession();
 require_once INCLUDES_PATH . 'auth_check.php';
+require_once INCLUDES_PATH . 'audit.php';
 
 if (($_SESSION['user_role'] ?? '') !== 'admin') {
     setFlashMessage('Yetkiniz yok.', 'danger');
@@ -17,6 +18,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 
     $action = (string)($_POST['action'] ?? '');
+    auditLog('crm.settings', 'settings', 0, 'update', ['action' => $action]);
 
     // ── Mail Ayarları Kaydetme ───────────────────────────────────────
     if ($action === 'mail') {

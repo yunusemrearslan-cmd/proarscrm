@@ -159,12 +159,10 @@ if (!function_exists('appModules')) {
         if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
             redirect($redirectUrl);
         }
-
         if (!validateCSRFToken()) {
             setFlashMessage('Güvenlik doğrulaması başarısız.', 'danger');
             redirect($redirectUrl);
         }
-
         if (!canAccessModule($moduleKey, $required)) {
             setFlashMessage('Bu işlem için yetkiniz yok.', 'danger');
             redirect($redirectUrl);

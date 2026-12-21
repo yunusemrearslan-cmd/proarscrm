@@ -5,6 +5,7 @@
 require_once __DIR__ . '/../../config/app.php';
 startSecureSession();
 require_once INCLUDES_PATH . 'auth_check.php';
+require_once INCLUDES_PATH . 'audit.php';
 
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     redirect(BASE_URL . 'modules/documents/index.php');
@@ -32,6 +33,7 @@ if ($id > 0) {
     // Kaydı veritabanından sil
     $stmt = $pdo->prepare("DELETE FROM documents WHERE id = ?");
     $stmt->execute([$id]);
+    auditLog('crm.documents', 'documents', $id, 'delete');
     
     setFlashMessage('Belge başarıyla silindi.', 'success');
 }
