@@ -12,6 +12,7 @@ $tempRoleKey = 'qa_stale_' . $suffix;
 $createdPortalUserId = 0;
 $createdCustomerId = 0;
 
+$exitCode = 0;
 try {
     $pdo->prepare('INSERT INTO portal_roles (role_key, label, description, sort_order, is_system) VALUES (?,?,?,?,0)')
         ->execute([$tempRoleKey, 'QA Stale', 'Geçici test rolü', 99]);
@@ -49,10 +50,9 @@ try {
     }
 
     echo "[PASS] Yetki değişikliği anında etkili olur\n";
-    exit(0);
 } catch (Throwable $e) {
     fwrite(STDERR, "HATA: " . $e->getMessage() . "\n");
-    exit(1);
+    $exitCode = 1;
 } finally {
     if ($createdPortalUserId > 0) {
         $pdo->prepare('DELETE FROM portal_users WHERE id = ?')->execute([$createdPortalUserId]);
@@ -64,3 +64,4 @@ try {
     $pdo->prepare('DELETE FROM portal_roles WHERE role_key = ?')->execute([$tempRoleKey]);
     unset($_SESSION['portal_user_id']);
 }
+exit($exitCode);

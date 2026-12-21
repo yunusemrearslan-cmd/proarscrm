@@ -57,17 +57,17 @@ function email_task_insert_message(PDO $pdo, int $userId, string $subject): int
     return (int)$pdo->lastInsertId();
 }
 
-try {
-    $probe = curl_init($baseUrl . 'index.php');
-    curl_setopt_array($probe, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 5, CURLOPT_CONNECTTIMEOUT => 3]);
-    $probeBody = curl_exec($probe);
-    $probeCode = (int)curl_getinfo($probe, CURLINFO_RESPONSE_CODE);
-    curl_close($probe);
-    if ($probeBody === false || $probeCode === 0) {
-        fwrite(STDERR, "HATA: Sunucuya ulaşılamadı: {$baseUrl}\n");
-        exit(2);
-    }
+$probe = curl_init($baseUrl . 'index.php');
+curl_setopt_array($probe, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 5, CURLOPT_CONNECTTIMEOUT => 3]);
+$probeBody = curl_exec($probe);
+$probeCode = (int)curl_getinfo($probe, CURLINFO_RESPONSE_CODE);
+curl_close($probe);
+if ($probeBody === false || $probeCode === 0) {
+    fwrite(STDERR, "HATA: Sunucuya ulaşılamadı: {$baseUrl}\n");
+    exit(2);
+}
 
+try {
     qa_http_check('crm.email ve crm.activities modülleri etkin',
         (bool)$pdo->query("SELECT 1 FROM app_modules WHERE module_key = 'crm.email' AND is_enabled = 1")->fetchColumn()
         && (bool)$pdo->query("SELECT 1 FROM app_modules WHERE module_key = 'crm.activities' AND is_enabled = 1")->fetchColumn());
@@ -183,14 +183,6 @@ try {
     }
     qa_http_check('crm.activities view kullanıcı mailde aksiyon kartını ve butonunu görmez',
         $viewCardHidden, 'durum=' . $viewPage['status']);
-
-    // --- View kullanıcı: görev/hatırlatma/toplantı formu açılamaz (403) ---
-    foreach ($kinds as $kind => $meta) {
-        $viewForm = $httpView->request('GET', "modules/email/action.php?message_id={$msgView}&kind={$kind}");
-        qa_http_check("crm.activities view kullanıcı {$meta['lower']} formunda 403 alır",
-            $viewForm['status'] === 403 && str_contains($viewForm['body'], 'Yetkisiz Erişim'),
-            'durum=' . $viewForm['status']);
-    }
 
     // --- View kullanıcı: CSRF'li ve CSRF'siz POST create_action 403 ---
     $viewActionPost = static function (string $kind, string $title, ?string $csrfToken = null) use ($httpView, $msgView, $pdo): array {

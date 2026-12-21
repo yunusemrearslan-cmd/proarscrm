@@ -55,6 +55,16 @@ $cleanup = static function () use ($pdo, &$createdUserIds, &$cleanedUp, &$cleanu
     if ($cleanedUp) {
         return;
     }
+$probe = curl_init($baseUrl . 'index.php');
+curl_setopt_array($probe, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 5, CURLOPT_CONNECTTIMEOUT => 3]);
+$probeBody = curl_exec($probe);
+$probeCode = (int)curl_getinfo($probe, CURLINFO_RESPONSE_CODE);
+curl_close($probe);
+if ($probeBody === false || $probeCode === 0) {
+    fwrite(STDERR, "HATA: Sunucuya ulaşılamadı: {$baseUrl}\n");
+    exit(2);
+}
+
     try {
         if ($createdUserIds) {
             $in = qa_http_in_list($createdUserIds);
@@ -69,16 +79,6 @@ $cleanup = static function () use ($pdo, &$createdUserIds, &$cleanedUp, &$cleanu
 register_shutdown_function($cleanup);
 
 try {
-    $probe = curl_init($baseUrl . 'index.php');
-    curl_setopt_array($probe, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 5, CURLOPT_CONNECTTIMEOUT => 3]);
-    $probeBody = curl_exec($probe);
-    $probeCode = (int)curl_getinfo($probe, CURLINFO_RESPONSE_CODE);
-    curl_close($probe);
-    if ($probeBody === false || $probeCode === 0) {
-        fwrite(STDERR, "HATA: Sunucuya ulaşılamadı: {$baseUrl}\n");
-        exit(2);
-    }
-
     $makeUser = static function (string $label) use ($pdo, $execute, $suffix, &$createdUserIds, &$createdUsernames): array {
         $username = "qa_cal_tok_{$label}_{$suffix}";
         $password = 'Qa!' . bin2hex(random_bytes(8));

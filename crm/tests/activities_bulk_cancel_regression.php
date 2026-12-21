@@ -43,17 +43,17 @@ register_shutdown_function(static function () use ($pdo): void {
     qa_http_cleanup($pdo);
 });
 
-try {
-    $probe = curl_init($baseUrl . 'index.php');
-    curl_setopt_array($probe, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 5, CURLOPT_CONNECTTIMEOUT => 3]);
-    $probeBody = curl_exec($probe);
-    $probeCode = (int)curl_getinfo($probe, CURLINFO_RESPONSE_CODE);
-    curl_close($probe);
-    if ($probeBody === false || $probeCode === 0) {
-        fwrite(STDERR, "HATA: Sunucuya ulaşılamadı: {$baseUrl}\n");
-        exit(2);
-    }
+$probe = curl_init($baseUrl . 'index.php');
+curl_setopt_array($probe, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 5, CURLOPT_CONNECTTIMEOUT => 3]);
+$probeBody = curl_exec($probe);
+$probeCode = (int)curl_getinfo($probe, CURLINFO_RESPONSE_CODE);
+curl_close($probe);
+if ($probeBody === false || $probeCode === 0) {
+    fwrite(STDERR, "HATA: Sunucuya ulaşılamadı: {$baseUrl}\n");
+    exit(2);
+}
 
+try {
     $username = "qa_act_bulk_{$suffix}";
     $password = 'Qa!' . bin2hex(random_bytes(8));
     $pdo->prepare("INSERT INTO users (username, email, password, full_name, role, is_active)

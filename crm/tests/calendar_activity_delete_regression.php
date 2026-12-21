@@ -54,17 +54,17 @@ register_shutdown_function(static function () use ($pdo): void {
 });
 
 
-try {
-    $probe = curl_init($baseUrl . 'index.php');
-    curl_setopt_array($probe, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 5, CURLOPT_CONNECTTIMEOUT => 3]);
-    $probeBody = curl_exec($probe);
-    $probeCode = (int)curl_getinfo($probe, CURLINFO_RESPONSE_CODE);
-    curl_close($probe);
-    if ($probeBody === false || $probeCode === 0) {
-        fwrite(STDERR, "HATA: Sunucuya ulaşılamadı: {$baseUrl}\n");
-        exit(2);
-    }
+$probe = curl_init($baseUrl . 'index.php');
+curl_setopt_array($probe, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 5, CURLOPT_CONNECTTIMEOUT => 3]);
+$probeBody = curl_exec($probe);
+$probeCode = (int)curl_getinfo($probe, CURLINFO_RESPONSE_CODE);
+curl_close($probe);
+if ($probeBody === false || $probeCode === 0) {
+    fwrite(STDERR, "HATA: Sunucuya ulaşılamadı: {$baseUrl}\n");
+    exit(2);
+}
 
+try {
     qa_http_check('crm.activities ve crm.calendar modülleri etkin',
         $count("SELECT 1 FROM app_modules WHERE module_key = 'crm.activities' AND is_enabled = 1") > 0
         && $count("SELECT 1 FROM app_modules WHERE module_key = 'crm.calendar' AND is_enabled = 1") > 0);
