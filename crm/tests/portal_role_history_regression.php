@@ -27,6 +27,7 @@ if (!function_exists('curl_init')) {
 }
 
 $pdo = getDBConnection();
+qa_http_precleanup($pdo);
 $suffix = bin2hex(random_bytes(4));
 $createdUserIds = [];
 $createdCustomerIds = [];

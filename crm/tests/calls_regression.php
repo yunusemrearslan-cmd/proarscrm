@@ -12,6 +12,7 @@ require_once __DIR__ . '/qa_http_helper.php';
 $baseUrl = rtrim((string)(getenv('CRM_TEST_BASE_URL') ?: 'http://localhost:8080/crm/'), '/') . '/';
 $itsmUrl = preg_replace('#/crm/$#', '/itsm/', $baseUrl);
 $pdo = getDBConnection();
+qa_http_precleanup($pdo);
 $suffix = bin2hex(random_bytes(4));
 $created = ['users' => [], 'usernames' => [], 'calls' => [], 'customers' => [], 'tickets' => [], 'outcomes' => []];
 $cookieFiles = [];
