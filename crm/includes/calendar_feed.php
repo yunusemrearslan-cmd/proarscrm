@@ -78,7 +78,7 @@ if (!function_exists('calendarSubscriptionFromToken')) {
             'SELECT cs.id, cs.user_id, cs.allowed_type, u.is_active, u.role
              FROM calendar_subscriptions cs
              JOIN users u ON u.id = cs.user_id
-             WHERE (cs.token = ? OR cs.token = ?) AND cs.revoked_at IS NULL
+             WHERE cs.token IN (?, ?) AND cs.revoked_at IS NULL
              LIMIT 1'
         );
         $stmt->execute([calendarTokenHash($tokenBin), $tokenBin]);

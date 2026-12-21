@@ -33,6 +33,7 @@ if (!function_exists('curl_init')) {
 
 $baseUrl = rtrim((string)(getenv('CRM_TEST_BASE_URL') ?: 'http://localhost:8080/crm/'), '/') . '/';
 $pdo = getDBConnection();
+qa_http_precleanup($pdo);
 $suffix = bin2hex(random_bytes(4));
 $createdUserIds = [];
 $createdUsernames = [];
