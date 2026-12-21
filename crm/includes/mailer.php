@@ -398,9 +398,6 @@ function sendMailWithSettings(PDO $db, array $opts): bool
 
         if (!empty($opts['reply_to']) && is_array($opts['reply_to'])) {
             $replyEmail = trim((string)($opts['reply_to']['email'] ?? ''));
-            if ($replyEmail === '') {
-                $replyEmail = trim((string)($s['mail_from_email'] ?? ''));
-            }
             if ($replyEmail !== '') {
                 $mail->addReplyTo($replyEmail, (string)($opts['reply_to']['name'] ?? $fromName));
             }
