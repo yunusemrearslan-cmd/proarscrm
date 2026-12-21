@@ -31,6 +31,7 @@ $callsWidgetJs = $callsAssetBase . 'assets/js/calls.js?v=' . APP_VERSION . '.' .
     </div>
     <div class="pcalls-body">
         <div class="pcalls-error" id="pcallsError" role="alert"></div>
+        <div class="pcalls-notice" id="pcallsNotice" role="status"></div>
         <div class="pcalls-timer-row">
             <div class="pcalls-timer" id="pcallsTimer">00:00</div>
             <span class="pcalls-status" id="pcallsStatus">Aranıyor</span>
@@ -100,6 +101,7 @@ $callsWidgetJs = $callsAssetBase . 'assets/js/calls.js?v=' . APP_VERSION . '.' .
 
         <div class="pcalls-foot">
             <button type="button" class="btn btn-danger btn-sm btn-end" id="pcallsEnd"><i class="bi bi-telephone-x me-1"></i><span id="pcallsEndLabel">Çağrıyı Bitir</span></button>
+            <button type="button" class="btn btn-outline-secondary btn-sm" id="pcallsForceClose" style="display:none;">Pencereyi Kapat</button>
         </div>
     </div>
 </div>
@@ -120,6 +122,8 @@ $callsWidgetJs = $callsAssetBase . 'assets/js/calls.js?v=' . APP_VERSION . '.' .
     'scope' => $callsWidgetScope,
     'csrf' => $callsWidgetToken,
     'pollMs' => 2000,
+    'requestTimeoutMs' => 15000,
+    'staleTimeoutSec' => 180,
     'settingsUrl' => ($callsWidgetScope === 'crm' && (($_SESSION['user_role'] ?? '') === 'admin')) ? BASE_URL . 'modules/calls/settings.php' : '',
 ], JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?></script>
 <script src="<?= e($callsWidgetJs) ?>"></script>

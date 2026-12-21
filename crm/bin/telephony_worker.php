@@ -63,6 +63,18 @@ try {
                 $provider = null;
                 $providerSig = '';
             }
+            // Mock sağlayıcıda santral olayı yoktur; yine de eski/asılı mock çağrılar kurtarılır.
+            if (!$isAsterisk && ($once || (time() - $lastRecovery) >= $recoveryInterval)) {
+                $lastRecovery = time();
+                try {
+                    $recovered = callsRecoverStale($pdo, telephonyProvider($settings), 60);
+                    if ($recovered > 0) {
+                        $log('Kurtarma: ' . $recovered . ' yarım kalmış çağrı kapatıldı.');
+                    }
+                } catch (Throwable $e) {
+                    $log('Kurtarma hatası: ' . $e->getMessage());
+                }
+            }
             if ($once) {
                 $log(!$isAsterisk ? 'Sağlayıcı mock; işlenecek santral olayı yok.' : 'Santral bağlantısı devre dışı.');
                 break;
