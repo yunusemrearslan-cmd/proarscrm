@@ -70,25 +70,16 @@ if ($action === 'bulk') {
     }
 
     if ($bulkStatus === 'cancelled') {
-        // Arşiv öncesi durumları al; audit eski değerler için kullanılır.
-        $beforeRows = [];
-        $in = implode(',', array_fill(0, count($ids), '?'));
+        $in = sqlPlaceholders($ids);
+        // Arşivlenecek kayıtların önceki hallerini al; audit eski değerleri kullanır.
         $beforeStmt = $pdo->prepare("SELECT id, activity_no, title, activity_type, linked_type, linked_id, due_date, status, user_id, deleted_at
-            FROM activities WHERE id IN ($in) AND deleted_at IS NULL");
+            FROM activities WHERE id IN ($in) AND deleted_at IS NULL AND status <> 'cancelled' ORDER BY id");
         $beforeStmt->execute($ids);
-        foreach ($beforeStmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
-            $beforeRows[(int)$row['id']] = $row;
-        }
+        $beforeRows = $beforeStmt->fetchAll(PDO::FETCH_ASSOC);
         $changed = activityArchive($pdo, $ids);
-        // Yalnızca gerçekten arşivlenen kayıtlar için denetim yaz.
-        $afterStmt = $pdo->prepare("SELECT id FROM activities WHERE id IN ($in) AND deleted_at IS NOT NULL");
-        $afterStmt->execute($ids);
-        foreach ($afterStmt->fetchAll(PDO::FETCH_ASSOC) as $afterRow) {
-            $id = (int)$afterRow['id'];
-            if (isset($beforeRows[$id])) {
-                auditLog('crm.activities', 'activities', $id, 'delete',
-                    ['status' => 'cancelled'], $beforeRows[$id]);
-            }
+        foreach ($beforeRows as $row) {
+            auditLog('crm.activities', 'activities', (int)$row['id'], 'delete',
+                ['status' => 'cancelled'], $row);
         }
         setFlashMessage($changed . ' aktivite iptal edildi ve arşivlendi.', 'success');
     } else {

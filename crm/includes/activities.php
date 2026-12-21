@@ -202,7 +202,7 @@ if (!function_exists('activityArchive')) {
             return 0;
         }
 
-        $in = implode(',', array_fill(0, count($ids), '?'));
+        $in = sqlPlaceholders($ids);
         $stmt = $pdo->prepare("UPDATE activities
             SET status = 'cancelled', completed_at = NULL, deleted_at = NOW(), updated_at = CURRENT_TIMESTAMP
             WHERE id IN ($in) AND status <> 'cancelled' AND deleted_at IS NULL");
@@ -225,16 +225,10 @@ if (!function_exists('bulkIds')) {
         }
         $result = [];
         foreach ($ids as $id) {
-            if (is_int($id)) {
-                if ($id <= 0) {
-                    return [];
-                }
-                $result[] = $id;
-            } elseif (is_string($id) && preg_match('/^\d+$/', trim($id)) && (int)$id > 0) {
-                $result[] = (int)$id;
-            } else {
+            if (!is_string($id) || !preg_match('/^\d+$/', trim($id)) || (int)$id <= 0) {
                 return [];
             }
+            $result[] = (int)$id;
         }
         return array_values(array_unique($result));
     }
