@@ -524,6 +524,7 @@ function itsmEscalationSendMail(PDO $pdo, array $ticket, array $level, array $re
         'context'      => 'sla',
         'related_type' => 'ticket',
         'related_id'   => (int)$ticket['id'],
+        'account_id'   => mailResolveDefaultAccountId($pdo),
     ]);
 
     if ($sent) {

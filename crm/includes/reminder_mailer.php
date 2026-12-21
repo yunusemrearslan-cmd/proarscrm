@@ -131,6 +131,7 @@ function sendSingleQuoteReminder(
         'context'      => 'quote_reminder',
         'related_type' => 'quote',
         'related_id'   => $quote_id,
+        'account_id'   => mailResolveDefaultAccountId($pdo),
     ]);
 
     $logStmt = $pdo->prepare("INSERT INTO quote_email_logs
@@ -229,6 +230,7 @@ function sendSingleContractReminder(
         'context'      => 'contract_reminder',
         'related_type' => 'contract',
         'related_id'   => $contract_id,
+        'account_id'   => mailResolveDefaultAccountId($pdo),
     ]);
 
     // Hatırlatma gönderildiyne database'i güncelle

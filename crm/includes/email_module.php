@@ -1156,6 +1156,7 @@ function emailSendViaAccount(PDO $pdo, ?array $account, array $opts): array
             'to' => $to, 'cc' => $cc, 'bcc' => $bcc, 'subject' => $subject,
             'body' => $htmlBody, 'alt_body' => $textBody,
             'attachments' => $attachments, 'context' => 'email_module', 'user_id' => $userId,
+            'account_id' => mailResolveDefaultAccountId($pdo, $userId),
         ]);
         if ($sent) {
             return ['ok' => true, 'simulated' => false, 'error' => ''];

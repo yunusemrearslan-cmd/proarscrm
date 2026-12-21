@@ -150,6 +150,7 @@ $sent = sendMailWithSettings($pdo, [
     'context'      => 'invoice',
     'related_type' => 'invoice',
     'related_id'   => $invoiceId,
+    'account_id'   => mailResolveDefaultAccountId($pdo),
 ]);
 
 setFlashMessage(

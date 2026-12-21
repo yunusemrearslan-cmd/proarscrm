@@ -286,6 +286,7 @@ function jobStatusSendAlertEmail(array $record, array $recipients): array
             'context'      => 'job_failure_alert',
             'related_type' => 'job',
             'related_id'   => 0,
+            'account_id'   => mailResolveDefaultAccountId($pdo),
         ]);
         if ($sent) {
             return ['ok' => true, 'error' => ''];

@@ -77,6 +77,7 @@ $sent = sendMailWithSettings($pdo, [
     'context'      => 'quote',
     'related_type' => 'quote',
     'related_id'   => $quote_id,
+    'account_id'   => mailResolveDefaultAccountId($pdo),
 ]);
 
 $logStmt = $pdo->prepare("INSERT INTO quote_email_logs

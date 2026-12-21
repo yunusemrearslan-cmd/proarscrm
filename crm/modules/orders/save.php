@@ -230,7 +230,8 @@ if ($id > 0) {
                     'alt_body'     => 'ProARS - Sipariş Durum Güncellemesi: ' . $orderNo . '. Yeni Durum: ' . $status, 
                     'context'      => 'order_status_update', 
                     'related_type' => 'order', 
-                    'related_id'   => (int)$id, 
+                    'related_id'   => (int)$id,
+                    'account_id'   => mailResolveDefaultAccountId($pdo),
                 ]); 
 
                 if (!$ok) { 

@@ -12,6 +12,10 @@
  * Ticket için otomomatic atama kuralları
  * Kategori ve öncelik baz kullanıcı/team ataması
  */
+if (!function_exists('sendMailWithSettings')) {
+    require_once __DIR__ . '/mailer.php';
+}
+
 function routeTicketByCategory(int $ticketId, string $category, string $priority, PDO $pdo): bool
 {
     // Kategori bazlı routing haritası
@@ -162,12 +166,17 @@ function notifyTicketStatusChange(int $ticketId, string $oldStatus, string $newS
 function sendTicketNotification(string $toEmail, string $subject, string $message): bool
 {
     try {
-        return sendMailWithSettings([
+        $db = function_exists('getDBConnection') ? getDBConnection() : null;
+        if (!$db instanceof PDO) {
+            return false;
+        }
+        return sendMailWithSettings($db, [
             'to' => $toEmail,
             'subject' => $subject,
             'body' => $message,
             'alt_body' => $message,
             'context' => 'sla',
+            'account_id' => mailResolveDefaultAccountId($db),
         ]);
     } catch (Exception $e) {
         error_log('[Ticket Notification] ' . $e->getMessage());

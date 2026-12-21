@@ -66,6 +66,7 @@ $options = [
     'related_type' => 'purchase_order',
     'related_id'   => $poId,
     'user_id'      => (int)($_SESSION['user_id'] ?? 0) ?: null,
+    'account_id'   => mailResolveDefaultAccountId($pdo),
 ];
 
 if ($fromEmail !== '' && filter_var($fromEmail, FILTER_VALIDATE_EMAIL)) {

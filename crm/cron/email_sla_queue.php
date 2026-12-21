@@ -131,6 +131,7 @@ try {
                     'related_type' => 'invoice',
                     'related_id'   => $invoice['id'],
                     'user_id'      => 0,
+                    'account_id'   => mailResolveDefaultAccountId($pdo),
                 ]);
                 if ($sent) {
                     error_log("[invoice_reminder] Sent to " . ($cust['email'] ?? 'unknown') . " for " . $invoice['invoice_no']);
@@ -193,6 +194,7 @@ try {
                         'related_type' => 'quote',
                         'related_id'   => $quote['id'],
                         'user_id'      => 0,
+                        'account_id'   => mailResolveDefaultAccountId($pdo),
                     ]);
                     if ($sent) {
                         $pdo->prepare("UPDATE quotes SET reminder_sent_at = NOW() WHERE id = ?")
@@ -244,6 +246,7 @@ try {
                     'related_id'      => 0,
                     'user_id'         => 0,
                     'resend_outbox_id' => (int)$qe['id'],
+                    'account_id'      => mailResolveDefaultAccountId($pdo),
                 ]);
                 error_log("[sla_email_queue] " . ($sent ? 'Sent' : 'Failed') . " queued SLA email id=" . $qe['id']);
             } catch (Throwable $e) {
