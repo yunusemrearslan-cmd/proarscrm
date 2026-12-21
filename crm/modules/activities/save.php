@@ -11,15 +11,13 @@ require_once INCLUDES_PATH . 'auth_check.php';
 require_once INCLUDES_PATH . 'activities.php';
 require_once INCLUDES_PATH . 'audit.php';
 
+$pdo = getDBConnection();
+
 // Only POST requests are accepted – return 405 Method Not Allowed for GET/HEAD/etc.
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     http_response_code(405);
     die('Method not allowed');
 }
-
-requireModuleAccess('crm.activities', 'manage');
-
-$pdo = getDBConnection();
 
 $module = $_POST['module'] ?? '';
 
@@ -35,6 +33,7 @@ $id = intval($_POST['id'] ?? 0);
 // Tüm yazma yolları (bulk / create / edit) tek noktadan doğrulanır.
 // validateCSRFToken() token'ı tek kullanımlık tükettiği için ikinci bir çağrı
 // her zaman başarısız olur; bu yüzden kontrol dal ayrımından önce yapılır.
+requireModuleAccess('crm.activities', 'manage');
 if (!validateCSRFToken()) {
     setFlashMessage('Güvenlik dogrulamasi basarisiz. Sayfayi yenileyip tekrar deneyin.', 'danger');
     redirect(BASE_URL . 'modules/activities/index.php');

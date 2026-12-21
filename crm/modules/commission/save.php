@@ -9,24 +9,15 @@ require_once INCLUDES_PATH . 'auth_check.php';
 require_once INCLUDES_PATH . 'audit.php';
 require_once INCLUDES_PATH . 'commission.php';
 
-requireModuleAccess('crm.commission', 'manage');
-
 $pdo = getDBConnection();
 
-if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
-    redirect(BASE_URL . 'modules/commission/index.php');
-}
+requirePostModuleAccess('crm.commission', BASE_URL . 'modules/commission/index.php', 'manage');
 
 $period = (string)($_POST['period'] ?? '');
 $userId = (int)($_POST['user_id'] ?? 0);
 
 $backUrl = BASE_URL . 'modules/commission/form.php?period=' . urlencode(commissionValidPeriod($period) ? $period : date('Y-m'))
     . ($userId > 0 ? '&user_id=' . $userId : '');
-
-if (!validateCSRFToken()) {
-    setFlashMessage('Güvenlik doğrulaması başarısız.', 'danger');
-    redirect($backUrl);
-}
 
 if (!commissionValidPeriod($period)) {
     setFlashMessage('Dönem YYYY-AA biçiminde olmalıdır.', 'danger');
