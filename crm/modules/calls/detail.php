@@ -77,6 +77,13 @@ require_once INCLUDES_PATH . 'header.php';
             <i class="bi bi-telephone-outbound me-1"></i>Tekrar Ara
         </button>
         <?php endif; ?>
+        <?php if ($canManage): ?>
+        <form method="POST" action="delete.php" class="d-inline" onsubmit="return confirm('Bu çağrı silinecek. Silinenler listesinden geri yükleyebilirsiniz. Emin misiniz?')">
+            <?= csrfField() ?>
+            <input type="hidden" name="id" value="<?= (int)$call['id'] ?>">
+            <button type="submit" class="btn btn-outline-danger"><i class="bi bi-trash me-1"></i>Sil</button>
+        </form>
+        <?php endif; ?>
         <a href="index.php" class="btn btn-outline-secondary"><i class="bi bi-list me-1"></i>Liste</a>
     </div>
 </div>

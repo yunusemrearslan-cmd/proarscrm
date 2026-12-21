@@ -287,6 +287,13 @@ require_once __DIR__ . '/includes/header.php';
             <i class="bi bi-clipboard-check me-1"></i> Servis Formu
         </a>
         <?php endif; ?>
+        <?php if ($canManage): ?>
+        <form method="POST" action="ticket_delete.php" class="d-inline" onsubmit="return confirm('Bu çağrı silinecek. Silinenler listesinden geri yükleyebilirsiniz. Emin misiniz?')">
+            <?= csrfField() ?>
+            <input type="hidden" name="id" value="<?= (int)$id ?>">
+            <button type="submit" class="btn btn-outline-danger"><i class="bi bi-trash me-1"></i>Sil</button>
+        </form>
+        <?php endif; ?>
     </div>
 </div>
 
