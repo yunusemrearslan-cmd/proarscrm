@@ -233,7 +233,7 @@ usort($timelineItems, function ($a, $b) {
 });
 
 // Sayfalama (pagination)
-$perPage = 20;
+ $perPage = isset($_GET["per_page"]) && in_array((int)$_GET["per_page"], [10, 20, 50]) ? (int)$_GET["per_page"] : 20;
 $totalItems = count($timelineItems);
 $totalPages = max(1, (int)ceil($totalItems / $perPage));
 $currentPage = max(1, min($totalPages, (int)($_GET['page'] ?? 1)));
@@ -336,7 +336,7 @@ require_once INCLUDES_PATH . 'header.php';
             <nav class="mt-3 d-flex justify-content-center" aria-label="Sayfalama">
                 <ul class="pagination pagination-sm mb-0">
                     <?php
-                    $pageUrl = BASE_URL . 'modules/customers/360.php?id=' . $id . ($typeFilter !== '' ? '&type=' . urlencode($typeFilter) : '');
+                    $pageUrl = BASE_URL . 'modules/customers/360.php?id=' . $id . ($typeFilter !== '' ? '&type=' . urlencode($typeFilter) : '') . '&per_page=' . $perPage;
                     if ($currentPage > 1): ?>
                         <li class="page-item"><a class="page-link" href="<?= e($pageUrl . '&page=' . ($currentPage - 1)) ?>">&laquo;</a></li>
                     <?php endif; ?>
@@ -348,8 +348,16 @@ require_once INCLUDES_PATH . 'header.php';
                     <?php endif; ?>
                 </ul>
             </nav>
-            <div class="text-center text-muted small mt-2">
-                Sayfa <?= $currentPage ?> / <?= $totalPages ?> (Toplam <?= $totalItems ?> kayıt)
+            <div class="d-flex justify-content-between align-items-center mt-2 px-2">
+                <div class="text-muted small">
+                    Sayfa <?= $currentPage ?> / <?= $totalPages ?> (Toplam <?= $totalItems ?> kayıt)
+                </div>
+                <div class="d-flex align-items-center gap-2">
+                    <span class="text-muted small">Sayfa başına:</span>
+                    <?php foreach ([10, 20, 50] as $pp): ?>
+                        <a href="<?= e(BASE_URL . 'modules/customers/360.php?id=' . $id . ($typeFilter !== '' ? '&type=' . urlencode($typeFilter) : '') . '&per_page=' . $pp . '&page=1') ?>" class="btn btn-sm <?= $perPage === $pp ? 'btn-primary' : 'btn-outline-secondary' ?>"><?= $pp ?></a>
+                    <?php endforeach; ?>
+                </div>
             </div>
         <?php endif; ?>
     </div>
