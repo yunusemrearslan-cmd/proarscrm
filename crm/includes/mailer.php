@@ -304,12 +304,14 @@ function sendMailWithSettings(PDO $db, array $opts): bool
     }
 
     $accountId = (int)($opts['account_id'] ?? 0);
+    $accountOverride = false;
     $s = getSmtpSettings($db);
     if ($accountId > 0) {
         $acctStmt = $db->prepare('SELECT smtp_host, smtp_port, smtp_encryption, smtp_username, smtp_password, smtp_from_email, auth_type, oauth_provider, oauth_client_id, oauth_client_secret, oauth_access_token, oauth_refresh_token, oauth_expires_at, username FROM mail_accounts WHERE id = ?');
         $acctStmt->execute([$accountId]);
         $acct = $acctStmt->fetch(PDO::FETCH_ASSOC);
         if ($acct && $acct['smtp_host'] !== '') {
+            $accountOverride      = true;
             $s['smtp_host']       = $acct['smtp_host'];
             $s['smtp_port']       = (int)($acct['smtp_port'] ?: 587);
             $s['smtp_encryption'] = trim((string)($acct['smtp_encryption'] ?? ''));
@@ -397,7 +399,12 @@ function sendMailWithSettings(PDO $db, array $opts): bool
         $mail->setFrom($fromAddr, $fromName);
 
         if (!empty($opts['reply_to']) && is_array($opts['reply_to'])) {
-            $replyEmail = trim((string)($opts['reply_to']['email'] ?? ''));
+            $replyEmail = $accountOverride
+                ? trim((string)($s['mail_from_email'] ?? ''))
+                : trim((string)($opts['reply_to']['email'] ?? ''));
+            if ($replyEmail === '') {
+                $replyEmail = trim((string)($s['mail_from_email'] ?? ''));
+            }
             if ($replyEmail !== '') {
                 $mail->addReplyTo($replyEmail, (string)($opts['reply_to']['name'] ?? $fromName));
             }
