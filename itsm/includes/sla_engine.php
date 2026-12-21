@@ -313,7 +313,7 @@ if (!function_exists('itsmMatrixImpactLabels')) {
         try {
             if ($breachedTickets) {
                 $ids = implode(',', array_map('intval', array_column($breachedTickets, 'id')));
-                $pdo->exec("UPDATE tickets SET sla_breached = 1, sla_breached_at = NOW() WHERE id IN ($ids)");
+                $pdo->exec("UPDATE tickets SET sla_breached = 1, sla_breached_at = COALESCE(sla_breached_at, NOW()) WHERE id IN ($ids)");
             }
         } catch (Throwable $e) {
             // Tablo yoksa sessiz geç
