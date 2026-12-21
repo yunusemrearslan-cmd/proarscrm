@@ -29,24 +29,20 @@ function calendarCustomerName(array $row): string
 $token = $_GET['token'] ?? '';
 $tokenMode = is_string($token) && $token !== '';
 $subscriptionData = null;
-$subscriptionToken = '';
 $pageMode = 'calendar';
 
 if ($tokenMode) {
     $sub = calendarSubscriptionFromToken(getDBConnection(), $token);
     if ($sub !== false) {
         $subscriptionData = $sub;
-        $subscriptionToken = $token;
     }
 }
 
-// Token geçersizse veya yoksa oturum moduna düş.
+// Geçersiz token oturum moduna düşmez; token yoksa oturum modu kullanılır.
 if ($subscriptionData === null) {
     if ($tokenMode) {
-        // Geçersiz token: oturum moduna düşme, erişim reddedilir.
         redirect(BASE_URL . 'index.php');
     }
-    $tokenMode = false;
     startSecureSession();
     if (!isLoggedIn()) {
         redirect(BASE_URL . 'index.php');
@@ -55,24 +51,16 @@ if ($subscriptionData === null) {
     if (($_GET['view'] ?? '') === 'subscription') {
         requireModuleAccess('crm.calendar', 'manage');
         $pageMode = 'subscription';
-        $pdo = getDBConnection();
         $userId = (int)($_SESSION['user_id'] ?? 0);
-        $stmt = $pdo->prepare(
-            'SELECT id, allowed_type FROM calendar_subscriptions
-             WHERE user_id = ? AND revoked_at IS NULL
-             ORDER BY created_at DESC LIMIT 1'
+        $stmt = getDBConnection()->prepare(
+            'SELECT 1 FROM calendar_subscriptions
+             WHERE user_id = ? AND revoked_at IS NULL LIMIT 1'
         );
         $stmt->execute([$userId]);
-        $sub = $stmt->fetch(PDO::FETCH_ASSOC);
-        if ($sub) {
-            $subscriptionData = [
-                'id' => $sub['id'] ?? null,
-                'user_id' => $userId,
-                'allowed_type' => $sub['allowed_type'] ?? '',
-            ];
+        if ($stmt->fetchColumn()) {
+            $subscriptionData = ['user_id' => $userId];
         }
     }
-
 }
 
 $pageTitle = 'Takvim';
@@ -83,13 +71,6 @@ require_once INCLUDES_PATH . 'header.php';
 // ABONELİK BAĞLANTILARI SAYFASI
 // ============================================================
 if ($pageMode === 'subscription'):
-    $base = BASE_URL . 'modules/calendar/ics_generator.php';
-    $allowedType = (string)($subscriptionData['allowed_type'] ?? '');
-    $urls = [];
-    if ($subscriptionData !== null && $subscriptionToken !== '') {
-        $feedUrls = calendarFeedUrls($base, ['token' => $subscriptionToken, 'allowed_type' => $allowedType]);
-        $urls = array_filter($feedUrls, static fn($url) => $url !== null);
-    }
 ?>
 <div class="page-header">
     <div>
@@ -97,9 +78,7 @@ if ($pageMode === 'subscription'):
         <div class="page-subtitle">Takvim uygulamanıza abone olabileceğiniz bağlantılar</div>
     </div>
     <div class="d-flex gap-2 flex-wrap">
-        <?php if (!$tokenMode): ?>
         <a href="<?= BASE_URL ?>modules/calendar/index.php" class="btn btn-outline-secondary"><i class="bi bi-calendar-week me-1"></i> Takvime dön</a>
-        <?php endif; ?>
         <a href="manage_tokens.php" class="btn btn-app"><i class="bi bi-gear me-1"></i> Abonelik yönetimi</a>
     </div>
 </div>
@@ -122,86 +101,14 @@ if ($pageMode === 'subscription'):
         <a href="manage_tokens.php" class="btn btn-app ms-2"><i class="bi bi-plus-lg me-1"></i> Bağlantı oluştur</a>
     </div>
 </div>
-<?php elseif (empty($urls)): ?>
+<?php else: ?>
 <div class="card">
     <div class="card-body">
         <p class="mb-3">Güvenlik nedeniyle mevcut aboneliğin bağlantısı yalnızca oluşturulduğu anda gösterilir. Yeni bir bağlantı oluşturduğunuzda önceki aktif bağlantı geçersiz olur.</p>
         <a href="manage_tokens.php" class="btn btn-primary">Yeni bağlantı oluştur</a>
     </div>
 </div>
-<?php else: ?>
-<div class="card">
-    <div class="card-body">
-        <h5 class="mb-3">Abonelik bağlantıları</h5>
-        <div class="table-responsive">
-            <table class="table align-middle mb-0">
-                <thead class="table-light">
-                    <tr>
-                        <th>Veri</th>
-                        <th>Bağlantı</th>
-                        <th style="width:130px"></th>
-                    </tr>
-                </thead>
-                <tbody>
-                <?php
-                $labels = [
-                    'activities' => 'Aktiviteler',
-                    'pos' => 'Siparişler (PO)',
-                    'both' => 'Aktiviteler ve Siparişler',
-                ];
-                foreach ($labels as $type => $label):
-                    if (empty($urls[$type])) {
-                        continue;
-                    }
-                    $url = $urls[$type];
-                    $webcal = preg_replace('#^https?://#', 'webcal://', $url);
-                ?>
-                    <tr>
-                        <td class="text-nowrap"><?= e($label) ?></td>
-                        <td>
-                            <input type="text" class="form-control form-control-sm calendar-feed-url"
-                                   value="<?= e($webcal) ?>" readonly onclick="this.select()"
-                                   aria-label="<?= e($label) ?> takvim bağlantısı">
-                            <div class="small text-muted mt-1"><?= e($url) ?></div>
-                        </td>
-                        <td>
-                            <button type="button" class="btn btn-sm btn-outline-primary calendar-copy-btn"
-                                    data-url="<?= e($webcal) ?>">
-                                <i class="bi bi-clipboard me-1"></i> Kopyala
-                            </button>
-                        </td>
-                    </tr>
-                <?php endforeach; ?>
-                </tbody>
-            </table>
-        </div>
-    </div>
-</div>
 <?php endif; ?>
-
-<script>
-document.querySelectorAll('.calendar-copy-btn').forEach(function (btn) {
-    btn.addEventListener('click', function () {
-        var url = btn.getAttribute('data-url') || '';
-        function done() {
-            var old = btn.innerHTML;
-            btn.innerHTML = '<i class="bi bi-check2 me-1"></i> Kopyalandı';
-            setTimeout(function () { btn.innerHTML = old; }, 1500);
-        }
-        function fallbackCopy() {
-            var input = btn.closest('tr').querySelector('.calendar-feed-url');
-            if (!input) return;
-            input.select();
-            try { document.execCommand('copy'); done(); } catch (e) {}
-        }
-        if (navigator.clipboard && window.isSecureContext) {
-            navigator.clipboard.writeText(url).then(done, fallbackCopy);
-        } else {
-            fallbackCopy();
-        }
-    });
-});
-</script>
 <?php
     require_once INCLUDES_PATH . 'footer.php';
     exit;
@@ -214,16 +121,16 @@ $pdo = getDBConnection();
 $events = [];
 
 $tokenAllowedType = $tokenMode ? (string)($subscriptionData['allowed_type'] ?? '') : '';
-$tokenAllows = static fn(string $type): bool => !$tokenMode || calendarTokenAllowsType($tokenAllowedType, $type);
 $canViewModule = static function (string $moduleKey) use ($tokenMode, $subscriptionData): bool {
-    if ($tokenMode && $subscriptionData !== null) {
-        return calendarUserCan($subscriptionData, $moduleKey, 'view');
-    }
-    return canAccessModule($moduleKey, 'view');
+    return $tokenMode
+        ? calendarUserCan((array)$subscriptionData, $moduleKey, 'view')
+        : canAccessModule($moduleKey, 'view');
 };
-$canViewActivities = $tokenAllows('activities') && $canViewModule('crm.activities');
+$canViewActivities = $canViewModule('crm.activities')
+    && (!$tokenMode || calendarTokenAllowsType($tokenAllowedType, 'activities'));
 $canManageActivities = !$tokenMode && canAccessModule('crm.activities', 'manage');
-$canViewPurchase = $tokenAllows('pos') && $canViewModule('crm.purchase');
+$canViewPurchase = $canViewModule('crm.purchase')
+    && (!$tokenMode || calendarTokenAllowsType($tokenAllowedType, 'pos'));
 // Token yalnız aktivite ve PO paylaşımı için tanımlı; diğer kayıt türleri oturum moduna özeldir.
 $canViewQuotes = !$tokenMode && $canViewModule('crm.quotes');
 $canViewContracts = !$tokenMode && $canViewModule('crm.contracts');
@@ -243,7 +150,7 @@ $actSql = "SELECT a.id, a.activity_no, a.activity_type, a.title, a.description, 
        AND a.status <> 'cancelled'
        AND a.due_date IS NOT NULL";
 $actParams = [];
-if ($tokenMode && $subscriptionData !== null) {
+if ($tokenMode) {
     $actSql .= " AND a.user_id = ?";
     $actParams[] = (int)$subscriptionData['user_id'];
 }
@@ -455,7 +362,7 @@ $legendColors = [
     'demo' => '#db2777',
 ];
 
-$currentUserId = (int)($_SESSION['user_id'] ?? 0);
+$currentUserId = $tokenMode ? 0 : (int)($_SESSION['user_id'] ?? 0);
 $today = date('Y-m-d');
 $calendarData = [
     'today' => $today,

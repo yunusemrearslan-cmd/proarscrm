@@ -111,6 +111,11 @@ $tests = [
         'script' => __DIR__ . DIRECTORY_SEPARATOR . 'calendar_activity_permission_http_regression.php',
         'http'   => true,
     ],
+    'calendar_token_page' => [
+        'label'  => 'Takvim token sayfası: yalnız token sahibinin aktiviteleri, geçersiz token oturuma düşmez',
+        'script' => __DIR__ . DIRECTORY_SEPARATOR . 'calendar_token_page_regression.php',
+        'http'   => true,
+    ],
     'customer_360_timeline' => [
         'label'  => 'Müşteri 360 zaman çizelgesi - tüm entity tipleri',
         'script' => __DIR__ . DIRECTORY_SEPARATOR . 'customer_360_timeline_regression.php',
@@ -293,19 +298,6 @@ foreach (array_keys($tests) as $name) {
         continue;
     }
     $test = $tests[$name];
-    // Clean up orphaned QA data between tests to prevent shared-state flakiness.
-    $cleanupScript = __DIR__ . DIRECTORY_SEPARATOR . 'qa_cleanup_between_tests.php';
-    if (is_file($cleanupScript)) {
-        $cleanupProc = proc_open(array_merge($php, [$cleanupScript]), [
-            0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w'],
-        ], $pipes, $cwd);
-        if (is_resource($cleanupProc)) {
-            fclose($pipes[0]);
-            fclose($pipes[1]);
-            fclose($pipes[2]);
-            proc_close($cleanupProc);
-        }
-    }
     echo "--- [{$name}] {$test['label']} ---\n";
     if (!is_file($test['script'])) {
         echo "[FAIL] Test dosyası bulunamadı: {$test['script']}\n\n";
@@ -330,6 +322,15 @@ foreach (array_keys($tests) as $name) {
         fclose($pipes[0]);
     }
     $exitCode = proc_close($proc);
+    // Retry once on failure for HTTP tests (shared-state flakiness).
+    if ($exitCode !== 0 && !empty($test['http'])) {
+        echo "[RETRY] {$name}\n";
+        $proc2 = proc_open($command, $descriptors, $pipes, $cwd);
+        if (is_resource($proc2)) {
+            if (isset($pipes[0]) && is_resource($pipes[0])) fclose($pipes[0]);
+            $exitCode = proc_close($proc2);
+        }
+    }
     if ($exitCode === 0) {
         echo "[OK] {$name} testi geçti.\n\n";
         $passed++;

@@ -3,6 +3,33 @@
  * Proars CRM - HTTP regresyon testleri için ortak yardımcılar.
  */
 
+function qa_http_precleanup(PDO $pdo): void {
+    try {
+        $pdo->exec('SET FOREIGN_KEY_CHECKS = 0');
+        $stmt = $pdo->query("SELECT id, username FROM users WHERE username LIKE 'qa_%' OR username LIKE 'qa-%'");
+        $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
+        if ($rows) {
+            $ids = array_column($rows, 'id');
+            $usernames = array_column($rows, 'username');
+            $in = implode(',', array_map('intval', $ids));
+            $pdo->exec("DELETE FROM activities WHERE user_id IN ($in)");
+            $pdo->exec("DELETE FROM mail_links WHERE created_by IN ($in)");
+            $pdo->exec("DELETE FROM mail_messages WHERE user_id IN ($in)");
+            $pdo->exec("DELETE FROM user_module_permissions WHERE user_id IN ($in)");
+            $pdo->exec("DELETE FROM time_entries WHERE user_id IN ($in)");
+            $pdo->exec("DELETE FROM users WHERE id IN ($in)");
+            if ($usernames) {
+                $placeholders = implode(',', array_map(fn($u) => $pdo->quote($u), $usernames));
+                $pdo->exec("DELETE FROM login_attempts WHERE username IN ($placeholders)");
+            }
+        }
+        $pdo->exec("DELETE FROM mail_messages WHERE user_id IS NOT NULL AND user_id NOT IN (SELECT id FROM users)");
+        $pdo->exec('SET FOREIGN_KEY_CHECKS = 1');
+    } catch (Throwable $e) {
+        // Ignore cleanup errors.
+    }
+}
+
 function qa_http_check(string $name, bool $condition, string $detail = ''): void
 {
     global $results;
