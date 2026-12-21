@@ -58,7 +58,7 @@ if (!function_exists('hardDeleteRecord')) {
      * Çok tablolu/iş mantıklı silmeler doğrudan auditLog çağırır.
      * @return bool Etkilenen satır varsa true
      */
-    function hardDeleteRecord(PDO $pdo, string $table, int $id, string $moduleKey, string $action = 'delete'): bool
+    function hardDeleteRecord(PDO $pdo, string $table, int $id, string $moduleKey): bool
     {
         if ($id <= 0 || !preg_match('/^[a-z_]+$/', $table)) {
             return false;
@@ -66,7 +66,7 @@ if (!function_exists('hardDeleteRecord')) {
         $stmt = $pdo->prepare("DELETE FROM {$table} WHERE id = ?");
         $stmt->execute([$id]);
         if ($stmt->rowCount() > 0) {
-            auditLog($moduleKey, $table, $id, $action);
+            auditLog($moduleKey, $table, $id, 'delete');
             return true;
         }
         return false;
