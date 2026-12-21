@@ -25,6 +25,8 @@ function qa_http_precleanup(PDO $pdo): void {
             }
             // Test ortaminda IP tabanli basarisiz giris denemelerini temizle.
             $pdo->exec("DELETE FROM login_attempts WHERE ip_address IN ('127.0.0.1','::1','0.0.0.0')");
+            // Test ortaminda IP tabanli basarisiz giris denemelerini temizle.
+            $pdo->exec("DELETE FROM login_attempts WHERE ip_address IN ('127.0.0.1','::1','0.0.0.0')");
         }
         $pdo->exec("DELETE FROM mail_messages WHERE user_id IS NOT NULL AND user_id NOT IN (SELECT id FROM users)");
         $pdo->exec("DELETE FROM mail_accounts WHERE user_id IS NOT NULL AND user_id NOT IN (SELECT id FROM users)");

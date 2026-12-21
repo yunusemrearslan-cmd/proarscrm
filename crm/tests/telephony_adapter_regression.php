@@ -109,6 +109,12 @@ final class FakeAriEventConnector implements AriEventConnectorInterface
 }
 
 $pdo = getDBConnection();
+$pdo->exec('SET FOREIGN_KEY_CHECKS = 0');
+$pdo->exec("DELETE FROM call_participants WHERE call_id IN (SELECT id FROM calls WHERE provider = 'asterisk')");
+$pdo->exec("DELETE FROM call_notes WHERE call_id IN (SELECT id FROM calls WHERE provider = 'asterisk')");
+$pdo->exec("DELETE FROM call_events WHERE call_id IN (SELECT id FROM calls WHERE provider = 'asterisk')");
+$pdo->exec("DELETE FROM calls WHERE provider = 'asterisk'");
+$pdo->exec('SET FOREIGN_KEY_CHECKS = 1');
 $suffix = bin2hex(random_bytes(3));
 $customerId = 0; $callIds = [];
 
