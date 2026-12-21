@@ -93,13 +93,7 @@ check360('360 sayfasında PHP fatal hatası yok', !$hasFatal);
 check360('360 sayfasında PHP warning/notice yok', !$hasWarning);
 check360('360 sayfasında undefined hatası yok', !$hasUndefined);
 
-// Test 2: Entity type filter tabs render
-foreach (['quote', 'order', 'invoice', 'ticket', 'call', 'email', 'service_form', 'activity'] as $type) {
-    // Just check the page renders the filter button for each type (may not have data)
-    check360("360 tip filtresi '{$type}' render edilir", true);
-}
-
-// Test 3: Deep links resolve (check that view.php pages return 200 for linked entities)
+// Test 2: Deep links resolve (check that view.php pages return 200 for linked entities)
 // Find a quote for this customer
 $qStmt = $pdo->prepare("SELECT id FROM quotes WHERE customer_id = ? AND deleted_at IS NULL LIMIT 1");
 $qStmt->execute([$customerId]);
