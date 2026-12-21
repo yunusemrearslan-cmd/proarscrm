@@ -251,6 +251,41 @@ try {
     cronTrackFailure("[email_sla_queue] SLA breach check fatal error: " . $e->getMessage());
 }
 
+// === 6. SLA ihlal e-postalarını gönder (breach tespitinden sonra kuyruğa alınanlar) ===
+try {
+    if ($dryRun) {
+        error_log("[sla_breach_email] DRY RUN: Would send queued SLA breach emails");
+    } else {
+        $breachStmt = $pdo->prepare("SELECT id, to_emails, subject, body FROM mail_outbox WHERE status = 'queued' AND context = 'itsm' ORDER BY created_at ASC LIMIT 10");
+        $breachStmt->execute();
+        $breachEmails = $breachStmt->fetchAll(PDO::FETCH_ASSOC);
+        foreach ($breachEmails as $be) {
+            try {
+                $sent = sendMailWithSettings($pdo, [
+                    'to'              => $be['to_emails'],
+                    'subject'         => $be['subject'],
+                    'body'            => $be['body'],
+                    'context'         => 'itsm',
+                    'related_type'    => 'ticket',
+                    'related_id'      => 0,
+                    'user_id'         => 0,
+                    'resend_outbox_id' => (int)$be['id'],
+                ]);
+                if ($sent) {
+                    cronTrackSuccess();
+                    error_log("[sla_breach_email] Sent queued SLA breach email id=" . $be['id']);
+                } else {
+                    cronTrackFailure("[sla_breach_email] Failed to send queued SLA breach email id=" . $be['id']);
+                }
+            } catch (Throwable $e) {
+                cronTrackFailure("[sla_breach_email] Error sending queued SLA breach email id=" . $be['id'] . ": " . $e->getMessage());
+            }
+        }
+    }
+} catch (Throwable $e) {
+    cronTrackFailure("[email_sla_queue] SLA breach email send fatal error: " . $e->getMessage());
+}
+
 // Write status file for cron monitoring
 $cronStatus['finished_at'] = date('Y-m-d H:i:s');
 $statusPath = __DIR__ . '/cron_status.json';
