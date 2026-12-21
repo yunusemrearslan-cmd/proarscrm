@@ -314,11 +314,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
         fclose($fp);
         setFlashMessage($msg, $ok ? 'success' : 'danger');
-        redirect($backUrl . '?edit=' . (int)$account['id'] . '#smtpSection');
+                redirect($backUrl . '?edit=' . (int)$account['id'] . '#smtpSection');
     }
 
-
-    redirect($backUrl);
+     redirect($backUrl);
 }
 
 /* ---------- Veriler ---------- */
