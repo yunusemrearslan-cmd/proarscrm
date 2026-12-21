@@ -11,13 +11,13 @@ require_once INCLUDES_PATH . 'auth_check.php';
 require_once INCLUDES_PATH . 'activities.php';
 require_once INCLUDES_PATH . 'audit.php';
 
-$pdo = getDBConnection();
-
 // Only POST requests are accepted – return 405 Method Not Allowed for GET/HEAD/etc.
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     http_response_code(405);
     die('Method not allowed');
 }
+
+$pdo = getDBConnection();
 
 $module = $_POST['module'] ?? '';
 

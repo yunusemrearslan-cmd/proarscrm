@@ -6,17 +6,10 @@ require_once __DIR__ . '/../../config/app.php';
 startSecureSession();
 require_once INCLUDES_PATH . 'auth_check.php';
 
-if (($_SESSION['user_role'] ?? '') !== 'admin' || $_SERVER['REQUEST_METHOD'] !== 'POST') {
-    redirect(BASE_URL . 'modules/users/index.php');
-}
-
-if (!validateCSRFToken()) {
-    setFlashMessage('Güvenlik doğrulaması başarısız.', 'danger');
-    redirect(BASE_URL . 'modules/users/index.php');
-}
-
 $pdo = getDBConnection();
 require_once INCLUDES_PATH . 'audit.php';
+
+requirePostModuleAccess('crm.users', BASE_URL . 'modules/users/index.php', 'manage');
 $id = intval($_POST['id'] ?? 0);
 $full_name = trim($_POST['full_name'] ?? '');
 $username = trim($_POST['username'] ?? '');

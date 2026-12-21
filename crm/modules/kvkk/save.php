@@ -9,21 +9,12 @@ require_once INCLUDES_PATH . 'auth_check.php';
 require_once INCLUDES_PATH . 'audit.php';
 require_once INCLUDES_PATH . 'kvkk.php';
 
-requireModuleAccess('crm.kvkk', 'manage');
-
 $pdo = getDBConnection();
 
-if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
-    redirect(BASE_URL . 'modules/kvkk/index.php');
-}
+requirePostModuleAccess('crm.kvkk', BASE_URL . 'modules/kvkk/index.php', 'manage');
 
 $id = (int)($_POST['id'] ?? 0);
 $backUrl = BASE_URL . 'modules/kvkk/form.php' . ($id > 0 ? '?id=' . $id : '');
-
-if (!validateCSRFToken()) {
-    setFlashMessage('Güvenlik doğrulaması başarısız.', 'danger');
-    redirect($backUrl);
-}
 
 $types = kvkkRequestTypes();
 $statuses = kvkkRequestStatuses();
