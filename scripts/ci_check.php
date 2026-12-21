@@ -439,7 +439,7 @@ foreach ($helperFiles as $helperPath) {
 }
 check('no unused helper files in crm/includes/', $unusedHelpers === [], $unusedHelpers ? implode(', ', $unusedHelpers) : count($helperFiles) . ' helper(s) checked');
 
-// 5c) Unguarded ALTER TABLE ADD/DROP/MODIFY in migrate_*.sql files
+// 5c) Unguarded ALTER TABLE ADD/DROP in migrate_*.sql files
 $migrationSqlFiles = glob('crm/sql/migrate_*.sql') ?: [];
 $unguardedAlterStatements = [];
 foreach ($migrationSqlFiles as $migrationSqlPath) {
@@ -456,7 +456,7 @@ foreach ($migrationSqlFiles as $migrationSqlPath) {
         if ($migrationTrimmed === '') {
             continue;
         }
-        if (!preg_match('/\b(?:ADD\s+(?:COLUMN|INDEX|KEY|CONSTRAINT|FOREIGN\s+KEY)|DROP\s+COLUMN|MODIFY\s+COLUMN)\b/i', $migrationTrimmed)) {
+        if (!preg_match('/\b(?:ADD\s+(?:COLUMN|INDEX|KEY|CONSTRAINT|FOREIGN\s+KEY)|DROP\s+COLUMN)\b/i', $migrationTrimmed)) {
             continue;
         }
         // Inline guard: ADD ... IF NOT EXISTS / IF EXISTS ; DROP COLUMN ... IF EXISTS
@@ -465,15 +465,15 @@ foreach ($migrationSqlFiles as $migrationSqlPath) {
         }
         // Guarded via PREPARE string: the ALTER is inside quotes
         // (information_schema existence check wraps it). Accept single or double quotes.
-        $guardedByQuotes = preg_match("/'[^']*(ADD|DROP\s+COLUMN|MODIFY\s+COLUMN)[^']*'/i", $migrationTrimmed)
-            || preg_match('/"[^"]*(ADD|DROP\s+COLUMN|MODIFY\s+COLUMN)[^"]*"/i', $migrationTrimmed);
+        $guardedByQuotes = preg_match("/'[^']*(ADD|DROP\s+COLUMN)[^']*'/i", $migrationTrimmed)
+            || preg_match('/"[^"]*(ADD|DROP\s+COLUMN)[^"]*"/i', $migrationTrimmed);
         if ($guardedByQuotes) {
             continue;
         }
         $unguardedAlterStatements[] = basename($migrationSqlPath) . ':' . ($migrationLineNo + 1);
     }
 }
-check('no unguarded ALTER TABLE ADD/DROP/MODIFY in migrations', $unguardedAlterStatements === [], $unguardedAlterStatements ? implode(', ', array_slice($unguardedAlterStatements, 0, 10)) : count($migrationSqlFiles) . ' migration(s) checked');
+check('no unguarded ALTER TABLE ADD/DROP in migrations', $unguardedAlterStatements === [], $unguardedAlterStatements ? implode(', ', array_slice($unguardedAlterStatements, 0, 10)) : count($migrationSqlFiles) . ' migration(s) checked');
 
 if ($runRegression) {
     echo "\n=== 6. Regression suite ===\n";

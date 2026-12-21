@@ -106,6 +106,11 @@ $tests = [
         'script' => __DIR__ . DIRECTORY_SEPARATOR . 'calendar_activity_delete_regression.php',
         'http'   => true,
     ],
+    'activities_bulk_cancel' => [
+        'label'  => 'Aktivite toplu iptal: etkilenen kayıtlar için audit_log satırları',
+        'script' => __DIR__ . DIRECTORY_SEPARATOR . 'activities_bulk_cancel_regression.php',
+        'http'   => true,
+    ],
     'calendar_permission' => [
         'label'  => 'Takvim ve aktivite none/view/manage HTTP yetki: buton görünürlüğü, 403/405, CSRF',
         'script' => __DIR__ . DIRECTORY_SEPARATOR . 'calendar_activity_permission_http_regression.php',
