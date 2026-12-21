@@ -25,6 +25,9 @@ if (PHP_SAPI !== 'cli') {
 
 require_once __DIR__ . '/qa_bootstrap.php';
 
+// Restore modules that earlier tests may have disabled.
+$pdo->exec("UPDATE app_modules SET is_enabled = 1 WHERE module_key IN ('crm.activities','crm.calendar')");
+
 if (!function_exists('curl_init')) {
     fwrite(STDERR, "HATA: PHP curl eklentisi gerekli.\n");
     exit(2);
