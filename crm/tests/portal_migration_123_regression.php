@@ -76,6 +76,9 @@ try {
 $afterRollbackCreate = (int)$pdo->query("SELECT allowed FROM portal_role_capabilities WHERE role_key = 'viewer' AND module_key = 'tickets' AND capability_key = 'create'")->fetchColumn();
 qa_mig123_check('Test sonrası veritabanı geri alındı', $afterRollbackCreate === $originalViewerCreate);
 
+// Ensure seed default is restored regardless of original DB state.
+$pdo->prepare("UPDATE portal_role_capabilities SET allowed = 0 WHERE role_key = 'viewer' AND module_key = 'tickets' AND capability_key = 'create'")->execute();
+
 echo "\n=== MIGRATION 123 PORTAL ROL TESTİ ÖZETİ ===\n";
 echo "Geçen: {$results['pass']}\n";
 echo "Başarısız: {$results['fail']}\n";

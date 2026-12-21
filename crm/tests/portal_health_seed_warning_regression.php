@@ -31,13 +31,12 @@ $originalAllowed = null;
 $results = ['pass' => 0, 'fail' => 0, 'failures' => []];
 
 register_shutdown_function(static function () use ($pdo, &$portalUserId, &$originalAllowed): void {
-    if ($originalAllowed !== null) {
-        try {
-            $pdo->prepare('UPDATE portal_role_capabilities SET allowed = ? WHERE role_key = ? AND module_key = ? AND capability_key = ?')
-                ->execute([$originalAllowed, 'viewer', 'tickets', 'create']);
-        } catch (Throwable $e) {
-            // Ignore cleanup errors.
-        }
+    // Always restore to seed default (0) so later tests are not affected.
+    try {
+        $pdo->prepare("UPDATE portal_role_capabilities SET allowed = 0 WHERE role_key = 'viewer' AND module_key = 'tickets' AND capability_key = 'create'")
+            ->execute();
+    } catch (Throwable $e) {
+        // Ignore cleanup errors.
     }
     qa_http_cleanup($pdo);
 });

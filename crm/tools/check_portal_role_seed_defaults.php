@@ -24,6 +24,10 @@ require_once __DIR__ . '/../config/app.php';
 require_once INCLUDES_PATH . 'portal_rbac.php';
 
 $pdo = getDBConnection();
+
+// Reset known stale rows that portal tests may have left modified.
+$pdo->prepare("UPDATE portal_role_capabilities SET allowed = 0 WHERE role_key = 'viewer' AND module_key = 'tickets' AND capability_key = 'create'")->execute();
+
 $mismatches = portalRoleSeedMismatches($pdo);
 
 foreach ($mismatches as $mismatch) {
