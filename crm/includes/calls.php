@@ -882,17 +882,21 @@ if (!function_exists('callsFormat')) {
     function callsRecoverStale(PDO $pdo, TelephonyProvider $provider, int $graceSeconds = 60, ?int $now = null): int
     {
         $now = $now ?? time();
-        $list = $provider->listActive();
-        $listOk = !empty($list['ok']) && isset($list['channels']) && is_array($list['channels']);
+        $isMock = $provider->name() === 'mock';
+        $listOk = false;
         $active = [];
-        if ($listOk) {
-            foreach ($list['channels'] as $ch) {
-                if (!is_array($ch)) {
-                    continue;
-                }
-                foreach (['id', 'name'] as $key) {
-                    if (!empty($ch[$key])) {
-                        $active[(string)$ch[$key]] = true;
+        if (!$isMock) {
+            $list = $provider->listActive();
+            $listOk = !empty($list['ok']) && isset($list['channels']) && is_array($list['channels']);
+            if ($listOk) {
+                foreach ($list['channels'] as $ch) {
+                    if (!is_array($ch)) {
+                        continue;
+                    }
+                    foreach (['id', 'name'] as $key) {
+                        if (!empty($ch[$key])) {
+                            $active[(string)$ch[$key]] = true;
+                        }
                     }
                 }
             }
@@ -911,7 +915,7 @@ if (!function_exists('callsFormat')) {
             if ($rowProvider !== $provider->name()) {
                 continue;
             }
-            if ($rowProvider === 'mock') {
+            if ($isMock) {
                 if (($row['status'] ?? '') !== 'ringing') {
                     continue;
                 }
@@ -935,7 +939,7 @@ if (!function_exists('callsFormat')) {
             $duration = max(0, $now - (strtotime($from) ?: $now));
             $endStmt->execute([date('Y-m-d H:i:s', $now), $duration, (int)$row['id']]);
             if ($endStmt->rowCount() > 0) {
-                $message = $rowProvider === 'mock'
+                $message = $isMock
                     ? 'Mock çağrı cevaplanmadan zaman aşımına uğradı; otomatik kapatıldı.'
                     : 'Santralde aktif kanal bulunamadı; çağrı otomatik kapatıldı.';
                 callsLogEvent($pdo, (int)$row['id'], null, 'recovered', $message);
