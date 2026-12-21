@@ -188,7 +188,7 @@ try {
     $origConn = new FakeAmiConnection([
         $loginBlock,
         "Response: Success\nMessage: Originate successfully queued\nActionID: {ACTIONID}",
-        "Event: Newchannel\nChannel: PJSIP/101-000001\nUniqueid: 1001.1\nLinkedid: 1001.1\nContext: from-internal",
+        "Event: Newchannel\nChannel: PJSIP/101-000001\nUniqueid: 1001.1\nLinkedid: 1001.1\nContext: from-internal\nAccountCode: {ACTIONID}",
     ]);
     $origProv = new AsteriskTelephonyProvider($astCfg, '', '', new FakeAmiConnector([$origConn]), new FakeAriHttp(), $noAriEvents());
     $origRes = $origProv->originate('101', '05320000000', '101', ['PROARS_CALL_ID' => 42]);
@@ -203,7 +203,7 @@ try {
         $loginBlock,
         "Response: Success\nMessage: Originate successfully queued\nActionID: {ACTIONID}",
         "Event: Newchannel\nChannel: PJSIP/102-000099\nUniqueid: 1099.1\nLinkedid: 1099.1",
-        "Event: Newchannel\nChannel: PJSIP/101-000100\nUniqueid: 1100.1\nLinkedid: 1100.1",
+        "Event: Newchannel\nChannel: PJSIP/101-000100\nUniqueid: 1100.1\nLinkedid: 1100.1\nAccountCode: {ACTIONID}",
     ]);
     $matchProv = new AsteriskTelephonyProvider($astCfg, '', '', new FakeAmiConnector([$matchConn]), new FakeAriHttp(), $noAriEvents());
     $matchRes = $matchProv->originate('101', '05320000000', '101');
@@ -212,7 +212,7 @@ try {
 
     $earlyEventConn = new FakeAmiConnection([
         $loginBlock,
-        "Event: Newchannel\nChannel: PJSIP/101-000101\nUniqueid: 1101.1\nLinkedid: 1101.1",
+        "Event: Newchannel\nChannel: PJSIP/101-000101\nUniqueid: 1101.1\nLinkedid: 1101.1\nAccountCode: {ACTIONID}",
         "Response: Success\nMessage: Originate successfully queued\nActionID: {ACTIONID}",
     ]);
     $earlyEventProv = new AsteriskTelephonyProvider($astCfg, '', '', new FakeAmiConnector([$earlyEventConn]), new FakeAriHttp(), $noAriEvents());
@@ -238,18 +238,16 @@ try {
     t_check('Originate isteği eşleştirme için benzersiz Account kodu taşır',
         $concurrentAction !== '' && str_contains($concurrentWrites, "Account: {$concurrentAction}"), $concurrentWrites);
 
-    // AccountCode alanı boş gelen yabancı Newchannel olayı eşleşmemeli.
+    // AccountCode alanı boş gelen tek Newchannel olayı eşleşmemeli.
     $noAccountConn = new FakeAmiConnection([
         $loginBlock,
         "Response: Success\nMessage: Originate successfully queued\nActionID: {ACTIONID}",
         "Event: Newchannel\nChannel: PJSIP/101-000301\nUniqueid: 3001.1\nLinkedid: 3001.1",
-        "Event: Newchannel\nChannel: PJSIP/101-000101\nUniqueid: 1001.1\nLinkedid: 1001.1\nAccountCode: {ACTIONID}",
     ]);
     $noAccountProv = new AsteriskTelephonyProvider($astCfg, '', '', new FakeAmiConnector([$noAccountConn]), new FakeAriHttp(), $noAriEvents());
     $noAccountRes = $noAccountProv->originate('101', '05320000000', '101');
     t_check('Account kodu taşımayan yabancı Newchannel olayı aynı dahilde originate kanalı sanılmaz',
-        !empty($noAccountRes['ok']) && ($noAccountRes['channel_id'] ?? '') === 'PJSIP/101-000101'
-        && ($noAccountRes['uniqueid'] ?? '') === '1001.1', json_encode($noAccountRes));
+        !empty($noAccountRes['ok']) && empty($noAccountRes['channel_id']) && empty($noAccountRes['uniqueid']), json_encode($noAccountRes));
 
     // OriginateResponse Failure
     $failConn = new FakeAmiConnection([
@@ -563,6 +561,7 @@ try {
     $listProvider = static function (array $res): MockTelephonyProvider {
         return new class($res) extends MockTelephonyProvider {
             public function __construct(private array $res) {}
+            public function name(): string { return 'asterisk'; }
             public function listActive(): array { return $this->res; }
         };
     };
@@ -683,7 +682,7 @@ try {
         $inStale = implode(',', array_map('intval', $staleMockOldIds));
         $pdo->exec("UPDATE calls SET started_at = DATE_SUB(NOW(), INTERVAL 2 HOUR), updated_at = DATE_SUB(NOW(), INTERVAL 2 HOUR), answered_at = DATE_SUB(NOW(), INTERVAL 2 HOUR) WHERE id IN ({$inStale})");
     }
-    $mockRecovered = callsRecoverStale($pdo, $listProvider(['ok' => false, 'channels' => []]), 60);
+    $mockRecovered = callsRecoverStale($pdo, new MockTelephonyProvider(), 60);
     $staleRingingAfter = $staleMockRingingId > 0 ? (callsGet($pdo, $staleMockRingingId) ?: []) : [];
     $staleAnsweredAfter = $staleMockAnsweredId > 0 ? (callsGet($pdo, $staleMockAnsweredId) ?: []) : [];
     $staleHeldAfter = $staleMockHeldId > 0 ? (callsGet($pdo, $staleMockHeldId) ?: []) : [];

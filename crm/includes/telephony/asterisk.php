@@ -330,14 +330,10 @@ if (!class_exists('AsteriskTelephonyProvider')) {
                                 $error = 'Originate başarısız' . ($reason !== '' ? ' (Reason: ' . $reason . ')' : '') . ($ch !== '' ? ' · Kanal: ' . $ch : '');
                                 break;
                             }
-                        } elseif ($event === 'newchannel') {
+                        } elseif ($event === 'newchannel' && $channel === null) {
                             $ch = (string)($f['channel'] ?? '');
-                            $eventAction = (string)($f['actionid'] ?? '');
                             $eventAccount = trim((string)($f['accountcode'] ?? ''));
-                            $expectedChannelPrefix = 'PJSIP/' . $ext . '-';
-                            if ($ch !== '' && str_starts_with($ch, $expectedChannelPrefix)
-                                && ($eventAccount === '' || $eventAccount === $actionId)
-                                && ($eventAction === '' || $eventAction === $actionId) && $channel === null) {
+                            if ($eventAccount === $actionId && $ch !== '' && str_starts_with($ch, 'PJSIP/' . $ext . '-')) {
                                 $channel = $ch;
                                 if (!empty($f['uniqueid'])) {
                                     $uniqueid = (string)$f['uniqueid'];
