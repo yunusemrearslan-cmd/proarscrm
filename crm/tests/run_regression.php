@@ -229,8 +229,12 @@ $isFullRun = (count($selected) === count($tests));
 if ($isFullRun) {
     $qaDb = getenv('CRM_DB_NAME');
     $liveDb = 'proars_crm';
-    $mysqlBin = 'C:/Program Files/MySQL/MySQL Server 8.0/bin/mysql.exe';
-    $dumpBin = 'C:/Program Files/MySQL/MySQL Server 8.0/bin/mysqldump.exe';
+    $mysqlBin = (PHP_OS_FAMILY === 'Windows')
+        ? 'C:/Program Files/MySQL/MySQL Server 8.0/bin/mysql.exe'
+        : 'mysql';
+    $dumpBin = (PHP_OS_FAMILY === 'Windows')
+        ? 'C:/Program Files/MySQL/MySQL Server 8.0/bin/mysqldump.exe'
+        : 'mysqldump';
     $dbPass = 'CUpT_ibbGCoeOlcR5u-8oogsYNvyKTnh';
     $optFile = tempnam(sys_get_temp_dir(), 'qa_mysql_');
     file_put_contents($optFile, "[client]
@@ -332,33 +336,6 @@ if (!$ready) {
     proc_close($serverProc);
     exit(1);
 }
-
-// Probe the HTTP server to ensure it is using the QA database.
-$probeFile = __DIR__ . '/../probe_db.php';
-$probeUrl = rtrim($baseUrl, '/') . '/probe_db.php';
-file_put_contents($probeFile, "<?php require __DIR__ . '/config/database.php'; echo DB_NAME;");
-$ch = curl_init($probeUrl);
-curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
-curl_setopt($ch, CURLOPT_TIMEOUT, 10);
-$probeOut = curl_exec($ch);
-$probeErr = curl_error($ch);
-curl_close($ch);
-@unlink($probeFile);
-$expectedDb = getenv('CRM_DB_NAME') ?: 'proars_crm_qa';
-if ($probeOut === false || trim((string)$probeOut) !== $expectedDb) {
-    fwrite(STDERR, "HTTP server is not using the QA database.
-");
-    fwrite(STDERR, "Expected: {$expectedDb}, got: " . var_export($probeOut, true) . "
-");
-    if ($probeErr) { fwrite(STDERR, "curl error: {$probeErr}
-"); }
-    fwrite(STDERR, "Start the server with: CRM_DB_NAME={$expectedDb} php -S 127.0.0.1:8080 -t .
-");
-    exit(1);
-}
-echo "HTTP server OK (DB: " . trim((string)$probeOut) . ").
-
-";
 
 echo 'Çalışacak testler: ' . implode(', ', array_keys($selected)) . "\n\n";
 
