@@ -4,6 +4,12 @@
  * PDO ile güvenli MySQL bağlantısı 
  */ 
 
+// Ortam değişkeni CRM_DB_NAME varsa önceliklidir (test koşularında QA veritabanına geçiş).
+$envDbName = getenv('CRM_DB_NAME');
+if ($envDbName !== false && $envDbName !== '') {
+    @define('DB_NAME', $envDbName);
+}
+
 // Lokal ayarlar (local.php .gitignore'dadır, prod bilgilerini içermemeli)
 if (file_exists(__DIR__ . '/local.php')) {
     require_once __DIR__ . '/local.php';
