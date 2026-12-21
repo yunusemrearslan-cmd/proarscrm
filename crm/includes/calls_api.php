@@ -126,6 +126,9 @@ if (!function_exists('callsApiOut')) {
             ], $userId);
             $newId = (int)($call['id'] ?? 0);
             $res = $provider->originate($extension, $phone, $callerId, ['PROARS_CALL_ID' => $newId]);
+            if ($provider->name() === 'asterisk') {
+                callsStoreOriginateChannels($pdo, $newId, $res);
+            }
             if (empty($res['ok'])) {
                 $err = (string)($res['error'] ?? 'Santral aramayı başlatamadı.');
                 $pdo->prepare("UPDATE calls SET status = 'ended', ended_at = NOW(), updated_at = NOW() WHERE id = ?")->execute([$newId]);
@@ -133,13 +136,15 @@ if (!function_exists('callsApiOut')) {
                 callsSyncActivity($pdo, $newId);
                 callsApiOut(['ok' => false, 'error' => $err, 'call' => callsFormat(callsGet($pdo, $newId) ?? [])], 502);
             }
-            $origChannel = !empty($res['channel_id']) ? (string)$res['channel_id'] : null;
-            $origUnique = !empty($res['uniqueid']) ? (string)$res['uniqueid'] : null;
-            $origAction = !empty($res['action_id']) ? (string)$res['action_id'] : null;
-            if ($origChannel !== null || $origUnique !== null || $origAction !== null) {
-                $pdo->prepare('UPDATE calls SET provider_call_id = COALESCE(?, provider_call_id), agent_channel_id = COALESCE(?, agent_channel_id),
-                    provider_uniqueid = COALESCE(?, provider_uniqueid), originate_action_id = COALESCE(?, originate_action_id), updated_at = NOW() WHERE id = ?')
-                    ->execute([$origChannel, $origChannel, $origUnique, $origAction, $newId]);
+            if ($provider->name() !== 'asterisk') {
+                $origChannel = !empty($res['channel_id']) ? (string)$res['channel_id'] : null;
+                $origUnique = !empty($res['uniqueid']) ? (string)$res['uniqueid'] : null;
+                $origAction = !empty($res['action_id']) ? (string)$res['action_id'] : null;
+                if ($origChannel !== null || $origUnique !== null || $origAction !== null) {
+                    $pdo->prepare('UPDATE calls SET provider_call_id = COALESCE(?, provider_call_id), agent_channel_id = COALESCE(?, agent_channel_id),
+                        provider_uniqueid = COALESCE(?, provider_uniqueid), originate_action_id = COALESCE(?, originate_action_id), updated_at = NOW() WHERE id = ?')
+                        ->execute([$origChannel, $origChannel, $origUnique, $origAction, $newId]);
+                }
             }
             callsLogEvent($pdo, $newId, $userId, 'dialing', 'Arama başlatıldı: ' . $phone);
             callsApiOut(['ok' => true, 'call' => callsFormat(callsGet($pdo, $newId) ?? [])]);
@@ -202,7 +207,15 @@ if (!function_exists('callsApiOut')) {
             if (empty($result['ok'])) {
                 callsApiOut(['ok' => false, 'error' => $result['error'] ?? 'Çağrı sonlandırılamadı.'], 422);
             }
-            callsApiOut(['ok' => true, 'call' => callsFormat(callsGet($pdo, $callId) ?? [])]);
+            $endPayload = [
+                'ok' => true,
+                'call' => callsFormat(callsGet($pdo, $callId) ?? []),
+                'hangup_ok' => $result['hangup_ok'] ?? true,
+            ];
+            if (!empty($result['warning'])) {
+                $endPayload['warning'] = (string)$result['warning'];
+            }
+            callsApiOut($endPayload);
         }
 
         if ($action === 'control') {

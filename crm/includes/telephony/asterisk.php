@@ -312,7 +312,9 @@ if (!class_exists('AsteriskTelephonyProvider')) {
                         } elseif ($event === 'newchannel') {
                             $ch = (string)($f['channel'] ?? '');
                             $eventAction = (string)($f['actionid'] ?? '');
-                            if ($ch !== '' && ($eventAction === '' || $eventAction === $actionId) && $channel === null) {
+                            $expectedChannelPrefix = 'PJSIP/' . $ext . '-';
+                            if ($ch !== '' && str_starts_with($ch, $expectedChannelPrefix)
+                                && ($eventAction === '' || $eventAction === $actionId) && $channel === null) {
                                 $channel = $ch;
                                 if (!empty($f['uniqueid'])) {
                                     $uniqueid = (string)$f['uniqueid'];
@@ -320,7 +322,6 @@ if (!class_exists('AsteriskTelephonyProvider')) {
                                 if (!empty($f['linkedid'])) {
                                     $linkedid = (string)$f['linkedid'];
                                 }
-                                break;
                             }
                         }
                     }

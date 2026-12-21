@@ -18,8 +18,8 @@ if (!function_exists('callsCsrfToken')) {
     /** Çağrı API'si için ana form jetonundan bağımsız, tüketilmeyen CSRF jetonu. */
     function callsCsrfToken(bool $refresh = false): string
     {
-        if (session_status() !== PHP_SESSION_ACTIVE) {
-            return '';
+        if (!isset($_SESSION) || !is_array($_SESSION)) {
+            $_SESSION = [];
         }
         if ($refresh || empty($_SESSION['calls_csrf_token'])) {
             $_SESSION['calls_csrf_token'] = bin2hex(random_bytes(32));
@@ -29,7 +29,14 @@ if (!function_exists('callsCsrfToken')) {
 
     function callsValidateCsrfToken(): bool
     {
-        $token = (string)($_POST['csrf_token'] ?? ($_SERVER['HTTP_X_CSRF_TOKEN'] ?? ''));
+        $token = $_POST['csrf_token'] ?? '';
+        if (!is_string($token) || $token === '') {
+            $token = $_SERVER['HTTP_X_CSRF_TOKEN'] ?? '';
+        }
+        $token = is_string($token) ? $token : '';
+        if (!isset($_SESSION) || !is_array($_SESSION)) {
+            $_SESSION = [];
+        }
         $expected = (string)($_SESSION['calls_csrf_token'] ?? '');
         return $token !== '' && $expected !== '' && hash_equals($expected, $token);
     }
@@ -235,6 +242,8 @@ if (!function_exists('callsOutcomes')) {
         if ($channel !== '') {
             $conds[] = 'provider_call_id = ?';
             $params[] = $channel;
+            $conds[] = 'agent_channel_id = ?';
+            $params[] = $channel;
         }
         if ($uniqueid !== '') {
             $conds[] = 'provider_uniqueid = ?';
@@ -250,7 +259,8 @@ if (!function_exists('callsOutcomes')) {
             return 0;
         }
         $orderParam = $channel !== '' ? $channel : ($uniqueid !== '' ? $uniqueid : $linkedid);
-        $sql = "SELECT id FROM calls WHERE provider = ? AND (" . implode(' OR ', $conds) . ") ORDER BY (provider_call_id = ?) DESC, id DESC LIMIT 1";
+        $sql = "SELECT id FROM calls WHERE provider = ? AND (" . implode(' OR ', $conds) . ") ORDER BY (provider_call_id = ?) DESC, (agent_channel_id = ?) DESC, id DESC LIMIT 1";
+        $params[] = $orderParam;
         $params[] = $orderParam;
         $stmt = $pdo->prepare($sql);
         $stmt->execute($params);
@@ -333,6 +343,13 @@ if (!function_exists('callsCreate')) {
         $linked = callsActivityLink($call);
         $startedTs = strtotime((string)$call['started_at']) ?: time();
         $activityUser = ((int)($call['agent_user_id'] ?? 0)) ?: $userId;
+        if ($activityUser > 0) {
+            $userChk = $pdo->prepare('SELECT id FROM users WHERE id = ? LIMIT 1');
+            $userChk->execute([$activityUser]);
+            if (!$userChk->fetchColumn()) {
+                $activityUser = 0;
+            }
+        }
         if ($activityUser <= 0) {
             $activityUser = (int)$pdo->query("SELECT id FROM users WHERE is_active = 1 ORDER BY (role = 'admin') DESC, id ASC LIMIT 1")->fetchColumn();
         }
@@ -459,7 +476,7 @@ if (!function_exists('callsCreate')) {
         $ended = ($call['status'] ?? '') === 'ended';
         $endTime = $ended ? date('H:i:s', strtotime((string)($call['ended_at'] ?? 'now')) ?: time()) : null;
         $stmt = $pdo->prepare("UPDATE activities SET
-                user_id = COALESCE(?, user_id),
+                user_id = COALESCE((SELECT id FROM users WHERE id = ?), user_id),
                 title = ?, description = ?, linked_type = ?, linked_id = ?, call_id = ?,
                 due_date = ?, start_time = ?, end_time = ?,
                 status = ?, completed_at = CASE WHEN ? = 'completed' THEN COALESCE(completed_at, NOW()) ELSE NULL END,
@@ -536,7 +553,7 @@ if (!function_exists('callsSaveNote')) {
     }
 
     /** Çağrıyı bitirir; santral tarafında kapatma denenir, hata kaydı engellemez. */
-    function callsEndCall(PDO $pdo, int $callId, ?int $userId, ?int $outcomeId = null, bool $attemptHangup = true): array
+    function callsEndCall(PDO $pdo, int $callId, ?int $userId, ?int $outcomeId = null, bool $attemptHangup = true, ?TelephonyProvider $provider = null): array
     {
         $call = callsGet($pdo, $callId);
         if (!$call) {
@@ -549,25 +566,52 @@ if (!function_exists('callsSaveNote')) {
                 return ['ok' => false, 'error' => 'Kapanış durumu bulunamadı.'];
             }
         }
+        $hangupOk = true;
+        $warning = null;
         if (($call['status'] ?? '') !== 'ended') {
             $from = $call['answered_at'] ?: $call['started_at'];
             $duration = max(0, time() - (int)(strtotime((string)$from) ?: time()));
+            // Kayıt her durumda önce CRM'de kapatılır; worker veya santral erişimi gerekmez.
             $pdo->prepare("UPDATE calls SET status = 'ended', ended_at = NOW(), duration_seconds = ?, updated_at = NOW() WHERE id = ?")
                 ->execute([$duration, $callId]);
-            if ($attemptHangup && !empty($call['provider_call_id'])) {
-                try {
-                    telephonyProvider()->hangup((string)$call['provider_call_id']);
-                } catch (Throwable $e) {
-                    error_log('[calls] hangup hatası: ' . $e->getMessage());
+            $hangupError = null;
+            $channel = trim((string)($call['provider_call_id'] ?? ''));
+            $callProvider = (string)($call['provider'] ?? 'mock');
+            if ($attemptHangup) {
+                if ($channel === '') {
+                    if ($callProvider !== 'mock') {
+                        $hangupError = 'Santral kanal kimliği yok; çağrı yalnız CRM\'de kapatıldı.';
+                    }
+                } else {
+                    try {
+                        $res = ($provider ?? telephonyProvider())->hangup($channel);
+                        if (empty($res['ok'])) {
+                            $hangupError = trim((string)($res['error'] ?? '')) ?: 'Santral çağrıyı kapatamadı.';
+                        }
+                    } catch (Throwable $e) {
+                        $hangupError = trim($e->getMessage()) ?: 'Santral bağlantı hatası.';
+                        error_log('[calls] hangup hatası: ' . $hangupError);
+                    }
                 }
             }
-            callsLogEvent($pdo, $callId, $userId, 'ended', 'Çağrı sonlandırıldı. Süre: ' . callsFormatDuration($duration));
+            if ($hangupError !== null) {
+                $hangupOk = false;
+                $warning = 'Çağrı CRM\'de kapatıldı ancak santralde kapatılamadı: ' . $hangupError;
+                callsLogEvent($pdo, $callId, $userId, 'ended', 'Çağrı CRM\'de sonlandırıldı. Süre: ' . callsFormatDuration($duration) . ' Santral hatası: ' . $hangupError);
+                callsLogEvent($pdo, $callId, $userId, 'hangup_failed', 'Santral kapatma hatası: ' . $hangupError);
+            } else {
+                callsLogEvent($pdo, $callId, $userId, 'ended', 'Çağrı sonlandırıldı. Süre: ' . callsFormatDuration($duration));
+            }
         }
         if ($outcomeId !== null && $outcomeId > 0) {
             callsSetOutcome($pdo, $callId, $outcomeId, (int)($userId ?? 0));
         }
         callsSyncActivity($pdo, $callId);
-        return ['ok' => true, 'call' => callsGet($pdo, $callId)];
+        $result = ['ok' => true, 'call' => callsGet($pdo, $callId), 'hangup_ok' => $hangupOk];
+        if ($warning !== null) {
+            $result['warning'] = $warning;
+        }
+        return $result;
     }
 
     /** Çağrıyı bir kayda bağlar (müşteri/kişi/teklif/sipariş/ITSM çağrısı). */
@@ -731,26 +775,46 @@ if (!function_exists('callsFormat')) {
         return $result;
     }
 
-    /** Worker çökmesinden kalan, santralde kanalı olmayan çağrıları kapatır. */
+    /** AMI Originate yanıtındaki ajan kanalını saklar; mevcut müşteri kanalına dokunmaz. */
+    function callsStoreOriginateChannels(PDO $pdo, int $callId, array $result): void
+    {
+        if ($callId <= 0) {
+            return;
+        }
+        $channel = trim((string)($result['channel_id'] ?? ''));
+        $uniqueid = trim((string)($result['uniqueid'] ?? ''));
+        $actionId = trim((string)($result['action_id'] ?? ''));
+        $pdo->prepare('UPDATE calls SET agent_channel_id = COALESCE(?, agent_channel_id),
+            provider_uniqueid = COALESCE(?, provider_uniqueid), originate_action_id = COALESCE(?, originate_action_id), updated_at = NOW() WHERE id = ?')
+            ->execute([$channel !== '' ? $channel : null, $uniqueid !== '' ? $uniqueid : null, $actionId !== '' ? $actionId : null, $callId]);
+    }
+
+    /**
+     * Asılı kalan çağrıları kapatır: ringing/answered/held durumları, son
+     * başlangıç/güncellemeden itibaren graceSeconds (varsayılan 60 sn) geçince.
+     * Mock çağrılar santralden bağımsız kapanır; asterisk çağrıları yalnız
+     * listActive başarılıysa ve kanal santralde aktif değilse kapanır.
+     * Worker 30 sn'de bir çağırır; bu nedenle kapanma 60-90 sn içinde olur.
+     */
     function callsRecoverStale(PDO $pdo, TelephonyProvider $provider, int $graceSeconds = 60, ?int $now = null): int
     {
         $now = $now ?? time();
         $list = $provider->listActive();
-        if (empty($list['ok']) || !isset($list['channels']) || !is_array($list['channels'])) {
-            return 0;
-        }
+        $listOk = !empty($list['ok']) && isset($list['channels']) && is_array($list['channels']);
         $active = [];
-        foreach ($list['channels'] as $ch) {
-            if (!is_array($ch)) {
-                continue;
-            }
-            foreach (['id', 'name'] as $key) {
-                if (!empty($ch[$key])) {
-                    $active[(string)$ch[$key]] = true;
+        if ($listOk) {
+            foreach ($list['channels'] as $ch) {
+                if (!is_array($ch)) {
+                    continue;
+                }
+                foreach (['id', 'name'] as $key) {
+                    if (!empty($ch[$key])) {
+                        $active[(string)$ch[$key]] = true;
+                    }
                 }
             }
         }
-        $rows = $pdo->query("SELECT * FROM calls WHERE provider = 'asterisk' AND status IN ('ringing','answered','held') ORDER BY id ASC")->fetchAll(PDO::FETCH_ASSOC) ?: [];
+        $rows = $pdo->query("SELECT * FROM calls WHERE status IN ('ringing','answered','held') ORDER BY id ASC")->fetchAll(PDO::FETCH_ASSOC) ?: [];
         $ended = 0;
         foreach ($rows as $row) {
             $started = strtotime((string)$row['started_at']) ?: 0;
@@ -758,16 +822,32 @@ if (!function_exists('callsFormat')) {
             if ($now - max($started, $updated) < $graceSeconds) {
                 continue;
             }
-            $ch = (string)($row['provider_call_id'] ?? '');
-            if ($ch !== '' && isset($active[$ch])) {
-                continue;
+            $rowProvider = (string)($row['provider'] ?? 'mock');
+            if ($rowProvider !== 'mock') {
+                if (!$listOk) {
+                    continue;
+                }
+                $hasActiveChannel = false;
+                foreach (['provider_call_id', 'agent_channel_id'] as $channelField) {
+                    $channelId = trim((string)($row[$channelField] ?? ''));
+                    if ($channelId !== '' && isset($active[$channelId])) {
+                        $hasActiveChannel = true;
+                        break;
+                    }
+                }
+                if ($hasActiveChannel) {
+                    continue;
+                }
             }
             $from = !empty($row['answered_at']) ? (string)$row['answered_at'] : (string)$row['started_at'];
             $duration = max(0, $now - (strtotime($from) ?: $now));
             $stmt = $pdo->prepare("UPDATE calls SET status = 'ended', ended_at = ?, duration_seconds = ?, updated_at = NOW() WHERE id = ? AND status <> 'ended'");
             $stmt->execute([date('Y-m-d H:i:s', $now), $duration, (int)$row['id']]);
             if ($stmt->rowCount() > 0) {
-                callsLogEvent($pdo, (int)$row['id'], null, 'recovered', 'Santralde aktif kanal bulunamadı; çağrı otomatik kapatıldı.');
+                $message = $rowProvider === 'mock'
+                    ? 'Mock çağrı zaman aşımına uğradı; otomatik kapatıldı.'
+                    : 'Santralde aktif kanal bulunamadı; çağrı otomatik kapatıldı.';
+                callsLogEvent($pdo, (int)$row['id'], null, 'recovered', $message);
                 callsSyncActivity($pdo, (int)$row['id']);
                 $ended++;
             }
@@ -807,7 +887,7 @@ if (!function_exists('callsFormat')) {
             if ($channel === '') {
                 return null;
             }
-            $existing = callsFindCallIdForEvent($pdo, $channel, $uniqueid, $linkedid);
+            $existing = callsFindCallIdForEvent($pdo, $channel, $uniqueid);
             if ($existing > 0) {
                 return $existing;
             }
@@ -879,21 +959,21 @@ if (!function_exists('callsFormat')) {
             if (!$call) {
                 return null;
             }
+            callsStoreOriginateChannels($pdo, $callId, [
+                'channel_id' => $channel,
+                'uniqueid' => $uniqueid,
+                'action_id' => $actionId,
+            ]);
             if (empty($event['ok'])) {
                 if (($call['status'] ?? '') !== 'ended') {
-                    $pdo->prepare("UPDATE calls SET status = 'ended', ended_at = NOW(), duration_seconds = 0,
-                        provider_call_id = COALESCE(provider_call_id, ?), agent_channel_id = COALESCE(agent_channel_id, ?),
-                        provider_uniqueid = COALESCE(provider_uniqueid, ?), updated_at = NOW() WHERE id = ?")
-                        ->execute([$channel !== '' ? $channel : null, $channel !== '' ? $channel : null, $uniqueid !== '' ? $uniqueid : null, $callId]);
+                    $pdo->prepare("UPDATE calls SET status = 'ended', ended_at = NOW(), duration_seconds = 0, updated_at = NOW() WHERE id = ?")
+                        ->execute([$callId]);
                     $reason = trim((string)($event['reason'] ?? ''));
                     callsLogEvent($pdo, $callId, null, 'originate_failed', 'Arama başlatılamadı' . ($reason !== '' ? ' (Reason: ' . $reason . ')' : '') . '.');
                     callsSyncActivity($pdo, $callId);
                 }
                 return $callId;
             }
-            $pdo->prepare("UPDATE calls SET provider_call_id = COALESCE(provider_call_id, ?), agent_channel_id = COALESCE(agent_channel_id, ?),
-                provider_uniqueid = COALESCE(provider_uniqueid, ?), updated_at = NOW() WHERE id = ?")
-                ->execute([$channel !== '' ? $channel : null, $channel !== '' ? $channel : null, $uniqueid !== '' ? $uniqueid : null, $callId]);
             if (($call['status'] ?? '') === 'ringing') {
                 $pdo->prepare("UPDATE calls SET status = 'answered', answered_at = NOW(), updated_at = NOW() WHERE id = ?")->execute([$callId]);
                 callsLogEvent($pdo, $callId, null, 'answered', 'Çağrı cevaplandı.');
