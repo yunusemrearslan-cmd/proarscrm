@@ -140,7 +140,7 @@ function crm_run_one(PDO $pdo, string $file, bool $force): int
             printf("[ledger] forced re-run recorded; applied_at kept: %s.\n", $ledger['applied_at'] ?? 'unknown');
         } else {
             $pdo->prepare("INSERT INTO `schema_migrations` (`filename`, `checksum`, `applied_at`) VALUES (?, ?, CURRENT_TIMESTAMP) ON DUPLICATE KEY UPDATE `checksum` = VALUES(`checksum`)")
-                ->execute([$checksum, $name]);
+                ->execute([$name, $checksum]);
             printf("[ledger] recorded %s (checksum: %s).\n", $name, $checksum);
         }
     } catch (PDOException $e) {
