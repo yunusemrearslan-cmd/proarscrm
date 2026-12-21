@@ -3,6 +3,7 @@
  * Proars IT SM - Saha İşi Detayı (check-in/out, durum, servis formu)
  */
 require_once __DIR__ . '/includes/auth.php';
+require_once INCLUDES_PATH . 'audit.php';
 requireModuleAccess('itsm.field', 'view');
 
 $pdo = getDBConnection();
@@ -42,6 +43,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $newStatus = $_POST['status'] ?? '';
         if (array_key_exists($newStatus, $jobStatuses)) {
             $pdo->prepare("UPDATE field_jobs SET status = ? WHERE id = ?")->execute([$newStatus, $id]);
+            auditLog('itsm.field', 'field_jobs', $id, 'status', ['status' => $newStatus]);
             if ($job['ticket_id']) {
                 itsmLogEvent((int)$job['ticket_id'], 'field', 'Saha işi durumu: ' . $jobStatuses[$newStatus], $jobStatuses[$job['status']] ?? null, $jobStatuses[$newStatus]);
             }
@@ -49,6 +51,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
     } elseif ($action === 'checkin') {
         $pdo->prepare("UPDATE field_jobs SET actual_start = COALESCE(actual_start, NOW()), status = 'on_site' WHERE id = ?")->execute([$id]);
+        auditLog('itsm.field', 'field_jobs', $id, 'checkin');
         if ($job['ticket_id']) {
             itsmLogEvent((int)$job['ticket_id'], 'field', 'Takım sahada: giriş kaydedildi.');
         }
@@ -58,6 +61,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $minutes = max(0, (int)round((time() - strtotime($start)) / 60));
         $pdo->prepare("UPDATE field_jobs SET actual_end = NOW(), work_minutes = ?, status = IF(status IN ('planned','en_route','on_site'), 'done', status) WHERE id = ?")
             ->execute([$minutes, $id]);
+        auditLog('itsm.field', 'field_jobs', $id, 'checkout', ['minutes' => $minutes]);
         if ($job['ticket_id']) {
             itsmLogEvent((int)$job['ticket_id'], 'time', 'Saha çalışması tamamlandı: ' . itsmDurationText($minutes * 60));
         }
@@ -67,6 +71,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if ($message !== '') {
             $pdo->prepare("UPDATE field_jobs SET notes = CONCAT(COALESCE(notes, ''), '\n', ?) WHERE id = ?")
                 ->execute(['[' . date('d.m.Y H:i') . '] ' . $message, $id]);
+            auditLog('itsm.field', 'field_jobs', $id, 'note');
             if ($job['ticket_id']) {
                 itsmLogEvent((int)$job['ticket_id'], 'field', 'Saha notu: ' . $message);
             }

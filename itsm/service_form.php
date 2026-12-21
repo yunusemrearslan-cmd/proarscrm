@@ -4,6 +4,7 @@
  * Müşteri imzası canvas ile alınır; imzalanınca bağlı çağrı ve saha işi kapanır.
  */
 require_once __DIR__ . '/includes/auth.php';
+require_once INCLUDES_PATH . 'audit.php';
 requireModuleAccess('itsm.field', 'view');
 
 $pdo = getDBConnection();
@@ -148,6 +149,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $id = (int)$pdo->lastInsertId();
         }
 
+        auditLog('itsm.field', 'service_forms', $id, $action === 'sign' ? 'sign' : 'save', ['status' => $status]);
         if ($action === 'sign') {
             // Bağlı saha işi + çağrı kapanışı
             if ($data['field_job_id'] > 0) {

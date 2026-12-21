@@ -3,6 +3,7 @@
  * Proars IT SM - Yeni Saha İşi (çağrıdan veya bağımsız)
  */
 require_once __DIR__ . '/includes/auth.php';
+require_once INCLUDES_PATH . 'audit.php';
 requireModuleAccess('itsm.field', 'manage');
 
 $pdo = getDBConnection();
@@ -90,6 +91,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 ->execute([$form['ticket_id']]);
         }
 
+        auditLog('itsm.field', 'field_jobs', $jobId, 'create');
         setFlashMessage('Saha işi oluşturuldu.', 'success');
         redirect(ITSM_URL . 'job.php?id=' . $jobId);
     }

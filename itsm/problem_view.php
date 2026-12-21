@@ -3,6 +3,7 @@
  * Proars IT SM - Sorun (Problem) Detayı
  */
 require_once __DIR__ . '/includes/auth.php';
+require_once INCLUDES_PATH . 'audit.php';
 requireModuleAccess('itsm.problems', 'view');
 
 $pdo = getDBConnection();
@@ -43,6 +44,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                               resolved_at = CASE WHEN ? IN ('resolved','closed') THEN COALESCE(resolved_at, NOW()) ELSE NULL END
                         WHERE id = ?")
             ->execute([$newStatus, $resolution, $newStatus, $id]);
+        auditLog('itsm.problems', 'problems', $id, 'status', ['status' => $newStatus]);
         setFlashMessage('Sorun durumu güncellendi: ' . itsmProblemStatuses()[$newStatus], 'success');
         redirect(ITSM_URL . 'problem_view.php?id=' . $id);
     }

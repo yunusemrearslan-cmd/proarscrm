@@ -3,6 +3,7 @@
  * Proars IT SM - Bilgi Bankası Makalesi Oluştur / Düzenle
  */
 require_once __DIR__ . '/includes/auth.php';
+require_once INCLUDES_PATH . 'audit.php';
 requireModuleAccess('itsm.knowledge', 'manage');
 
 $pdo = getDBConnection();
@@ -60,6 +61,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $form['status'], $form['visibility'], $form['module_scope'], $form['status'], $id,
                 ]);
             setFlashMessage('Makale güncellendi.', 'success');
+            auditLog('itsm.knowledge', 'kb_articles', $id, 'update');
             redirect(ITSM_URL . 'kb_view.php?id=' . $id);
         }
         $no = itsmNextModuleNo('kb_articles', 'KB');
@@ -70,6 +72,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $form['status'], $form['visibility'], $form['module_scope'], (int)$_SESSION['user_id'], $form['status'],
             ]);
         setFlashMessage('Makale oluşturuldu: ' . $no, 'success');
+        auditLog('itsm.knowledge', 'kb_articles', (int)$pdo->lastInsertId(), 'create');
         redirect(ITSM_URL . 'kb_view.php?id=' . (int)$pdo->lastInsertId());
     }
 }

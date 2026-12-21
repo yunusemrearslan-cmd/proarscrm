@@ -5,6 +5,7 @@
  * - AI sağlayıcı yapılandırması (OpenAI uyumlu; anahtar koda yazılmaz)
  */
 require_once __DIR__ . '/includes/auth.php';
+require_once INCLUDES_PATH . 'audit.php';
 requireModuleAccess('itsm.settings', 'manage');
 
 $pdo = getDBConnection();
@@ -38,6 +39,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             updateSetting('itsm_ai_api_key', secretEncrypt($newKey), 'itsm');
         }
         setFlashMessage('AI ayarları kaydedildi.' . ($newKey !== '' ? ' API anahtarı güncellendi.' : ''), 'success');
+        auditLog('itsm.settings', 'itsm_settings', 0, 'ai_save', ['key_changed' => $newKey !== '']);
         redirect(ITSM_URL . 'settings.php');
     }
 
@@ -92,6 +94,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
         }
         setFlashMessage('SLA ayarları kaydedildi. Yeni biletler bu kurallarla hesaplanır.', 'success');
+        auditLog('itsm.settings', 'itsm_settings', 0, 'sla_save');
         redirect(ITSM_URL . 'settings.php');
     }
 

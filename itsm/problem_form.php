@@ -4,6 +4,7 @@
  * ticket_id verilirse çağrıdan türetilmiş yeni sorun ön doldurulur.
  */
 require_once __DIR__ . '/includes/auth.php';
+require_once INCLUDES_PATH . 'audit.php';
 requireModuleAccess('itsm.problems', 'manage');
 
 $pdo = getDBConnection();
@@ -89,6 +90,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $form['customer_id'] ?: null, $form['cmdb_item_id'] ?: null, $form['assigned_user_id'] ?: null, $form['status'], $id,
                 ]);
             setFlashMessage('Sorun güncellendi.', 'success');
+            auditLog('itsm.problems', 'problems', $id, 'update');
             redirect(ITSM_URL . 'problem_view.php?id=' . $id);
         }
         $no = itsmNextModuleNo('problems', 'PRB');
@@ -104,6 +106,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if ($ticketId > 0) {
             itsmDeriveFromTicket($ticketId, 'problem', $newId, $no, 'Sorun');
         }
+        auditLog('itsm.problems', 'problems', $newId, 'create');
         setFlashMessage('Sorun oluşturuldu: ' . $no, 'success');
         redirect(ITSM_URL . 'problem_view.php?id=' . $newId);
     }

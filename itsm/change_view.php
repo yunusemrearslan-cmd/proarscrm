@@ -3,6 +3,7 @@
  * Proars IT SM - Değişiklik (Change) Detayı ve Durum Akışı
  */
 require_once __DIR__ . '/includes/auth.php';
+require_once INCLUDES_PATH . 'audit.php';
 requireModuleAccess('itsm.changes', 'view');
 
 $pdo = getDBConnection();
@@ -52,6 +53,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $pdo->prepare("UPDATE changes SET status = ?,
                               implemented_at = CASE WHEN ? IN ('review','done') THEN COALESCE(implemented_at, NOW()) ELSE implemented_at END
                         WHERE id = ?")->execute([$newStatus, $newStatus, $id]);
+        auditLog('itsm.changes', 'changes', $id, 'status', ['status' => $newStatus]);
         if (!empty($change['ticket_id'])) {
             try {
                 itsmLogEvent((int)$change['ticket_id'], 'relation', 'Değişiklik durumu güncellendi: ' . $change['change_no'] . ' → ' . ($statusLabels[$newStatus] ?? $newStatus));

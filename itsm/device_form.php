@@ -3,6 +3,7 @@
  * Proars IT SM - Cihaz Ekle / Düzenle
  */
 require_once __DIR__ . '/includes/auth.php';
+require_once INCLUDES_PATH . 'audit.php';
 requireModuleAccess('itsm.devices', 'manage');
 
 $pdo = getDBConnection();
@@ -81,6 +82,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $data['purchase_date'], $data['warranty_start'], $data['warranty_end'], $data['warranty_type'],
                 $data['status'], $data['notes'] ?: null, $id]);
             setFlashMessage('Cihaz güncellendi.', 'success');
+            auditLog('itsm.devices', 'customer_devices', $id, 'update');
         } else {
             $stmt = $pdo->prepare("INSERT INTO customer_devices (customer_id, device_type, brand, model, serial_no, asset_tag, location,
                                    purchase_date, warranty_start, warranty_end, warranty_type, status, notes)
@@ -90,6 +92,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $data['purchase_date'], $data['warranty_start'], $data['warranty_end'], $data['warranty_type'],
                 $data['status'], $data['notes'] ?: null]);
             $id = (int)$pdo->lastInsertId();
+            auditLog('itsm.devices', 'customer_devices', $id, 'create');
             setFlashMessage('Cihaz envantere eklendi.', 'success');
         }
         redirect(ITSM_URL . 'device.php?id=' . $id);

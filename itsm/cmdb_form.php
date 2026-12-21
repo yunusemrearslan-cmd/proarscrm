@@ -3,6 +3,7 @@
  * Proars IT SM - CMDB Öğesi Oluştur / Düzenle
  */
 require_once __DIR__ . '/includes/auth.php';
+require_once INCLUDES_PATH . 'audit.php';
 requireModuleAccess('itsm.cmdb', 'manage');
 
 $pdo = getDBConnection();
@@ -92,6 +93,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $form['notes'] ?: null, $id,
                 ]);
             setFlashMessage('CMDB öğesi güncellendi.', 'success');
+            auditLog('itsm.cmdb', 'cmdb_items', $id, 'update');
             redirect(ITSM_URL . 'cmdb_view.php?id=' . $id);
         }
         $no = itsmNextModuleNo('cmdb_items', 'CI');
@@ -105,6 +107,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $form['notes'] ?: null, (int)$_SESSION['user_id'],
             ]);
         setFlashMessage('CMDB öğesi oluşturuldu: ' . $no, 'success');
+        auditLog('itsm.cmdb', 'cmdb_items', (int)$pdo->lastInsertId(), 'create');
         redirect(ITSM_URL . 'cmdb_view.php?id=' . (int)$pdo->lastInsertId());
     }
 }
