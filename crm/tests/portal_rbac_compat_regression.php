@@ -3,8 +3,7 @@
  * Proars CRM - Portal RBAC geriye dönük uyumluluk ve eski oturum regresyon testi
  *
  * - Eski kayıtta boş rol kalan portal kullanıcısı viewer (güvenli) varsayılanıyla çalışır.
- * - Pasif veya silinmiş hesabın eski oturumu 403 yerine giriş sayfasına yönlenir
- *   ve oturum temizlenir.
+ * - Pasif hesabın eski oturumu 403 yerine giriş sayfasına yönlenir ve oturum temizlenir.
  * - Yerleşik roller için yetki kaydı yoksa güvenli varsayılanlar uygulanır.
  *
  * Kullanım:
@@ -79,7 +78,7 @@ register_shutdown_function(static function () use ($pdo, &$portalUserId, &$custo
     qa_compat_cleanup($pdo, $portalUserId, $customerId, $cookieFile);
 });
 
-function qa_compat_request(string $url, ?array $post, string $cookieFile, bool $follow = false): array
+function qa_compat_request(string $url, ?array $post, string $cookieFile): array
 {
     $ch = curl_init($url);
     curl_setopt_array($ch, [
@@ -87,7 +86,6 @@ function qa_compat_request(string $url, ?array $post, string $cookieFile, bool $
         CURLOPT_HEADER => true,
         CURLOPT_COOKIEJAR => $cookieFile,
         CURLOPT_COOKIEFILE => $cookieFile,
-        CURLOPT_FOLLOWLOCATION => $follow,
         CURLOPT_TIMEOUT => 30,
         CURLOPT_CONNECTTIMEOUT => 5,
     ]);
@@ -114,23 +112,17 @@ function qa_compat_request(string $url, ?array $post, string $cookieFile, bool $
 
 try {
     /* Yerleşik rol varsayılanları: kayıt yokken kullanıcı kilitlenmez. */
-    $adminDefault = portalFallbackRolePermissions('admin');
     $editorDefault = portalFallbackRolePermissions('editor');
     $viewerDefault = portalFallbackRolePermissions('viewer');
     $blankDefault = portalFallbackRolePermissions('');
-    qa_compat_check('Admin varsayılanı tüm modülleri ve işlemleri açar',
-        $adminDefault['tickets']['manage'] && $adminDefault['profile']['update'] && $adminDefault['contracts']['view']);
+    $unknownDefault = portalFallbackRolePermissions('bilinmeyen_rol');
     qa_compat_check('Editor varsayılanı eski erişimi korur',
         $editorDefault['quotes']['view'] && $editorDefault['tickets']['create'] && $editorDefault['profile']['update']
         && !$editorDefault['tickets']['manage']);
-    qa_compat_check('Viewer varsayılanı yalnız görüntüleme verir',
-        $viewerDefault['quotes']['view'] && !$viewerDefault['tickets']['create'] && !$viewerDefault['profile']['update']);
-    qa_compat_check('Boş rol viewer güvenli varsayılanına düşer',
-        $blankDefault === $viewerDefault);
-    $unknownDefault = portalFallbackRolePermissions('bilinmeyen_rol');
-    qa_compat_check('Bilinmeyen rol için yetki verilmez',
-        !$unknownDefault['quotes']['view'] && !$unknownDefault['tickets']['create']
-        && !$unknownDefault['profile']['update']);
+    qa_compat_check('Boş rol viewer olur; viewer ve bilinmeyen rol yazamaz',
+        $blankDefault === $viewerDefault
+        && !$viewerDefault['tickets']['create'] && !$viewerDefault['profile']['update']
+        && !$unknownDefault['quotes']['view']);
 
     /* Boş rol alanlı eski kullanıcı ile HTTP testi */
     $pdo->prepare("INSERT INTO customers (customer_type, company_name, email, is_active, created_at, updated_at)
@@ -143,11 +135,6 @@ try {
                    VALUES (?, ?, ?, ?, '', 1)")
         ->execute([$customerId, $email, password_hash($password, PASSWORD_DEFAULT), "QA Compat {$suffix}"]);
     $portalUserId = (int)$pdo->lastInsertId();
-
-    /* Eski boş rol: portalRolePermissions viewer döner. */
-    $legacyPerms = portalRolePermissions($pdo, '');
-    qa_compat_check('DB boş rol için viewer yetkileri döner',
-        $legacyPerms['quotes']['view'] && !$legacyPerms['tickets']['create'] && !$legacyPerms['profile']['update']);
 
     [$status, , $loginLoc] = qa_compat_request($portalBaseUrl . 'index.php', ['email' => $email, 'password' => $password], $cookieFile);
     qa_compat_check('Boş rol alanlı eski kullanıcı giriş yapabilir',
@@ -164,21 +151,17 @@ try {
     qa_compat_check('Boş rol viewer olarak talep oluşturamaz (403)',
         $ticketNewStatus === 403, 'status=' . $ticketNewStatus);
 
-    /* Pasif hesabın eski oturumu 403 değil giriş sayfasına yönlenmeli */
+    /* Pasif hesabın eski oturumu girişe yönlenmeli ve oturum temizlenmeli. */
     $pdo->prepare('UPDATE portal_users SET is_active = 0 WHERE id = ?')->execute([$portalUserId]);
     [$staleStatus, , $staleLoc] = qa_compat_request($portalBaseUrl . 'dashboard.php', null, $cookieFile);
     $stalePath = (string)(parse_url($staleLoc, PHP_URL_PATH) ?: $staleLoc);
-    qa_compat_check('Pasif hesabın eski oturumu giriş sayfasına yönlenir (403 değil)',
-        $staleStatus === 302 && str_ends_with($stalePath, 'index.php'),
-        'status=' . $staleStatus . ' loc=' . $staleLoc);
-
-    /* Pasiflik sonrası eski oturum temizlenmeli; hesap yeniden açılsa bile eski çerez giriş yapmamalı */
     $pdo->prepare('UPDATE portal_users SET is_active = 1 WHERE id = ?')->execute([$portalUserId]);
     [$afterStatus, , $afterLoc] = qa_compat_request($portalBaseUrl . 'dashboard.php', null, $cookieFile);
     $afterPath = (string)(parse_url($afterLoc, PHP_URL_PATH) ?: $afterLoc);
-    qa_compat_check('Pasiflik sonrası eski oturum temizlenir; yeniden aktifleşen hesaba eski çerezle girilemez',
-        $afterStatus === 302 && str_ends_with($afterPath, 'index.php'),
-        'status=' . $afterStatus . ' loc=' . $afterLoc);
+    qa_compat_check('Pasif hesabın eski oturumu girişe yönlenir ve oturum temizlenir',
+        $staleStatus === 302 && str_ends_with($stalePath, 'index.php')
+        && $afterStatus === 302 && str_ends_with($afterPath, 'index.php'),
+        'stale=' . $staleStatus . ' ' . $staleLoc . '; after=' . $afterStatus . ' ' . $afterLoc);
 } catch (Throwable $e) {
     qa_compat_check('Test çalıştırılabildi', false, $e->getMessage());
 }

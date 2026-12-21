@@ -196,6 +196,12 @@ try {
     ck('Manage kullanıcısı CRM Çağrı Merkezi 200', $r['status'] === 200 && str_contains($r['body'], 'id="callQuickDial"'));
     $pageToken = $hManage->callsCsrf($r['body']);
     ck('Widget yapılandırması çağrı CSRF jetonu içerir', $pageToken !== '');
+    $adminCallsPage = $hAdmin->req('GET', 'modules/calls/index.php');
+    $adminCallsToken = $hAdmin->callsCsrf($adminCallsPage['body']);
+    $adminSettingsPage = $hAdmin->req('GET', 'modules/calls/settings.php');
+    $adminMainToken = $hAdmin->csrf($adminSettingsPage['body']);
+    ck('Çağrı API jetonu ana form jetonundan ayrıdır', $adminCallsPage['status'] === 200 && $adminSettingsPage['status'] === 200
+        && $adminCallsToken !== '' && $adminMainToken !== '' && $adminCallsToken !== $adminMainToken);
     ck('Yüzen çağrı penceresi konteyneri sayfada', str_contains($r['body'], 'id="pcallsWindow"') || str_contains($r['body'], 'pcalls-window'));
     $js = $hManage->req('GET', $baseUrl . 'assets/js/calls.js');
     ck('Çağrı JS yüklenir', $js['status'] === 200 && str_contains($js['body'], 'ProarsCalls'));
@@ -211,6 +217,12 @@ try {
     ck('Geçersiz CSRF jetonu reddedilir (403)', $r['status'] === 403 && empty($r['json']['ok']), "HTTP {$r['status']}");
     $r = apiPost($hManage, $apiUrl, ['action' => 'start', 'customer_id' => $customerId, 'phone' => $phone]);
     ck('CSRF jetonu olmayan POST reddedilir (403)', $r['status'] === 403, "HTTP {$r['status']}");
+    $r = apiPost($hAdmin, $apiUrl, ['action' => 'search', 'q' => $custName], $adminMainToken);
+    ck('Ana form jetonu çağrı API’sinde reddedilir (403)', $adminMainToken !== '' && $r['status'] === 403 && empty($r['json']['ok']), "HTTP {$r['status']}");
+    $rFirst = apiPost($hAdmin, $apiUrl, ['action' => 'search', 'q' => $custName], $adminCallsToken);
+    $rAgain = apiPost($hAdmin, $apiUrl, ['action' => 'search', 'q' => $custName], $adminCallsToken);
+    ck('Çağrı API jetonu tüketilmeden tekrar kullanılabilir', $adminCallsToken !== '' && $rFirst['status'] === 200 && $rAgain['status'] === 200
+        && !empty($rFirst['json']['ok']) && !empty($rAgain['json']['ok']), "HTTP {$rFirst['status']}/{$rAgain['status']}");
     $r = apiPost($hManage, $apiUrl, ['action' => 'search', 'q' => $custName], $pageToken);
     $found = null;
     foreach (($r['json']['results'] ?? []) as $row) { if ((int)($row['customer_id'] ?? 0) === $customerId) { $found = $row; break; } }
@@ -342,7 +354,20 @@ try {
     $still = callsGet($pdo, $callId) ?: [];
     ck('Geçersiz kapanış durumuyla bitirme reddedilir, çağrı sürer', $r['status'] === 422 && empty($r['json']['ok']) && ($still['status'] ?? '') !== 'ended', "HTTP {$r['status']}");
     $r = apiPost($hManage, $apiUrl, ['action' => 'end', 'call_id' => $callId, 'outcome_id' => $outcomeId], $pageToken);
-    ck('Çağrı sonlandırılır', $r['status'] === 200 && ($r['json']['call']['status'] ?? '') === 'ended' && !empty($r['json']['call']['ended_at']));
+    ck('Çağrı sonlandırılır', $r['status'] === 200 && ($r['json']['call']['status'] ?? '') === 'ended' && !empty($r['json']['call']['ended_at'])
+        && ($r['json']['hangup_ok'] ?? false) === true && empty($r['json']['warning']));
+
+    // Worker yokken sonlandırma: ikinci mock çağrı da API üzerinden ended olur, kullanıcıya gereksiz uyarı verilmez.
+    $r = apiPost($hManage, $apiUrl, ['action' => 'start', 'customer_id' => $customerId, 'phone' => $phone], $pageToken);
+    $noWorkerCallId = (int)($r['json']['call']['id'] ?? 0);
+    if ($noWorkerCallId > 0) { $created['calls'][] = $noWorkerCallId; }
+    $r = $noWorkerCallId > 0 ? apiPost($hManage, $apiUrl, ['action' => 'end', 'call_id' => $noWorkerCallId], $pageToken) : ['status' => 0, 'json' => null, 'body' => ''];
+    $noWorkerDb = $noWorkerCallId > 0 ? (callsGet($pdo, $noWorkerCallId) ?? []) : [];
+    ck('Worker yokken sonlandırma: API çağrıyı ended yapar, uyarı dönmez', $noWorkerCallId > 0
+        && $r['status'] === 200 && !empty($r['json']['ok']) && ($r['json']['call']['status'] ?? '') === 'ended'
+        && ($r['json']['hangup_ok'] ?? false) === true && empty($r['json']['warning'])
+        && ($noWorkerDb['status'] ?? '') === 'ended' && !empty($noWorkerDb['ended_at']),
+        "HTTP {$r['status']} " . substr((string)($r['body'] ?? ''), 0, 180));
     $dbCall = callsGet($pdo, $callId) ?? [];
     $actRow = $pdo->query('SELECT * FROM activities WHERE id = ' . $actId)->fetch(PDO::FETCH_ASSOC) ?: [];
     ck('Sonlanan çağrı aktivitesi tamamlanır', ($actRow['status'] ?? '') === 'completed' && !empty($actRow['completed_at']), (string)($actRow['status'] ?? ''));
@@ -353,6 +378,28 @@ try {
     ck('Süre geçince sonlanmış çağrı notu reddedilir (409)', $r['status'] === 409, "HTTP {$r['status']}");
     $r = apiPost($hManage, $apiUrl, ['action' => 'control', 'call_id' => $callId, 'control' => 'hold'], $pageToken);
     ck('Sonlanmış çağrıya kontrol uygulanamaz (409)', $r['status'] === 409, "HTTP {$r['status']}");
+
+    // 7b. Uzaktan kapanan çağrı: poll ended döner, not düzenlenebilir kalır ve kaydedilir
+    $remoteChannel = 'qa-remote-' . $suffix;
+    $remoteCall = callsCreate($pdo, ['direction' => 'outbound', 'provider' => 'asterisk', 'provider_call_id' => $remoteChannel,
+        'from_number' => '101', 'to_number' => '05330001144', 'extension' => '101', 'agent_user_id' => $manage['id'], 'status' => 'answered'], $manage['id']);
+    $remoteId = (int)($remoteCall['id'] ?? 0);
+    if ($remoteId > 0) { $created['calls'][] = $remoteId; }
+    $remoteEventId = $remoteId > 0 ? callsProcessProviderEvent($pdo, ['type' => 'hangup', 'channel_id' => $remoteChannel]) : 0;
+    $r = $remoteId > 0 ? apiPost($hManage, $apiUrl, ['action' => 'poll', 'call_id' => $remoteId], $pageToken) : ['status' => 0, 'json' => null, 'body' => ''];
+    ck('Uzaktan kapanan çağrı poll ile ended döner, not alanı düzenlenebilir kalır', $remoteId > 0 && $remoteEventId === $remoteId
+        && $r['status'] === 200 && ($r['json']['call']['status'] ?? '') === 'ended' && ($r['json']['call']['note_editable'] ?? false) === true,
+        "HTTP {$r['status']} " . substr((string)($r['body'] ?? ''), 0, 180));
+    $remoteNote = 'Uzaktan kapanırken yazılan not ' . $suffix;
+    $r = $remoteId > 0 ? apiPost($hManage, $apiUrl, ['action' => 'note', 'call_id' => $remoteId, 'body' => $remoteNote], $pageToken) : ['status' => 0, 'json' => null, 'body' => ''];
+    $remoteDb = $remoteId > 0 ? (callsGet($pdo, $remoteId) ?? []) : [];
+    $remoteNoteStmt = $pdo->prepare('SELECT body FROM call_notes WHERE call_id = ? AND author_user_id = ?');
+    $remoteNoteStmt->execute([$remoteId, $manage['id']]);
+    $remoteStored = (string)($remoteNoteStmt->fetchColumn() ?: '');
+    ck('Uzaktan kapanan çağrıda yazılmakta olan not kaydedilir', $r['status'] === 200
+        && ($r['json']['call']['interaction_note'] ?? '') === $remoteNote
+        && ($remoteDb['interaction_note'] ?? '') === $remoteNote && $remoteStored === $remoteNote,
+        "HTTP {$r['status']} " . substr((string)($r['body'] ?? ''), 0, 180));
 
     // 8. Kör aktarma (ikinci çağrı)
     $r = apiPost($hManage, $apiUrl, ['action' => 'start', 'phone' => '05339998877'], $pageToken);

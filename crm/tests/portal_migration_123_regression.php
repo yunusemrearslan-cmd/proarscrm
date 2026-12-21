@@ -3,7 +3,7 @@
  * Proars CRM - Migration 123 portal rol varsayılan düzeltmesi regresyon testi
  *
  * Bayat viewer tickets.create satırının 0'a çekildiğini, yöneticinin
- * özelleştirdiği admin.quotes.approve izninin korunduğunu ve eski viewer
+ * özelleştirdiği admin.tickets.manage izninin korunduğunu ve eski viewer
  * etiketinin düzeltilmesini doğrular. İşlem geri alınır.
  */
 

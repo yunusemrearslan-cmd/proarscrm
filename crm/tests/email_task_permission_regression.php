@@ -1,13 +1,13 @@
 <?php
 /**
- * Proars CRM - E-posta modülünden görev oluşturma yetkisi HTTP regresyon testi
+ * Proars CRM - E-posta modülünden görev/hatırlatma/toplantı oluşturma yetkisi HTTP regresyon testi
  *
  * Kullanım:
  *   CRM_TEST_BASE_URL=http://127.0.0.1:8080/crm/ php crm/tests/email_task_permission_regression.php
  *   php crm/tests/run_regression.php email_task
  *   php crm/tests/run_regression.php email
  *
- * Test geçici manage/view kullanıcılarını, maillerini ve görevlerini doğrudan
+ * Test geçici manage/view kullanıcılarını, maillerini ve aksiyon kayıtlarını doğrudan
  * veritabanında oluşturur; gerçek HTTP oturumlarıyla dener ve sonunda
  * oluşturduğu tüm kayıtları siler.
  */
@@ -95,6 +95,12 @@ try {
     $msgManage = email_task_insert_message($pdo, $manageUser['id'], "QA-GOREV-MAIL-MANAGE-{$suffix}");
     $msgView = email_task_insert_message($pdo, $viewUser['id'], "QA-GOREV-MAIL-VIEW-{$suffix}");
 
+    $kinds = [
+        'task' => ['lower' => 'görev', 'type' => 'follow_up', 'noun' => 'görevini'],
+        'reminder' => ['lower' => 'hatırlatma', 'type' => 'reminder', 'noun' => 'hatırlatmasını'],
+        'meeting' => ['lower' => 'toplantı', 'type' => 'meeting', 'noun' => 'toplantısını'],
+    ];
+
     $httpManage = new QaHttpClient($baseUrl);
     $httpView = new QaHttpClient($baseUrl);
     $cookieFiles[] = $httpManage->cookieFile;
@@ -102,111 +108,133 @@ try {
     $httpManage->login($manageUser['username'], $manageUser['password']);
     $httpView->login($viewUser['username'], $viewUser['password']);
 
-    // --- Manage kullanıcı: kart görünür, görev oluşturur ---
+    // --- Manage kullanıcı: kart görünür, görev/hatırlatma/toplantı oluşturur ---
     $manageView = $httpManage->request('GET', "modules/email/view.php?id={$msgManage}");
-    qa_http_check('crm.activities manage kullanıcı mailde görev kartını ve butonunu görür',
-        $manageView['status'] === 200
+    $manageCardOk = $manageView['status'] === 200
         && str_contains($manageView['body'], "QA-GOREV-MAIL-MANAGE-{$suffix}")
-        && str_contains($manageView['body'], 'Mailden Aksiyon Oluştur')
-        && str_contains($manageView['body'], 'Görev oluştur')
-        && str_contains($manageView['body'], "modules/email/action.php?message_id={$msgManage}&kind=task"),
-        'durum=' . $manageView['status']);
-
-    $manageForm = $httpManage->request('GET', "modules/email/action.php?message_id={$msgManage}&kind=task");
-    $manageCsrf = $httpManage->csrf($manageForm['body']);
-    qa_http_check('crm.activities manage kullanıcı görev formunu açar',
-        $manageForm['status'] === 200
-        && $manageCsrf !== ''
-        && str_contains($manageForm['body'], 'create_action')
-        && str_contains($manageForm['body'], 'Görev Bilgileri'),
-        'durum=' . $manageForm['status'] . ' csrf=' . ($manageCsrf !== '' ? 'var' : 'yok'));
-
-    $taskTitle = "QA-GOREV-MANAGE-{$suffix}";
-    $managePost = $httpManage->request('POST', 'modules/email/action.php', [
-        'csrf_token' => $manageCsrf,
-        'action' => 'create_action',
-        'message_id' => $msgManage,
-        'kind' => 'task',
-        'title' => $taskTitle,
-        'description' => 'QA görev açıklaması',
-        'due_date' => date('Y-m-d'),
-    ]);
-    $taskStmt = $pdo->prepare('SELECT id, activity_type, user_id, status, deleted_at FROM activities WHERE title = ? ORDER BY id DESC LIMIT 1');
-    $taskStmt->execute([$taskTitle]);
-    $taskRow = $taskStmt->fetch(PDO::FETCH_ASSOC) ?: [];
-    $taskActivityId = (int)($taskRow['id'] ?? 0);
-    if ($taskActivityId > 0) {
-        $createdActivityIds[] = $taskActivityId;
+        && str_contains($manageView['body'], 'Mailden Aksiyon Oluştur');
+    foreach ($kinds as $kind => $meta) {
+        $manageCardOk = $manageCardOk
+            && str_contains($manageView['body'], ucfirst($meta['lower']) . ' oluştur')
+            && str_contains($manageView['body'], "modules/email/action.php?message_id={$msgManage}&kind={$kind}");
     }
-    $taskLink = $taskActivityId > 0
-        ? (int)$pdo->query("SELECT COUNT(*) FROM mail_links WHERE message_id = {$msgManage} AND entity_type = 'activity' AND entity_id = {$taskActivityId}")->fetchColumn()
-        : 0;
-    $taskLocation = (string)(parse_url((string)$managePost['location'], PHP_URL_PATH) ?: '');
-    qa_http_check('crm.activities manage kullanıcı e-posta görevini oluşturur',
-        $managePost['status'] >= 300 && $managePost['status'] < 400
-        && str_ends_with($taskLocation, '/modules/email/view.php')
-        && $taskRow
-        && ($taskRow['activity_type'] ?? '') === 'follow_up'
-        && (int)($taskRow['user_id'] ?? 0) === $manageUser['id']
-        && ($taskRow['status'] ?? '') === 'pending'
-        && empty($taskRow['deleted_at'])
-        && $taskLink === 1,
-        'durum=' . $managePost['status'] . ' aktivite=' . $taskActivityId . ' tür=' . ($taskRow['activity_type'] ?? 'yok') . ' bağlantı=' . $taskLink);
+    qa_http_check('crm.activities manage kullanıcı mailde aksiyon kartını ve görev/hatırlatma/toplantı butonlarını görür',
+        $manageCardOk, 'durum=' . $manageView['status']);
+
+    foreach ($kinds as $kind => $meta) {
+        $manageForm = $httpManage->request('GET', "modules/email/action.php?message_id={$msgManage}&kind={$kind}");
+        $manageCsrf = $httpManage->csrf($manageForm['body']);
+        qa_http_check("crm.activities manage kullanıcı {$meta['lower']} formunu açar",
+            $manageForm['status'] === 200
+            && $manageCsrf !== ''
+            && str_contains($manageForm['body'], 'create_action')
+            && str_contains($manageForm['body'], ucfirst($meta['lower']) . ' Bilgileri'),
+            'durum=' . $manageForm['status'] . ' csrf=' . ($manageCsrf !== '' ? 'var' : 'yok'));
+
+        $title = 'QA-GOREV-' . strtoupper($kind) . "-MANAGE-{$suffix}";
+        $postData = [
+            'csrf_token' => $manageCsrf,
+            'action' => 'create_action',
+            'message_id' => $msgManage,
+            'kind' => $kind,
+            'title' => $title,
+            'description' => "QA {$meta['lower']} açıklaması",
+            'due_date' => date('Y-m-d'),
+        ];
+        if ($kind === 'meeting') {
+            $postData['start_time'] = '09:00';
+            $postData['end_time'] = '10:00';
+        }
+        $managePost = $httpManage->request('POST', 'modules/email/action.php', $postData);
+        $rowStmt = $pdo->prepare('SELECT id, activity_type, user_id, status, deleted_at FROM activities WHERE title = ? ORDER BY id DESC LIMIT 1');
+        $rowStmt->execute([$title]);
+        $activityRow = $rowStmt->fetch(PDO::FETCH_ASSOC) ?: [];
+        $activityId = (int)($activityRow['id'] ?? 0);
+        if ($activityId > 0) {
+            $createdActivityIds[] = $activityId;
+        }
+        $linkCount = $activityId > 0
+            ? (int)$pdo->query("SELECT COUNT(*) FROM mail_links WHERE message_id = {$msgManage} AND entity_type = 'activity' AND entity_id = {$activityId}")->fetchColumn()
+            : 0;
+        $location = (string)(parse_url((string)$managePost['location'], PHP_URL_PATH) ?: '');
+        qa_http_check("crm.activities manage kullanıcı e-posta {$meta['noun']} oluşturur",
+            $managePost['status'] >= 300 && $managePost['status'] < 400
+            && str_ends_with($location, '/modules/email/view.php')
+            && $activityRow
+            && ($activityRow['activity_type'] ?? '') === $meta['type']
+            && (int)($activityRow['user_id'] ?? 0) === $manageUser['id']
+            && ($activityRow['status'] ?? '') === 'pending'
+            && empty($activityRow['deleted_at'])
+            && $linkCount === 1,
+            'durum=' . $managePost['status'] . ' aktivite=' . $activityId . ' tür=' . ($activityRow['activity_type'] ?? 'yok') . ' bağlantı=' . $linkCount);
+    }
 
     // --- View kullanıcı: kart görünmez ---
     $viewPage = $httpView->request('GET', "modules/email/view.php?id={$msgView}");
     $viewCsrf = $httpView->csrf($viewPage['body']);
-    qa_http_check('crm.activities view kullanıcı mailde görev kartını ve butonunu görmez',
-        $viewPage['status'] === 200
+    $viewCardHidden = $viewPage['status'] === 200
         && str_contains($viewPage['body'], "QA-GOREV-MAIL-VIEW-{$suffix}")
-        && !str_contains($viewPage['body'], 'Mailden Aksiyon Oluştur')
-        && !str_contains($viewPage['body'], 'Görev oluştur')
-        && !str_contains($viewPage['body'], "modules/email/action.php?message_id={$msgView}&kind=task"),
-        'durum=' . $viewPage['status']);
+        && !str_contains($viewPage['body'], 'Mailden Aksiyon Oluştur');
+    foreach ($kinds as $kind => $meta) {
+        $viewCardHidden = $viewCardHidden
+            && !str_contains($viewPage['body'], ucfirst($meta['lower']) . ' oluştur')
+            && !str_contains($viewPage['body'], "modules/email/action.php?message_id={$msgView}&kind={$kind}");
+    }
+    qa_http_check('crm.activities view kullanıcı mailde aksiyon kartını ve butonunu görmez',
+        $viewCardHidden, 'durum=' . $viewPage['status']);
 
-    // --- View kullanıcı: görev formu açılamaz (403) ---
-    $viewForm = $httpView->request('GET', "modules/email/action.php?message_id={$msgView}&kind=task");
-    qa_http_check('crm.activities view kullanıcı görev formunda 403 alır',
-        $viewForm['status'] === 403 && str_contains($viewForm['body'], 'Yetkisiz Erişim'),
-        'durum=' . $viewForm['status']);
+    // --- View kullanıcı: görev/hatırlatma/toplantı formu açılamaz (403) ---
+    foreach ($kinds as $kind => $meta) {
+        $viewForm = $httpView->request('GET', "modules/email/action.php?message_id={$msgView}&kind={$kind}");
+        qa_http_check("crm.activities view kullanıcı {$meta['lower']} formunda 403 alır",
+            $viewForm['status'] === 403 && str_contains($viewForm['body'], 'Yetkisiz Erişim'),
+            'durum=' . $viewForm['status']);
+    }
 
-    // --- View kullanıcı: CSRF'li POST create_action 403 ---
-    $csrfTitle = "QA-GOREV-VIEW-CSRF-{$suffix}";
-    $csrfPost = $httpView->request('POST', 'modules/email/action.php', [
-        'csrf_token' => $viewCsrf,
-        'action' => 'create_action',
-        'message_id' => $msgView,
-        'kind' => 'task',
-        'title' => $csrfTitle,
-        'due_date' => date('Y-m-d'),
-    ]);
-    $csrfCountStmt = $pdo->prepare('SELECT COUNT(*) FROM activities WHERE title = ?');
-    $csrfCountStmt->execute([$csrfTitle]);
-    $csrfActivityCount = (int)$csrfCountStmt->fetchColumn();
-    qa_http_check("crm.activities view kullanıcı CSRF'li POST create_action isteğinde 403 alır ve kayıt oluşmaz",
-        $viewCsrf !== ''
-        && $csrfPost['status'] === 403
-        && str_contains($csrfPost['body'], 'Yetkisiz Erişim')
-        && $csrfActivityCount === 0,
-        'durum=' . $csrfPost['status'] . ' csrf=' . ($viewCsrf !== '' ? 'var' : 'yok') . ' kayıt=' . $csrfActivityCount);
+    // --- View kullanıcı: CSRF'li ve CSRF'siz POST create_action 403 ---
+    $viewActionPost = static function (string $kind, string $title, ?string $csrfToken = null) use ($httpView, $msgView, $pdo): array {
+        $post = [
+            'action' => 'create_action',
+            'message_id' => $msgView,
+            'kind' => $kind,
+            'title' => $title,
+            'due_date' => date('Y-m-d'),
+        ];
+        if ($kind === 'meeting') {
+            $post['start_time'] = '09:00';
+            $post['end_time'] = '10:00';
+        }
+        if ($csrfToken !== null) {
+            $post['csrf_token'] = $csrfToken;
+        }
+        $res = $httpView->request('POST', 'modules/email/action.php', $post);
+        $countStmt = $pdo->prepare('SELECT COUNT(*) FROM activities WHERE title = ?');
+        $countStmt->execute([$title]);
+        return [
+            'status' => $res['status'],
+            'body' => $res['body'],
+            'activity_count' => (int)$countStmt->fetchColumn(),
+        ];
+    };
 
-    // --- View kullanıcı: CSRF'siz POST create_action 403 ---
-    $noCsrfTitle = "QA-GOREV-VIEW-NOCSRF-{$suffix}";
-    $noCsrfPost = $httpView->request('POST', 'modules/email/action.php', [
-        'action' => 'create_action',
-        'message_id' => $msgView,
-        'kind' => 'task',
-        'title' => $noCsrfTitle,
-        'due_date' => date('Y-m-d'),
-    ]);
-    $noCsrfCountStmt = $pdo->prepare('SELECT COUNT(*) FROM activities WHERE title = ?');
-    $noCsrfCountStmt->execute([$noCsrfTitle]);
-    $noCsrfActivityCount = (int)$noCsrfCountStmt->fetchColumn();
-    qa_http_check("crm.activities view kullanıcı CSRF'siz POST create_action isteğinde 403 alır ve kayıt oluşmaz",
-        $noCsrfPost['status'] === 403
-        && str_contains($noCsrfPost['body'], 'Yetkisiz Erişim')
-        && $noCsrfActivityCount === 0,
-        'durum=' . $noCsrfPost['status'] . ' kayıt=' . $noCsrfActivityCount);
+    foreach ($kinds as $kind => $meta) {
+        $kindTitle = strtoupper($kind);
+        $csrfResult = $viewActionPost($kind, "QA-GOREV-VIEW-CSRF-{$kindTitle}-{$suffix}", $viewCsrf);
+        qa_http_check("crm.activities view kullanıcı {$meta['lower']} CSRF'li POST create_action isteğinde 403 alır ve kayıt oluşmaz",
+            $viewCsrf !== ''
+            && $csrfResult['status'] === 403
+            && str_contains($csrfResult['body'], 'Yetkisiz Erişim')
+            && $csrfResult['activity_count'] === 0,
+            'durum=' . $csrfResult['status'] . ' csrf=' . ($viewCsrf !== '' ? 'var' : 'yok') . ' kayıt=' . $csrfResult['activity_count']);
+
+        $noCsrfResult = $viewActionPost($kind, "QA-GOREV-VIEW-NOCSRF-{$kindTitle}-{$suffix}");
+        qa_http_check("crm.activities view kullanıcı {$meta['lower']} CSRF'siz POST create_action isteğinde 403 alır ve kayıt oluşmaz",
+            $noCsrfResult['status'] === 403
+            && str_contains($noCsrfResult['body'], 'Yetkisiz Erişim')
+            && $noCsrfResult['activity_count'] === 0,
+            'durum=' . $noCsrfResult['status'] . ' kayıt=' . $noCsrfResult['activity_count']);
+    }
+
 } catch (Throwable $e) {
     qa_http_check('Test çalıştırma hatası', false, $e->getMessage());
 } finally {

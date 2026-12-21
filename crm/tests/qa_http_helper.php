@@ -43,6 +43,7 @@ function qa_http_cleanup(PDO $pdo): void
     $cleanedUp = true;
 
     try {
+        $pdo->exec('SET FOREIGN_KEY_CHECKS = 0');
         $activityIds = array_values(array_filter(array_map('intval', $createdActivityIds)));
         if ($activityIds) {
             $in = qa_http_in_list($activityIds);
@@ -84,6 +85,7 @@ function qa_http_cleanup(PDO $pdo): void
             $in = qa_http_in_list($createdUsernames);
             qa_http_execute($pdo, "DELETE FROM login_attempts WHERE username IN ($in)", $createdUsernames);
         }
+        $pdo->exec('SET FOREIGN_KEY_CHECKS = 1');
     } catch (Throwable $e) {
         $cleanupErrors[] = 'temizlik: ' . $e->getMessage();
         fwrite(STDERR, 'TEMİZLİK HATASI: ' . $e->getMessage() . "

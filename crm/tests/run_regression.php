@@ -81,6 +81,11 @@ $tests = [
         'script' => __DIR__ . DIRECTORY_SEPARATOR . 'calls_regression.php',
         'http'   => true,
     ],
+    'calls_widget_js' => [
+        'label'  => 'Çağrı penceresi JS: çağrı CSRF jetonu, uzaktan kapanan çağrıda not kaybını önleme',
+        'script' => __DIR__ . DIRECTORY_SEPARATOR . 'calls_widget_js_regression.php',
+        'http'   => false,
+    ],
     'telephony' => [
         'label'  => 'Santral adapter katmanı: mock sağlayıcı, şifreli ayarlar, gelen arama olayı işleme',
         'script' => __DIR__ . DIRECTORY_SEPARATOR . 'telephony_adapter_regression.php',
@@ -179,6 +184,11 @@ $tests = [
     'migration_123' => [
         'label'  => 'Migration 123 portal rol varsayılan düzeltmesi',
         'script' => __DIR__ . DIRECTORY_SEPARATOR . 'portal_migration_123_regression.php',
+        'http'   => false,
+    ],
+    'migration_131' => [
+        'label'  => 'Migration 131 portal kullanılmayan yetki temizliği',
+        'script' => __DIR__ . DIRECTORY_SEPARATOR . 'portal_migration_131_regression.php',
         'http'   => false,
     ],
     'portal_rbac_matrix' => [
