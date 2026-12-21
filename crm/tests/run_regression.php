@@ -273,13 +273,21 @@ password=" . $dbPass . "
     file_put_contents($dumpFile, $dumpSql);
     if ($rc2 !== 0) { @unlink($optFile); @unlink($dumpFile); fwrite(STDERR, "DB dump failed
 "); exit(1); }
-    // Import dump into QA DB.
-    $importCmd = "\"" . $mysqlBin . "\" --defaults-extra-file=\"" . $optFile . "\" -h 127.0.0.1 -P 3307 -u proars_app " . $qaDb . " < \"" . $dumpFile . "\"";
-    exec($importCmd, $o3, $rc3);
+    // Import dump into QA DB via proc_open (avoids shell redirect, which hangs on Windows).
+    $importProc = proc_open(
+        '"' . $mysqlBin . '" --defaults-extra-file="' . $optFile . '" -h ' . $dbHost . ' -P ' . $dbPort . ' -u ' . $dbUser . ' ' . $qaDb,
+        [0 => ['file', $dumpFile, 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
+        $importPipes
+    );
+    if (!is_resource($importProc)) { @unlink($optFile); @unlink($dumpFile); fwrite(STDERR, "DB import failed to start
+"); exit(1); }
+    fclose($importPipes[1]);
+    $importErr = stream_get_contents($importPipes[2]);
+    fclose($importPipes[2]);
+    $rc3 = proc_close($importProc);
     @unlink($optFile);
     @unlink($dumpFile);
-    if ($rc3 !== 0) { fwrite(STDERR, "DB import failed: " . implode("
-", $o3) . "
+    if ($rc3 !== 0) { fwrite(STDERR, "DB import failed: " . trim($importErr) . "
 "); exit(1); }
     echo "Clone complete.
 
