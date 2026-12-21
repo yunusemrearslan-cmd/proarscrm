@@ -392,48 +392,32 @@ check('no duplicate API route cases', $routeDupes === [], $routeDupes ? implode(
 
 // 5b) Unused helper files in crm/includes/
 $helperFiles = glob('crm/includes/*.php') ?: [];
-// Build a corpus of all other tracked files' contents for reference checks.
-$corpusFiles = [];
+// Collect contents of all other PHP files once.
+$otherFiles = [];
 $rii = new RecursiveIteratorIterator(new RecursiveDirectoryIterator('.', FilesystemIterator::SKIP_DOTS));
 foreach ($rii as $file) {
-    if (!$file->isFile()) {
+    if (!$file->isFile() || !str_ends_with($file->getFilename(), '.php')) {
         continue;
     }
-    $path = $file->getPathname();
-    if (!str_ends_with($path, '.php')) {
-        continue;
-    }
-    // Skip the helper file's own directory listing noise: include everything.
-    $corpusFiles[] = ltrim(str_replace('\\', '/', $path), './');
-}
-$corpusFiles = array_values(array_unique($corpusFiles));
-$corpus = '';
-foreach ($corpusFiles as $cf) {
-    if (!is_file($cf)) {
-        continue;
-    }
-    $corpus .= "\n" . (string)file_get_contents($cf);
+    $path = ltrim(str_replace('\\', '/', $file->getPathname()), './');
+    $otherFiles[$path] = (string)file_get_contents($path);
 }
 
 $unusedHelpers = [];
 foreach ($helperFiles as $helperPath) {
     $helperName = basename($helperPath);
-    // Count references in files OTHER than itself.
-    $refs = 0;
-    foreach ($corpusFiles as $cf) {
-        if (!is_file($cf)) {
+    $helperReal = realpath($helperPath);
+    $found = false;
+    foreach ($otherFiles as $path => $content) {
+        if (realpath($path) === $helperReal) {
             continue;
         }
-        if (realpath($cf) === realpath($helperPath)) {
-            continue;
-        }
-        $content = (string)file_get_contents($cf);
         if (str_contains($content, $helperName)) {
-            $refs++;
+            $found = true;
             break;
         }
     }
-    if ($refs === 0) {
+    if (!$found) {
         $unusedHelpers[] = $helperName;
     }
 }
@@ -464,9 +448,8 @@ foreach ($migrationSqlFiles as $migrationSqlPath) {
             continue;
         }
         // Guarded via PREPARE string: the ALTER is inside quotes
-        // (information_schema existence check wraps it). Accept single or double quotes.
-        $guardedByQuotes = preg_match("/'[^']*(ADD|DROP\s+COLUMN)[^']*'/i", $migrationTrimmed)
-            || preg_match('/"[^"]*(ADD|DROP\s+COLUMN)[^"]*"/i', $migrationTrimmed);
+        // (information_schema existence check wraps it).
+        $guardedByQuotes = preg_match('/[\'"][^\'"]*(?:ADD|DROP\s+COLUMN)[^\'"]*[\'"]/i', $migrationTrimmed);
         if ($guardedByQuotes) {
             continue;
         }
