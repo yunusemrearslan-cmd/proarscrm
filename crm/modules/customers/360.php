@@ -287,7 +287,11 @@ require_once INCLUDES_PATH . 'header.php';
         <?php if (empty($timelineItems)): ?>
             <div class="text-center text-muted py-5">
                 <i class="bi bi-inbox fs-1 d-block mb-2"></i>
-                Bu müşteriye ait kayıt bulunamadı.
+                <?php if ($totalItems > 0): ?>
+                    Bu sayfada kayıt bulunamadı.
+                <?php else: ?>
+                    Bu müşteriye ait kayıt bulunamadı.
+                <?php endif; ?>
             </div>
         <?php else: ?>
             <div class="timeline">
