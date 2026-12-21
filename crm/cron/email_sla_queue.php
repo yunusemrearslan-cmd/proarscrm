@@ -132,7 +132,11 @@ try {
                     'related_id'   => $invoice['id'],
                     'user_id'      => 0,
                 ]);
-                error_log("[invoice_reminder] Sent to " . ($cust['email'] ?? 'unknown') . " for " . $invoice['invoice_no']);
+                if ($sent) {
+                    error_log("[invoice_reminder] Sent to " . ($cust['email'] ?? 'unknown') . " for " . $invoice['invoice_no']);
+                } else {
+                    error_log("[invoice_reminder] Failed to send to " . ($cust['email'] ?? 'unknown') . " for " . $invoice['invoice_no']);
+                }
             }
         } catch (Throwable $e) {
             error_log("[invoice_reminder] Send error for " . $invoice['invoice_no'] . ": " . $e->getMessage());
@@ -192,9 +196,13 @@ try {
                         'related_id'   => $quote['id'],
                         'user_id'      => 0,
                     ]);
-                    $pdo->prepare("UPDATE quotes SET reminder_sent_at = NOW() WHERE id = ?")
-                        ->execute([$quote['id']]);
-                    error_log("[quote_followup] Sent to " . $cust['email'] . " for " . $quote['quote_no']);
+                    if ($sent) {
+                        $pdo->prepare("UPDATE quotes SET reminder_sent_at = NOW() WHERE id = ?")
+                            ->execute([$quote['id']]);
+                        error_log("[quote_followup] Sent to " . $cust['email'] . " for " . $quote['quote_no']);
+                    } else {
+                        error_log("[quote_followup] Failed to send to " . $cust['email'] . " for " . $quote['quote_no']);
+                    }
                 }
             } catch (Throwable $e) {
                 error_log("[quote_followup] Send error for " . $quote['quote_no'] . ": " . $e->getMessage());
