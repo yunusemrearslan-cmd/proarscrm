@@ -271,51 +271,50 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if (!in_array($enc, ['', 'ssl', 'tls'], true)) {
             $enc = '';
         }
-        if ($host === '') {
-            setFlashMessage('SMTP sunucusu boş. Önce SMTP sunucusunu girin.', 'danger');
-            redirect($backUrl . '?edit=' . (int)$account['id'] . '#smtpSection');
-        }
-        if ($port <= 0 || $port > 65535) {
-            $port = $enc === 'ssl' ? 465 : 587;
-        }
-        $transport = $enc === 'ssl' ? 'ssl://' : 'tcp://';
-        $errno = 0;
-        $errstr = '';
-        $fp = @stream_socket_client($transport . $host . ':' . $port, $errno, $errstr, 5);
-        if (!$fp) {
-            setFlashMessage('SMTP bağlantısı kurulamadı (' . $host . ':' . $port . '): ' . ($errstr ?: 'yanıt yok') . '.', 'danger');
-            redirect($backUrl . '?edit=' . (int)$account['id'] . '#smtpSection');
-        }
-        stream_set_timeout($fp, 5);
-        $ok = true;
-        $msg = 'SMTP bağlantısı başarılı (' . $host . ':' . $port . ').';
-        if ($enc === 'tls') {
-            fgets($fp, 512);
-            fwrite($fp, "EHLO proars\r\n");
-            $ehlo = '';
-            while (($line = fgets($fp, 512)) !== false) {
-                $ehlo .= $line;
-                if (isset($line[3]) && $line[3] === ' ') {
-                    break;
-                }
+        $ok = false;
+        $msg = 'SMTP sunucusu boş. Önce SMTP sunucusunu girin.';
+        if ($host !== '') {
+            if ($port <= 0 || $port > 65535) {
+                $port = $enc === 'ssl' ? 465 : 587;
             }
-            if (stripos($ehlo, 'STARTTLS') === false) {
-                $ok = false;
-                $msg = 'SMTP bağlantısı kuruldu ama STARTTLS desteklenmiyor (' . $host . ':' . $port . ').';
+            $errno = 0;
+            $errstr = '';
+            $fp = @stream_socket_client(($enc === 'ssl' ? 'ssl://' : 'tcp://') . $host . ':' . $port, $errno, $errstr, 5);
+            if (!$fp) {
+                $msg = 'SMTP bağlantısı kurulamadı (' . $host . ':' . $port . '): ' . ($errstr ?: 'yanıt yok') . '.';
             } else {
-                fwrite($fp, "STARTTLS\r\n");
-                $resp = fgets($fp, 512);
-                if (strpos((string)$resp, '220') === 0 && @stream_socket_enable_crypto($fp, true, STREAM_CRYPTO_METHOD_TLS_CLIENT)) {
-                    $msg = 'SMTP STARTTLS bağlantısı başarılı (' . $host . ':' . $port . ').';
-                } else {
-                    $ok = false;
-                    $msg = 'SMTP STARTTLS el sıkışması başarısız (' . $host . ':' . $port . ').';
+                stream_set_timeout($fp, 5);
+                $ok = true;
+                $msg = 'SMTP bağlantısı başarılı (' . $host . ':' . $port . ').';
+                if ($enc === 'tls') {
+                    fgets($fp, 512);
+                    fwrite($fp, "EHLO proars\r\n");
+                    $ehlo = '';
+                    while (($line = fgets($fp, 512)) !== false) {
+                        $ehlo .= $line;
+                        if (isset($line[3]) && $line[3] === ' ') {
+                            break;
+                        }
+                    }
+                    if (stripos($ehlo, 'STARTTLS') === false) {
+                        $ok = false;
+                        $msg = 'SMTP bağlantısı kuruldu ama STARTTLS desteklenmiyor (' . $host . ':' . $port . ').';
+                    } else {
+                        fwrite($fp, "STARTTLS\r\n");
+                        $resp = fgets($fp, 512);
+                        if (strpos((string)$resp, '220') === 0 && @stream_socket_enable_crypto($fp, true, STREAM_CRYPTO_METHOD_TLS_CLIENT)) {
+                            $msg = 'SMTP STARTTLS bağlantısı başarılı (' . $host . ':' . $port . ').';
+                        } else {
+                            $ok = false;
+                            $msg = 'SMTP STARTTLS el sıkışması başarısız (' . $host . ':' . $port . ').';
+                        }
+                    }
                 }
+                fclose($fp);
             }
         }
-        fclose($fp);
         setFlashMessage($msg, $ok ? 'success' : 'danger');
-                redirect($backUrl . '?edit=' . (int)$account['id'] . '#smtpSection');
+        redirect($backUrl . '?edit=' . (int)$account['id'] . '#smtpSection');
     }
 
      redirect($backUrl);
@@ -626,10 +625,10 @@ require_once INCLUDES_PATH . 'header.php';
                 </div>
             <div class="email-compose-actions">
                 <?php if ($editAccount): ?><a href="accounts.php" class="btn btn-outline-secondary">İptal</a><?php endif; ?>
+                <button type="submit" name="action" value="save" class="btn btn-primary"><i class="bi bi-check2 me-1"></i> <?= $editAccount ? 'Güncelle' : 'Hesabı Kaydet' ?></button>
                 <?php if ($editAccount): ?>
                 <button type="submit" name="action" value="test_smtp" class="btn btn-outline-primary"><i class="bi bi-plug me-1"></i> SMTP Bağlantısını Test Et</button>
                 <?php endif; ?>
-                <button type="submit" name="action" value="save" class="btn btn-primary"><i class="bi bi-check2 me-1"></i> <?= $editAccount ? 'Güncelle' : 'Hesabı Kaydet' ?></button>
             </div>
         </form>
     </div>
