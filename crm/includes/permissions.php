@@ -152,6 +152,26 @@ if (!function_exists('appModules')) {
     }
 
     /**
+     * POST + CSRF + modül yetkisi kontrolü. Başarısızsa redirect eder.
+     */
+    function requirePostModuleAccess(string $moduleKey, string $redirectUrl, string $required = 'manage'): void
+    {
+        if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+            redirect($redirectUrl);
+        }
+
+        if (!validateCSRFToken()) {
+            setFlashMessage('Güvenlik doğrulaması başarısız.', 'danger');
+            redirect($redirectUrl);
+        }
+
+        if (!canAccessModule($moduleKey, $required)) {
+            setFlashMessage('Bu işlem için yetkiniz yok.', 'danger');
+            redirect($redirectUrl);
+        }
+    }
+
+    /**
      * Yetki yoksa 403 döndürür ve isteği bitirir
      */
     function requireModuleAccess(string $moduleKey, string $required = 'view'): void

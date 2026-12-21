@@ -7,19 +7,7 @@ startSecureSession();
 require_once INCLUDES_PATH . 'auth_check.php';
 require_once INCLUDES_PATH . 'audit.php';
 
-if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
-    redirect(ITSM_URL . 'tickets.php?deleted=1');
-}
-
-if (!validateCSRFToken()) {
-    setFlashMessage('Güvenlik doğrulaması başarısız.', 'danger');
-    redirect(ITSM_URL . 'tickets.php?deleted=1');
-}
-
-if (!canAccessModule('itsm.tickets', 'manage')) {
-    setFlashMessage('Bu işlem için yetkiniz yok.', 'danger');
-    redirect(ITSM_URL . 'tickets.php?deleted=1');
-}
+requirePostModuleAccess('itsm.tickets', ITSM_URL . 'tickets.php?deleted=1');
 
 $id = intval($_POST['id'] ?? 0);
 if ($id <= 0) {

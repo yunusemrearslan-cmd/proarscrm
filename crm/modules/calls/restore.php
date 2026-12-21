@@ -7,19 +7,7 @@ startSecureSession();
 require_once INCLUDES_PATH . 'auth_check.php';
 require_once INCLUDES_PATH . 'audit.php';
 
-if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
-    redirect(BASE_URL . 'modules/calls/index.php?deleted=1');
-}
-
-if (!validateCSRFToken()) {
-    setFlashMessage('Güvenlik doğrulaması başarısız.', 'danger');
-    redirect(BASE_URL . 'modules/calls/index.php?deleted=1');
-}
-
-if (!canAccessModule('crm.calls', 'manage')) {
-    setFlashMessage('Bu işlem için yetkiniz yok.', 'danger');
-    redirect(BASE_URL . 'modules/calls/index.php?deleted=1');
-}
+requirePostModuleAccess('crm.calls', BASE_URL . 'modules/calls/index.php?deleted=1');
 
 $id = intval($_POST['id'] ?? 0);
 if ($id <= 0) {
