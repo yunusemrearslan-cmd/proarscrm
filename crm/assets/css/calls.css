@@ -59,6 +59,8 @@
 .pcalls-foot .btn-end { flex: 1 1 auto; }
 .pcalls-error { background: #fee2e2; color: #991b1b; border-radius: 8px; padding: 6px 8px; font-size: 12px !important; margin-bottom: 8px; display: none; }
 .pcalls-error.is-visible { display: block; }
+.pcalls-notice { background: #fef3c7; color: #92400e; border-radius: 8px; padding: 6px 8px; font-size: 12px !important; margin-bottom: 8px; display: none; }
+.pcalls-notice.is-visible { display: block; }
 .pcalls-meta { font-size: 12px !important; color: #475569; margin-top: 6px; }
 .pcalls-leave-backdrop {
     position: fixed; inset: 0; z-index: 1080; background: rgba(15,23,42,.5);

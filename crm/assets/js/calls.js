@@ -10,27 +10,61 @@
         call: null, hidden: false, dirty: false, saving: false, saveTimer: null,
         tickTimer: null, pollTimer: null, muted: false, consult: false,
         pendingAction: null, allowLeave: false, lastNote: '', outcomesSig: '', lastFocus: null,
-        timerCall: null, elapsedBase: 0, elapsedAt: 0, clockOffset: 0, saveRetryTimer: null
+        timerCall: null, elapsedBase: 0, elapsedAt: 0, clockOffset: 0, saveRetryTimer: null, savePromise: null,
+        dismissedCallId: 0, timedOut: false, endFailed: false, hangupWarning: false
     };
     var STATUS = { ringing: 'Aranıyor', answered: 'Görüşmede', held: 'Beklemede', ended: 'Sonlandı' };
 
-    function api(action, data) {
+    function api(action, data, timeoutMs) {
         var params = new URLSearchParams();
         params.set('action', action);
         params.set('csrf_token', cfg.csrf || '');
         Object.keys(data || {}).forEach(function (k) {
             if (data[k] !== undefined && data[k] !== null) { params.set(k, data[k]); }
         });
-        return fetch(cfg.apiUrl, {
-            method: 'POST',
-            credentials: 'same-origin',
-            headers: { 'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8', 'X-CSRF-Token': cfg.csrf || '' },
-            body: params.toString()
-        }).then(function (res) {
-            return res.json().catch(function () { return { ok: false, error: 'Sunucu yanıtı okunamadı.' }; }).then(function (json) {
-                if (!res.ok || !json.ok) { throw new Error(json.error || ('İşlem başarısız (HTTP ' + res.status + ').')); }
-                return json;
-            });
+        var limit = Math.max(1000, parseInt(timeoutMs || cfg.requestTimeoutMs, 10) || 15000);
+        return new Promise(function (resolve, reject) {
+            var done = false;
+            var controller = null;
+            if (typeof AbortController === 'function') {
+                try { controller = new AbortController(); } catch (e) { controller = null; }
+            }
+            var timer = setTimeout(function () {
+                if (done) { return; }
+                done = true;
+                if (controller) { try { controller.abort(); } catch (e) {} }
+                var err = new Error('Sunucu yanıt vermedi (zaman aşımı). Lütfen tekrar deneyin.');
+                err.status = 0;
+                err.timeout = true;
+                reject(err);
+            }, limit);
+            var opts = {
+                method: 'POST',
+                credentials: 'same-origin',
+                headers: { 'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8', 'X-CSRF-Token': cfg.csrf || '' },
+                body: params.toString()
+            };
+            if (controller) { opts.signal = controller.signal; }
+            var finish = function (fn, value) {
+                if (done) { return; }
+                done = true;
+                clearTimeout(timer);
+                fn(value);
+            };
+            try {
+                fetch(cfg.apiUrl, opts).then(function (res) {
+                    return res.json().catch(function () { return { ok: false, error: 'Sunucu yanıtı okunamadı.' }; }).then(function (json) {
+                        if (!res.ok || !json.ok) {
+                            var err = new Error(json.error || ('İşlem başarısız (HTTP ' + res.status + ').'));
+                            err.status = res.status;
+                            throw err;
+                        }
+                        return json;
+                    });
+                }).then(function (json) { finish(resolve, json); }, function (err) { finish(reject, err); });
+            } catch (err) {
+                finish(reject, err);
+            }
         });
     }
     function showError(msg) {
@@ -42,6 +76,19 @@
     function clearError() {
         var el = $('pcallsError');
         if (el) { el.classList.remove('is-visible'); el.textContent = ''; }
+    }
+    function showNotice(msg) {
+        var el = $('pcallsNotice');
+        if (!el) { return; }
+        el.textContent = msg || '';
+        el.classList.add('is-visible');
+    }
+    function clearNotice() {
+        var el = $('pcallsNotice');
+        if (el) { el.classList.remove('is-visible'); el.textContent = ''; }
+    }
+    function staleLimitSeconds() {
+        return Math.max(30, parseInt(cfg.staleTimeoutSec, 10) || 180);
     }
     function pad(n) { return (n < 10 ? '0' : '') + n; }
     function fmt(sec) {
@@ -69,6 +116,15 @@
         var txt = fmt(elapsed());
         $('pcallsTimer').textContent = txt;
         $('pcallsPillTimer').textContent = txt;
+        var active = c.status !== 'ended';
+        if (active && elapsed() >= staleLimitSeconds() && !state.timedOut) {
+            state.timedOut = true;
+            showNotice('Bu çağrı uzun süredir açık görünüyor. Gerekirse pencereyi kapatabilirsiniz.');
+        }
+        var force = $('pcallsForceClose');
+        if (force) {
+            force.style.display = (active && (state.timedOut || state.endFailed)) ? '' : 'none';
+        }
     }
     function activeOrDirty() {
         return state.dirty || (state.call && state.call.status !== 'ended');
@@ -125,11 +181,18 @@
         $('pcallsEndLabel').textContent = ended ? 'Pencereyi Kapat' : (c.status === 'ringing' ? 'Aramayı İptal Et' : 'Çağrıyı Bitir');
         $('pcallsEnd').className = 'btn btn-sm btn-end ' + (ended ? 'btn-secondary' : 'btn-danger');
         var note = $('pcallsNote');
-        var noteEditable = c.note_editable !== false && (!ended || c.note_editable === true);
+        var serverEditable = c.note_editable !== false && (!ended || c.note_editable === true);
+        var noteEditable = serverEditable || state.dirty;
         note.disabled = !noteEditable;
         var hint = $('pcallsNoteHint');
         if (hint) {
-            hint.textContent = ended ? (noteEditable ? 'Çağrı bitti; not kısa süre daha düzenlenebilir.' : 'Çağrı sonlandı; not artık düzenlenemez.') : '';
+            if (ended) {
+                hint.textContent = serverEditable
+                    ? 'Çağrı bitti; not kısa süre daha düzenlenebilir.'
+                    : (state.dirty ? 'Çağrı sonlandı; kaydedilmemiş notunuz korunuyor.' : 'Çağrı sonlandı; not artık düzenlenemez.');
+            } else {
+                hint.textContent = '';
+            }
         }
         if (!state.dirty && document.activeElement !== note && note.value !== (c.interaction_note || '')) {
             note.value = c.interaction_note || '';
@@ -150,8 +213,21 @@
         render();
     }
     function hideWindow() {
+        var c = state.call;
+        if (c && c.status === 'ended' && state.dirty) {
+            flushNote().then(function () {
+                if (state.dirty) {
+                    showError('Görüşme notu kaydedilemedi. Pencereyi kapatmadan önce tekrar deneyin.');
+                    return;
+                }
+                hideWindow();
+            });
+            return;
+        }
         $('pcallsWindow').classList.remove('is-open');
-        if (!state.call || state.call.status === 'ended') {
+        if (!c || c.status === 'ended') {
+            clearTimeout(state.saveTimer);
+            clearTimeout(state.saveRetryTimer);
             state.call = null;
             state.dirty = false;
             state.muted = false;
@@ -170,6 +246,11 @@
             state.dirty = false;
             state.muted = false;
             state.consult = false;
+            state.timedOut = false;
+            state.endFailed = false;
+            state.hangupWarning = false;
+            state.dismissedCallId = 0;
+            clearNotice();
             $('pcallsDtmfPanel').style.display = 'none';
             $('pcallsTransferPanel').style.display = 'none';
             $('pcallsAddPanel').style.display = 'none';
@@ -199,22 +280,22 @@
     function saveNote() {
         var c = state.call;
         var note = $('pcallsNote');
-        if (!c || c.note_editable === false) { return Promise.resolve(); }
+        if (!c) { return Promise.resolve(); }
         var body = note.value;
         if (body === state.lastNote) {
             state.dirty = false;
             $('pcallsSaveState').textContent = 'Kaydedildi';
             return Promise.resolve();
         }
-        if (state.saving) { return Promise.resolve(); }
+        if (state.saving) { return state.savePromise || Promise.resolve(); }
         state.saving = true;
         var failed = false;
         clearTimeout(state.saveRetryTimer);
         $('pcallsSaveState').textContent = 'Kaydediliyor...';
-        return api('note', { call_id: c.id, body: body }).then(function (res) {
+        var p = api('note', { call_id: c.id, body: body }).then(function (res) {
             state.lastNote = res.note.body;
             if (res.note.unchanged) { note.value = res.note.body; }
-            if (c.id === state.call.id) { state.call.interaction_note = res.note.body; }
+            if (state.call && c.id === state.call.id) { state.call.interaction_note = res.note.body; }
             if (note.value === res.note.body) {
                 state.dirty = false;
                 var d = new Date();
@@ -226,18 +307,31 @@
         }).catch(function (err) {
             failed = true;
             $('pcallsSaveState').textContent = 'Kaydedilemedi';
-            showError(err.message);
+            if (err && err.status === 409 && state.call && c.id === state.call.id) {
+                state.call.note_editable = false;
+                render();
+            }
+            showError((err && err.message) || 'Görüşme notu kaydedilemedi.');
             if (state.dirty && state.call && state.call.note_editable !== false) {
                 clearTimeout(state.saveRetryTimer);
                 state.saveRetryTimer = setTimeout(function () { if (state.dirty) { saveNote(); } }, 3000);
             }
         }).then(function (r) {
             state.saving = false;
-            if (!failed && state.dirty && c.id === state.call.id && state.call.note_editable !== false) {
+            state.savePromise = null;
+            if (!failed && state.dirty && state.call && c.id === state.call.id) {
                 return saveNote();
             }
             return r;
         });
+        state.savePromise = p;
+        return p;
+    }
+    function flushNote() {
+        clearTimeout(state.saveTimer);
+        clearTimeout(state.saveRetryTimer);
+        if (!state.call || !state.dirty) { return Promise.resolve(); }
+        return saveNote();
     }
     function scheduleNoteSave() {
         state.dirty = true;
@@ -307,18 +401,31 @@
         clearError();
         var finish = function () {
             var outcome = parseInt($('pcallsOutcome').value, 10) || 0;
+            clearNotice();
             api('end', { call_id: state.call.id, outcome_id: outcome }).then(function (res) {
                 state.call = res.call;
                 state.consult = false;
+                state.endFailed = false;
+                state.timedOut = false;
+                state.hangupWarning = !!(res.warning || res.hangup_ok === false);
                 render();
                 $('pcallsDtmfPanel').style.display = 'none';
                 $('pcallsTransferPanel').style.display = 'none';
                 $('pcallsAddPanel').style.display = 'none';
-            }).catch(function (err) { showError(err.message); });
+                if (res.warning) {
+                    showNotice(res.warning);
+                } else if (res.hangup_ok === false) {
+                    showNotice('Çağrı CRM\'de kapatıldı ancak santralde kapatılamadı.');
+                }
+            }).catch(function (err) {
+                state.endFailed = true;
+                render();
+                showError(err.message || 'Çağrı sonlandırılamadı.');
+                showNotice('Çağrı sunucuda kapanmadıysa "Pencereyi Kapat" ile pencereyi kapatabilirsiniz.');
+            });
         };
         if (state.dirty) {
-            clearTimeout(state.saveTimer);
-            saveNote().then(function () {
+            flushNote().then(function () {
                 if (state.dirty) {
                     showError('Görüşme notu kaydedilemedi. Çağrıyı bitirmeden önce tekrar deneyin.');
                     return;
@@ -326,6 +433,40 @@
                 finish();
             });
         } else { finish(); }
+    }
+
+    function forceCloseCall() {
+        var c = state.call;
+        if (!c) { hideWindow(); return; }
+        if (c.status === 'ended') { hideWindow(); return; }
+        var closeNow = function () {
+            state.dismissedCallId = c.id;
+            clearTimeout(state.saveTimer);
+            clearTimeout(state.saveRetryTimer);
+            clearNotice();
+            clearError();
+            state.call = null;
+            state.dirty = false;
+            state.muted = false;
+            state.consult = false;
+            state.timerCall = null;
+            state.endFailed = false;
+            state.timedOut = false;
+            state.hidden = false;
+            $('pcallsWindow').classList.remove('is-open');
+            $('pcallsPill').classList.remove('is-visible');
+        };
+        if (state.dirty) {
+            flushNote().then(function () {
+                if (state.dirty) {
+                    showError('Görüşme notu kaydedilemedi. Pencereyi kapatmadan önce notu kopyalayın.');
+                    return;
+                }
+                closeNow();
+            });
+        } else {
+            closeNow();
+        }
     }
 
     /* ---- Olay bağlamaları ---- */
@@ -388,6 +529,7 @@
     });
     $('pcallsNote').addEventListener('input', scheduleNoteSave);
     $('pcallsEnd').addEventListener('click', endOrClose);
+    $('pcallsForceClose').addEventListener('click', forceCloseCall);
     $('pcallsClose').addEventListener('click', function () {
         if (activeOrDirty()) { showLeaveConfirm(hideWindow); } else { hideWindow(); }
     });
@@ -452,13 +594,23 @@
         api('poll', { call_id: state.call ? state.call.id : 0 }).then(function (res) {
             renderOutcomes(res.outcomes);
             if (res.call) {
+                if (state.dismissedCallId && res.call.id === state.dismissedCallId) {
+                    return;
+                }
+                if (state.dismissedCallId && res.call.id !== state.dismissedCallId) {
+                    state.dismissedCallId = 0;
+                }
                 var isNew = !state.call || state.call.id !== res.call.id;
                 if (isNew) {
                     setCall(res.call);
                     if (!state.hidden) { openWindow(); }
                 } else {
+                    var wasEnded = state.call && state.call.status === 'ended';
                     state.call = res.call;
                     render();
+                    if (!wasEnded && state.call.status === 'ended' && state.dirty) {
+                        flushNote();
+                    }
                 }
             } else if (state.call) {
                 clearTimeout(state.saveTimer);
