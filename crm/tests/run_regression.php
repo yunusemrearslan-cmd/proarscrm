@@ -257,7 +257,7 @@ if ($isFullRun) {
     file_put_contents($optFile, "[client]
 password=" . $dbPass . "
 ");
-    $dumpFile = sys_get_temp_dir() . '/qa_dump.sql';
+    $dumpFile = sys_get_temp_dir() . '/qa_dump_base.sql';
     echo "Cloning {$liveDb} -> {$qaDb} ...
 ";
     // Drop + recreate QA DB.
@@ -276,13 +276,14 @@ password=" . $dbPass . "
     $dumpErr = stream_get_contents($dumpPipes[2]);
     fclose($dumpPipes[2]);
     $rc2 = proc_close($dumpProc);
-    // Strip DEFINER and foreign-key constraints from the dump file.
+    // Strip DEFINER (proars_app lacks SUPER) and disable FK checks during import
+    // (avoids having to strip CONSTRAINT lines, which corrupts the dump).
     $dumpSql = file_get_contents($dumpFile);
     $dumpSql = preg_replace('/DEFINER=`[^`]*`@`[^`]*`/', '', $dumpSql);
-    $dumpSql = preg_replace('/^\s*CONSTRAINT\s+`[^`]*`\s+FOREIGN KEY.*$/m', '', $dumpSql);
-    $dumpSql = preg_replace('/,\s*
-\s*\)/', '
-)', $dumpSql);
+    $dumpSql = "SET FOREIGN_KEY_CHECKS=0;
+" . $dumpSql . "
+SET FOREIGN_KEY_CHECKS=1;
+";
     file_put_contents($dumpFile, $dumpSql);
     if ($rc2 !== 0) { @unlink($optFile); @unlink($dumpFile); fwrite(STDERR, "DB dump failed: " . trim($dumpErr) . "
 "); exit(1); }
@@ -299,7 +300,6 @@ password=" . $dbPass . "
     fclose($importPipes[2]);
     $rc3 = proc_close($importProc);
     @unlink($optFile);
-    @unlink($dumpFile);
     if ($rc3 !== 0) { fwrite(STDERR, "DB import failed: " . trim($importErr) . "
 "); exit(1); }
     echo "Clone complete.
@@ -416,6 +416,29 @@ foreach (array_keys($selected) as $name) {
 
 
     $command = array_merge($php, [$script]);
+
+    // Reset QA DB to the clean baseline before each test to avoid state leakage.
+    if (is_file($dumpFile)) {
+        $resetOpt = tempnam(sys_get_temp_dir(), 'qa_mysql_');
+        file_put_contents($resetOpt, "[client]
+password=" . $dbPass . "
+");
+        // drop + recreate
+        exec("\"" . $mysqlBin . "\" --defaults-extra-file=\"" . $resetOpt . "\" -h " . $dbHost . " -P " . $dbPort . " -u " . $dbUser . " -e \"DROP DATABASE IF EXISTS " . $qaDb . "; CREATE DATABASE " . $qaDb . ";\"", $ro, $rrc);
+        if ($rrc === 0) {
+            $rproc = proc_open(
+                '"' . $mysqlBin . '" --defaults-extra-file="' . $resetOpt . '" -h ' . $dbHost . ' -P ' . $dbPort . ' -u ' . $dbUser . ' ' . $qaDb,
+                [0 => ['file', $dumpFile, 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
+                $rpipes
+            );
+            if (is_resource($rproc)) {
+                if (isset($rpipes[1])) fclose($rpipes[1]);
+                if (isset($rpipes[2])) { stream_get_contents($rpipes[2]); fclose($rpipes[2]); }
+                proc_close($rproc);
+            }
+        }
+        @unlink($resetOpt);
+    }
 
     $outLog = sys_get_temp_dir() . '/qa_test_' . $name . '.log';
     $descriptors = [0 => ['pipe', 'r'], 1 => ['file', $outLog, 'w'], 2 => ['file', $outLog, 'a']];
