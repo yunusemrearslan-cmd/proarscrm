@@ -84,7 +84,7 @@ require_once INCLUDES_PATH . 'header.php';
     </div>
 </div>
 
-<?php if ($canManage): ?>
+<?php if ($canManage && !$showDeleted): ?>
 <div class="card mb-4">
     <div class="card-header"><i class="bi bi-dialpad me-2"></i>Müşteri Ara ve Hızlı Arama</div>
     <div class="card-body">
@@ -222,7 +222,7 @@ require_once INCLUDES_PATH . 'header.php';
 </div>
 </div>
 
-<?php if ($canManage): ?>
+<?php if ($canManage && !$showDeleted): ?>
 <script>
 (function () {
     var token = <?= json_encode($pageCsrf) ?>;

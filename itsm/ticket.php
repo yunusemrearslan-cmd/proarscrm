@@ -288,7 +288,7 @@ require_once __DIR__ . '/includes/header.php';
         </a>
         <?php endif; ?>
         <?php if ($canManage): ?>
-        <form method="POST" action="ticket_delete.php" class="d-inline" onsubmit="return confirm('Bu çağrı silinecek. Silinenler listesinden geri yükleyebilirsiniz. Emin misiniz?')">
+        <form method="POST" action="delete.php" class="d-inline" onsubmit="return confirm('Bu çağrı silinecek. Silinenler listesinden geri yükleyebilirsiniz. Emin misiniz?')">
             <?= csrfField() ?>
             <input type="hidden" name="id" value="<?= (int)$id ?>">
             <button type="submit" class="btn btn-outline-danger"><i class="bi bi-trash me-1"></i>Sil</button>

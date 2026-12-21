@@ -8,11 +8,11 @@ requireModuleAccess('itsm.tickets', 'view');
 $pdo = getDBConnection();
 $pageTitle = 'Çağrılar';
 
-$statusFilter = $_GET['status'] ?? 'open';
+$showDeleted = (string)($_GET['deleted'] ?? '') === '1';
+$statusFilter = $_GET['status'] ?? ($showDeleted ? 'all' : 'open');
 $priorityFilter = $_GET['priority'] ?? '';
 $assigneeFilter = (int)($_GET['assigned'] ?? 0);
 $search = trim($_GET['q'] ?? '');
-$showDeleted = (string)($_GET['deleted'] ?? '') === '1';
 
 $where = [$showDeleted ? 't.deleted_at IS NOT NULL' : 't.deleted_at IS NULL'];
 $params = [];
