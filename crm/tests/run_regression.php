@@ -258,6 +258,19 @@ password=" . $dbPass . "
     if ($rc2 !== 0) { @unlink($optFile); fwrite(STDERR, "Schema import failed: " . implode(' ', $o2) . "
 "); exit(1); }
     @unlink($optFile);
+    // Run migrations.
+    $phpBin = PHP_BINARY;
+    $ini = php_ini_loaded_file();
+    $migCmd = [$phpBin];
+    if (is_string($ini) && $ini !== '' && is_file($ini)) { $migCmd[] = '-c'; $migCmd[] = $ini; }
+    $migCmd[] = dirname(__DIR__, 2) . '/crm/sql/run_migration.php';
+    $migCmd[] = '--all';
+    $migCmd[] = '--force';
+    $migProc = proc_open($migCmd, [0 => ['pipe','r'], 1 => STDOUT, 2 => STDERR], $mpipes, dirname(__DIR__, 2));
+    if (is_resource($migProc)) {
+        if (isset($mpipes[0])) fclose($mpipes[0]);
+        proc_close($migProc);
+    }
     echo "Rebuild complete.
 
 ";
