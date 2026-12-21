@@ -16,8 +16,9 @@ $q = trim((string)($_GET['q'] ?? ''));
 $statusFilter = (string)($_GET['status'] ?? 'all');
 $direction = (string)($_GET['direction'] ?? '');
 $outcomeFilter = (int)($_GET['outcome'] ?? 0);
+$showDeleted = (string)($_GET['deleted'] ?? '') === '1';
 
-$where = ['c.deleted_at IS NULL'];
+$where = [$showDeleted ? 'c.deleted_at IS NOT NULL' : 'c.deleted_at IS NULL'];
 $params = [];
 if (!$isAdmin) {
     $where[] = '(c.agent_user_id = ? OR c.agent_user_id IS NULL OR c.created_by = ?)';
@@ -60,6 +61,7 @@ $stmt = $pdo->prepare($sql);
 $stmt->execute($params);
 $calls = $stmt->fetchAll(PDO::FETCH_ASSOC);
 $outcomes = callsOutcomes($pdo, false);
+$deletedTotal = (int)$pdo->query("SELECT COUNT(*) FROM calls WHERE deleted_at IS NOT NULL")->fetchColumn();
 $pageCsrf = callsCsrfToken();
 
 $statusLabels = ['ringing' => 'Aranıyor', 'answered' => 'Görüşmede', 'held' => 'Beklemede', 'ended' => 'Sonlandı'];
@@ -78,6 +80,7 @@ require_once INCLUDES_PATH . 'header.php';
         <?php if ($isAdmin): ?>
         <a href="<?= BASE_URL ?>modules/calls/settings.php" class="btn btn-outline-primary"><i class="bi bi-gear me-1"></i>Santral Ayarları</a>
         <?php endif; ?>
+        <a href="index.php<?= $showDeleted ? '' : '?deleted=1' ?>" class="btn btn-outline-secondary"><i class="bi bi-archive me-1"></i> Silinenler (<?= (int)$deletedTotal ?>)</a>
     </div>
 </div>
 
@@ -111,6 +114,7 @@ require_once INCLUDES_PATH . 'header.php';
 <div class="card mb-4">
     <div class="card-body">
         <form method="GET" class="row g-2 align-items-end">
+            <?php if ($showDeleted): ?><input type="hidden" name="deleted" value="1"><?php endif; ?>
             <div class="col-md-4">
                 <label class="form-label small" for="fq">Ara</label>
                 <input type="text" class="form-control form-control-sm" id="fq" name="q" value="<?= e($q) ?>" placeholder="Çağrı no, numara, müşteri, not...">
@@ -154,7 +158,7 @@ require_once INCLUDES_PATH . 'header.php';
         <?php if (!$calls): ?>
         <div class="p-5 text-center text-muted">
             <i class="bi bi-telephone fs-1 d-block mb-2 opacity-50"></i>
-            Bu filtreyle çağrı kaydı bulunamadı.
+            <?= $showDeleted ? 'Silinen çağrı yok.' : 'Bu filtreyle çağrı kaydı bulunamadı.' ?>
         </div>
         <?php else: ?>
         <div class="table-responsive">
@@ -195,9 +199,17 @@ require_once INCLUDES_PATH . 'header.php';
                         <td><?php if (!empty($c['outcome_label'])): ?><span class="badge bg-<?= e($c['outcome_badge'] ?: 'secondary') ?>"><?= e($c['outcome_label']) ?></span><?php else: ?><span class="text-muted">—</span><?php endif; ?></td>
                         <td class="mini-note small"><?= e($c['interaction_note'] ?: '—') ?></td>
                         <td class="text-end text-nowrap">
+                            <?php if ($showDeleted): ?>
+                            <form method="POST" action="restore.php" class="d-inline" onsubmit="return confirm('Bu çağrı geri yüklenecek. Emin misiniz?')">
+                                <?= csrfField() ?>
+                                <input type="hidden" name="id" value="<?= (int)$c['id'] ?>">
+                                <button type="submit" class="btn btn-sm btn-outline-success" title="Geri Yükle"><i class="bi bi-arrow-counterclockwise"></i></button>
+                            </form>
+                            <?php else: ?>
                             <a href="detail.php?id=<?= (int)$c['id'] ?>" class="btn btn-sm btn-outline-secondary" title="Detay"><i class="bi bi-eye"></i></a>
                             <?php if ($canManage && $c['status'] !== 'ended'): ?>
                             <button type="button" class="btn btn-sm btn-outline-primary" data-call-open="<?= (int)$c['id'] ?>" title="Çağrı penceresi"><i class="bi bi-telephone"></i></button>
+                            <?php endif; ?>
                             <?php endif; ?>
                         </td>
                     </tr>

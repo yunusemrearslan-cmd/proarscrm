@@ -12,8 +12,9 @@ $statusFilter = $_GET['status'] ?? 'open';
 $priorityFilter = $_GET['priority'] ?? '';
 $assigneeFilter = (int)($_GET['assigned'] ?? 0);
 $search = trim($_GET['q'] ?? '');
+$showDeleted = (string)($_GET['deleted'] ?? '') === '1';
 
-$where = ['t.deleted_at IS NULL'];
+$where = [$showDeleted ? 't.deleted_at IS NOT NULL' : 't.deleted_at IS NULL'];
 $params = [];
 
 if ($statusFilter === 'open') {
@@ -61,6 +62,7 @@ $counts = [];
 foreach ($pdo->query("SELECT status, COUNT(*) cnt FROM tickets WHERE deleted_at IS NULL GROUP BY status")->fetchAll() as $row) {
     $counts[$row['status']] = (int)$row['cnt'];
 }
+$deletedTotal = (int)$pdo->query("SELECT COUNT(*) FROM tickets WHERE deleted_at IS NOT NULL")->fetchColumn();
 
 require_once __DIR__ . '/includes/header.php';
 ?>
@@ -68,16 +70,20 @@ require_once __DIR__ . '/includes/header.php';
 <div class="page-header">
     <div>
         <h1><i class="bi bi-headset me-2"></i>Çağrılar</h1>
-        <p class="text-muted mb-0"><?= count($tickets) ?> kayıt listeleniyor</p>
+        <p class="text-muted mb-0"><?= count($tickets) ?> kayıt listeleniyor<?= $showDeleted ? ' · silinenler' : '' ?></p>
     </div>
-    <?php if (canAccessModule('itsm.tickets', 'manage')): ?>
-    <a href="<?= ITSM_URL ?>ticket_new.php" class="btn btn-app"><i class="bi bi-plus-lg me-1"></i> Yeni Çağrı</a>
-    <?php endif; ?>
+    <div class="d-flex gap-2">
+        <a href="tickets.php<?= $showDeleted ? '' : '?deleted=1' ?>" class="btn btn-outline-secondary"><i class="bi bi-archive me-1"></i> Silinenler (<?= (int)$deletedTotal ?>)</a>
+        <?php if (canAccessModule('itsm.tickets', 'manage') && !$showDeleted): ?>
+        <a href="<?= ITSM_URL ?>ticket_new.php" class="btn btn-app"><i class="bi bi-plus-lg me-1"></i> Yeni Çağrı</a>
+        <?php endif; ?>
+    </div>
 </div>
 
 <div class="card mb-4">
     <div class="card-body">
         <form method="GET" class="row g-2 align-items-end">
+            <?php if ($showDeleted): ?><input type="hidden" name="deleted" value="1"><?php endif; ?>
             <div class="col-md-3">
                 <label class="form-label small" for="statusFilter">Durum</label>
                 <select name="status" class="form-select form-select-sm" id="statusFilter">
@@ -120,7 +126,7 @@ require_once __DIR__ . '/includes/header.php';
 <div class="card">
     <div class="card-body p-0">
         <?php if (empty($tickets)): ?>
-            <div class="p-5 text-center text-muted">Bu filtreyle çağrı bulunamadı.</div>
+            <div class="p-5 text-center text-muted"><?= $showDeleted ? 'Silinen çağrı yok.' : 'Bu filtreyle çağrı bulunamadı.' ?></div>
         <?php else: ?>
         <div class="table-responsive">
             <table class="table table-hover align-middle mb-0">
@@ -133,6 +139,7 @@ require_once __DIR__ . '/includes/header.php';
                         <th scope="col">Atanan</th>
                         <th scope="col">SLA</th>
                         <th scope="col" class="text-end">Tarih</th>
+                        <?php if ($showDeleted): ?><th scope="col" class="text-end">İşlem</th><?php endif; ?>
                     </tr>
                 </thead>
                 <tbody>
@@ -148,6 +155,15 @@ require_once __DIR__ . '/includes/header.php';
                         <td class="small"><?= e($t['assignee'] ?? '—') ?></td>
                         <td><span class="badge bg-<?= $slaColor ?>-subtle text-<?= $slaColor ?>-emphasis border border-<?= $slaColor ?>-subtle"><?= e($slaLabel) ?></span></td>
                         <td class="text-end small text-muted"><?= formatDate($t['created_at'], 'd.m.Y H:i') ?></td>
+                        <?php if ($showDeleted): ?>
+                        <td class="text-end">
+                            <form method="POST" action="ticket_restore.php" class="d-inline" onsubmit="return confirm('Bu çağrı geri yüklenecek. Emin misiniz?')">
+                                <?= csrfField() ?>
+                                <input type="hidden" name="id" value="<?= (int)$t['id'] ?>">
+                                <button type="submit" class="btn btn-sm btn-outline-success" title="Geri Yükle"><i class="bi bi-arrow-counterclockwise"></i></button>
+                            </form>
+                        </td>
+                        <?php endif; ?>
                     </tr>
                 <?php endforeach; ?>
                 </tbody>
