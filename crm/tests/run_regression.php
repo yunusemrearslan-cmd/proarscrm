@@ -8,7 +8,6 @@
 
  * Kullanım:
 
- *   Not: Tam suite öncesi dev sunucusu CRM_DB_NAME=proars_crm_qa ile başlatılmalıdır.
  *   php crm/tests/run_regression.php              # tüm testler
 
  *   php crm/tests/run_regression.php email        # e-posta güvenlik + görev yetkisi HTTP paketi
@@ -216,7 +215,7 @@ if (!$selected) {
 
 $baseUrl = getenv('CRM_TEST_BASE_URL');
 if (!is_string($baseUrl) || trim($baseUrl) === '') {
-    $baseUrl = 'http://localhost:8080/crm/';
+    $baseUrl = 'http://127.0.0.1:8099/crm/';
     putenv('CRM_TEST_BASE_URL=' . $baseUrl);
 }
 
@@ -287,6 +286,52 @@ echo "=== Proars CRM Regresyon Testleri ===\n";
 echo "PHP: " . PHP_BINARY . "\n";
 
 echo "HTTP tabanı: {$baseUrl}\n";
+
+// Start our own built-in PHP server on the QA database.
+$serverPort = 8099;
+$serverHost = '127.0.0.1';
+$projectRoot = dirname(__DIR__, 2);
+$serverLog = sys_get_temp_dir() . '/proars_regression_server.log';
+$phpBin = PHP_BINARY;
+$ini = php_ini_loaded_file();
+$serverCmd = [$phpBin];
+if (is_string($ini) && $ini !== '' && is_file($ini)) {
+    $serverCmd[] = '-c';
+    $serverCmd[] = $ini;
+}
+$serverCmd[] = '-S';
+$serverCmd[] = $serverHost . ':' . $serverPort;
+$serverCmd[] = '-t';
+$serverCmd[] = $projectRoot;
+putenv('CRM_DB_NAME=proars_crm_qa');
+$serverDescriptors = [0 => ['pipe', 'r'], 1 => ['file', $serverLog, 'w'], 2 => ['file', $serverLog, 'w']];
+$serverProc = proc_open($serverCmd, $serverDescriptors, $serverPipes, $projectRoot, null);
+if (!is_resource($serverProc)) {
+    fwrite(STDERR, "Failed to start built-in PHP server.
+");
+    exit(1);
+}
+if (isset($serverPipes[0])) { fclose($serverPipes[0]); }
+register_shutdown_function(function () use ($serverProc) {
+    if (is_resource($serverProc)) {
+        proc_terminate($serverProc);
+        proc_close($serverProc);
+    }
+});
+// Wait for server readiness.
+$ready = false;
+for ($i = 0; $i < 50; $i++) {
+    $fp = @fsockopen($serverHost, $serverPort, $errno, $errstr, 0.2);
+    if ($fp) { fclose($fp); $ready = true; break; }
+    usleep(100000);
+}
+if (!$ready) {
+    fwrite(STDERR, "Built-in PHP server did not become ready.
+");
+    proc_terminate($serverProc);
+    proc_close($serverProc);
+    exit(1);
+}
 
 // Probe the HTTP server to ensure it is using the QA database.
 $probeFile = __DIR__ . '/../probe_db.php';
