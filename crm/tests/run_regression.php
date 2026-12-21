@@ -417,27 +417,32 @@ foreach (array_keys($selected) as $name) {
 
     $command = array_merge($php, [$script]);
 
-    // Reset QA DB to the clean baseline before each test to avoid state leakage.
-    if (is_file($dumpFile)) {
-        $resetOpt = tempnam(sys_get_temp_dir(), 'qa_mysql_');
-        file_put_contents($resetOpt, "[client]
-password=" . $dbPass . "
-");
-        // drop + recreate
-        exec("\"" . $mysqlBin . "\" --defaults-extra-file=\"" . $resetOpt . "\" -h " . $dbHost . " -P " . $dbPort . " -u " . $dbUser . " -e \"DROP DATABASE IF EXISTS " . $qaDb . "; CREATE DATABASE " . $qaDb . ";\"", $ro, $rrc);
-        if ($rrc === 0) {
-            $rproc = proc_open(
-                '"' . $mysqlBin . '" --defaults-extra-file="' . $resetOpt . '" -h ' . $dbHost . ' -P ' . $dbPort . ' -u ' . $dbUser . ' ' . $qaDb,
-                [0 => ['file', $dumpFile, 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
-                $rpipes
-            );
-            if (is_resource($rproc)) {
-                if (isset($rpipes[1])) fclose($rpipes[1]);
-                if (isset($rpipes[2])) { stream_get_contents($rpipes[2]); fclose($rpipes[2]); }
-                proc_close($rproc);
-            }
+    // Make sure the built-in server is responsive before starting the test.
+    // A previous hung/killed test can leave the single-threaded server busy.
+    $ready = false;
+    for ($i = 0; $i < 25; $i++) {
+        $fp = @fsockopen($serverHost, $serverPort, $errno, $errstr, 0.2);
+        if ($fp) { fclose($fp); $ready = true; break; }
+        usleep(200000);
+    }
+    if (!$ready && is_resource($serverProc)) {
+        proc_terminate($serverProc);
+        proc_close($serverProc);
+        $serverProc = proc_open($serverCmd, $serverDescriptors, $serverPipes, $projectRoot, $serverEnv);
+        if (is_resource($serverProc) && isset($serverPipes[0])) { fclose($serverPipes[0]); }
+        for ($i = 0; $i < 50; $i++) {
+            $fp = @fsockopen($serverHost, $serverPort, $errno, $errstr, 0.2);
+            if ($fp) { fclose($fp); $ready = true; break; }
+            usleep(100000);
         }
-        @unlink($resetOpt);
+    }
+    if (!$ready) {
+        echo "[FAIL] Built-in PHP server not ready before {$name}.
+
+";
+        $failed++;
+        $failedNames[] = $name;
+        continue;
     }
 
     $outLog = sys_get_temp_dir() . '/qa_test_' . $name . '.log';
