@@ -323,9 +323,11 @@ $serverCmd[] = '-S';
 $serverCmd[] = $serverHost . ':' . $serverPort;
 $serverCmd[] = '-t';
 $serverCmd[] = $projectRoot;
-putenv('CRM_DB_NAME=proars_crm_qa');
+$serverEnv = getenv();
+if (!is_array($serverEnv)) { $serverEnv = []; }
+$serverEnv['CRM_DB_NAME'] = 'proars_crm_qa';
 $serverDescriptors = [0 => ['pipe', 'r'], 1 => ['file', $serverLog, 'w'], 2 => ['file', $serverLog, 'w']];
-$serverProc = proc_open($serverCmd, $serverDescriptors, $serverPipes, $projectRoot, null);
+$serverProc = proc_open($serverCmd, $serverDescriptors, $serverPipes, $projectRoot, $serverEnv);
 if (!is_resource($serverProc)) {
     fwrite(STDERR, "Failed to start built-in PHP server.
 ");
