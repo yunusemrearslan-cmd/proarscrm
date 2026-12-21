@@ -78,6 +78,7 @@ require_once CONFIG_PATH . 'database.php';
 require_once INCLUDES_PATH . 'functions.php';
 require_once INCLUDES_PATH . 'numbering.php';
 require_once INCLUDES_PATH . 'permissions.php';
+require_once INCLUDES_PATH . 'soft_delete.php';
 
 // Teklif durumları
 try {

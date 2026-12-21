@@ -17,14 +17,10 @@ if ($id <= 0) {
 $pdo = getDBConnection();
 
 try {
-    $stmt = $pdo->prepare('UPDATE calls SET deleted_at = NOW() WHERE id = ? AND deleted_at IS NULL');
-    $stmt->execute([$id]);
-
-    if ($stmt->rowCount() === 0) {
-        setFlashMessage('Çağrı bulunamadı veya zaten silinmiş.', 'danger');
-    } else {
-        auditLog('crm.calls', 'calls', $id, 'delete');
+    if (softDeleteRecord($pdo, 'calls', $id, 'crm.calls')) {
         setFlashMessage('Çağrı silindi. Gerekirse Silinenler listesinden geri yükleyebilirsiniz.', 'success');
+    } else {
+        setFlashMessage('Çağrı bulunamadı veya zaten silinmiş.', 'danger');
     }
 } catch (Exception $e) {
     setFlashMessage('Çağrı silinirken hata oluştu.', 'danger');

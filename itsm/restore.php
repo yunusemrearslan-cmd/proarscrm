@@ -17,17 +17,12 @@ if ($id <= 0) {
 $pdo = getDBConnection();
 
 try {
-    $stmt = $pdo->prepare('UPDATE tickets SET deleted_at = NULL WHERE id = ? AND deleted_at IS NOT NULL');
-    $stmt->execute([$id]);
-
-    if ($stmt->rowCount() === 0) {
-        setFlashMessage('Silinmiş çağrı bulunamadı.', 'danger');
-        redirect(ITSM_URL . 'tickets.php?deleted=1');
+    if (restoreRecord($pdo, 'tickets', $id, 'itsm.tickets')) {
+        setFlashMessage('Çağrı geri yüklendi.', 'success');
+        redirect(ITSM_URL . 'ticket.php?id=' . $id);
     }
-
-    auditLog('itsm.tickets', 'tickets', $id, 'restore');
-    setFlashMessage('Çağrı geri yüklendi.', 'success');
-    redirect(ITSM_URL . 'ticket.php?id=' . $id);
+    setFlashMessage('Silinmiş çağrı bulunamadı.', 'danger');
+    redirect(ITSM_URL . 'tickets.php?deleted=1');
 } catch (Exception $e) {
     setFlashMessage('Çağrı geri yüklenirken hata oluştu.', 'danger');
     redirect(ITSM_URL . 'tickets.php?deleted=1');

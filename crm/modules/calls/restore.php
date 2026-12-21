@@ -17,17 +17,12 @@ if ($id <= 0) {
 $pdo = getDBConnection();
 
 try {
-    $stmt = $pdo->prepare('UPDATE calls SET deleted_at = NULL WHERE id = ? AND deleted_at IS NOT NULL');
-    $stmt->execute([$id]);
-
-    if ($stmt->rowCount() === 0) {
-        setFlashMessage('Silinmiş arama bulunamadı.', 'danger');
-        redirect(BASE_URL . 'modules/calls/index.php?deleted=1');
+    if (restoreRecord($pdo, 'calls', $id, 'crm.calls')) {
+        setFlashMessage('Arama geri yüklendi.', 'success');
+        redirect(BASE_URL . 'modules/calls/detail.php?id=' . $id);
     }
-
-    auditLog('crm.calls', 'calls', $id, 'restore');
-    setFlashMessage('Arama geri yüklendi.', 'success');
-    redirect(BASE_URL . 'modules/calls/detail.php?id=' . $id);
+    setFlashMessage('Silinmiş arama bulunamadı.', 'danger');
+    redirect(BASE_URL . 'modules/calls/index.php?deleted=1');
 } catch (Exception $e) {
     setFlashMessage('Arama geri yüklenirken hata oluştu.', 'danger');
     redirect(BASE_URL . 'modules/calls/index.php?deleted=1');
