@@ -264,19 +264,27 @@ password=" . $dbPass . "
     exec("\"" . $mysqlBin . "\" --defaults-extra-file=\"" . $optFile . "\" -h " . $dbHost . " -P " . $dbPort . " -u " . $dbUser . " -e \"DROP DATABASE IF EXISTS " . $qaDb . "; CREATE DATABASE " . $qaDb . ";\"", $o, $rc);
     if ($rc !== 0) { @unlink($optFile); fwrite(STDERR, "DB drop/create failed
 "); exit(1); }
-    // Dump live DB to file (capture output, avoid shell redirect issues on Windows).
-    $dumpCmd = "\"" . $dumpBin . "\" --defaults-extra-file=\"" . $optFile . "\" --single-transaction --quick -h " . $dbHost . " -P " . $dbPort . " -u " . $dbUser . " " . $liveDb;
-    exec($dumpCmd, $dumpLines, $rc2);
-    $dumpSql = implode("
-", $dumpLines);
+    // Dump live DB to file via proc_open (exec breaks on large output).
+    $dumpProc = proc_open(
+        '"' . $dumpBin . '" --defaults-extra-file="' . $optFile . '" --single-transaction --quick -h ' . $dbHost . ' -P ' . $dbPort . ' -u ' . $dbUser . ' ' . $liveDb,
+        [0 => ['pipe', 'r'], 1 => ['file', $dumpFile, 'w'], 2 => ['pipe', 'w']],
+        $dumpPipes
+    );
+    if (!is_resource($dumpProc)) { @unlink($optFile); fwrite(STDERR, "DB dump failed to start
+"); exit(1); }
+    fclose($dumpPipes[0]);
+    $dumpErr = stream_get_contents($dumpPipes[2]);
+    fclose($dumpPipes[2]);
+    $rc2 = proc_close($dumpProc);
+    // Strip DEFINER and foreign-key constraints from the dump file.
+    $dumpSql = file_get_contents($dumpFile);
     $dumpSql = preg_replace('/DEFINER=`[^`]*`@`[^`]*`/', '', $dumpSql);
-    // Strip foreign-key constraints so the clone can be imported by a non-privileged user.
     $dumpSql = preg_replace('/^\s*CONSTRAINT\s+`[^`]*`\s+FOREIGN KEY.*$/m', '', $dumpSql);
     $dumpSql = preg_replace('/,\s*
 \s*\)/', '
 )', $dumpSql);
     file_put_contents($dumpFile, $dumpSql);
-    if ($rc2 !== 0) { @unlink($optFile); @unlink($dumpFile); fwrite(STDERR, "DB dump failed
+    if ($rc2 !== 0) { @unlink($optFile); @unlink($dumpFile); fwrite(STDERR, "DB dump failed: " . trim($dumpErr) . "
 "); exit(1); }
     // Import dump into QA DB via proc_open (avoids shell redirect, which hangs on Windows).
     $importProc = proc_open(
