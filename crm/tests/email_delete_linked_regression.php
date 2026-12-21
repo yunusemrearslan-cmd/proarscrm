@@ -53,26 +53,24 @@ try {
     $pdo->prepare('INSERT INTO mail_links (message_id, entity_type, entity_id, created_by, created_at) VALUES (?, ?, ?, ?, NOW())')
         ->execute([$messageId, 'customer', $customerId, $userId]);
 
-    $payload = http_build_query([
-        'ajax' => '1',
-        'action' => 'delete',
-        'message_id' => $messageId,
-        'csrf_token' => 'qa-phase1-token',
-    ]);
-    $ch = curl_init($baseUrl . 'modules/email/action.php');
-    curl_setopt_array($ch, [
-        CURLOPT_POST => true,
-        CURLOPT_POSTFIELDS => $payload,
-        CURLOPT_RETURNTRANSFER => true,
-        CURLOPT_COOKIE => 'PHPSESSID=' . $sid,
-        CURLOPT_TIMEOUT => 30,
-        CURLOPT_HTTPHEADER => ['Content-Type: application/x-www-form-urlencoded'],
-    ]);
-    $raw = curl_exec($ch);
-    $status = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
-    $error = curl_error($ch);
-    curl_close($ch);
-    $json = json_decode((string)$raw, true);
+    $http = new QaHttpClient($baseUrl, false, 'PHPSESSID=' . $sid);
+    $status = 0;
+    $raw = '';
+    $error = '';
+    $json = null;
+    try {
+        $res = $http->request('POST', 'modules/email/action.php', [
+            'ajax' => '1',
+            'action' => 'delete',
+            'message_id' => $messageId,
+            'csrf_token' => 'qa-phase1-token',
+        ]);
+        $status = $res['status'];
+        $raw = $res['body'];
+        $json = json_decode($raw, true);
+    } catch (RuntimeException $e) {
+        $error = $e->getMessage();
+    }
 
     qa_http_check('Silme istegi 200 dondu', $status === 200, 'status=' . $status . ' ' . $error);
     qa_http_check('Silme yaniti ok=true', is_array($json) && !empty($json['ok']), mb_substr((string)$raw, 0, 200));

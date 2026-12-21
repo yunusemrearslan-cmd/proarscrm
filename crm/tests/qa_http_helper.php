@@ -9,25 +9,28 @@ function qa_http_precleanup(PDO $pdo): void {
         $stmt = $pdo->query("SELECT id, username FROM users WHERE username LIKE 'qa_%' OR username LIKE 'qa-%'");
         $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
         if ($rows) {
-            $ids = array_column($rows, 'id');
+            $ids = array_map('intval', array_column($rows, 'id'));
             $usernames = array_column($rows, 'username');
-            $in = implode(',', array_map('intval', $ids));
-            $pdo->exec("DELETE FROM activities WHERE user_id IN ($in)");
-            $pdo->exec("DELETE FROM mail_links WHERE created_by IN ($in)");
-            $pdo->exec("DELETE FROM mail_messages WHERE user_id IN ($in)");
-            $pdo->exec("DELETE FROM mail_accounts WHERE user_id IN ($in)");
-            $pdo->exec("DELETE FROM user_module_permissions WHERE user_id IN ($in)");
-            $pdo->exec("DELETE FROM time_entries WHERE user_id IN ($in)");
-            $pdo->exec("DELETE FROM sales_targets WHERE user_id IN ($in)");
-            $pdo->exec("DELETE FROM ticket_escalations WHERE recipient_user_id IN ($in)");
-            $pdo->exec("DELETE FROM quotes WHERE user_id IN ($in)");
-            $pdo->exec("DELETE FROM users WHERE id IN ($in)");
-            if ($usernames) {
-                $placeholders = implode(',', array_map(fn($u) => $pdo->quote($u), $usernames));
-                $pdo->exec("DELETE FROM login_attempts WHERE username IN ($placeholders)");
+            $in = qa_http_in_list($ids);
+            $userTables = [
+                ['activities', 'user_id'],
+                ['mail_links', 'created_by'],
+                ['mail_messages', 'user_id'],
+                ['mail_accounts', 'user_id'],
+                ['user_module_permissions', 'user_id'],
+                ['time_entries', 'user_id'],
+                ['sales_targets', 'user_id'],
+                ['ticket_escalations', 'recipient_user_id'],
+                ['quotes', 'user_id'],
+            ];
+            foreach ($userTables as [$table, $column]) {
+                qa_http_execute($pdo, "DELETE FROM {$table} WHERE {$column} IN ($in)", $ids);
             }
-            // Test ortaminda IP tabanli basarisiz giris denemelerini temizle.
-            $pdo->exec("DELETE FROM login_attempts WHERE ip_address IN ('127.0.0.1','::1','0.0.0.0')");
+            qa_http_execute($pdo, "DELETE FROM users WHERE id IN ($in)", $ids);
+            if ($usernames) {
+                $uin = qa_http_in_list($usernames);
+                qa_http_execute($pdo, "DELETE FROM login_attempts WHERE username IN ($uin)", $usernames);
+            }
         }
         // Remove orphaned call outcomes with empty/null code.
         $pdo->exec("DELETE FROM call_outcomes WHERE code = '' OR code IS NULL");
@@ -38,9 +41,14 @@ function qa_http_precleanup(PDO $pdo): void {
         $pdo->exec("DELETE FROM activities WHERE user_id IS NOT NULL AND user_id NOT IN (SELECT id FROM users)");
         $pdo->exec("DELETE FROM audit_log WHERE user_id IS NOT NULL AND user_id NOT IN (SELECT id FROM users)");
         $pdo->exec("DELETE FROM login_attempts WHERE ip_address IN ('127.0.0.1','::1','0.0.0.0')");
-        $pdo->exec('SET FOREIGN_KEY_CHECKS = 1');
     } catch (Throwable $e) {
         // Ignore cleanup errors.
+    } finally {
+        try {
+            $pdo->exec('SET FOREIGN_KEY_CHECKS = 1');
+        } catch (Throwable $e) {
+            // Ignore cleanup errors.
+        }
     }
 }
 
@@ -96,7 +104,7 @@ function qa_http_cleanup(PDO $pdo): void
     $createdActivityIds = is_array($createdActivityIds ?? null) ? $createdActivityIds : [];
     $cookieFiles = is_array($cookieFiles ?? null) ? $cookieFiles : [];
     $cleanupErrors = is_array($cleanupErrors ?? null) ? $cleanupErrors : [];
-    if ($cleanedUp) {
+    if (!empty($cleanedUp)) {
         return;
     }
     $cleanedUp = true;
@@ -127,10 +135,15 @@ function qa_http_cleanup(PDO $pdo): void
             qa_http_execute($pdo, "DELETE FROM login_attempts WHERE username IN ($in)", $createdUsernames);
         }
         qa_http_execute($pdo, "DELETE FROM login_attempts WHERE ip_address IN ('127.0.0.1','::1','0.0.0.0')");
-        $pdo->exec('SET FOREIGN_KEY_CHECKS = 1');
     } catch (Throwable $e) {
         $cleanupErrors[] = 'temizlik: ' . $e->getMessage();
         fwrite(STDERR, 'TEMİZLİK HATASI: ' . $e->getMessage() . "\n");
+    } finally {
+        try {
+            $pdo->exec('SET FOREIGN_KEY_CHECKS = 1');
+        } catch (Throwable $e) {
+            $cleanupErrors[] = 'foreign_key_checks: ' . $e->getMessage();
+        }
     }
 
     foreach ($cookieFiles as $file) {
@@ -144,7 +157,7 @@ final class QaHttpClient
 {
     public string $cookieFile;
 
-    public function __construct(private string $base, private bool $followDefault = false)
+    public function __construct(private string $base, private bool $followDefault = false, private ?string $cookie = null)
     {
         $file = tempnam(sys_get_temp_dir(), 'qa_http_');
         if ($file === false) {
@@ -176,6 +189,9 @@ final class QaHttpClient
             CURLOPT_CONNECTTIMEOUT => 5,
             CURLOPT_USERAGENT => 'ProarsCRM-QA-HttpRegression/1.0',
         ];
+        if ($this->cookie !== null) {
+            $opts[CURLOPT_COOKIE] = $this->cookie;
+        }
         if ($method === 'GET') {
             $opts[CURLOPT_HTTPGET] = true;
         } else {
