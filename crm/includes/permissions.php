@@ -20,11 +20,6 @@ if (!function_exists('appModules')) {
      */
     function appModules(): array
     {
-        static $modules = null;
-        if ($modules !== null) {
-            return $modules;
-        }
-
         $modules = [];
         try {
             $rows = getDBConnection()->query("SELECT * FROM app_modules ORDER BY scope ASC, sort_order ASC")->fetchAll();
@@ -96,22 +91,19 @@ if (!function_exists('appModules')) {
 
         $role = $role ?? ($_SESSION['user_role'] ?? 'user');
 
-        static $perUser = [];
-        if (!isset($perUser[$userId])) {
-            $perUser[$userId] = [];
-            try {
-                $stmt = getDBConnection()->prepare("SELECT module_key, access FROM user_module_permissions WHERE user_id = ?");
-                $stmt->execute([$userId]);
-                foreach ($stmt->fetchAll() as $row) {
-                    $perUser[$userId][$row['module_key']] = $row['access'];
-                }
-            } catch (Throwable $e) {
-                // Tablo yoksa varsayılanlarla devam et
+        $perms = [];
+        try {
+            $stmt = getDBConnection()->prepare("SELECT module_key, access FROM user_module_permissions WHERE user_id = ?");
+            $stmt->execute([$userId]);
+            foreach ($stmt->fetchAll() as $row) {
+                $perms[$row['module_key']] = $row['access'];
             }
+        } catch (Throwable $e) {
+            // Tablo yoksa varsayılanlarla devam et
         }
 
-        if (isset($perUser[$userId][$moduleKey])) {
-            return $perUser[$userId][$moduleKey];
+        if (isset($perms[$moduleKey])) {
+            return $perms[$moduleKey];
         }
 
         return defaultModuleAccess($role, $moduleKey);

@@ -644,7 +644,10 @@ function companyLogoDataUri(): string {
 
 if (!function_exists('generateCSRFToken')) {
     function generateCSRFToken(): string {
-        if (session_status() === PHP_SESSION_ACTIVE && empty($_SESSION['csrf_token'])) {
+        if (!isset($_SESSION) || !is_array($_SESSION)) {
+            $_SESSION = [];
+        }
+        if (empty($_SESSION['csrf_token'])) {
             $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
         }
         return (string)($_SESSION['csrf_token'] ?? '');
@@ -660,6 +663,9 @@ if (!function_exists('csrfField')) {
 
 if (!function_exists('validateCSRFToken')) {
     function validateCSRFToken(bool $consume = true): bool {
+        if (!isset($_SESSION) || !is_array($_SESSION)) {
+            $_SESSION = [];
+        }
         $token = $_POST['csrf_token'] ?? '';
         $expected = (string)($_SESSION['csrf_token'] ?? '');
         if (!is_string($token) || $token === '' || $expected === '' || !hash_equals($expected, $token)) {
