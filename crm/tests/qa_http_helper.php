@@ -23,6 +23,8 @@ function qa_http_precleanup(PDO $pdo): void {
                 $placeholders = implode(',', array_map(fn($u) => $pdo->quote($u), $usernames));
                 $pdo->exec("DELETE FROM login_attempts WHERE username IN ($placeholders)");
             }
+            // Test ortaminda IP tabanli basarisiz giris denemelerini temizle.
+            $pdo->exec("DELETE FROM login_attempts WHERE ip_address IN ('127.0.0.1','::1','0.0.0.0')");
         }
         $pdo->exec("DELETE FROM mail_messages WHERE user_id IS NOT NULL AND user_id NOT IN (SELECT id FROM users)");
         $pdo->exec("DELETE FROM mail_accounts WHERE user_id IS NOT NULL AND user_id NOT IN (SELECT id FROM users)");
@@ -30,6 +32,7 @@ function qa_http_precleanup(PDO $pdo): void {
         $pdo->exec("DELETE FROM mail_links WHERE message_id IS NOT NULL AND message_id NOT IN (SELECT id FROM mail_messages)");
         $pdo->exec("DELETE FROM activities WHERE user_id IS NOT NULL AND user_id NOT IN (SELECT id FROM users)");
         $pdo->exec("DELETE FROM audit_log WHERE user_id IS NOT NULL AND user_id NOT IN (SELECT id FROM users)");
+        $pdo->exec("DELETE FROM login_attempts WHERE ip_address IN ('127.0.0.1','::1','0.0.0.0')");
         $pdo->exec('SET FOREIGN_KEY_CHECKS = 1');
     } catch (Throwable $e) {
         // Ignore cleanup errors.
@@ -122,6 +125,7 @@ function qa_http_cleanup(PDO $pdo): void
             $in = qa_http_in_list($createdUsernames);
             qa_http_execute($pdo, "DELETE FROM login_attempts WHERE username IN ($in)", $createdUsernames);
         }
+        qa_http_execute($pdo, "DELETE FROM login_attempts WHERE ip_address IN ('127.0.0.1','::1','0.0.0.0')");
         $pdo->exec('SET FOREIGN_KEY_CHECKS = 1');
     } catch (Throwable $e) {
         $cleanupErrors[] = 'temizlik: ' . $e->getMessage();
