@@ -12,7 +12,7 @@
 
  *   php crm/tests/run_regression.php email        # e-posta güvenlik + görev yetkisi HTTP paketi
 
- *   php crm/tests/run_regression.php email_task   # yalnız e-posta görevi oluşturma yetkisi HTTP testi
+ *   php crm/tests/run_regression.php email_task   # yalnız e-posta görevi, hatırlatma ve toplantı oluşturma yetkisi HTTP testi
 
  *   php crm/tests/run_regression.php secrets      # yalnız parola şifreleme/anahtar rotasyonu
 
@@ -66,7 +66,7 @@ $tests = [
 
     'email_attachment_cleanup' => ['label' => 'E-posta ek temizliği: kalıcı silmede ek dosyaları temizlenir', 'script' => 'email_attachment_cleanup_regression.php'],
 
-    'email_task' => ['label' => 'E-posta görevi oluşturma yetkisi: manage oluşturur, view kart/form görmez ve POST 403', 'script' => 'email_task_permission_regression.php'],
+    'email_task' => ['label' => 'E-posta görevi, hatırlatma ve toplantı oluşturma yetkisi: manage oluşturur, view kartı görmez ve POST 403', 'script' => 'email_task_permission_regression.php'],
 
     'email_sync' => ['label' => 'E-posta senkronizasyon regresyon testi (manuel, otomatik, tekrar kayıt, hata UI)', 'script' => 'email_sync_regression.php'],
 
@@ -443,30 +443,6 @@ foreach (array_keys($selected) as $name) {
         $failed++;
         $failedNames[] = $name;
         continue;
-    }
-
-    // Reset QA DB to the clean baseline before each test to avoid state leakage.
-    echo "[DEBUG] dumpFile exists: " . (is_file($dumpFile) ? "yes" : "no") . ", dumpFile: $dumpFile
-";
-    if (is_file($dumpFile)) {
-        $rOpt = tempnam(sys_get_temp_dir(), 'qa_mysql_');
-        file_put_contents($rOpt, "[client]
-password=" . $dbPass . "
-");
-        exec("\"" . $mysqlBin . "\" --defaults-extra-file=\"" . $rOpt . "\" -h " . $dbHost . " -P " . $dbPort . " -u " . $dbUser . " -e \"DROP DATABASE IF EXISTS " . $qaDb . "; CREATE DATABASE " . $qaDb . ";\"", $ro, $rrc);
-        if ($rrc === 0) {
-            $rProc = proc_open(
-                '"' . $mysqlBin . '" --defaults-extra-file="' . $rOpt . '" -h ' . $dbHost . ' -P ' . $dbPort . ' -u ' . $dbUser . ' ' . $qaDb,
-                [0 => ['file', $dumpFile, 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
-                $rPipes
-            );
-            if (is_resource($rProc)) {
-                if (isset($rPipes[1])) fclose($rPipes[1]);
-                if (isset($rPipes[2])) { stream_get_contents($rPipes[2]); fclose($rPipes[2]); }
-                proc_close($rProc);
-            }
-        }
-        @unlink($rOpt);
     }
 
     // Make sure the built-in server is responsive before starting the test.
