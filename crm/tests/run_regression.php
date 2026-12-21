@@ -417,7 +417,8 @@ foreach (array_keys($selected) as $name) {
 
     $command = array_merge($php, [$script]);
 
-    $descriptors = [0 => ['pipe', 'r'], 1 => STDOUT, 2 => STDERR];
+    $outLog = sys_get_temp_dir() . '/qa_test_' . $name . '.log';
+    $descriptors = [0 => ['pipe', 'r'], 1 => ['file', $outLog, 'w'], 2 => ['file', $outLog, 'a']];
 
     $proc = proc_open($command, $descriptors, $pipes, $cwd);
 
@@ -463,6 +464,18 @@ foreach (array_keys($selected) as $name) {
     }
     if (is_resource($proc)) {
         proc_close($proc);
+    }
+
+    // Echo captured child output so failures are visible.
+    if (is_file($outLog)) {
+        $childOut = file_get_contents($outLog);
+        if (is_string($childOut) && trim($childOut) !== '') {
+            echo $childOut;
+            if (!str_ends_with($childOut, "
+")) { echo "
+"; }
+        }
+        @unlink($outLog);
     }
 
     if ($exitCode === 0) {
