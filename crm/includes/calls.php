@@ -311,9 +311,11 @@ if (!function_exists('callsOutcomes')) {
             $conds[] = 'provider_uniqueid = ?';
             $params[] = $uniqueid;
         }
-        if ($linkedid !== '') {
+        if ($linkedid !== '' && $uniqueid === '') {
             $conds[] = 'provider_uniqueid = ?';
             $params[] = $linkedid;
+            $conds[] = 'provider_uniqueid LIKE ?';
+            $params[] = $linkedid . '%';
             $conds[] = 'provider_call_id = ?';
             $params[] = $linkedid;
         }
@@ -904,6 +906,10 @@ if (!function_exists('callsFormat')) {
                 continue;
             }
             $rowProvider = (string)($row['provider'] ?? 'mock');
+            // Bir sağlayıcı yalnız kendi sağlayıcısına ait çağrıları kurtarır.
+            if ($rowProvider !== $provider->name()) {
+                continue;
+            }
             if ($rowProvider === 'mock') {
                 if (($row['status'] ?? '') !== 'ringing') {
                     continue;
@@ -971,7 +977,8 @@ if (!function_exists('callsFormat')) {
             if ($channel === '') {
                 return null;
             }
-            $existing = callsFindCallIdForEvent($pdo, $channel, $uniqueid);
+            $linkedid = trim((string)($event['linkedid'] ?? ''));
+            $existing = callsFindCallIdForEvent($pdo, $channel, $uniqueid, $linkedid);
             if ($existing > 0) {
                 return $existing;
             }

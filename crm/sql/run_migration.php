@@ -168,6 +168,8 @@ function crm_run_one(PDO $pdo, string $file, bool $force): int
 function crm_migration_files(): array
 {
     $files = glob(__DIR__ . '/migrate_*.sql') ?: [];
+    // Rollback dosyaları ileri migration değildir; status ve --all bunları çalıştırmaz.
+    $files = array_values(array_filter($files, static fn(string $f): bool => !str_ends_with($f, '.rollback.sql')));
     sort($files, SORT_NATURAL);
     return $files;
 }

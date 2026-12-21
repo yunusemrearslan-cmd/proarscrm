@@ -129,4 +129,4 @@ INSERT INTO `app_modules` (`module_key`, `label`, `scope`, `sort_order`, `is_ena
 VALUES
     ('crm.calls',  'CRM · Çağrı Merkezi',  'crm',  56, 1),
     ('itsm.calls', 'IT SM · Çağrı Merkezi', 'itsm', 122, 1)
-ON DUPLICATE KEY UPDATE `label` = VALUES(`label`), `scope` = VALUES(`scope`), `sort_order` = VALUES(`sort_order`);
+ON DUPLICATE KEY UPDATE `label` = VALUES(`label`), `scope` = VALUES(`scope`), `sort_order` = VALUES(`sort_order`), `is_enabled` = VALUES(`is_enabled`);
