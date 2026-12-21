@@ -34,7 +34,7 @@ $timelineItems = [];
 
 // --- Teklifler ---
 try {
-    $stmt = $pdo->prepare("SELECT q.id, q.quote_no, q.quote_date, q.validity_date, q.status, q.grand_total, q.currency, q.content, q.created_at, u.full_name AS user_name FROM quotes q LEFT JOIN users u ON u.id = q.user_id WHERE q.customer_id = ? AND q.deleted_at IS NULL ORDER BY q.created_at DESC");
+    $stmt = $pdo->prepare("SELECT q.id, q.quote_no, q.quote_date, q.validity_date, q.status, q.grand_total, q.currency, q.content, q.created_at, u.full_name AS user_name FROM quotes q LEFT JOIN users u ON u.id = q.user_id WHERE q.customer_id = ? AND q.deleted_at IS NULL ORDER BY q.created_at DESC LIMIT 100)");
     $stmt->execute([$id]);
     foreach ($stmt->fetchAll() as $q) {
         $timelineItems[] = [
@@ -55,7 +55,7 @@ try {
 
 // --- Siparişler ---
 try {
-    $stmt = $pdo->prepare("SELECT o.id, o.order_no, o.order_date, o.status, o.grand_total, o.currency, (SELECT oi.product_name FROM order_items oi WHERE oi.order_id = o.id LIMIT 1) AS product_name, (SELECT oi.quantity FROM order_items oi WHERE oi.order_id = o.id LIMIT 1) AS quantity FROM orders o WHERE o.customer_id = ? ORDER BY o.order_date DESC");
+    $stmt = $pdo->prepare("SELECT o.id, o.order_no, o.order_date, o.status, o.grand_total, o.currency, (SELECT oi.product_name FROM order_items oi WHERE oi.order_id = o.id LIMIT 1) AS product_name, (SELECT oi.quantity FROM order_items oi WHERE oi.order_id = o.id LIMIT 1) AS quantity FROM orders o WHERE o.customer_id = ? ORDER BY o.order_date DESC LIMIT 100)");
     $stmt->execute([$id]);
     foreach ($stmt->fetchAll() as $o) {
         $timelineItems[] = [
@@ -76,7 +76,7 @@ try {
 
 // --- Faturalar ---
 try {
-    $stmt = $pdo->prepare("SELECT i.id, i.invoice_no, i.issue_date, i.status, i.grand_total, i.currency, o.order_no FROM invoices i LEFT JOIN orders o ON o.id = i.order_id WHERE i.customer_id = ? ORDER BY i.issue_date DESC");
+    $stmt = $pdo->prepare("SELECT i.id, i.invoice_no, i.issue_date, i.status, i.grand_total, i.currency, o.order_no FROM invoices i LEFT JOIN orders o ON o.id = i.order_id WHERE i.customer_id = ? ORDER BY i.issue_date DESC LIMIT 100)");
     $stmt->execute([$id]);
     foreach ($stmt->fetchAll() as $inv) {
         $timelineItems[] = [
@@ -97,7 +97,7 @@ try {
 
 // --- Ticket'lar ---
 try {
-    $stmt = $pdo->prepare("SELECT t.id, t.ticket_no, t.subject, t.priority, t.status, t.created_at, t.resolved_at, u.full_name AS assignee FROM tickets t LEFT JOIN users u ON u.id = t.assigned_user_id WHERE t.customer_id = ? ORDER BY t.created_at DESC");
+    $stmt = $pdo->prepare("SELECT t.id, t.ticket_no, t.subject, t.priority, t.status, t.created_at, t.resolved_at, u.full_name AS assignee FROM tickets t LEFT JOIN users u ON u.id = t.assigned_user_id WHERE t.customer_id = ? ORDER BY t.created_at DESC LIMIT 100)");
     $stmt->execute([$id]);
     foreach ($stmt->fetchAll() as $t) {
         $timelineItems[] = [
@@ -118,7 +118,7 @@ try {
 
 // --- Çağrılar ---
 try {
-    $stmt = $pdo->prepare("SELECT c.id, c.call_no, c.direction, c.status, c.duration_seconds, c.started_at, c.created_at, c.interaction_note, u.full_name AS agent FROM calls c LEFT JOIN users u ON u.id = c.agent_user_id WHERE c.customer_id = ? ORDER BY c.created_at DESC");
+    $stmt = $pdo->prepare("SELECT c.id, c.call_no, c.direction, c.status, c.duration_seconds, c.started_at, c.created_at, c.interaction_note, u.full_name AS agent FROM calls c LEFT JOIN users u ON u.id = c.agent_user_id WHERE c.customer_id = ? ORDER BY c.created_at DESC LIMIT 100)");
     $stmt->execute([$id]);
     foreach ($stmt->fetchAll() as $c) {
         $dir = ($c['direction'] === 'inbound') ? 'Gelen' : 'Giden';
@@ -142,7 +142,7 @@ try {
 
 // --- Servis Formları ---
 try {
-    $stmt = $pdo->prepare("SELECT sf.id, sf.form_no, sf.type, sf.status, sf.reported_issue, sf.work_done, sf.total_amount, sf.currency, sf.created_at, u.full_name AS technician FROM service_forms sf LEFT JOIN users u ON u.id = sf.technician_id WHERE sf.customer_id = ? ORDER BY sf.created_at DESC");
+    $stmt = $pdo->prepare("SELECT sf.id, sf.form_no, sf.type, sf.status, sf.reported_issue, sf.work_done, sf.total_amount, sf.currency, sf.created_at, u.full_name AS technician FROM service_forms sf LEFT JOIN users u ON u.id = sf.technician_id WHERE sf.customer_id = ? ORDER BY sf.created_at DESC LIMIT 100)");
     $stmt->execute([$id]);
     foreach ($stmt->fetchAll() as $sf) {
         $typeLabel = ['onsite' => 'Yerinde', 'remote' => 'Uzaktan', 'workshop' => 'Atölye'][$sf['type']] ?? $sf['type'];
@@ -200,7 +200,7 @@ try {
 
 // --- Aktiviteler ---
 try {
-    $stmt = $pdo->prepare("SELECT a.id, a.title, a.description, a.type, a.status, a.created_at, u.full_name AS user_name FROM activities a LEFT JOIN users u ON u.id = a.user_id WHERE a.customer_id = ? ORDER BY a.created_at DESC");
+    $stmt = $pdo->prepare("SELECT a.id, a.title, a.description, a.type, a.status, a.created_at, u.full_name AS user_name FROM activities a LEFT JOIN users u ON u.id = a.user_id WHERE a.customer_id = ? ORDER BY a.created_at DESC LIMIT 100)");
     $stmt->execute([$id]);
     foreach ($stmt->fetchAll() as $a) {
         $timelineItems[] = [
