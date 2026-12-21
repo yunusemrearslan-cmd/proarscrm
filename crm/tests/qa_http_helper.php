@@ -18,10 +18,6 @@ function qa_http_precleanup(PDO $pdo): void {
             $pdo->exec("DELETE FROM mail_accounts WHERE user_id IN ($in)");
             $pdo->exec("DELETE FROM user_module_permissions WHERE user_id IN ($in)");
             $pdo->exec("DELETE FROM time_entries WHERE user_id IN ($in)");
-            $pdo->exec("DELETE FROM call_participants WHERE call_id IN (SELECT id FROM calls WHERE agent_user_id IN ($in))");
-            $pdo->exec("DELETE FROM call_notes WHERE call_id IN (SELECT id FROM calls WHERE agent_user_id IN ($in))");
-            $pdo->exec("DELETE FROM call_events WHERE call_id IN (SELECT id FROM calls WHERE agent_user_id IN ($in))");
-            $pdo->exec("DELETE FROM calls WHERE agent_user_id IN ($in)");
             $pdo->exec("DELETE FROM users WHERE id IN ($in)");
             if ($usernames) {
                 $placeholders = implode(',', array_map(fn($u) => $pdo->quote($u), $usernames));
@@ -38,10 +34,6 @@ function qa_http_precleanup(PDO $pdo): void {
         $pdo->exec("DELETE FROM mail_links WHERE message_id IS NOT NULL AND message_id NOT IN (SELECT id FROM mail_messages)");
         $pdo->exec("DELETE FROM activities WHERE user_id IS NOT NULL AND user_id NOT IN (SELECT id FROM users)");
         $pdo->exec("DELETE FROM audit_log WHERE user_id IS NOT NULL AND user_id NOT IN (SELECT id FROM users)");
-        $pdo->exec("DELETE FROM call_participants WHERE call_id IN (SELECT id FROM calls WHERE agent_user_id IS NULL OR agent_user_id NOT IN (SELECT id FROM users))");
-        $pdo->exec("DELETE FROM call_notes WHERE call_id IN (SELECT id FROM calls WHERE agent_user_id IS NULL OR agent_user_id NOT IN (SELECT id FROM users))");
-        $pdo->exec("DELETE FROM call_events WHERE call_id IN (SELECT id FROM calls WHERE agent_user_id IS NULL OR agent_user_id NOT IN (SELECT id FROM users))");
-        $pdo->exec("DELETE FROM calls WHERE agent_user_id IS NULL OR agent_user_id NOT IN (SELECT id FROM users)");
         $pdo->exec("DELETE FROM login_attempts WHERE ip_address IN ('127.0.0.1','::1','0.0.0.0')");
         $pdo->exec('SET FOREIGN_KEY_CHECKS = 1');
     } catch (Throwable $e) {

@@ -28,6 +28,13 @@ if (!function_exists('curl_init')) {
 
 $pdo = getDBConnection();
 qa_http_precleanup($pdo);
+// Reset portal permission matrix to seed defaults so earlier tests cannot affect baseline.
+$seedMatrix = [];
+foreach (portalRoleSeedDefaults() as $key => $allowed) {
+    [$role, $module, $cap] = explode('.', $key, 3);
+    $seedMatrix[$role][$module][$cap] = (bool)$allowed;
+}
+portalApplyRolePermissionMatrix($pdo, $seedMatrix);
 $suffix = bin2hex(random_bytes(4));
 $createdUserIds = [];
 $createdCustomerIds = [];
