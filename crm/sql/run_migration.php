@@ -169,7 +169,7 @@ function crm_migration_files(): array
 {
     $files = glob(__DIR__ . '/migrate_*.sql') ?: [];
     // Rollback dosyaları ileri migration değildir; status ve --all bunları çalıştırmaz.
-    $files = array_values(array_filter($files, static fn(string $f): bool => !str_ends_with($f, '.rollback.sql')));
+    $files = array_values(array_filter($files, static fn(string $f): bool => !str_ends_with(basename($f), '.rollback.sql')));
     sort($files, SORT_NATURAL);
     return $files;
 }
@@ -180,6 +180,7 @@ function crm_rollback_migration_files(): array
     foreach (glob(__DIR__ . '/migrate_*.rollback.sql') ?: [] as $rb) {
         $base = basename($rb, '.rollback.sql');
         foreach (glob(__DIR__ . '/migrate_*.sql') as $f) {
+            if (str_ends_with(basename($f), '.rollback.sql')) { continue; }
             if (basename($f, '.sql') === $base) {
                 $files[] = $rb;
             }

@@ -192,3 +192,31 @@ composer test:email
 ```
 
 Test kendi geçici QA kullanıcı, hesap, mail ve ek verilerini oluşturur; sonunda temizler. Çıkış kodu `0` ise tüm kontroller geçti.
+
+---
+
+## 8. Dedicated QA Database (Regression Suite)
+
+Tests use a separate database (`proars_crm_qa`) to avoid touching live data.
+
+### Start PHP Server with QA Database
+
+```bash
+# Git Bash
+CRM_DB_NAME=proars_crm_qa php -S 127.0.0.1:8091 -t "C:/Users/yunemar/Documents/Proars CRM"
+
+# Or with process manager
+CRM_DB_NAME=proars_crm_qa php -S 127.0.0.1:8091 -t "C:/Users/yunemar/Documents/Proars CRM" > /tmp/php8091.log 2>&1 &
+```
+
+### Run Regression Suite
+
+```bash
+CRM_TEST_BASE_URL=http://127.0.0.1:8091/crm/ CRM_DB_NAME=proars_crm_qa php crm/tests/run_regression.php
+```
+
+### Notes
+- `run_regression.php` defaults `CRM_DB_NAME` to `proars_crm_qa` if not set
+- The PHP server must also have `CRM_DB_NAME=proars_crm_qa` set (via env var)
+- `app_modules` flips (crm.calls, itsm.calls) now happen on the QA database only
+- The QA database was cloned from `proars_crm` schema; data is not shared

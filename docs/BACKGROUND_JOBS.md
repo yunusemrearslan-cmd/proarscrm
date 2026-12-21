@@ -218,3 +218,58 @@ hung SMTP server can block a request for minutes.
 - Copy it to `<deploy_root>/bin/run_job.php` during deploy.
 - Compare the files after copying with `cmp -s` (Git Bash) or `Compare-Object` (PowerShell) to confirm they match.
 - Job definitions and status storage stay in `crm/includes/job_status.php` and `crm/storage/job_status/` under both the repository and deploy roots.
+
+---
+
+## Telephony Worker (Task Scheduler)
+
+The telephony worker listens to Asterisk AMI/ARI events and processes calls. It runs as a Windows Scheduled Task.
+
+### Install
+
+Run as Administrator:
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File crm\bin\install_telephony_worker_task.ps1
+```
+
+### Uninstall
+
+Run as Administrator:
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File crm\bin\uninstall_telephony_worker_task.ps1
+```
+
+### Verify after install
+
+```powershell
+# Task state and logon type
+Get-ScheduledTask -TaskName 'Proars CRM Telephony Worker' | Select-Object TaskName, State, @{n='LogonType';e={$_.Principal.LogonType}}
+
+# Lock file (single process)
+Get-Content 'C:\xampp\htdocs\crm\crm\logs\telephony_worker.lock'
+
+# Recent log lines
+Get-Content 'C:\xampp\htdocs\crm\crm\logs\telephony_worker.log' -Tail 10
+```
+
+Expected: State `Ready` or `Running`, LogonType `S4U`, lock file shows one PID, log shows start and loop lines.
+
+### Parameters
+
+| Parameter | Default | Description |
+|---|---|---|
+| `-TaskName` | `Proars CRM Telephony Worker` | Scheduled task name |
+| `-PhpPath` | `C:\xampp\php\php.exe` | PHP binary path |
+| `-CrmRoot` | `C:\xampp\htdocs\crm` | Deploy root |
+| `-IntervalSeconds` | `3` | Poll interval (1-60) |
+| `-UserId` | current user | S4U principal user |
+
+### Notes
+
+- The task starts 1 minute after boot (`AtStartup` with 1 min delay).
+- It uses S4U logon (no stored password) and runs while the user is signed out.
+- Only one instance runs at a time (`IgnoreNew`).
+- On crash, it restarts after 1 minute (up to 999 times).
+- Log output goes to `crm/logs/telephony_worker.log`.
