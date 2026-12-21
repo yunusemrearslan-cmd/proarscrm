@@ -8,6 +8,7 @@
 
  * Kullanım:
 
+ *   Not: Tam suite öncesi dev sunucusu CRM_DB_NAME=proars_crm_qa ile başlatılmalıdır.
  *   php crm/tests/run_regression.php              # tüm testler
 
  *   php crm/tests/run_regression.php email        # e-posta güvenlik + görev yetkisi HTTP paketi
