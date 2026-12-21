@@ -50,6 +50,9 @@ function secret_qa_decrypt_map(PDO $pdo): array
 $pdo = getDBConnection();
 $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
 $tempTableCreated = false;
+// Orijinal settings/integrations kayıtlarını yedekle; test sonunda geri yükle.
+$originalSettings = $pdo->query('SELECT * FROM settings')->fetchAll(PDO::FETCH_ASSOC);
+$originalIntegrations = $pdo->query('SELECT * FROM integrations')->fetchAll(PDO::FETCH_ASSOC);
 
 try {
     // Test sırasında dış ortam değişkenleri etkisiz olsun.
@@ -504,6 +507,32 @@ try {
             $pdo->exec("DROP TEMPORARY TABLE IF EXISTS `{$tempTable}`");
         } catch (Throwable $ignored) {
         }
+    }
+    // settings/integrations tablolarını orijinal durumuna geri yükle.
+    try {
+        $pdo->exec('SET FOREIGN_KEY_CHECKS = 0');
+        $pdo->exec('DELETE FROM settings');
+        if ($originalSettings) {
+            $cols = array_keys($originalSettings[0]);
+            $colList = '`' . implode('`, `', $cols) . '`';
+            $ph = implode(',', array_fill(0, count($cols), '?'));
+            $ins = $pdo->prepare("INSERT INTO settings ({$colList}) VALUES ({$ph})");
+            foreach ($originalSettings as $row) {
+                $ins->execute(array_values($row));
+            }
+        }
+        $pdo->exec('DELETE FROM integrations');
+        if ($originalIntegrations) {
+            $cols = array_keys($originalIntegrations[0]);
+            $colList = '`' . implode('`, `', $cols) . '`';
+            $ph = implode(',', array_fill(0, count($cols), '?'));
+            $ins = $pdo->prepare("INSERT INTO integrations ({$colList}) VALUES ({$ph})");
+            foreach ($originalIntegrations as $row) {
+                $ins->execute(array_values($row));
+            }
+        }
+        $pdo->exec('SET FOREIGN_KEY_CHECKS = 1');
+    } catch (Throwable $ignored) {
     }
     putenv('ENCRYPTION_KEYS');
     putenv('ENCRYPTION_ACTIVE_VERSION');

@@ -332,15 +332,6 @@ foreach (array_keys($tests) as $name) {
         fclose($pipes[0]);
     }
     $exitCode = proc_close($proc);
-    // Retry once on failure for HTTP tests (shared-state flakiness).
-    if ($exitCode !== 0 && !empty($test['http'])) {
-        echo "[RETRY] {$name}\n";
-        $proc2 = proc_open($command, $descriptors, $pipes, $cwd);
-        if (is_resource($proc2)) {
-            if (isset($pipes[0]) && is_resource($pipes[0])) fclose($pipes[0]);
-            $exitCode = proc_close($proc2);
-        }
-    }
     if ($exitCode === 0) {
         echo "[OK] {$name} testi geçti.\n\n";
         $passed++;

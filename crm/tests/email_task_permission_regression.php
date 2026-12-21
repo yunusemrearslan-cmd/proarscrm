@@ -240,6 +240,26 @@ try {
     qa_http_check('Test çalıştırma hatası', false, $e->getMessage());
 } finally {
     qa_http_cleanup($pdo);
+    try {
+        if ($createdUserIds) {
+            $in = qa_http_in_list($createdUserIds);
+            $msgStmt = $pdo->prepare("SELECT id FROM mail_messages WHERE user_id IN ($in)");
+            $msgStmt->execute($createdUserIds);
+            $msgIds = array_values(array_filter(array_map('intval', $msgStmt->fetchAll(PDO::FETCH_COLUMN))));
+            if ($msgIds) {
+                $min = qa_http_in_list($msgIds);
+                qa_http_execute($pdo, "DELETE FROM mail_links WHERE message_id IN ($min)", $msgIds);
+            }
+            qa_http_execute($pdo, "DELETE FROM mail_links WHERE created_by IN ($in)", $createdUserIds);
+            qa_http_execute($pdo, "DELETE FROM mail_messages WHERE user_id IN ($in)", $createdUserIds);
+        }
+        if ($createdActivityIds) {
+            $inA = qa_http_in_list($createdActivityIds);
+            qa_http_execute($pdo, "DELETE FROM mail_links WHERE entity_type = 'activity' AND entity_id IN ($inA)", $createdActivityIds);
+        }
+    } catch (Throwable $e) {
+        $cleanupErrors[] = 'mail cleanup warning: ' . $e->getMessage();
+    }
 
     $left = 0;
     if ($createdUserIds) {
