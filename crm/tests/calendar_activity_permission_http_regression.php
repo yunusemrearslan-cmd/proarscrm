@@ -285,6 +285,8 @@ try {
 } catch (Throwable $e) {
     qa_http_check('Test çalıştırma hatası', false, $e->getMessage());
 } finally {
+    // Restore module state even on failure.
+    try { $pdo->exec("UPDATE app_modules SET is_enabled = 1 WHERE module_key IN ('crm.activities','crm.calendar')"); } catch (Throwable $e) { }
     qa_http_cleanup($pdo);
 }
 

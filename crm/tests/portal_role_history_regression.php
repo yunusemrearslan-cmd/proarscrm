@@ -32,8 +32,22 @@ $createdPortalUserIds = [];
 $cookieFiles = [];
 $results = ['pass' => 0, 'fail' => 0, 'failures' => []];
 $cleanedUp = false;
-// Reset known stale permission rows left by earlier tests, then capture seed baseline.
-$pdo->prepare("UPDATE portal_role_capabilities SET allowed = 0 WHERE role_key = 'viewer' AND module_key = 'tickets' AND capability_key = 'create'")->execute();
+// Reset portal role capabilities to seed defaults (in case a prior run left them dirty),
+// then capture the clean baseline.
+$pdo->exec('TRUNCATE TABLE portal_role_capabilities');
+$projectRoot = dirname(__DIR__, 2);
+$migFiles = [
+    'crm/sql/migrate_116_portal_module_rbac.sql',
+    'crm/sql/migrate_117_portal_rbac_history.sql',
+    'crm/sql/migrate_118_portal_order_capabilities.sql',
+    'crm/sql/migrate_123_portal_role_default_corrections.sql',
+    'crm/sql/migrate_131_portal_remove_unused_capabilities.sql',
+];
+foreach ($migFiles as $mf) {
+    putenv('CRM_DB_NAME=' . (getenv('CRM_DB_NAME') ?: 'proars_crm_qa'));
+    $cmd = escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg($projectRoot . '/crm/sql/run_migration.php') . ' ' . escapeshellarg($projectRoot . '/' . $mf) . ' --force';
+    exec($cmd . ' 2>&1', $out, $rc);
+}
 $originalPermissionMatrix = portalRolePermissionMatrix($pdo);
 $freshPermissionMatrix = static function (PDO $pdo): array {
     unset($GLOBALS['__portal_role_permission_cache']);
@@ -367,6 +381,7 @@ try {
     ], true);
 } catch (Throwable $e) {
     qa_http_check('Test çalıştırma hatası', false, $e->getMessage());
+    qa_prh_cleanup($pdo);
 }
 
 echo "\n=== PORTAL ROL SEÇİMİ VE GEÇMİŞ TESTİ ÖZETİ ===\n";
