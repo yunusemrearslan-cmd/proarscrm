@@ -59,12 +59,13 @@ function check(string $label, bool $ok, string $detail = ''): void
     printf("%-5s %-58s %s\n", $ok ? 'PASS' : 'FAIL', $label, $detail);
 }
 
-function runGit(string $args): array
-{
-    $output = [];
-    $code = 0;
-    exec('git ' . $args . ' 2>&1', $output, $code);
-    return [$code, $output];
+function runGit(array $args): array
+{
+    $output = [];
+    $code = 0;
+    $cmd = 'git ' . implode(' ', array_map('escapeshellarg', $args)) . ' 2>&1';
+    exec($cmd, $output, $code);
+    return [$code, $output];
 }
 
 function validGitRef(string $ref): bool
@@ -72,7 +73,7 @@ function validGitRef(string $ref): bool
     if ($ref === '' || $ref[0] === '-' || preg_match('/^0+$/', $ref)) {
         return false;
     }
-    [$code] = runGit('rev-parse --verify ' . escapeshellarg($ref . '^{commit}'));
+    [$code] = runGit(['rev-parse', '--verify', $ref . '^{commit}']);
     return $code === 0;
 }
 
@@ -80,24 +81,24 @@ function changedPhpFiles(bool $all, string $baseRef): array
 {
     $files = [];
     if ($all) {
-        [$code, $out] = runGit('ls-files -- ' . escapeshellarg('*.php'));
+        [$code, $out] = runGit(['ls-files', '--', '*.php']);
         $files = $code === 0 ? $out : [];
     } elseif (validGitRef($baseRef)) {
-        [$code, $out] = runGit('diff --name-only --diff-filter=ACMR ' . escapeshellarg($baseRef . '...HEAD') . ' -- ' . escapeshellarg('*.php'));
+        [$code, $out] = runGit(['diff', '--name-only', '--diff-filter=ACMR', $baseRef . '...HEAD', '--', '*.php']);
         if ($code !== 0) {
             echo "WARN  git diff failed for base ref ({$baseRef}); linting every tracked PHP file.\n";
-            [$code, $out] = runGit('ls-files -- ' . escapeshellarg('*.php'));
+            [$code, $out] = runGit(['ls-files', '--', '*.php']);
         }
         $files = $code === 0 ? $out : [];
     } else {
         if ($baseRef !== '' && !preg_match('/^0+$/', $baseRef)) {
             echo "WARN  CI base ref not found ({$baseRef}); linting every tracked PHP file.\n";
-            [, $tracked] = runGit('ls-files -- ' . escapeshellarg('*.php'));
+            [, $tracked] = runGit(['ls-files', '--', '*.php']);
             $files = $tracked;
         } else {
-            [$code, $out] = runGit('diff --name-only --diff-filter=ACMR HEAD -- ' . escapeshellarg('*.php'));
+            [$code, $out] = runGit(['diff', '--name-only', '--diff-filter=ACMR', 'HEAD', '--', '*.php']);
             $files = $code === 0 ? $out : [];
-            [$code, $untracked] = runGit('ls-files --others --exclude-standard -- ' . escapeshellarg('*.php'));
+            [$code, $untracked] = runGit(['ls-files', '--others', '--exclude-standard', '--', '*.php']);
             if ($code === 0) {
                 $files = array_merge($files, $untracked);
             }
