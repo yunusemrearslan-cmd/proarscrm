@@ -446,11 +446,13 @@ foreach (array_keys($selected) as $name) {
 
     $command = array_merge($php, [$script]);
 
-    // Reset QA DB to the clean baseline before each test to avoid state leakage.
-    if (!qaBuildBaseline($mysqlBin, $dbHost, $dbPort, $dbUser, $dbPass, $qaDb, $php)) {
-        fwrite(STDERR, "QA DB reset failed before {$name}; stopping the run.
+    // Reset QA DB to the clean baseline before each test to avoid state leakage (full runs only).
+    if ($isFullRun) {
+        if (!qaBuildBaseline($mysqlBin, $dbHost, $dbPort, $dbUser, $dbPass, $qaDb, $php)) {
+            fwrite(STDERR, "QA DB reset failed before {$name}; stopping the run.
 ");
-        exit(1);
+            exit(1);
+        }
     }
 
     $outLog = sys_get_temp_dir() . '/qa_test_' . $name . '.log';
