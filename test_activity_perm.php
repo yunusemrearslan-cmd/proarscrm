@@ -15,7 +15,7 @@ if (isset($__moduleByDir['activities'])) {
 }
 
 // Check database permission for admin (user_id=1)
-$pdo = new PDO('mysql:host=127.0.0.1;dbname=proars_crm;port=3307', 'root', '');
+$pdo = getDBConnection();
 $stmt = $pdo->query("SELECT * FROM user_module_permissions WHERE user_id = 1 AND module_key = 'crm.activities'");
 $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
 echo "\nDatabase permissions for user_id=1, module=crm.activities:\n";
