@@ -16,12 +16,12 @@ $pdo = getDBConnection();
 $customerId = (int)$user['customer_id'];
 $canEditProfile = portalCan('profile', 'update');
 $canOrdersView = portalCan('orders', 'view');
-$orderCaps = [
-    'approve' => $canOrdersView && portalCan('orders', 'approve'),
-    'update'  => $canOrdersView && portalCan('orders', 'update'),
-    'manage'  => $canOrdersView && portalCan('orders', 'manage'),
-];
-$showOrderActions = $orderCaps['approve'] || $orderCaps['update'] || $orderCaps['manage'];
+$orderCaps = $canOrdersView ? [
+    'approve' => portalCan('orders', 'approve'),
+    'update'  => portalCan('orders', 'update'),
+    'manage'  => portalCan('orders', 'manage'),
+] : [];
+$showOrderActions = !empty(array_filter($orderCaps));
 $canTicketsView = portalCan('tickets', 'view');
 $canTicketsCreate = portalCan('tickets', 'create');
 
