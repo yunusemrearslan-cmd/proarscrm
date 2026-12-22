@@ -1,16 +1,14 @@
 # Proars CRM - acilis saglik kontrolu
-# Apache ve MySQL servislerini, portlari ve CRM yanitini kontrol eder.
-# Servis kapaliysa baslatmayi dener. Sonucu logs\crm_health.log dosyasina yazar.
-# Cikis kodu: 0 = her sey calisiyor, 1 = sorun var.
+# Apache ve MySQL servislerini, CRM veritabani sorgusunu ve CRM yanitini kontrol eder.
+# Servis kapaliysa baslatir ve 45 saniye bekler.
+# Sonuc: 0 = her sey calisiyor, 1 = sorun var. Log: logs\crm_health.log
 
-$services = @(
-    @{ Name = 'MySQLXampp'; Port = 3307 },
-    @{ Name = 'Apache2.4';  Port = 8080 }
-)
+$services = @('MySQLXampp', 'Apache2.4')
 $url      = 'http://127.0.0.1:8080/crm/'
 $logFile  = 'C:\Users\yunemar\logs\crm_health.log'
-$maxTry   = 8
-$waitSec  = 15
+$mysqlExe = 'C:\xampp\mysql\bin\mysql.exe'
+$dbName   = 'proars_crm'
+$credFile = if ($env:PROARS_DB_CNF) { $env:PROARS_DB_CNF } else { 'C:\Users\yunemar\.proars\db-backup.cnf' }
 
 function Write-Health($status, $message) {
     $line = '{0} [{1}] {2}' -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'), $status, $message
@@ -20,18 +18,31 @@ function Write-Health($status, $message) {
 
 function Trim-Log {
     if (-not (Test-Path $logFile)) { return }
-    $lines = Get-Content -Path $logFile -Tail 500
-    Set-Content -Path $logFile -Value $lines -Encoding UTF8
+    Set-Content -Path $logFile -Value (Get-Content $logFile -Tail 500) -Encoding UTF8
 }
 
-function Test-Port($port) {
-    $client = New-Object System.Net.Sockets.TcpClient
-    try {
-        $iar = $client.BeginConnect('127.0.0.1', $port, $null, $null)
-        if (-not $iar.AsyncWaitHandle.WaitOne(3000)) { return $false }
-        $client.EndConnect($iar)
-        return $client.Connected
-    } catch { return $false } finally { $client.Close() }
+# Servis calismiyorsa baslatir ve hazir olmasini bekler. Sorun varsa metin dondurur.
+function Ensure-Service($name) {
+    $svc = Get-Service -Name $name -ErrorAction SilentlyContinue
+    if (-not $svc) { return "servis yok: $name" }
+    if ($svc.Status -eq 'Running') { return $null }
+
+    Write-Health 'WARN' "$name calismiyor, baslatiliyor"
+    Start-Service -Name $name -ErrorAction SilentlyContinue
+    try { $svc.WaitForStatus('Running', '00:00:45') }
+    catch { return "$name baslamadi" }
+    return $null
+}
+
+# Portun acik olmasi yetmez: CRM veritabanina gercek sorgu atar.
+# Basariliysa kullanici sayisi, degilse $null.
+function Test-Db {
+    if (-not (Test-Path -LiteralPath $credFile)) { return $null }
+    $out = & $mysqlExe "--defaults-extra-file=$credFile" -N -e "SELECT COUNT(*) FROM $dbName.users" 2>$null
+    if ($LASTEXITCODE -ne 0) { return $null }
+    $count = [int]($out | Select-Object -First 1)
+    if ($count -gt 0) { return $count }
+    return $null
 }
 
 function Test-Crm {
@@ -45,38 +56,20 @@ New-Item -ItemType Directory -Path (Split-Path $logFile) -Force | Out-Null
 Write-Health 'INFO' 'Saglik kontrolu basladi'
 
 $problems = @()
-for ($i = 1; $i -le $maxTry; $i++) {
-    $problems = @()
-
-    foreach ($s in $services) {
-        $svc = Get-Service -Name $s.Name -ErrorAction SilentlyContinue
-        if (-not $svc) {
-            $problems += "servis yok: $($s.Name)"
-            continue
-        }
-        if ($svc.Status -ne 'Running') {
-            Write-Health 'WARN' "$($s.Name) calismiyor, baslatiliyor (deneme $i)"
-            Start-Service -Name $s.Name -ErrorAction SilentlyContinue
-            Start-Sleep -Seconds 5
-            $svc.Refresh()
-        }
-        if ($svc.Status -ne 'Running') { $problems += "$($s.Name) durdu"; continue }
-        if (-not (Test-Port $s.Port)) { $problems += "port $($s.Port) kapali" }
-    }
-
-    if (-not (Test-Crm)) { $problems += "CRM yanit vermiyor ($url)" }
-    if ($problems.Count -eq 0) { break }
-
-    Write-Health 'WARN' ('Sorun: ' + ($problems -join '; '))
-    if ($i -lt $maxTry) { Start-Sleep -Seconds $waitSec }
+foreach ($name in $services) {
+    $msg = Ensure-Service $name
+    if ($msg) { $problems += $msg }
 }
+
+$dbUsers = Test-Db
+if ($null -eq $dbUsers) { $problems += "veritabani sorgusu basarisiz ($dbName)" }
+if (-not (Test-Crm)) { $problems += "CRM yanit vermiyor ($url)" }
 
 if ($problems.Count -eq 0) {
-    Write-Health 'OK' 'Apache, MySQL ve CRM calisiyor'
-    Trim-Log
-    exit 0
+    Write-Health 'OK' "Apache, MySQL, veritabani ve CRM calisiyor (${dbName}: $dbUsers kullanici)"
+} else {
+    Write-Health 'FAIL' ('Saglik kontrolu basarisiz: ' + ($problems -join '; '))
 }
 
-Write-Health 'FAIL' ('Saglik kontrolu basarisiz: ' + ($problems -join '; '))
 Trim-Log
-exit 1
+if ($problems.Count -eq 0) { exit 0 } else { exit 1 }
