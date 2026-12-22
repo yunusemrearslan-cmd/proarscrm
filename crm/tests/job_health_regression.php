@@ -31,12 +31,10 @@ function job_qa_check(string $name, bool $condition, string $detail = ''): void
 
 $pdo = getDBConnection();
 $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
-$stmt = $pdo->prepare("INSERT IGNORE INTO users (id, username, email, password, full_name, role, is_active, created_at, updated_at) VALUES (2, 'qa_admin2', 'admin@proarscrm.com', ?, 'QA Admin2', 'admin', 1, NOW(), NOW())");
-$stmt->execute(['$2y$10$4kwRATZITaTr1CvZmR4DZetQr6udGeP4XihlZ/iA9DLQ58KJ8AW7a']);
 $suffix = bin2hex(random_bytes(4));
 $tempDir = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'crm_job_qa_' . $suffix;
-$createdUserId = null;
-$createdUsername = null;
+$createdUserIds = [];
+$createdUsernames = [];
 $oldStatusDir = getenv('CRM_JOB_STATUS_DIR');
 $oldThreshold = getenv('CRM_JOB_FAILURE_ALERT_THRESHOLD');
 
@@ -45,12 +43,19 @@ try {
     putenv('CRM_JOB_STATUS_DIR=' . $tempDir);
     putenv('CRM_JOB_FAILURE_ALERT_THRESHOLD=3');
 
-    // Geçici QA yöneticisi (sadece alıcı listesini doğrulamak için; e-posta gitmez)
-    $createdUsername = 'qa_job_mgr_' . $suffix;
-    $email = $createdUsername . '@example.invalid';
+    // Geçici QA yöneticileri (sadece alıcı listesini doğrulamak için; e-posta gitmez)
+    $email = 'qa_job_mgr_' . $suffix . '@example.invalid';
     $stmt = $pdo->prepare("INSERT INTO users (username, email, password, full_name, role, is_active) VALUES (?, ?, ?, 'QA Job Manager', 'admin', 1)");
-    $stmt->execute([$createdUsername, $email, password_hash('Qa!' . $suffix, PASSWORD_DEFAULT)]);
-    $createdUserId = (int)$pdo->lastInsertId();
+    $stmt->execute(['qa_job_mgr_' . $suffix, $email, password_hash('Qa!' . $suffix, PASSWORD_DEFAULT)]);
+    $createdUserIds[] = (int)$pdo->lastInsertId();
+    $createdUsernames[] = 'qa_job_mgr_' . $suffix;
+
+    $secondUsername = 'qa_job_mgr2_' . $suffix;
+    $secondEmail = $secondUsername . '@example.invalid';
+    $stmt2 = $pdo->prepare("INSERT INTO users (username, email, password, full_name, role, is_active) VALUES (?, ?, ?, 'QA Job Manager 2', 'admin', 1)");
+    $stmt2->execute([$secondUsername, $secondEmail, password_hash('Qa!' . $suffix, PASSWORD_DEFAULT)]);
+    $createdUserIds[] = (int)$pdo->lastInsertId();
+    $createdUsernames[] = $secondUsername;
 
     $definitions = jobStatusDefinitions();
     foreach (jobStatusCoreKeys() as $key) {
@@ -96,8 +101,8 @@ try {
         && (int)($alerts[0]['record']['consecutive_failures'] ?? 0) === 3
         && str_contains((string)($alerts[0]['record']['error'] ?? ''), 'SMTP hatası 3'));
     $recipients = $alerts[0]['recipients'] ?? [];
-    job_qa_check('Uyarı alıcıları aktif yöneticileri içerir (QA + mevcut admin)',
-        in_array($email, $recipients, true) && in_array('admin@proarscrm.com', $recipients, true),
+    job_qa_check('Uyarı alıcıları aktif yöneticileri içerir (geçici QA yöneticileri)',
+        in_array($email, $recipients, true) && in_array($secondEmail, $recipients, true),
         implode(', ', $recipients));
     job_qa_check('Uyarı gönderim zamanı kaydedilir', !empty($row['alert_sent_at']) && $row['alert_error'] === '');
 
@@ -204,14 +209,15 @@ try {
     } else {
         putenv('CRM_JOB_FAILURE_ALERT_THRESHOLD=' . $oldThreshold);
     }
-    if ($createdUserId !== null) {
+    foreach ($createdUserIds as $idx => $uid) {
         try {
             $pdo->prepare('DELETE FROM audit_log WHERE user_id = ? OR (table_name = ? AND record_id = ?)')
-                ->execute([$createdUserId, 'users', $createdUserId]);
-            if ($createdUsername !== null) {
-                $pdo->prepare('DELETE FROM login_attempts WHERE username = ?')->execute([$createdUsername]);
+                ->execute([$uid, 'users', $uid]);
+            $uname = $createdUsernames[$idx] ?? null;
+            if ($uname !== null) {
+                $pdo->prepare('DELETE FROM login_attempts WHERE username = ?')->execute([$uname]);
             }
-            $pdo->prepare('DELETE FROM users WHERE id = ?')->execute([$createdUserId]);
+            $pdo->prepare('DELETE FROM users WHERE id = ?')->execute([$uid]);
         } catch (Throwable $ignored) {
         }
     }

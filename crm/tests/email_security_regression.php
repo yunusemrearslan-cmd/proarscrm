@@ -26,16 +26,12 @@ if (!function_exists('curl_init')) {
 }
 
 $pdo = getDBConnection();
-$stmt = $pdo->prepare("INSERT IGNORE INTO users (id, username, email, password, full_name, role, is_active, created_at, updated_at) VALUES (1, 'qa_admin', 'qa_admin@example.invalid', ?, 'QA Admin', 'admin', 1, NOW(), NOW())");
-$stmt->execute(['$2y$10$4kwRATZITaTr1CvZmR4DZetQr6udGeP4XihlZ/iA9DLQ58KJ8AW7a']);
-$stmt = $pdo->prepare("INSERT IGNORE INTO customers (id, customer_type, first_name, last_name, email, phone, is_active, created_at, updated_at) VALUES (1, 'individual', 'QA', 'Customer1', 'qa1@example.invalid', '05320000001', 1, NOW(), NOW())");
-$stmt->execute();
-$stmt = $pdo->prepare("INSERT IGNORE INTO quotes (id, quote_no, customer_id, user_id, status, grand_total, created_at, updated_at) VALUES (1, 'QA-QUOTE-1', 1, 1, 'draft', 100.00, NOW(), NOW())");
-$stmt->execute();
 $suffix = bin2hex(random_bytes(4));
 $createdUserIds = [];
 $createdUsernames = [];
 $createdAccountIds = [];
+$createdCustomerIds = [];
+$createdQuoteIds = [];
 $cookieFiles = [];
 $results = ['pass' => 0, 'fail' => 0, 'failures' => []];
 $cleanupErrors = [];
@@ -166,7 +162,7 @@ function qa_mail_stop_smtp_capture(?array &$capture): void
 
 function qa_mail_cleanup(PDO $pdo): void
 {
-    global $createdUserIds, $createdUsernames, $createdAccountIds, $cleanupErrors;
+    global $createdUserIds, $createdUsernames, $createdAccountIds, $createdCustomerIds, $createdQuoteIds, $cleanupErrors;
     static $done = false;
     if ($done) {
         return;
@@ -175,6 +171,22 @@ function qa_mail_cleanup(PDO $pdo): void
 
     $userIds = array_values(array_filter(array_map('intval', $createdUserIds)));
     try {
+        $quoteIds = array_values(array_filter(array_map('intval', $createdQuoteIds)));
+        if ($quoteIds) {
+            $inQ = qa_http_in_list($quoteIds);
+            try {
+                $pdo->prepare("DELETE FROM mail_links WHERE entity_type = 'quote' AND entity_id IN ($inQ)")->execute($quoteIds);
+            } catch (Throwable $e) {}
+            $pdo->prepare("DELETE FROM quotes WHERE id IN ($inQ)")->execute($quoteIds);
+        }
+        $customerIds = array_values(array_filter(array_map('intval', $createdCustomerIds)));
+        if ($customerIds) {
+            $inC = qa_http_in_list($customerIds);
+            try {
+                $pdo->prepare("DELETE FROM mail_links WHERE entity_type = 'customer' AND entity_id IN ($inC)")->execute($customerIds);
+            } catch (Throwable $e) {}
+            $pdo->prepare("DELETE FROM customers WHERE id IN ($inC)")->execute($customerIds);
+        }
         if ($userIds) {
             $in = qa_http_in_list($userIds);
             $msgIds = [];
@@ -342,23 +354,23 @@ try {
     $pdfAContent = "%PDF-1.4\n% QA PDF {$suffix}\n%%EOF\n";
     $attAPdf = $insertAttachment($msgA, 'qa-a.pdf', $pdfAContent, 'application/pdf');
 
-    // İlgili Mailler kartı testi için mevcut bir teklif (yoksa aktif müşteri) kaydı.
+    // İlgili Mailler kartı testi için geçici müşteri ve teklif oluştur.
     $relatedType = '';
     $relatedPath = '';
     $relatedId = 0;
-    $quoteId = (int)$pdo->query('SELECT id FROM quotes WHERE deleted_at IS NULL ORDER BY id LIMIT 1')->fetchColumn();
-    if ($quoteId > 0) {
-        $relatedType = 'quote';
-        $relatedId = $quoteId;
-        $relatedPath = 'modules/quotes/view.php?id=' . $quoteId;
-    } else {
-        $customerId = (int)$pdo->query('SELECT id FROM customers WHERE is_active = 1 ORDER BY id LIMIT 1')->fetchColumn();
-        if ($customerId > 0) {
-            $relatedType = 'customer';
-            $relatedId = $customerId;
-            $relatedPath = 'modules/customers/view.php?id=' . $customerId;
-        }
-    }
+    $pdo->prepare("INSERT INTO customers (customer_type, first_name, last_name, email, phone, is_active, created_at, updated_at)
+        VALUES ('individual', 'QA', 'MailRelated', ?, '05320000099', 1, NOW(), NOW())")
+        ->execute(["qa_mail_related_{$suffix}@example.invalid"]);
+    $relatedCustomerId = (int)$pdo->lastInsertId();
+    $createdCustomerIds[] = $relatedCustomerId;
+    $pdo->prepare("INSERT INTO quotes (quote_no, customer_id, user_id, status, grand_total, created_at, updated_at)
+        VALUES (?, ?, ?, 'draft', 100.00, NOW(), NOW())")
+        ->execute(["QA-MAIL-Q-{$suffix}", $relatedCustomerId, $userA['id']]);
+    $relatedQuoteId = (int)$pdo->lastInsertId();
+    $createdQuoteIds[] = $relatedQuoteId;
+    $relatedType = 'quote';
+    $relatedId = $relatedQuoteId;
+    $relatedPath = 'modules/quotes/view.php?id=' . $relatedQuoteId;
     if ($relatedType !== '') {
         $linkStmt = $pdo->prepare('INSERT INTO mail_links (message_id, entity_type, entity_id, created_by, created_at)
             VALUES (?, ?, ?, ?, NOW()) ON DUPLICATE KEY UPDATE created_by = VALUES(created_by)');
