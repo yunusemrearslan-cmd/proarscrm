@@ -240,6 +240,7 @@ if (!function_exists('portalModules')) {
     {
         return [
             'view'    => ['label' => 'Görüntüleme',      'description' => 'Modülü ve kayıtlarını görüntüleme'],
+            'approve' => ['label' => 'Onaylama',          'description' => 'Sipariş onaylama ve reddetme'],
             'create'  => ['label' => 'Talep Oluşturma',   'description' => 'Yeni destek talebi oluşturma'],
             'update'  => ['label' => 'Değiştirme',        'description' => 'Talebe not ekleme ve profil güncelleme'],
             'manage'  => ['label' => 'İşlem Yapma',       'description' => 'Modüldeki tüm işlemler (görüntüleme dahil)'],
@@ -414,13 +415,7 @@ if (!function_exists('portalModules')) {
         }
     }
 
-    /** Geçmiş kaydını geri alır
-     * @param PDO $pdo
-     * @param int $historyId
-     * @param string $changedByName
-     * @return array{ok: bool, message: string}
-     */
-        /** RBAC geçmişi revert'i - tek işlem, doğrulama ve birleştirilmiş handler
+    /** RBAC geçmişi revert'i - tek işlem, doğrulama ve birleştirilmiş handler
      * @param PDO $pdo
      * @param int $historyId
      * @param string $changedByName
@@ -539,19 +534,6 @@ if (!function_exists('portalModules')) {
         }
     }
 
-    /** Portal izinleri matrisinin tamam olup olmadığını kontrol eder
-     * @param array<string, array<string, bool>> $matrix
-     * @return bool
-     */
-    function portalPermissionMatrixIsComplete(array $matrix): bool
-    {
-        foreach (array_keys(portalRoleCatalog()) as $roleKey) {
-            if (empty($matrix[$roleKey])) {
-                return false;
-            }
-        }
-        return true;
-    }
 }
 
 
