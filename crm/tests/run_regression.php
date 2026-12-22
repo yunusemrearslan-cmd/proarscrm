@@ -121,15 +121,21 @@ $tests = [
 
     'portal_roles' => ['label' => 'Müşteri portalı rol seçimi, user_role geçmişi ve geri alma', 'script' => 'portal_role_history_regression.php'],
 
+    'portal_rbac_audit_trail' => ['label' => 'Portal rol/yetki denetim izi: kim, eski/yeni değer, zaman, IP ve yönetici görünümü', 'script' => 'portal_rbac_audit_trail_http_regression.php'],
+
     'portal_rbac_revert' => ['label' => 'Portal RBAC geçmiş geri alma: yetki matrisi, kullanıcı rolü ve geçersiz kayıtlar', 'script' => 'portal_rbac_history_revert_regression.php'],
 
     'portal_seed' => ['label' => 'Portal rol yetkisi varsayılanları: migrate_116 tohumu ile karşılaştırma', 'script' => '../tools/check_portal_role_seed_defaults.php'],
 
     'portal_seed_defaults' => ['label' => 'Portal tohum varsayılanları: PHP ile migrate_116 karşılaştırması', 'script' => 'portal_seed_defaults_regression.php'],
 
+    'portal_rbac_catalog' => ['label' => 'Portal RBAC katalog tutarlılığı: modül, yetki, menü, düğme, tohum ve test kaynakları', 'script' => 'portal_rbac_catalog_regression.php'],
+
     'portal_health' => ['label' => 'Admin sağlık sayfası portal rol tohum uyarısı', 'script' => 'portal_health_seed_warning_regression.php'],
 
     'portal_stale_permissions' => ['label' => 'Portal stale cache: yetki değişikliği anında etkili olur', 'script' => 'portal_stale_permissions_regression.php'],
+
+    'portal_active_session_changes' => ['label' => 'Portal aktif oturum: rol düzenleme, yetki matrisi ve hesap devre dışı anında etkili olur', 'script' => 'portal_active_session_changes_http_regression.php'],
     'migration_123' => ['label' => 'Migration 123 portal rol varsayılan düzeltmesi', 'script' => 'portal_migration_123_regression.php'],
 
     'migration_131' => ['label' => 'Migration 131 portal kullanılmayan yetki temizliği', 'script' => 'portal_migration_131_regression.php'],
@@ -137,6 +143,8 @@ $tests = [
     'portal_rbac_matrix' => ['label' => 'Portal RBAC HTTP matris: GET/POST/PUT/DELETE yetki ve CSRF', 'script' => 'portal_rbac_matrix_http_regression.php'],
 
     'portal_ticket_object_access' => ['label' => 'Portal ticket nesne erişimi: başka ticket açma ve not ekleme', 'script' => 'portal_ticket_object_access_http_regression.php'],
+
+    'portal_cross_customer_id' => ['label' => 'Portal müşteriler arası ID erişimi: ticket, sipariş, teklif, sözleşme ve ekler', 'script' => 'portal_cross_customer_id_access_http_regression.php'],
 
     'portal_rbac_compat' => ['label' => 'Portal RBAC geriye dönük uyumluluk: boş rol varsayılanı ve eski oturum', 'script' => 'portal_rbac_compat_regression.php'],
 
@@ -294,39 +302,69 @@ if ($isFullRun) {
         $o = [];
         exec($mysqlBase . ' -e "SET NAMES utf8mb4 COLLATE utf8mb4_unicode_ci; CREATE DATABASE `' . $qaDb . '` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci"', $o, $rc);
         if ($rc !== 0) { fwrite(STDERR, "CREATE DATABASE failed rc={$rc}: " . implode(" ", $o) . "\n"); @unlink($opt); return false; }
-        // Import schema_fresh.sql (DEFINER stripped so proars_app can import).
+
+        // Run a mysql import from a SQL file, capture all output, and report failures.
+        $runSqlFile = static function (string $label, string $sqlFile) use ($mysqlBin, $opt, $dbHost, $dbPort, $dbUser, $qaDb): bool {
+            $log = tempnam(sys_get_temp_dir(), 'qa_import_');
+            $proc = proc_open(
+                [$mysqlBin, '--defaults-extra-file=' . $opt, '-h', $dbHost, '-P', $dbPort, '-u', $dbUser, $qaDb],
+                [0 => ['file', $sqlFile, 'r'], 1 => ['file', $log, 'w'], 2 => ['file', $log, 'a']],
+                $pipes
+            );
+            if (!is_resource($proc)) {
+                @unlink($log);
+                fwrite(STDERR, "{$label} import could not start.\n");
+                return false;
+            }
+            $importRc = proc_close($proc);
+            $importOut = trim((string)@file_get_contents($log));
+            @unlink($log);
+            if ($importRc !== 0) {
+                fwrite(STDERR, "{$label} import failed (rc={$importRc}): {$importOut}\n");
+                return false;
+            }
+            return true;
+        };
+
+        // 1) Import schema tables first (DEFINER stripped so proars_app can import).
         $schemaFile = dirname(__DIR__, 2) . '/crm/sql/proars_crm_schema_fresh.sql';
-        $schemaSql = (string)file_get_contents($schemaFile);
+        $schemaSql = @file_get_contents($schemaFile);
+        if (!is_string($schemaSql) || $schemaSql === '') {
+            fwrite(STDERR, "Schema file could not be read: {$schemaFile}\n");
+            @unlink($opt);
+            return false;
+        }
         $schemaSql = preg_replace('/\/\*!\d+\s+DEFINER=[^*]+\*\//i', '', $schemaSql);
         $schemaSql = preg_replace('/DEFINER\s*=\s*[^ ]+/i', '', $schemaSql);
         $schemaTmp = tempnam(sys_get_temp_dir(), 'qa_schema_');
         file_put_contents($schemaTmp, $schemaSql);
-        $importProc = proc_open(
-            '"' . $mysqlBin . '" --defaults-extra-file="' . $opt . '" -h ' . $dbHost . ' -P ' . $dbPort . ' -u ' . $dbUser . ' ' . $qaDb,
-            [0 => ['file', $schemaTmp, 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
-            $importPipes
-        );
-        if (!is_resource($importProc)) { @unlink($schemaTmp); @unlink($opt); return false; }
-        fclose($importPipes[1]);
-        stream_get_contents($importPipes[2]);
-        fclose($importPipes[2]);
-        $rc3 = proc_close($importProc);
+        $schemaOk = $runSqlFile('Schema', $schemaTmp);
         @unlink($schemaTmp);
-        if ($rc3 !== 0) { @unlink($opt); return false; }
-        // Run migrations.
+        if (!$schemaOk) {
+            @unlink($opt);
+            return false;
+        }
+
+        // 2) Run migrations before any seed inserts.
         $migEnv = getenv() ?: [];
         $migEnv['CRM_DB_NAME'] = $qaDb;
+        $migLog = tempnam(sys_get_temp_dir(), 'qa_migrate_');
         $migCmd = array_merge($php, [dirname(__DIR__, 2) . '/crm/sql/run_migration.php', '--all']);
-        $migProc = proc_open($migCmd, [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $migPipes, dirname(__DIR__, 2), $migEnv);
+        $migProc = proc_open($migCmd, [0 => ['pipe', 'r'], 1 => ['file', $migLog, 'w'], 2 => ['file', $migLog, 'a']], $migPipes, dirname(__DIR__, 2), $migEnv);
+        $migOut = '';
+        $migRc = 1;
         if (is_resource($migProc)) {
             if (isset($migPipes[0])) fclose($migPipes[0]);
-            if (isset($migPipes[1])) { stream_get_contents($migPipes[1]); fclose($migPipes[1]); }
-            if (isset($migPipes[2])) { stream_get_contents($migPipes[2]); fclose($migPipes[2]); }
-            proc_close($migProc);
+            $migRc = proc_close($migProc);
+            $migOut = trim((string)@file_get_contents($migLog));
         }
-        // Force-run critical migrations that schema_fresh.sql may not include.
+        @unlink($migLog);
+        if (!is_string($migOut)) {
+            $migOut = '';
+        }
+
+        // 3) Force-run critical migrations that schema_fresh.sql may not include.
         $criticalMigrations = [
-            'migrate_044_smtp_password_external.sql',
             'migrate_111_email_module.sql',
             'migrate_120_email_phase1.sql',
             'migrate_128_calls_module.sql',
@@ -337,45 +375,78 @@ if ($isFullRun) {
         ];
         foreach ($criticalMigrations as $migName) {
             $migPath = dirname(__DIR__, 2) . '/crm/sql/' . $migName;
-            if (!is_file($migPath)) { continue; }
+            if (!is_file($migPath)) {
+                fwrite(STDERR, "Required migration missing: {$migName}\n");
+                @unlink($opt);
+                return false;
+            }
+            $reqLog = tempnam(sys_get_temp_dir(), 'qa_reqmig_');
             $reqProc = proc_open(
                 array_merge($php, [dirname(__DIR__, 2) . '/crm/sql/run_migration.php', $migPath, '--force']),
-                [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
+                [0 => ['pipe', 'r'], 1 => ['file', $reqLog, 'w'], 2 => ['file', $reqLog, 'a']],
                 $reqPipes, dirname(__DIR__, 2), $migEnv
             );
-            if (is_resource($reqProc)) {
-                if (isset($reqPipes[0])) fclose($reqPipes[0]);
-                if (isset($reqPipes[1])) { stream_get_contents($reqPipes[1]); fclose($reqPipes[1]); }
-                if (isset($reqPipes[2])) { stream_get_contents($reqPipes[2]); fclose($reqPipes[2]); }
-                proc_close($reqProc);
+            if (!is_resource($reqProc)) {
+                @unlink($reqLog);
+                fwrite(STDERR, "Required migration could not start: {$migName}\n");
+                @unlink($opt);
+                return false;
+            }
+            if (isset($reqPipes[0])) fclose($reqPipes[0]);
+            $reqRc = proc_close($reqProc);
+            $reqOut = trim((string)@file_get_contents($reqLog));
+            @unlink($reqLog);
+            if ($reqRc !== 0) {
+                fwrite(STDERR, "Required migration failed: {$migName}\n{$reqOut}\n");
+                @unlink($opt);
+                return false;
             }
         }
-        // Seed baseline rows used by data-dependent tests.
+
+        // 4) Import seed inserts after all tables and columns exist.
         $seedFile = dirname(__DIR__, 2) . '/crm/sql/qa_seed.sql';
         if (!is_file($seedFile)) {
+            fwrite(STDERR, "QA seed file missing: {$seedFile}\n");
             @unlink($opt);
             return false;
         }
-        $seedProc = proc_open(
-            [$mysqlBin, '--defaults-extra-file=' . $opt, '-h', $dbHost, '-P', $dbPort, '-u', $dbUser, $qaDb],
-            [0 => ['file', $seedFile, 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
-            $seedPipes
-        );
-        if (!is_resource($seedProc)) {
-            @unlink($opt);
-            return false;
-        }
-        fclose($seedPipes[1]);
-        stream_get_contents($seedPipes[2]);
-        fclose($seedPipes[2]);
-        if (proc_close($seedProc) !== 0) {
+        if (!$runSqlFile('QA seed', $seedFile)) {
             @unlink($opt);
             return false;
         }
         // Recreate receive-flow trigger.
         $trigFile = __DIR__ . '/receive_trigger.sql';
-        if (is_file($trigFile)) {
-            exec('"' . $mysqlBin . '" --defaults-extra-file="' . $opt . '" -h ' . $dbHost . ' -P ' . $dbPort . ' -u ' . $dbUser . ' ' . $qaDb . ' < "' . $trigFile . '"');
+        if (is_file($trigFile) && !$runSqlFile('Receive trigger', $trigFile)) {
+            @unlink($opt);
+            return false;
+        }
+
+        // Verify the rebuilt database is complete before returning success.
+        $verifyQuery = "SELECT "
+            . "(SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='" . $qaDb . "') AS tables_count, "
+            . "(SELECT COUNT(*) FROM `" . $qaDb . "`.app_modules WHERE is_enabled=1) AS modules_count, "
+            . "(SELECT COUNT(*) FROM information_schema.columns WHERE table_schema='" . $qaDb . "' AND column_name='deleted_at' AND table_name IN ('customers','orders','tickets','calls')) AS soft_delete_columns, "
+            . "(SELECT COUNT(*) FROM `" . $qaDb . "`.users WHERE username='qa_admin') AS qa_admin, "
+            . "(SELECT COUNT(*) FROM `" . $qaDb . "`.customers WHERE email='qa1@example.invalid') AS qa_customer, "
+            . "(SELECT COUNT(*) FROM `" . $qaDb . "`.quotes WHERE quote_no='QA-QUOTE-1') AS qa_quote";
+        $verifyOut = [];
+        exec($mysqlBase . ' -N -B -e "' . $verifyQuery . '"', $verifyOut, $verifyRc);
+        $v = preg_split('/\s+/', trim((string)($verifyOut[0] ?? '')));
+        $okVerify = $verifyRc === 0
+            && is_array($v) && count($v) === 6
+            && (int)$v[0] >= 116
+            && (int)$v[1] >= 30
+            && (int)$v[2] === 4
+            && (int)$v[3] === 1
+            && (int)$v[4] === 1
+            && (int)$v[5] === 1;
+        if (!$okVerify) {
+            fwrite(STDERR, "QA DB verification failed: " . trim((string)($verifyOut[0] ?? '')) . "\n");
+            if ($migRc !== 0 && $migOut !== '') {
+                fwrite(STDERR, "Migration output: " . substr($migOut, -2000) . "\n");
+            }
+            @unlink($opt);
+            return false;
         }
         @unlink($opt);
         return true;
