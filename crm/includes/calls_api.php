@@ -109,7 +109,7 @@ if (!function_exists('callsApiOut')) {
             }
             $provider = telephonyProvider($settings);
             $extension = telephonyUserExtension($userId);
-            $trunkMode = trim((string)($settings['trunk_name'] ?? '')) !== '';
+            $trunkMode = preg_replace('/[^0-9A-Za-z_\-]/', '', trim((string)($settings['trunk_name'] ?? ''))) !== '';
             if ($provider->name() === 'asterisk' && $extension === '' && !$trunkMode) {
                 callsApiOut(['ok' => false, 'error' => 'Dahili numaranız tanımlı değil. Yöneticiden dahili ataması isteyin veya SIP trunk tanımlayın.'], 422);
             }
