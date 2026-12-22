@@ -16,6 +16,9 @@ crm/config/secrets.php
 
 # Temporary test files
 tmp/
+crm/tests/_debug_processed.sql
+crm/tests/_tmp_*.php
+scratchpad_tmp/
 
 # IDE and editor files
 .idea/
