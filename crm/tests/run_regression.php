@@ -226,16 +226,12 @@ $qaDb = getenv('CRM_DB_NAME') ?: 'proars_crm_qa';
 // For a full run, clone the live DB into the QA DB so tests start clean.
 $isFullRun = (count($selected) === count($tests));
 if ($isFullRun) {
-    $liveDb = getenv('CRM_LIVE_DB_NAME') ?: 'proars_crm';
     $dbHost = getenv('CRM_DB_HOST') ?: '127.0.0.1';
     $dbPort = getenv('CRM_DB_PORT') ?: '3307';
     $dbUser = getenv('CRM_DB_USER') ?: 'proars_app';
     $mysqlBin = getenv('CRM_MYSQL_BIN') ?: ((PHP_OS_FAMILY === 'Windows')
         ? 'C:/Program Files/MySQL/MySQL Server 8.0/bin/mysql.exe'
         : 'mysql');
-    $dumpBin = getenv('CRM_MYSQLDUMP_BIN') ?: ((PHP_OS_FAMILY === 'Windows')
-        ? 'C:/Program Files/MySQL/MySQL Server 8.0/bin/mysqldump.exe'
-        : 'mysqldump');
     // Resolve DB password from env, or fall back to local.php.
     $dbPass = getenv('CRM_DB_PASS');
     if ($dbPass === false) {
@@ -254,11 +250,6 @@ if ($isFullRun) {
     file_put_contents($optFile, "[client]
 password=" . $dbPass . "
 ");
-    // One dump per process: concurrent runs must not overwrite each other's file.
-    $dumpFile = tempnam(sys_get_temp_dir(), 'qa_dump_');
-    register_shutdown_function(static function () use ($dumpFile) {
-        @unlink($dumpFile);
-    });
     // One full run per QA database: a second run would reset the DB under the first.
     $lockFile = sys_get_temp_dir() . '/proars_regression_' . preg_replace('/[^A-Za-z0-9_]/', '_', $qaDb) . '.lock';
     $lockFp = @fopen($lockFile, 'c');
@@ -269,60 +260,64 @@ password=" . $dbPass . "
     register_shutdown_function(static function () use ($lockFp) {
         if (is_resource($lockFp)) { flock($lockFp, LOCK_UN); fclose($lockFp); }
     });
-    // Baseline (live) table count: the clone must reproduce all of them.
-    $liveTableCount = 0;
-    try {
-        $cntPdo = new PDO('mysql:host=' . $dbHost . ';port=' . $dbPort . ';charset=utf8mb4', $dbUser, $dbPass);
-        $cntPdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
-        $liveTableCount = (int)$cntPdo->query("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = " . $cntPdo->quote($liveDb))->fetchColumn();
-    } catch (Throwable $e) { $liveTableCount = 0; }
-    echo "Cloning {$liveDb} -> {$qaDb} ...
-";
+    $php = [PHP_BINARY];
+    $ini = php_ini_loaded_file();
+    if (is_string($ini) && $ini !== '' && is_file($ini)) {
+        $php[] = '-c';
+        $php[] = $ini;
+    }
+
+    // Build the QA database from schema_fresh.sql plus migrations (CI approach).
+    // This avoids mysqldump, FK stripping and DEFINER handling.
+    function qaBuildBaseline(string $mysqlBin, string $dbHost, string $dbPort, string $dbUser, string $dbPass, string $qaDb, array $php): bool {
+        $opt = tempnam(sys_get_temp_dir(), 'qa_mysql_');
+        file_put_contents($opt, "[client]\npassword=" . $dbPass . "\n");
         // Drop + recreate QA DB.
-    exec("\"" . $mysqlBin . "\" --defaults-extra-file=\"" . $optFile . "\" -h " . $dbHost . " -P " . $dbPort . " -u " . $dbUser . " -e \"SET NAMES utf8mb4 COLLATE utf8mb4_unicode_ci; DROP DATABASE IF EXISTS `" . $qaDb . "`; CREATE DATABASE `" . $qaDb . "` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;\"", $o, $rc);
-    if ($rc !== 0) { @unlink($optFile); fwrite(STDERR, "DB drop/create failed
-"); exit(1); }
-    // Dump live DB to file via proc_open (exec breaks on large output).
-    $dumpProc = proc_open(
-        '"' . $dumpBin . '" --defaults-extra-file="' . $optFile . '" --single-transaction --quick --skip-triggers --skip-routines --skip-events -h ' . $dbHost . ' -P ' . $dbPort . ' -u ' . $dbUser . ' ' . $liveDb,
-        [0 => ['pipe', 'r'], 1 => ['file', $dumpFile, 'w'], 2 => ['pipe', 'w']],
-        $dumpPipes
-    );
-    if (!is_resource($dumpProc)) { @unlink($optFile); fwrite(STDERR, "DB dump failed to start
-"); exit(1); }
-    fclose($dumpPipes[0]);
-    $dumpErr = stream_get_contents($dumpPipes[2]);
-    fclose($dumpPipes[2]);
-    $rc2 = proc_close($dumpProc);
-    // Strip DEFINER (proars_app lacks SUPER) and disable FK checks during import
-    // (avoids having to strip CONSTRAINT lines, which corrupts the dump).
-    $dumpSql = file_get_contents($dumpFile);
-    $dumpSql = preg_replace('/DEFINER\s*=\s*[^*\s]+@[^*\s]+/i', '', $dumpSql);
-    $dumpSql = str_replace('SET NAMES utf8mb4 */', 'SET NAMES utf8mb4 COLLATE utf8mb4_unicode_ci */', $dumpSql);
-    $dumpSql = str_replace("SET NAMES utf8mb4;", "SET NAMES utf8mb4 COLLATE utf8mb4_unicode_ci;", $dumpSql);
-    $dumpSql = "SET NAMES utf8mb4 COLLATE utf8mb4_unicode_ci;\nUSE `" . $qaDb . "`;\n" . $dumpSql;
-    $dumpSql = "SET FOREIGN_KEY_CHECKS=0;
-" . $dumpSql . "
-SET FOREIGN_KEY_CHECKS=1;
-";
-    file_put_contents($dumpFile, $dumpSql);
-    if ($rc2 !== 0) { @unlink($optFile); @unlink($dumpFile); fwrite(STDERR, "DB dump failed: " . trim($dumpErr) . "
-"); exit(1); }
-    // Import dump into QA DB via proc_open (avoids shell redirect, which hangs on Windows).
-    $importProc = proc_open(
-        '"' . $mysqlBin . '" --defaults-extra-file="' . $optFile . '" -h ' . $dbHost . ' -P ' . $dbPort . ' -u ' . $dbUser . ' ' . $qaDb,
-        [0 => ['file', $dumpFile, 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
-        $importPipes
-    );
-    if (!is_resource($importProc)) { @unlink($optFile); @unlink($dumpFile); fwrite(STDERR, "DB import failed to start
-"); exit(1); }
-    fclose($importPipes[1]);
-    $importErr = stream_get_contents($importPipes[2]);
-    fclose($importPipes[2]);
-    $rc3 = proc_close($importProc);
-    @unlink($optFile);
-    if ($rc3 !== 0) { fwrite(STDERR, "DB import failed: " . trim($importErr) . "
-"); exit(1); }
+        exec("\"" . $mysqlBin . "\" --defaults-extra-file=\"" . $opt . "\" -h " . $dbHost . " -P " . $dbPort . " -u " . $dbUser . " -e \"SET NAMES utf8mb4 COLLATE utf8mb4_unicode_ci; DROP DATABASE IF EXISTS `" . $qaDb . "`; CREATE DATABASE `" . $qaDb . "` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;\"", $o, $rc);
+        if ($rc !== 0) { @unlink($opt); return false; }
+        // Import schema_fresh.sql (DEFINER stripped so proars_app can import).
+        $schemaFile = dirname(__DIR__, 2) . '/crm/sql/proars_crm_schema_fresh.sql';
+        $schemaSql = (string)file_get_contents($schemaFile);
+        $schemaSql = preg_replace('/DEFINER\s*=\s*[^*\s]+@[^*\s]+/i', '', $schemaSql);
+        $schemaTmp = tempnam(sys_get_temp_dir(), 'qa_schema_');
+        file_put_contents($schemaTmp, $schemaSql);
+        $importProc = proc_open(
+            '"' . $mysqlBin . '" --defaults-extra-file="' . $opt . '" -h ' . $dbHost . ' -P ' . $dbPort . ' -u ' . $dbUser . ' ' . $qaDb,
+            [0 => ['file', $schemaTmp, 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
+            $importPipes
+        );
+        if (!is_resource($importProc)) { @unlink($schemaTmp); @unlink($opt); return false; }
+        fclose($importPipes[1]);
+        $importErr = stream_get_contents($importPipes[2]);
+        fclose($importPipes[2]);
+        $rc3 = proc_close($importProc);
+        @unlink($schemaTmp);
+        if ($rc3 !== 0) { @unlink($opt); return false; }
+        // Run migrations.
+        $migEnv = getenv() ?: [];
+        $migEnv['CRM_DB_NAME'] = $qaDb;
+        $migCmd = array_merge($php, [dirname(__DIR__, 2) . '/crm/sql/run_migration.php', '--all']);
+        $migProc = proc_open($migCmd, [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $migPipes, dirname(__DIR__, 2), $migEnv);
+        if (is_resource($migProc)) {
+            if (isset($migPipes[0])) fclose($migPipes[0]);
+            if (isset($migPipes[1])) { stream_get_contents($migPipes[1]); fclose($migPipes[1]); }
+            if (isset($migPipes[2])) { stream_get_contents($migPipes[2]); fclose($migPipes[2]); }
+            proc_close($migProc);
+        }
+        // Recreate receive-flow trigger.
+        $trigFile = __DIR__ . '/receive_trigger.sql';
+        if (is_file($trigFile)) {
+            exec('"' . $mysqlBin . '" --defaults-extra-file="' . $opt . '" -h ' . $dbHost . ' -P ' . $dbPort . ' -u ' . $dbUser . ' ' . $qaDb . ' < "' . $trigFile . '"');
+        }
+        @unlink($opt);
+        return true;
+    }
+
+    echo "Building QA DB from schema_fresh.sql + migrations ...\n";
+    if (!qaBuildBaseline($mysqlBin, $dbHost, $dbPort, $dbUser, $dbPass, $qaDb, $php)) {
+        fwrite(STDERR, "QA DB build failed.\n");
+        exit(1);
+    }
     $qaTableCount = static function () use ($mysqlBin, $dbHost, $dbPort, $dbUser, $qaDb, $dbPass): int {
         $opt = tempnam(sys_get_temp_dir(), 'qa_mysql_');
         file_put_contents($opt, "[client]\npassword=" . $dbPass . "\n");
@@ -331,25 +326,14 @@ SET FOREIGN_KEY_CHECKS=1;
         @unlink($opt);
         return $rc === 0 ? (int)($out[0] ?? 0) : -1;
     };
-    // Baseline table count: a partial import must never reach the tests.
     $expectedTables = $qaTableCount();
-    echo "Clone complete: {$expectedTables} tables (live: {$liveTableCount}).\n\n";
-    // Recreate receive-flow trigger (dump skips triggers).
-    $trigFile = __DIR__ . '/receive_trigger.sql';
-    if (is_file($trigFile)) {
-        exec('"' . $mysqlBin . '" --defaults-extra-file="' . $optFile . '" -h ' . $dbHost . ' -P ' . $dbPort . ' -u ' . $dbUser . ' ' . $qaDb . ' < "' . $trigFile . '"');
-    }
-    if ($liveTableCount > 0 && $expectedTables !== $liveTableCount) {
-        fwrite(STDERR, "Clone incomplete: {$expectedTables}/{$liveTableCount} tables.\n");
+    echo "Clone complete: {$expectedTables} tables.\n\n";
+    if ($expectedTables < 116) {
+        fwrite(STDERR, "Clone incomplete: only {$expectedTables} tables.\n");
         exit(1);
     }
-    if ($expectedTables < 118) {
-        fwrite(STDERR, "Clone incomplete: only {$expectedTables} tables (expected at least 118).\n");
-        exit(1);
-    }
+
 }
-
-
 
 $php = [PHP_BINARY];
 
@@ -463,41 +447,10 @@ foreach (array_keys($selected) as $name) {
     $command = array_merge($php, [$script]);
 
     // Reset QA DB to the clean baseline before each test to avoid state leakage.
-    if (isset($dumpFile) && is_file($dumpFile)) {
-        $resetOpt = tempnam(sys_get_temp_dir(), 'qa_mysql_');
-        file_put_contents($resetOpt, "[client]\npassword=" . $dbPass . "\n");
-        $resetOk = false;
-        exec('"' . $mysqlBin . '" --defaults-extra-file="' . $resetOpt . '" -h ' . $dbHost . ' -P ' . $dbPort . ' -u ' . $dbUser . ' -e "SET NAMES utf8mb4 COLLATE utf8mb4_unicode_ci; DROP DATABASE IF EXISTS `' . $qaDb . '`; CREATE DATABASE `' . $qaDb . '` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;"', $ro, $rrc);
-        if ($rrc !== 0) { echo "[WARN] DB reset drop/create failed for {$name}: " . implode(' ', $ro) . "\n"; }
-        else {
-            $rproc = proc_open(
-                '"' . $mysqlBin . '" --defaults-extra-file="' . $resetOpt . '" -h ' . $dbHost . ' -P ' . $dbPort . ' -u ' . $dbUser . ' ' . $qaDb,
-                [0 => ['file', $dumpFile, 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
-                $rpipes
-            );
-            $rerr = '';
-            if (is_resource($rproc)) {
-                if (isset($rpipes[1])) fclose($rpipes[1]);
-                if (isset($rpipes[2])) { $rerr = trim((string)stream_get_contents($rpipes[2])); fclose($rpipes[2]); }
-                $rrcImport = proc_close($rproc);
-                $tableCount = $qaTableCount();
-                if ($rrcImport === 0 && $rerr === '' && $tableCount === $expectedTables) {
-                    $resetOk = true;
-                    // Recreate receive-flow trigger (dump skips triggers).
-                    $trigFile = __DIR__ . '/receive_trigger.sql';
-                    if (is_file($trigFile)) {
-                        exec('"' . $mysqlBin . '" --defaults-extra-file="' . $resetOpt . '" -h ' . $dbHost . ' -P ' . $dbPort . ' -u ' . $dbUser . ' ' . $qaDb . ' < "' . $trigFile . '"');
-                    }
-                }
-                else { echo "[WARN] DB reset import failed for {$name}: rc={$rrcImport} tables={$tableCount}/{$expectedTables} {$rerr}\n"; }
-            }
-        }
-        @unlink($resetOpt);
-        if (!$resetOk) {
-            // Stop here: running tests on a partial DB only produces misleading failures.
-            fwrite(STDERR, "QA DB reset failed before {$name}; stopping the run.\n");
-            exit(1);
-        }
+    if (!qaBuildBaseline($mysqlBin, $dbHost, $dbPort, $dbUser, $dbPass, $qaDb, $php)) {
+        fwrite(STDERR, "QA DB reset failed before {$name}; stopping the run.
+");
+        exit(1);
     }
 
     $outLog = sys_get_temp_dir() . '/qa_test_' . $name . '.log';

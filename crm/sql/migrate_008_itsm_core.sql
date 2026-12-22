@@ -62,4 +62,3 @@ CREATE TABLE IF NOT EXISTS `ticket_categories` (
     `is_active` TINYINT(1) NOT NULL DEFAULT 1
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_turkish_ci;
 
-INSERT IGNORE INTO `ticket_categories` (`id`, `name`, `sort_order`) VALUES
