@@ -109,7 +109,7 @@ $eventLabels = ['create' => 'Oluşturuldu', 'note' => 'Not', 'status' => 'Durum'
                         <strong>Konu:</strong> <?= e($ticket['subject']) ?>
                     </div>
                     <div class="mb-3">
-                        <strong>Priorite:</strong> <?= itsmPriorityLabels()[$ticket['priority']] ?? $ticket['priority'] ?>
+                        <strong>Priorite:</strong> <?= e(itsmPriorityLabels()[$ticket['priority']] ?? $ticket['priority']) ?>
                     </div>
                     <div class="mb-3">
                         <strong>Oluşturulma:</strong> <?= formatDate($ticket['created_at'], 'd.m.Y H:i') ?>
@@ -128,7 +128,7 @@ $eventLabels = ['create' => 'Oluşturuldu', 'note' => 'Not', 'status' => 'Durum'
                 <div class="card-header"><i class="bi bi-info-circle me-2"></i>Detaylar</div>
                 <div class="card-body small">
                     <p class="mb-2"><strong>Açıklama:</strong> <?= nl2br(e($ticket['description'] ?? 'Açıklama girilmemiş')) ?></p>
-                    <p class="mb-2"><strong>Kanal:</strong> <?= itsmChannelLabels()[$ticket['channel']] ?? $ticket['channel'] ?></p>
+                    <p class="mb-2"><strong>Kanal:</strong> <?= e(itsmChannelLabels()[$ticket['channel']] ?? $ticket['channel']) ?></p>
                     <p class="mb-2"><strong>Müşteri:</strong> <?= e(getCustomerDisplayName($ticket)) ?></p>
                     <p class="mb-2"><strong>Atanan:</strong> <?= !empty($ticket['assigned_user_name']) ? e($ticket['assigned_user_name']) : 'Atanmadı' ?></p>
                 </div>
@@ -214,7 +214,7 @@ $eventLabels = ['create' => 'Oluşturuldu', 'note' => 'Not', 'status' => 'Durum'
                                         <td class="small text-muted"><?= e($ev['user_name'] ?? 'Müşteri') ?></td>
                                         <td class="small">
                                             <span class="badge bg-<?= $ev['type'] === 'note' ? 'info' : 'secondary' ?>">
-                                                <?= $eventLabels[$ev['type']] ?? $ev['type'] ?>
+                                                <?= e($eventLabels[$ev['type']] ?? $ev['type']) ?>
                                             </span>
                                         </td>
                                         <td class="small text-end">
@@ -222,7 +222,7 @@ $eventLabels = ['create' => 'Oluşturuldu', 'note' => 'Not', 'status' => 'Durum'
                                                 <div style="white-space:pre-line;"><?= !empty($ev['message']) ? e($ev['message']) : '' ?></div>
                                             <?php endif; ?>
                                             <?php if (!empty($ev['old_value']) || !empty($ev['new_value'])): ?>
-                                                <small class="text-muted"><?= itsmStatusLabels()[$ev['old_value']] . ' → ' . itsmStatusLabels()[$ev['new_value']] ?></small>
+                                                <small class="text-muted"><?= e((itsmStatusLabels()[$ev['old_value']] ?? (string)$ev['old_value']) . ' → ' . (itsmStatusLabels()[$ev['new_value']] ?? (string)$ev['new_value'])) ?></small>
                                             <?php endif; ?>
                                         </td>
                                     </tr>

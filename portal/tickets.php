@@ -143,8 +143,8 @@ if (!empty($tickets)) {
                             </td>
                             <td class="small text-nowrap"><?= formatDate($t['created_at'], 'd.m.Y H:i') ?></td>
                             <td>
-                                <span class="badge bg-<?= itsmStatusBadges()[$t['status']] ?? 'secondary' ?>">
-                                    <?= itsmStatusLabels()[$t['status']] ?? $t['status'] ?>
+                                <span class="badge bg-<?= e(itsmStatusBadges()[$t['status']] ?? 'secondary') ?>">
+                                    <?= e(itsmStatusLabels()[$t['status']] ?? $t['status']) ?>
                                 </span>
                             </td>
                             <td class="small text-end"><?= e($t['assignee'] ?? 'Atanmadı') ?></td>
@@ -178,11 +178,11 @@ if (!empty($tickets)) {
                                 <td class="small text-muted"><?= e($ev['user_name'] ?? 'Müşteri') ?></td>
                                 <td class="small">
                                     <span class="badge bg-<?= $ev['type'] === 'note' ? 'info' : 'secondary' ?>">
-                                        <?= $eventLabels[$ev['type']] ?? $ev['type'] ?>
+                                        <?= e($eventLabels[$ev['type']] ?? $ev['type']) ?>
                                     </span>
                                 </td>
                                 <td class="small" style="white-space:pre-line;">
-                                    <?= !empty($ev['message']) ? e($ev['message']) : (!empty($ev['old_value']) ? 'Durum ' . itsmStatusLabels()[$ev['old_value']] . ' → ' . itsmStatusLabels()[$ev['new_value']] : '—') ?>
+                                    <?= !empty($ev['message']) ? e($ev['message']) : (!empty($ev['old_value']) ? 'Durum ' . e(itsmStatusLabels()[$ev['old_value']] ?? (string)$ev['old_value']) . ' → ' . e(itsmStatusLabels()[$ev['new_value']] ?? (string)$ev['new_value']) : '—') ?>
                                 </td>
                             </tr>
                         <?php endforeach; ?>
