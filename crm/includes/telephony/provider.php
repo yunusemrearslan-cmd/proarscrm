@@ -77,6 +77,11 @@ if (!function_exists('telephonySettings')) {
             'caller_id' => '',
             'context' => 'from-internal',
             'inbound_extensions' => '',
+            'trunk_name' => '',
+            'trunk_host' => '',
+            'trunk_user' => '',
+            'trunk_secret' => '',
+            'trunk_prefix' => '',
         ];
         $values = [];
         try {

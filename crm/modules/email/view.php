@@ -39,9 +39,9 @@ foreach ($links as $i => $l) {
 }
 $activityLinks = array_values(array_filter($links, static fn($l) => $l['type'] === 'activity'));
 
-$safeHtml = emailSanitizeHtml((string)($msg['body_html'] ?? ''));
+$safeHtml = emailSanitizeHtml(emailNormalizeUtf8((string)($msg['body_html'] ?? '')));
 $hasBlockedImages = $safeHtml !== '' && str_contains($safeHtml, 'data-blocked-image');
-$bodyText = (string)($msg['body_text'] ?? '');
+$bodyText = emailNormalizeUtf8((string)($msg['body_text'] ?? ''));
 $linkableEntityTypes = array_filter(emailEntityTypes(), static fn($k) => emailCanAccessEntity((string)$k), ARRAY_FILTER_USE_KEY);
 $isTrash = $msg['folder'] === 'trash';
 $isDraft = $msg['folder'] === 'drafts';

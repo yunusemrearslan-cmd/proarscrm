@@ -12,6 +12,7 @@ $isAdmin = emailIsAdmin();
 $backUrl = BASE_URL . 'modules/email/accounts.php';
 
 $encryptions = ['ssl' => 'SSL/TLS (993 / 465)', 'tls' => 'STARTTLS (143 / 587)', 'none' => 'Şifresiz'];
+$imapClientFile = dirname(__DIR__, 3) . '/itsm/includes/imap_client.php';
 $syncAccount = static function (array $account) use ($pdo, $userId): array {
     return emailSyncAccount($pdo, $account, $userId);
 };
@@ -119,6 +120,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         } else {
             setFlashMessage('Senkronizasyon başarısız: ' . $res['error'], 'danger');
         }
+        redirect($backUrl);
+    }
+
+    if ($action === 'resync' && $account) {
+        // UID durumunu sıfırla: sonraki senkron sunucudaki tüm mailleri baştan tarar.
+        // Var olan kayıtlar UID/message_id eşleşmesiyle atlanır, kopya oluşmaz.
+        $pdo->prepare('UPDATE mail_accounts SET last_uid = 0, uidvalidity = 0, last_sent_uid = 0, sent_uidvalidity = 0, last_checked_at = NULL, last_status = ?, updated_at = NOW() WHERE id = ?')
+            ->execute(['Tüm mailler yeniden indirilecek', (int)$account['id']]);
+        setFlashMessage('Hesap baştan taranacak şekilde sıfırlandı. "Senkronize et" düğmesine basın; sunucudaki tüm mailler indirilir.', 'success');
         redirect($backUrl);
     }
 
@@ -411,6 +421,12 @@ require_once INCLUDES_PATH . 'header.php';
                             <input type="hidden" name="action" value="sync">
                             <input type="hidden" name="id" value="<?= (int)$acc['id'] ?>">
                             <button type="submit" class="btn btn-sm btn-outline-primary"><i class="bi bi-arrow-repeat me-1"></i> Senkronize et</button>
+                        </form>
+                        <form method="POST" action="accounts.php" class="d-inline" onsubmit="return confirm('Hesap baştan taranacak. Sunucudaki tüm mailler yeniden indirilir (kopya oluşmaz). Devam edilsin mi?')">
+                            <?= csrfField() ?>
+                            <input type="hidden" name="action" value="resync">
+                            <input type="hidden" name="id" value="<?= (int)$acc['id'] ?>">
+                            <button type="submit" class="btn btn-sm btn-outline-primary" title="Sunucudaki okunmuş dahil tüm mailleri yeniden indir"><i class="bi bi-arrow-counterclockwise me-1"></i> Tümünü yeniden indir</button>
                         </form>
                         <form method="POST" action="accounts.php" class="d-inline">
                             <?= csrfField() ?>

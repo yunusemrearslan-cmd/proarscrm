@@ -1,0 +1,199 @@
+#!/usr/bin/env python3
+"""Minimal fake IMAP server for Proars CRM regression tests.
+
+Serves one INBOX (3 messages) and one Sent folder (1 message) over plain TCP.
+Message 1 is already read, message 3 has a broken charset value.
+
+Usage: python fake_imap_server.py PORT
+"""
+import re
+import socketserver
+import sys
+
+
+def msg(headers: str, body: bytes) -> bytes:
+    return headers.encode("utf-8") + b"\r\n" + body
+
+
+INBOX = [
+    {
+        "uid": 1,
+        "seen": True,
+        "raw": msg(
+            "From: Ali <ali@example.com>\r\n"
+            "To: bize@example.com\r\n"
+            "Subject: =?UTF-8?B?T2t1bm11xZ8gbWFpbA==?=\r\n"
+            "Date: Mon, 21 Dec 2026 09:00:00 +0300\r\n"
+            "Message-ID: <read-1@example.com>\r\n"
+            "MIME-Version: 1.0\r\n"
+            "Content-Type: text/html; charset=UTF-8\r\n"
+            "\r\n",
+            "<html><body><p>Okunmuş mailin gövdesi.</p></body></html>".encode("utf-8"),
+        ),
+    },
+    {
+        "uid": 2,
+        "seen": False,
+        "raw": msg(
+            "From: Veli <veli@example.com>\r\n"
+            "To: bize@example.com\r\n"
+            "Subject: Okunmamis mail\r\n"
+            "Date: Mon, 21 Dec 2026 10:00:00 +0300\r\n"
+            "Message-ID: <unread-2@example.com>\r\n"
+            "MIME-Version: 1.0\r\n"
+            "Content-Type: text/plain\r\n"
+            "Content-Transfer-Encoding: 8bit\r\n"
+            "\r\n",
+            b"Okunmamis govde: \xfd\xf0\xfc\xfe\xe7",
+        ),
+    },
+    {
+        "uid": 3,
+        "seen": True,
+        "raw": msg(
+            "From: Ayse <ayse@example.com>\r\n"
+            "To: bize@example.com\r\n"
+            "Subject: Bozuk charset\r\n"
+            "Date: Mon, 21 Dec 2026 11:00:00 +0300\r\n"
+            "Message-ID: <bad-charset-3@example.com>\r\n"
+            "MIME-Version: 1.0\r\n"
+            "Content-Type: text/plain; charset=x-unknown-8bit\r\n"
+            "\r\n",
+            b"Bozuk charset govdesi: \xfd\xf0\xfc\xfe\xe7",
+        ),
+    },
+]
+
+SENT = [
+    {
+        "uid": 1,
+        "seen": True,
+        "raw": msg(
+            "From: bize@example.com\r\n"
+            "To: musteri@example.com\r\n"
+            "Subject: Gonderilen mail\r\n"
+            "Date: Mon, 21 Dec 2026 12:00:00 +0300\r\n"
+            "Message-ID: <sent-1@example.com>\r\n"
+            "MIME-Version: 1.0\r\n"
+            "Content-Type: text/plain; charset=UTF-8\r\n"
+            "\r\n",
+            "Gönderilen mailin gövdesi.".encode("utf-8"),
+        ),
+    },
+]
+
+FOLDERS = {"INBOX": INBOX, "Sent": SENT}
+
+
+class Handler(socketserver.StreamRequestHandler):
+    def send(self, data: bytes) -> None:
+        self.wfile.write(data)
+        self.wfile.flush()
+
+    def messages(self, folder):
+        return FOLDERS.get(folder, [])
+
+    def flags(self, item):
+        return "\\Seen" if item["seen"] else ""
+
+    def handle(self):
+        self.send(b"* OK fake IMAP ready\r\n")
+        while True:
+            line = self.rfile.readline()
+            if not line:
+                return
+            text = line.decode("utf-8", "replace").rstrip("\r\n")
+            print("C:", text, flush=True)
+            parts = text.split(" ", 2)
+            tag = parts[0]
+            command = parts[1].upper() if len(parts) > 1 else ""
+            rest = parts[2] if len(parts) > 2 else ""
+
+            if command == "LOGIN":
+                self.send(f"{tag} OK LOGIN completed\r\n".encode())
+                continue
+            if command == "LOGOUT":
+                self.send(b"* BYE\r\n")
+                self.send(f"{tag} OK LOGOUT completed\r\n".encode())
+                return
+            if command == "CAPABILITY":
+                self.send(b"* CAPABILITY IMAP4rev1\r\n")
+                self.send(f"{tag} OK CAPABILITY completed\r\n".encode())
+                continue
+            if command == "SELECT":
+                folder = rest.strip().strip('"')
+                if folder not in FOLDERS:
+                    self.send(f"{tag} NO mailbox not found\r\n".encode())
+                    continue
+                self._folder = folder
+                items = self.messages(folder)
+                self.send(b"* FLAGS (\\Seen \\Flagged \\Deleted)\r\n")
+                self.send(f"* {len(items)} EXISTS\r\n".encode())
+                self.send(b"* OK [UIDVALIDITY 1] UIDVALIDITY\r\n")
+                self.send(f"{tag} OK [UIDVALIDITY 1] SELECT completed\r\n".encode())
+                continue
+            if command == "UID":
+                sub = rest.split(" ", 1)
+                subcmd = sub[0].upper() if sub else ""
+                args = sub[1].strip() if len(sub) > 1 else ""
+                if subcmd == "SEARCH":
+                    low = 1
+                    m = re.search(r"UID\s+(\d+):\*", args)
+                    if m:
+                        low = int(m.group(1))
+                    uids = [i["uid"] for i in self.messages(self.folder) if i["uid"] >= low]
+                    self.send(("* SEARCH" + "".join(f" {u}" for u in uids) + "\r\n").encode())
+                    self.send(f"{tag} OK SEARCH completed\r\n".encode())
+                    continue
+                if subcmd == "FETCH":
+                    m = re.match(r"([\d,:*]+)\s+\((.*)\)$", args)
+                    if not m:
+                        self.send(f"{tag} BAD FETCH syntax\r\n".encode())
+                        continue
+                    wanted = set()
+                    for chunk in m.group(1).split(","):
+                        if ":" in chunk:
+                            a, b = chunk.split(":", 1)
+                            a = 1 if a == "*" else int(a)
+                            b = 999999 if b == "*" else int(b)
+                            wanted.update(range(a, b + 1))
+                        else:
+                            wanted.add(int(chunk))
+                    want_flags = "FLAGS" in m.group(2).upper()
+                    for seq, item in enumerate(self.messages(self.folder), start=1):
+                        if item["uid"] not in wanted:
+                            continue
+                        if want_flags:
+                            fl = self.flags(item)
+                            inner = f"UID {item['uid']} FLAGS ({fl})" if fl else f"UID {item['uid']} FLAGS ()"
+                            self.send(f"* {seq} FETCH ({inner})\r\n".encode())
+                        else:
+                            raw = item["raw"]
+                            head = f"* {seq} FETCH (UID {item['uid']} BODY[] {{{len(raw)}}}\r\n".encode()
+                            self.send(head + raw + b"\r\n)\r\n")
+                    self.send(f"{tag} OK FETCH completed\r\n".encode())
+                    continue
+                if subcmd == "STORE":
+                    self.send(f"{tag} OK STORE completed\r\n".encode())
+                    continue
+            self.send(f"{tag} BAD unknown command\r\n".encode())
+
+    @property
+    def folder(self):
+        return getattr(self, "_folder", "INBOX")
+
+    @folder.setter
+    def folder(self, value):
+        self._folder = value
+
+
+class Server(socketserver.ThreadingTCPServer):
+    allow_reuse_address = True
+    daemon_threads = True
+
+
+if __name__ == "__main__":
+    port = int(sys.argv[1]) if len(sys.argv) > 1 else 9143
+    with Server(("127.0.0.1", port), Handler) as server:
+        print(f"fake IMAP on 127.0.0.1:{port}", flush=True)
+        server.serve_forever()

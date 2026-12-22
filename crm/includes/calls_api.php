@@ -109,8 +109,9 @@ if (!function_exists('callsApiOut')) {
             }
             $provider = telephonyProvider($settings);
             $extension = telephonyUserExtension($userId);
-            if ($provider->name() === 'asterisk' && $extension === '') {
-                callsApiOut(['ok' => false, 'error' => 'Dahili numaranız tanımlı değil. Yöneticiden dahili ataması isteyin.'], 422);
+            $trunkMode = trim((string)($settings['trunk_name'] ?? '')) !== '';
+            if ($provider->name() === 'asterisk' && $extension === '' && !$trunkMode) {
+                callsApiOut(['ok' => false, 'error' => 'Dahili numaranız tanımlı değil. Yöneticiden dahili ataması isteyin veya SIP trunk tanımlayın.'], 422);
             }
             $callerId = trim((string)($settings['caller_id'] ?? '')) !== '' ? (string)$settings['caller_id'] : $extension;
             $call = callsCreate($pdo, [

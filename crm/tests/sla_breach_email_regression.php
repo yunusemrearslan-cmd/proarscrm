@@ -11,15 +11,6 @@ require_once __DIR__ . '/../config/app.php';
 require_once __DIR__ . '/../../itsm/config/bootstrap.php';
 
 $pdo = getDBConnection();
-$suffix = bin2hex(random_bytes(4));
-$qaUsername = 'qa_sla_admin_' . $suffix;
-$pdo->prepare("INSERT INTO users (username, email, password, full_name, role, is_active, created_at, updated_at) VALUES (?, ?, ?, 'QA SLA Admin', 'admin', 1, NOW(), NOW())")
-    ->execute([$qaUsername, $qaUsername . '@example.invalid', password_hash('Qa!' . $suffix, PASSWORD_DEFAULT)]);
-$qaUserId = (int)$pdo->lastInsertId();
-$pdo->prepare("INSERT INTO customers (customer_type, first_name, last_name, email, phone, is_active, created_at, updated_at) VALUES ('individual', 'QA', 'SLA Customer', ?, '05320000094', 1, NOW(), NOW())")
-    ->execute(['qa_sla_customer_' . $suffix . '@example.invalid']);
-$qaCustomerId = (int)$pdo->lastInsertId();
-$ticketId = 0;
 $pdo->beginTransaction();
 
 $passed = 0;
@@ -40,23 +31,23 @@ function check(string $name, bool $cond, string $detail = ''): void
 }
 
 // Helper: create a test ticket with SLA due dates and assignee
-function createTestTicket(PDO $pdo, string $ticketNo, int $customerId, int $userId): int
+function createTestTicket(PDO $pdo, string $ticketNo): int
 {
     $pdo->prepare("INSERT INTO tickets
         (ticket_no, customer_id, subject, channel, ticket_type, priority, impact, urgency,
          priority_source, status, assigned_user_id, created_by, response_due_at, resolve_due_at,
          sla_paused_seconds, sla_breached, sla_response_breached, created_at, updated_at)
-        VALUES (?, ?, 'SLA breach email test', 'internal', 'incident', 'normal', 2, 2, 'matrix',
-                'new', ?, ?, DATE_ADD(NOW(), INTERVAL 1 HOUR), DATE_ADD(NOW(), INTERVAL 2 HOUR),
+        VALUES (?, 4, 'SLA breach email test', 'internal', 'incident', 'normal', 2, 2, 'matrix',
+                'new', 1, 1, DATE_ADD(NOW(), INTERVAL 1 HOUR), DATE_ADD(NOW(), INTERVAL 2 HOUR),
                 0, 0, 0, NOW(), NOW())")
-        ->execute([$ticketNo, $customerId, $userId, $userId]);
+        ->execute([$ticketNo]);
     return (int)$pdo->lastInsertId();
 }
 
 try {
     // 1. Create a test ticket with overdue resolve due date
     $ticketNo = 'TEST-SLA-EMAIL-' . bin2hex(random_bytes(4));
-    $ticketId = createTestTicket($pdo, $ticketNo, $qaCustomerId, $qaUserId);
+    $ticketId = createTestTicket($pdo, $ticketNo);
 
     // Make it overdue
     $pdo->prepare("UPDATE tickets SET resolve_due_at = DATE_SUB(NOW(), INTERVAL 1 HOUR),
@@ -101,24 +92,13 @@ try {
           "events={$eventCount}");
 
 } finally {
+    if ($ticketId > 0) {
+        $pdo->prepare("DELETE FROM mail_outbox WHERE context = 'itsm' AND related_id = ?")->execute([$ticketId]);
+        $pdo->prepare("DELETE FROM ticket_events WHERE ticket_id = ?")->execute([$ticketId]);
+        $pdo->prepare("DELETE FROM tickets WHERE id = ?")->execute([$ticketId]);
+    }
     if ($pdo->inTransaction()) {
         $pdo->rollBack();
-    }
-    try {
-        if ($ticketId > 0) {
-            $pdo->prepare("DELETE FROM mail_outbox WHERE context = 'itsm' AND related_id = ?")->execute([$ticketId]);
-            $pdo->prepare("DELETE FROM ticket_events WHERE ticket_id = ?")->execute([$ticketId]);
-            $pdo->prepare("DELETE FROM tickets WHERE id = ?")->execute([$ticketId]);
-        }
-        if ($qaCustomerId > 0) {
-            $pdo->prepare("DELETE FROM customers WHERE id = ?")->execute([$qaCustomerId]);
-        }
-        if ($qaUserId > 0) {
-            $pdo->prepare("DELETE FROM login_attempts WHERE username = ?")->execute([$qaUsername]);
-            $pdo->prepare("DELETE FROM audit_log WHERE user_id = ? OR (table_name = 'users' AND record_id = ?)")->execute([$qaUserId, $qaUserId]);
-            $pdo->prepare("DELETE FROM users WHERE id = ?")->execute([$qaUserId]);
-        }
-    } catch (Throwable $ignored) {
     }
 }
 

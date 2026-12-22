@@ -31,4 +31,4 @@ if ($msg['folder'] === 'inbox' && !(int)$msg['is_read']) {
     emailPushImapFlags($pdo, $id, ['\\Seen'], []);
 }
 
-echo json_encode(emailMessageViewPayload($pdo, $msg, $showImages), JSON_UNESCAPED_UNICODE);
+echo json_encode(emailMessageViewPayload($pdo, $msg, $showImages), JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);

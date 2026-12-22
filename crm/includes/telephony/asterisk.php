@@ -253,23 +253,53 @@ if (!class_exists('AsteriskTelephonyProvider')) {
             return ['ok' => false, 'message' => implode(' · ', $parts)];
         }
 
+        private function trunkName(): string
+        {
+            return $this->cleanId((string)($this->cfg['trunk_name'] ?? ''), '/[^0-9A-Za-z_\-]/');
+        }
+
         public function originate(string $extension, string $target, string $callerId, array $vars = []): array
         {
             $ext = $this->cleanId($extension, '/[^0-9A-Za-z_\-]/');
             $dest = $this->dialTarget($target);
-            if ($ext === '' || $dest === '') {
-                return ['ok' => false, 'channel_id' => null, 'uniqueid' => null, 'action_id' => null, 'error' => 'Dahili veya hedef numara eksik.'];
+            $trunk = $this->trunkName();
+            if ($dest === '' || ($trunk === '' && $ext === '')) {
+                return ['ok' => false, 'channel_id' => null, 'uniqueid' => null, 'action_id' => null, 'error' => $trunk === '' ? 'Dahili veya hedef numara eksik.' : 'Hedef numara eksik.'];
             }
+            $prefix = $this->cleanId((string)($this->cfg['trunk_prefix'] ?? ''), '/[^0-9*#+]/');
             $actionId = 'proars-orig-' . bin2hex(random_bytes(6));
-            $fields = [
-                'Channel' => 'PJSIP/' . $ext,
-                'Context' => (string)($this->cfg['context'] ?? 'from-internal'),
-                'Exten' => $dest,
-                'Priority' => '1',
-                'CallerID' => $callerId !== '' ? $callerId : $ext,
-                'Async' => 'true',
-                'Account' => $actionId,
-            ];
+            if ($trunk !== '') {
+                // SIP Trunk modu: dış hat doğrudan trunk uç noktası üzerinden aranır.
+                $dialNumber = $prefix . $dest;
+                $channelBase = 'PJSIP/' . $trunk;
+                $fields = [
+                    'Channel' => $channelBase . '/' . $dialNumber,
+                    'CallerID' => $callerId !== '' ? $callerId : $dialNumber,
+                    'Async' => 'true',
+                    'Account' => $actionId,
+                ];
+                if ($ext !== '') {
+                    // Hedef cevapladığında ajan dahilisi aranır ve köprülenir.
+                    $fields['Application'] = 'Dial';
+                    $fields['Data'] = 'PJSIP/' . $ext . ',30';
+                } else {
+                    $fields['Application'] = 'Wait';
+                    $fields['Data'] = '3600';
+                }
+            } else {
+                // Dahili modu (geriye dönük): önce ajan dahili aranır, bağlam hedefi dış hatta yönlendirir.
+                $dialNumber = $prefix . $dest;
+                $channelBase = 'PJSIP/' . $ext;
+                $fields = [
+                    'Channel' => $channelBase,
+                    'Context' => (string)($this->cfg['context'] ?? 'from-internal'),
+                    'Exten' => $dialNumber,
+                    'Priority' => '1',
+                    'CallerID' => $callerId !== '' ? $callerId : $ext,
+                    'Async' => 'true',
+                    'Account' => $actionId,
+                ];
+            }
             if (!empty($vars)) {
                 $fields['Variable'] = [];
                 foreach ($vars as $k => $v) {
@@ -333,7 +363,7 @@ if (!class_exists('AsteriskTelephonyProvider')) {
                         } elseif ($event === 'newchannel' && $channel === null) {
                             $ch = (string)($f['channel'] ?? '');
                             $eventAccount = trim((string)($f['accountcode'] ?? ''));
-                            if ($eventAccount === $actionId && $ch !== '' && str_starts_with($ch, 'PJSIP/' . $ext . '-')) {
+                            if ($eventAccount === $actionId && $ch !== '' && str_starts_with($ch, $channelBase . '-')) {
                                 $channel = $ch;
                                 if (!empty($f['uniqueid'])) {
                                     $uniqueid = (string)$f['uniqueid'];

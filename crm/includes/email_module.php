@@ -716,16 +716,76 @@ function emailMimeParam(string $value, string $param): ?string
     return null;
 }
 
+/**
+ * Metni geçerli UTF-8 hâline getirir.
+ *
+ * Gerçek maillerde charset eksik veya geçersiz olabilir (ör. x-unknown-8bit).
+ * Bu durumda mb_convert_encoding ValueError fırlatır ve tüm senkron dururdu.
+ * Bu yardımcı hata fırlatmaz: 8-bit içeriği Türkçe varsayılanı ISO-8859-9 ile
+ * çözer, bozuk baytları temizler. Geçerli UTF-8 metin değişmez.
+ */
+function emailNormalizeUtf8(string $value, string $charset = ''): string
+{
+    if ($value === '' || mb_check_encoding($value, 'UTF-8')) {
+        return $value;
+    }
+    $declared = strtolower(trim($charset, " \t\"'"));
+    $candidates = [];
+    if ($declared !== '' && $declared !== 'utf-8' && $declared !== 'us-ascii') {
+        $known = array_map('strtolower', mb_list_encodings());
+        if (in_array($declared, $known, true)) {
+            $candidates[] = $declared;
+        }
+    }
+    if ($declared === '' || $declared === 'utf-8' || $declared === 'us-ascii') {
+        // Etiket yok: çoğu 8-bit bayt geçerli UTF-8 dizisi ise yalnız bozukları temizle,
+        // değilse Türkçe 8-bit varsayılanı ISO-8859-9 ile çöz.
+        $validSeq = preg_match_all('/(?:[\xC2-\xDF][\x80-\xBF]|[\xE0-\xEF][\x80-\xBF]{2}|[\xF0-\xF4][\x80-\xBF]{3})/', $value);
+        $highBytes = preg_match_all('/[\x80-\xFF]/', $value);
+        if ($validSeq > 0 && $validSeq * 2 >= $highBytes) {
+            $candidates[] = 'UTF-8';
+        } else {
+            $candidates[] = 'ISO-8859-9';
+            $candidates[] = 'Windows-1252';
+        }
+    } else {
+        $candidates[] = 'ISO-8859-9';
+        $candidates[] = 'Windows-1252';
+    }
+    foreach ($candidates as $candidate) {
+        try {
+            $converted = mb_convert_encoding($value, 'UTF-8', $candidate);
+        } catch (Throwable $e) {
+            continue;
+        }
+        if (is_string($converted) && $converted !== '' && mb_check_encoding($converted, 'UTF-8')) {
+            return $converted;
+        }
+    }
+    try {
+        $scrubbed = mb_convert_encoding($value, 'UTF-8', 'UTF-8');
+    } catch (Throwable $e) {
+        return '';
+    }
+    return is_string($scrubbed) ? $scrubbed : '';
+}
+
 function emailDecodeHeader(string $value): string
 {
     $value = trim($value);
     if ($value === '') return '';
-    $decoded = @iconv_mime_decode($value, ICONV_MIME_DECODE_CONTINUE_ON_ERROR, 'UTF-8');
-    if ($decoded !== false && $decoded !== '') return $decoded;
-    return preg_replace_callback('/=\?([^?]+)\?([BbQq])\?([^?]*)\?=/', static function ($m) {
+    $decoded = false;
+    try {
+        $decoded = @iconv_mime_decode($value, ICONV_MIME_DECODE_CONTINUE_ON_ERROR, 'UTF-8');
+    } catch (Throwable $e) {
+        $decoded = false;
+    }
+    if (is_string($decoded) && $decoded !== '') return emailNormalizeUtf8($decoded);
+    $decoded = preg_replace_callback('/=\?([^?]+)\?([BbQq])\?([^?]*)\?=/', static function ($m) {
         $data = ($m[2] === 'B' || $m[2] === 'b') ? base64_decode($m[3]) : quoted_printable_decode(str_replace('_', ' ', $m[3]));
-        return mb_convert_encoding((string)$data, 'UTF-8', strtoupper($m[1]) ?: 'UTF-8');
+        return emailNormalizeUtf8((string)$data, (string)$m[1]);
     }, $value) ?? $value;
+    return emailNormalizeUtf8((string)$decoded);
 }
 
 function emailDecodeTransfer(string $body, string $encoding): string
@@ -755,12 +815,8 @@ function emailMimeWalk(string $contentType, string $encoding, string $dispositio
         return;
     }
 
-    $charset = emailMimeParam($contentType, 'charset') ?? 'UTF-8';
+    $charset = emailMimeParam($contentType, 'charset') ?? '';
     $decoded = emailDecodeTransfer($body, $encoding);
-    if (strtoupper($charset) !== 'UTF-8' && stripos($contentType, 'text/') === 0) {
-        $conv = @mb_convert_encoding($decoded, 'UTF-8', $charset);
-        if ($conv !== false) $decoded = $conv;
-    }
 
     $filename = emailMimeParam($disposition, 'filename') ?? emailMimeParam($contentType, 'name');
     $contentTypeMain = trim(explode(';', $contentType)[0]) ?: 'application/octet-stream';
@@ -779,9 +835,9 @@ function emailMimeWalk(string $contentType, string $encoding, string $dispositio
             'is_inline' => $isInlineImage ? 1 : 0,
         ];
     } elseif (stripos($contentType, 'text/html') === 0) {
-        if ($out['html'] === '') $out['html'] = $decoded;
+        if ($out['html'] === '') $out['html'] = emailNormalizeUtf8($decoded, $charset);
     } elseif (stripos($contentType, 'text/plain') === 0) {
-        if ($out['text'] === '') $out['text'] = $decoded;
+        if ($out['text'] === '') $out['text'] = emailNormalizeUtf8($decoded, $charset);
     }
 }
 
@@ -819,7 +875,7 @@ function emailParseMime(string $raw): array
     }
 
     return [
-        'from_email' => mb_strtolower($fromEmail),
+        'from_email' => emailNormalizeUtf8(mb_strtolower($fromEmail)),
         'from_name' => emailDecodeHeader($fromName),
         'to_emails' => emailDecodeHeader($h['to'] ?? ''),
         'cc_emails' => emailDecodeHeader($h['cc'] ?? ''),
@@ -827,8 +883,8 @@ function emailParseMime(string $raw): array
         'message_id' => trim($h['message-id'] ?? '', " \t<>"),
         'in_reply_to' => trim($h['in-reply-to'] ?? '', " \t<>"),
         'refs' => trim($h['references'] ?? ''),
-        'body_text' => $text,
-        'body_html' => $html,
+        'body_text' => emailNormalizeUtf8($text),
+        'body_html' => emailNormalizeUtf8($html),
         'attachments' => $out['attachments'],
         'received_at' => $receivedAt,
     ];
@@ -1548,7 +1604,14 @@ function emailSyncImapFolder(PDO $pdo, ImapMailbox $client, array $account, int 
                 $maxUid = max($maxUid, $uid);
                 continue;
             }
-            $parsed = emailParseMime((string)$raw);
+            try {
+                $parsed = emailParseMime((string)$raw);
+            } catch (Throwable $parseErr) {
+                // Tek bozuk mail tüm senkronu durdurmamalı; kaydı atla, UID'yi ilerlet.
+                error_log('[email/sync] mail ayrıştırılamadı uid=' . $uid . ': ' . $parseErr->getMessage());
+                $maxUid = max($maxUid, $uid);
+                continue;
+            }
             $bodyLimit = 400000;
             if (strlen((string)$parsed['body_text']) > $bodyLimit) $parsed['body_text'] = mb_strcut((string)$parsed['body_text'], 0, $bodyLimit, 'UTF-8');
             if (strlen((string)$parsed['body_html']) > $bodyLimit) $parsed['body_html'] = mb_strcut((string)$parsed['body_html'], 0, $bodyLimit, 'UTF-8');
@@ -2089,7 +2152,7 @@ function emailMessageViewPayload(PDO $pdo, array $msg, bool $showImages = false)
 {
     $id = (int)$msg['id'];
     $cidMap = emailInlineCidMap($pdo, $id);
-    $rawHtml = (string)($msg['body_html'] ?? '');
+    $rawHtml = emailNormalizeUtf8((string)($msg['body_html'] ?? ''));
     $safeHtml = emailSanitizeHtml($rawHtml, $showImages, $cidMap);
     $hasBlockedImages = !$showImages && $safeHtml !== '' && str_contains($safeHtml, 'data-blocked-image');
     $attachments = [];
@@ -2132,7 +2195,7 @@ function emailMessageViewPayload(PDO $pdo, array $msg, bool $showImages = false)
             'is_starred' => (int)($msg['is_starred'] ?? 0),
             'direction' => (string)($msg['direction'] ?? 'in'),
             'send_status' => (string)($msg['send_status'] ?? 'none'),
-            'body_text' => (string)($msg['body_text'] ?? ''),
+            'body_text' => emailNormalizeUtf8((string)($msg['body_text'] ?? '')),
             'has_attachments' => (int)($msg['has_attachments'] ?? 0),
         ],
         'html' => $safeHtml,

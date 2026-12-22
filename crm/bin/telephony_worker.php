@@ -86,7 +86,8 @@ $settingsSig = static function (array $settings): string {
         $settings['ami_host'] ?? '', $settings['ami_port'] ?? '', $settings['ami_user'] ?? '',
         $settings['ami_secret'] ?? '', $settings['ari_url'] ?? '', $settings['ari_user'] ?? '',
         $settings['ari_secret'] ?? '', $settings['ws_url'] ?? '', $settings['context'] ?? '',
-        $settings['caller_id'] ?? '',
+        $settings['caller_id'] ?? '', $settings['trunk_name'] ?? '', $settings['trunk_prefix'] ?? '',
+        $settings['trunk_host'] ?? '', $settings['trunk_user'] ?? '',
     ]));
 };
 

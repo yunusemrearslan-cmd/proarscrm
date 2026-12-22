@@ -109,10 +109,6 @@ final class FakeAriEventConnector implements AriEventConnectorInterface
 }
 
 $pdo = getDBConnection();
-$qaUsername = 'qa_telephony_admin_' . bin2hex(random_bytes(4));
-$pdo->prepare("INSERT INTO users (username, email, password, full_name, role, is_active, created_at, updated_at) VALUES (?, ?, ?, 'QA Telephony Admin', 'admin', 1, NOW(), NOW())")
-    ->execute([$qaUsername, $qaUsername . '@example.invalid', password_hash('Qa!' . bin2hex(random_bytes(6)), PASSWORD_DEFAULT)]);
-$qaUserId = (int)$pdo->lastInsertId();
 $pdo->exec('SET FOREIGN_KEY_CHECKS = 0');
 $pdo->exec("DELETE FROM call_participants WHERE call_id IN (SELECT id FROM calls WHERE provider = 'asterisk')");
 $pdo->exec("DELETE FROM call_notes WHERE call_id IN (SELECT id FROM calls WHERE provider = 'asterisk')");
@@ -800,11 +796,6 @@ PHP
             $pdo->prepare('DELETE FROM calls WHERE id = ?')->execute([$cid]);
         }
         if ($customerId > 0) { $pdo->prepare('DELETE FROM customers WHERE id = ?')->execute([$customerId]); }
-        if ($qaUserId > 0) {
-            $pdo->prepare('DELETE FROM audit_log WHERE user_id = ? OR (table_name = ? AND record_id = ?)')->execute([$qaUserId, 'users', $qaUserId]);
-            $pdo->prepare('DELETE FROM login_attempts WHERE username = ?')->execute([$qaUsername]);
-            $pdo->prepare('DELETE FROM users WHERE id = ?')->execute([$qaUserId]);
-        }
     } catch (Throwable $e) {
         fwrite(STDERR, 'Temizlik hatası: ' . $e->getMessage() . "\n");
     }

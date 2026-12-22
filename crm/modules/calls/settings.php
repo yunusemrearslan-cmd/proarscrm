@@ -37,6 +37,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             'telephony_caller_id' => trim((string)($_POST['caller_id'] ?? '')),
             'telephony_context' => trim((string)($_POST['context'] ?? '')) ?: 'from-internal',
             'telephony_inbound_extensions' => implode(',', array_values(array_filter(array_map('trim', preg_split('/[\s,;]+/', (string)($_POST['inbound_extensions'] ?? '')))))),
+            'telephony_trunk_name' => preg_replace('/[^0-9A-Za-z_\-]/', '', trim((string)($_POST['trunk_name'] ?? ''))) ?? '',
+            'telephony_trunk_host' => trim((string)($_POST['trunk_host'] ?? '')),
+            'telephony_trunk_user' => trim((string)($_POST['trunk_user'] ?? '')),
+            'telephony_trunk_prefix' => preg_replace('/[^0-9*#+]/', '', trim((string)($_POST['trunk_prefix'] ?? ''))) ?? '',
         ];
         foreach ($values as $key => $val) {
             updateSetting($key, $val, 'telephony');
@@ -50,6 +54,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             updateSetting('telephony_ari_secret', '', 'telephony');
         } elseif (trim((string)($_POST['ari_secret'] ?? '')) !== '') {
             updateSetting('telephony_ari_secret', secretEncrypt(trim((string)$_POST['ari_secret'])), 'telephony');
+        }
+        if (!empty($_POST['clear_trunk_secret'])) {
+            updateSetting('telephony_trunk_secret', '', 'telephony');
+        } elseif (trim((string)($_POST['trunk_secret'] ?? '')) !== '') {
+            updateSetting('telephony_trunk_secret', secretEncrypt(trim((string)$_POST['trunk_secret'])), 'telephony');
         }
         auditLog('crm.calls', 'telephony_settings', 0, 'settings_update', ['provider' => $provider, 'enabled' => $values['telephony_enabled'] === '1']);
         telephonySettings(true);
@@ -71,6 +80,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             'caller_id' => trim((string)($_POST['caller_id'] ?? '')),
             'context' => trim((string)($_POST['context'] ?? '')) ?: 'from-internal',
             'inbound_extensions' => '',
+            'trunk_name' => preg_replace('/[^0-9A-Za-z_\-]/', '', trim((string)($_POST['trunk_name'] ?? ''))) ?? '',
+            'trunk_host' => trim((string)($_POST['trunk_host'] ?? '')),
+            'trunk_user' => trim((string)($_POST['trunk_user'] ?? '')),
+            'trunk_prefix' => preg_replace('/[^0-9*#+]/', '', trim((string)($_POST['trunk_prefix'] ?? ''))) ?? '',
         ];
         $amiPlain = !empty($_POST['clear_ami_secret'])
             ? ''
@@ -159,6 +172,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 $settings = telephonySettings(true);
 $hasAmiSecret = !empty($settings['ami_secret']);
 $hasAriSecret = !empty($settings['ari_secret']);
+$hasTrunkSecret = !empty($settings['trunk_secret']);
 $outcomes = callsOutcomes($pdo, false);
 $users = $pdo->query("SELECT u.id, u.full_name, u.username, u.role, ut.extension, (ut.sip_secret_enc IS NOT NULL AND ut.sip_secret_enc <> '') AS has_secret
     FROM users u LEFT JOIN user_telephony ut ON ut.user_id = u.id WHERE u.is_active = 1 ORDER BY (u.role = 'admin') DESC, u.full_name ASC")->fetchAll(PDO::FETCH_ASSOC);
@@ -234,8 +248,9 @@ require_once INCLUDES_PATH . 'header.php';
                 <?php if ($hasAriSecret): ?><div class="form-check mt-1"><input class="form-check-input" type="checkbox" id="clear_ari_secret" name="clear_ari_secret" value="1"><label class="form-check-label small" for="clear_ari_secret">Kayıtlı şifreyi temizle</label></div><?php endif; ?>
             </div>
             <div class="col-md-4">
-                <label class="form-label" for="context">Arama bağlamı (Context)</label>
+                <label class="form-label" for="context">Outbound context (arama bağlamı)</label>
                 <input type="text" class="form-control" id="context" name="context" value="<?= e($settings['context']) ?>">
+                <div class="form-text">Dahili modunda dış aramayı trunk'a yönlendiren bağlam.</div>
             </div>
             <div class="col-md-4">
                 <label class="form-label" for="ws_url">WebRTC WSS adresi (ileride softphone için)</label>
@@ -245,6 +260,36 @@ require_once INCLUDES_PATH . 'header.php';
                 <label class="form-label" for="inbound_extensions">Gelen arama dahilileri</label>
                 <input type="text" class="form-control" id="inbound_extensions" name="inbound_extensions" value="<?= e($settings['inbound_extensions']) ?>" placeholder="Boş = tüm dahililer. Örn. 101,102">
                 <div class="form-text">Boş bırakılırsa tüm dahililere gelen aramalar kaydedilir.</div>
+            </div>
+            <div class="col-12">
+                <hr>
+                <h6 class="mb-1"><i class="bi bi-diagram-3 me-1"></i>SIP Trunk (dış hat)</h6>
+                <p class="small text-muted mb-0">Trunk adı girildiğinde aramalar kullanıcı dahilisi yerine doğrudan <code>PJSIP/&lt;trunk&gt;/&lt;numara&gt;</code> kanalıyla SIP trunk üzerinden çıkar. Trunk'ın Asterisk/FreePBX üzerinde tanımlı ve kayıtlı olması gerekir.</p>
+            </div>
+            <div class="col-md-4">
+                <label class="form-label" for="trunk_name">Trunk adı (PJSIP uç noktası)</label>
+                <input type="text" class="form-control" id="trunk_name" name="trunk_name" value="<?= e($settings['trunk_name']) ?>" placeholder="Örn. proars-trunk">
+                <div class="form-text">Boş = dahili modu. FreePBX'teki PJSIP trunk adıyla aynı olmalı.</div>
+            </div>
+            <div class="col-md-2">
+                <label class="form-label" for="trunk_prefix">Dış hat öneki</label>
+                <input type="text" class="form-control" id="trunk_prefix" name="trunk_prefix" value="<?= e($settings['trunk_prefix']) ?>" placeholder="Örn. 9">
+            </div>
+            <div class="col-md-3">
+                <label class="form-label" for="trunk_host">SIP sunucu / registrar</label>
+                <input type="text" class="form-control" id="trunk_host" name="trunk_host" value="<?= e($settings['trunk_host']) ?>" placeholder="Örn. sip.operator.com">
+            </div>
+            <div class="col-md-3">
+                <label class="form-label" for="trunk_user">SIP kullanıcı</label>
+                <input type="text" class="form-control" id="trunk_user" name="trunk_user" value="<?= e($settings['trunk_user']) ?>" autocomplete="off">
+            </div>
+            <div class="col-md-4">
+                <label class="form-label" for="trunk_secret">SIP şifre <?php if ($hasTrunkSecret): ?><span class="badge bg-success">Kayıtlı</span><?php endif; ?></label>
+                <input type="password" class="form-control" id="trunk_secret" name="trunk_secret" value="" autocomplete="new-password" placeholder="<?= $hasTrunkSecret ? 'Değiştirmek için yeni şifre yazın' : 'Şifre' ?>">
+                <?php if ($hasTrunkSecret): ?><div class="form-check mt-1"><input class="form-check-input" type="checkbox" id="clear_trunk_secret" name="clear_trunk_secret" value="1"><label class="form-check-label small" for="clear_trunk_secret">Kayıtlı şifreyi temizle</label></div><?php endif; ?>
+            </div>
+            <div class="col-12">
+                <div class="form-text">SIP sunucu, kullanıcı ve şifre bilgileri kayıt/doğrulama içindir; trunk kaydı Asterisk/FreePBX tarafında yapılır. Arayan numarası yukarıdaki CallerID alanından alınır.</div>
             </div>
             <div class="col-12 d-flex gap-2 flex-wrap">
                 <button type="submit" class="btn btn-primary"><i class="bi bi-check-lg me-1"></i>Ayarları Kaydet</button>
