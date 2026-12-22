@@ -58,7 +58,14 @@ $manageCrm = $makeUser('managecrm', ['crm.calls' => 'manage', 'crm.customers' =>
 $viewCrm = $makeUser('viewcrm', ['crm.calls' => 'view', 'crm.customers' => 'view', 'crm.quotes' => 'view', 'crm.orders' => 'view', 'itsm.tickets' => 'view']);
 
 $login = static function (QaHttpClient $h, array $u): void {
-    $h->login($u['username'], $u['password']);
+    try {
+        $h->login($u['username'], $u['password']);
+    } catch (Throwable $e) {
+        global $results;
+        $results['fail']++;
+        $results['failures'][] = "login: {$e->getMessage()}";
+        echo "[FAIL] login: {$e->getMessage()}\n";
+    }
 };
 
 $csrf = static function (QaHttpClient $h, string $path): string {
@@ -110,8 +117,6 @@ $callId = (int)$pdo->lastInsertId();
 $pdo->prepare("INSERT INTO tickets (ticket_no, customer_id, subject, status, priority, created_at) VALUES (?,?,?,?,?,NOW())")
     ->execute(["T-SD-{$suffix}", $custId, "QA SD Ticket {$suffix}", 'open', 'low']);
 $ticketId = (int)$pdo->lastInsertId();
-
-$itsmBase = rtrim(str_replace('/crm/', '/itsm/', $baseUrl), '/') . '/';
 
 // HTTP clients
 $hmCrm = new QaHttpClient($baseUrl); $hvCrm = new QaHttpClient($baseUrl); $hnCrm = new QaHttpClient($baseUrl);
@@ -284,8 +289,8 @@ $checkOk('orders restore: deleted_at cleared', $st->fetchColumn() === null);
 // --- itsm tickets delete ---
 $ticketDelUrl = 'delete.php';
 $ticketIndex = 'tickets.php';
-$itsmIndexUrl = 'http://127.0.0.1:8080/itsm/tickets.php';
-$itsmDelUrl = 'http://127.0.0.1:8080/itsm/delete.php';
+$itsmIndexUrl = $itsmBase . 'tickets.php';
+$itsmDelUrl = $itsmBase . 'delete.php';
 $tok = $hvCrm->csrf($hvCrm->request('GET', $itsmIndexUrl)['body']);
 $res = $hvCrm->request('POST', $itsmDelUrl, ['id' => $ticketId, 'csrf_token' => $tok]);
 $checkRedirect('tickets delete: view yetkisiz', $res);
@@ -308,8 +313,8 @@ $checkOk('tickets delete: deleted_at set', $st->fetchColumn() !== null);
 // --- itsm tickets restore ---
 $ticketRestoreUrl = 'restore.php';
 $pdo->prepare('UPDATE tickets SET deleted_at = NOW() WHERE id = ?')->execute([$ticketId]);
-$itsmRestoreUrl = 'http://127.0.0.1:8080/itsm/restore.php';
-$itsmDeletedIndex = 'http://127.0.0.1:8080/itsm/tickets.php?deleted=1';
+$itsmRestoreUrl = $itsmBase . 'restore.php';
+$itsmDeletedIndex = $itsmBase . 'tickets.php?deleted=1';
 $tok = $hvCrm->csrf($hvCrm->request('GET', $itsmDeletedIndex)['body']);
 $res = $hvCrm->request('POST', $itsmRestoreUrl, ['id' => $ticketId, 'csrf_token' => $tok]);
 $checkRedirect('tickets restore: view yetkisiz', $res);

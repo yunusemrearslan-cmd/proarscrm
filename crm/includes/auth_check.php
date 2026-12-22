@@ -24,6 +24,7 @@ if (!$user || !$user['is_active']) {
 }
 
 // Modül bazlı yetki kontrolü (Admin Kontrol > Yetki Yönetimi)
+// POST istekleri kendi yetki kontrollerini (requirePostModuleAccess) kendi içinde yapar.
 $__moduleByDir = [
     'quotes'    => ['crm.quotes', 'view'],
     'customers' => ['crm.customers', 'view'],
@@ -46,7 +47,7 @@ $__moduleByDir = [
     'calls'     => ['crm.calls', 'view'],
 ];
 $__scriptDir = basename(dirname($_SERVER['SCRIPT_NAME'] ?? ''));
-if (isset($__moduleByDir[$__scriptDir])) {
+if (PHP_SAPI !== 'cli' && $_SERVER['REQUEST_METHOD'] === 'GET' && isset($__moduleByDir[$__scriptDir])) {
     [$__modKey, $__modLevel] = $__moduleByDir[$__scriptDir];
     requireModuleAccess($__modKey, $__modLevel);
 }

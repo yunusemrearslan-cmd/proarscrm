@@ -74,13 +74,13 @@ try {
 
     qa_mig131_check('Kullanılmayan yetki satırları silinir',
         !array_intersect($keys, [
-            'quotes.approve', 'quotes.manage', 'orders.approve', 'orders.update',
-            'orders.manage', 'tickets.approve',
+            'quotes.approve', 'quotes.manage', 'tickets.approve',
         ]),
         implode(', ', $keys));
     qa_mig131_check('Geçerli yetki satırları korunur',
         $keys === [
-            'orders.view', 'profile.update', 'profile.view', 'quotes.view',
+            'orders.approve', 'orders.manage', 'orders.update', 'orders.view',
+            'profile.update', 'profile.view', 'quotes.view',
             'tickets.create', 'tickets.manage', 'tickets.update', 'tickets.view',
         ],
         implode(', ', $keys));

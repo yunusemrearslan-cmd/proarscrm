@@ -17,6 +17,7 @@ require_once INCLUDES_PATH . 'auth_check.php';
 require_once INCLUDES_PATH . 'mailer.php';
 require_once INCLUDES_PATH . 'approval_workflow.php';
 require_once INCLUDES_PATH . 'audit.php';
+requirePostModuleAccess('crm.purchase', BASE_URL . 'modules/purchase/index.php', 'manage');
 require_once __DIR__ . '/save_helpers.php';
 
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
@@ -30,11 +31,6 @@ $action = strtolower(trim((string)($_POST['action'] ?? $_GET['action'] ?? '')));
 $id     = (int)($_POST['id'] ?? $_GET['id'] ?? 0);
 
 $pdo = getDBConnection();
-
-if (!validateCSRFToken()) {
-        purchaseFail('Güvenlik doğrulaması başarısız.', 'danger');
-        return;
-    }
 
     // --- Exchange rate snapshot for multi‑currency POs ---
     $fromCurrency = strtoupper(trim((string)($_POST['currency'] ?? 'TRY')));

@@ -23,12 +23,7 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
 
 $back = BASE_URL . 'modules/calendar/index.php';
 
-requireModuleAccess('crm.activities', 'manage');
-
-if (!validateCSRFToken()) {
-    setFlashMessage('Güvenlik doğrulaması başarısız. Sayfayı yenileyip tekrar deneyin.', 'danger');
-    redirect($back . '?open=form');
-}
+requirePostModuleAccess('crm.activities', $back, 'manage');
 
 $pdo = getDBConnection();
 

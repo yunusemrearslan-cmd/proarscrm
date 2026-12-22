@@ -4,6 +4,7 @@ require_once __DIR__ . '/../../config/app.php';
 startSecureSession();
 require_once INCLUDES_PATH . 'auth_check.php';
 require_once INCLUDES_PATH . 'audit.php';
+requirePostModuleAccess('crm.settings', BASE_URL . 'modules/settings/index.php', 'manage');
 
 if (($_SESSION['user_role'] ?? '') !== 'admin') {
     setFlashMessage('Yetkiniz yok.', 'danger');
@@ -12,11 +13,6 @@ if (($_SESSION['user_role'] ?? '') !== 'admin') {
 
 // Ana sayfaya yönlendirme dışı POST işlemleri
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    if (!validateCSRFToken()) {
-        setFlashMessage('Güvenlik doğrulaması başarısız. Sayfayı yenileyip tekrar deneyin.', 'danger');
-        redirect(BASE_URL . 'modules/settings/index.php');
-    }
-
     $action = (string)($_POST['action'] ?? '');
     auditLog('crm.settings', 'settings', 0, 'update', ['action' => $action]);
 

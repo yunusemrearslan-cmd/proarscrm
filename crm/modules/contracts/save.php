@@ -5,12 +5,10 @@
 require_once __DIR__ . '/../../config/app.php';
 startSecureSession();
 require_once INCLUDES_PATH . 'auth_check.php';
-requireModuleAccess('crm.contracts', 'manage');
+requirePostModuleAccess('crm.contracts', BASE_URL . 'modules/contracts/index.php', 'manage');
 require_once INCLUDES_PATH . 'audit.php';
 
 require_once INCLUDES_PATH . 'contracts.php';
-
-requirePostModuleAccess('crm.contracts', BASE_URL . 'modules/contracts/index.php');
 
 $pdo = getDBConnection();
 $action = $_POST['action'] ?? 'save';

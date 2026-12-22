@@ -157,7 +157,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ticket_action'])) {
 
 <div class="row g-4">
 
-    <!-- Left column: Profile -->
+    <!-- Left column: Profile & Orders -->
     <div class="col-lg-5">
 
         <!-- Profile card -->
@@ -197,6 +197,72 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ticket_action'])) {
                 </form>
             </div>
         </div>
+
+
+<!-- Orders card -->
+<?php if ($canOrdersView): ?>
+<div class="card mt-4">
+    <div class="card-header"><i class="bi bi-receipt me-2"></i>Siparişlerim</div>
+    <div class="card-body">
+        <div class="text-muted small"><?= count($orders) ?> sipariş</div>
+
+        <!-- Order status filter -->
+        <form method="GET" action="profile.php" class="row g-2 mb-3">
+            <input type="hidden" name="ticket_status" value="<?= e($ticketStatus) ?>">
+            <input type="hidden" name="ticket_date_from" value="<?= e($ticketDateFrom) ?>">
+            <input type="hidden" name="ticket_date_to" value="<?= e($ticketDateTo) ?>">
+            <div class="col-6 col-sm-4 col-lg-3">
+                <select class="form-select form-select-sm" name="order_status" onchange="this.form.submit()">
+                    <option value="">Tümü</option>
+                    <?php foreach (orderStatusLabels() as $key => $label): ?>
+                        <option value="<?= $key ?>" <?= $orderStatus === $key ? 'selected' : '' ?>>
+                            <?= e($label) ?>
+                        </option>
+                    <?php endforeach; ?>
+                </select>
+            </div>
+            <div class="col-6 col-sm-4 col-lg-3">
+                <input type="text" class="form-control form-control-sm" name="order_q" placeholder="Ara..." value="<?= e($orderSearch) ?>" aria-label="Sipariş arama">
+            </div>
+        </form>
+
+        <?php if (empty($orders)): ?>
+            <div class="p-3 text-center text-muted">Henüz sipariş bulunmuyor.</div>
+        <?php else: ?>
+            <div class="table-responsive">
+                <table class="table mb-0 align-middle portal-orders-stack">
+                    <thead>
+                        <tr>
+                            <th>Sipariş No</th>
+                            <th>Tarih</th>
+                            <th>Termin</th>
+                            <th class="text-end">Tutar</th>
+                            <th>Durum</th>
+                            <?php if ($showOrderActions): ?><th class="text-end">İşlem</th><?php endif; ?>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <?php foreach ($orders as $order): ?>
+                            <tr>
+                                <td data-label="Sipariş No" class="fw-semibold"><?= e($order['order_no']) ?></td>
+                                <td data-label="Tarih" class="small text-nowrap"><?= $order['order_date'] ? date('d.m.Y', strtotime($order['order_date'])) : '-' ?></td>
+                                <td data-label="Termin" class="small text-nowrap"><?= $order['due_date'] ? date('d.m.Y', strtotime($order['due_date'])) : '-' ?></td>
+                                <td data-label="Tutar" class="text-end text-nowrap"><?= e(formatMoney((float)$order['total_amount'], (string)($order['total_currency'] ?? 'TL'))) ?></td>
+                                <td data-label="Durum"><span class="badge bg-<?= e(orderStatusBadge((string)$order['status'])) ?>"><?= e(orderStatusLabel((string)$order['status'])) ?></span></td>
+                                <?php if ($showOrderActions): ?>
+                                <td data-label="İşlem" class="text-end text-nowrap portal-order-actions-cell">
+                                    <?= portalOrderActionButtons($order, $orderCaps) ?: '<span class="text-muted small">—</span>' ?>
+                                </td>
+                                <?php endif; ?>
+                            </tr>
+                        <?php endforeach; ?>
+                    </tbody>
+                </table>
+            </div>
+        <?php endif; ?>
+    </div>
+</div>
+<?php endif; ?>
 
     </div>
 
@@ -308,70 +374,5 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ticket_action'])) {
     </div>
 
 </div>
-
-<!-- Orders card -->
-<?php if ($canOrdersView): ?>
-<div class="card mt-4">
-    <div class="card-header"><i class="bi bi-receipt me-2"></i>Siparişlerim</div>
-    <div class="card-body">
-        <div class="text-muted small"><?= count($orders) ?> sipariş</div>
-
-        <!-- Order status filter -->
-        <form method="GET" action="profile.php" class="row g-2 mb-3">
-            <input type="hidden" name="ticket_status" value="<?= e($ticketStatus) ?>">
-            <input type="hidden" name="ticket_date_from" value="<?= e($ticketDateFrom) ?>">
-            <input type="hidden" name="ticket_date_to" value="<?= e($ticketDateTo) ?>">
-            <div class="col-6 col-sm-4 col-lg-3">
-                <select class="form-select form-select-sm" name="order_status" onchange="this.form.submit()">
-                    <option value="">Tümü</option>
-                    <?php foreach (orderStatusLabels() as $key => $label): ?>
-                        <option value="<?= $key ?>" <?= $orderStatus === $key ? 'selected' : '' ?>>
-                            <?= e($label) ?>
-                        </option>
-                    <?php endforeach; ?>
-                </select>
-            </div>
-            <div class="col-6 col-sm-4 col-lg-3">
-                <input type="text" class="form-control form-control-sm" name="order_q" placeholder="Ara..." value="<?= e($orderSearch) ?>" aria-label="Sipariş arama">
-            </div>
-        </form>
-
-        <?php if (empty($orders)): ?>
-            <div class="p-3 text-center text-muted">Henüz sipariş bulunmuyor.</div>
-        <?php else: ?>
-            <div class="table-responsive">
-                <table class="table mb-0 align-middle portal-orders-stack">
-                    <thead>
-                        <tr>
-                            <th>Sipariş No</th>
-                            <th>Tarih</th>
-                            <th>Termin</th>
-                            <th class="text-end">Tutar</th>
-                            <th>Durum</th>
-                            <?php if ($showOrderActions): ?><th class="text-end">İşlem</th><?php endif; ?>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        <?php foreach ($orders as $order): ?>
-                            <tr>
-                                <td data-label="Sipariş No" class="fw-semibold"><?= e($order['order_no']) ?></td>
-                                <td data-label="Tarih" class="small text-nowrap"><?= $order['order_date'] ? date('d.m.Y', strtotime($order['order_date'])) : '-' ?></td>
-                                <td data-label="Termin" class="small text-nowrap"><?= $order['due_date'] ? date('d.m.Y', strtotime($order['due_date'])) : '-' ?></td>
-                                <td data-label="Tutar" class="text-end text-nowrap"><?= e(formatMoney((float)$order['total_amount'], (string)($order['total_currency'] ?? 'TL'))) ?></td>
-                                <td data-label="Durum"><span class="badge bg-<?= e(orderStatusBadge((string)$order['status'])) ?>"><?= e(orderStatusLabel((string)$order['status'])) ?></span></td>
-                                <?php if ($showOrderActions): ?>
-                                <td data-label="İşlem" class="text-end text-nowrap portal-order-actions-cell">
-                                    <?= portalOrderActionButtons($order, $orderCaps) ?: '<span class="text-muted small">—</span>' ?>
-                                </td>
-                                <?php endif; ?>
-                            </tr>
-                        <?php endforeach; ?>
-                    </tbody>
-                </table>
-            </div>
-        <?php endif; ?>
-    </div>
-</div>
-<?php endif; ?>
 
 <?php portalFooter(); ?>

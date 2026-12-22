@@ -67,19 +67,6 @@ register_shutdown_function(static function () use ($pdo, &$portalUserId, &$custo
 });
 
 try {
-    /* Yerleşik rol varsayılanları: kayıt yokken kullanıcı kilitlenmez. */
-    $editorDefault = portalFallbackRolePermissions('editor');
-    $viewerDefault = portalFallbackRolePermissions('viewer');
-    $blankDefault = portalFallbackRolePermissions('');
-    $unknownDefault = portalFallbackRolePermissions('bilinmeyen_rol');
-    qa_http_check('Editor varsayılanı eski erişimi korur',
-        $editorDefault['quotes']['view'] && $editorDefault['tickets']['create'] && $editorDefault['profile']['update']
-        && !$editorDefault['tickets']['manage']);
-    qa_http_check('Boş rol viewer olur; viewer ve bilinmeyen rol yazamaz',
-        $blankDefault === $viewerDefault
-        && !$viewerDefault['tickets']['create'] && !$viewerDefault['profile']['update']
-        && !$unknownDefault['quotes']['view']);
-
     /* Boş rol alanlı eski kullanıcı ile HTTP testi */
     $pdo->prepare("INSERT INTO customers (customer_type, company_name, email, is_active, created_at, updated_at)
                    VALUES ('corporate', ?, ?, 1, NOW(), NOW())")

@@ -130,11 +130,24 @@ function qa_http_cleanup(PDO $pdo): void
             qa_http_execute($pdo, "DELETE FROM users WHERE id IN ($in)", $userIds);
         }
 
+        // Clean login_attempts - safely handle missing table
         if ($createdUsernames) {
             $in = qa_http_in_list($createdUsernames);
-            qa_http_execute($pdo, "DELETE FROM login_attempts WHERE username IN ($in)", $createdUsernames);
+            // Check if table exists before deleting
+            try {
+                $pdo->query('SELECT 1 FROM login_attempts LIMIT 1');
+                qa_http_execute($pdo, "DELETE FROM login_attempts WHERE username IN ($in)", $createdUsernames);
+            } catch (Throwable $e) {
+                // Table may not exist in all databases - ignore gracefully
+            }
         }
-        qa_http_execute($pdo, "DELETE FROM login_attempts WHERE ip_address IN ('127.0.0.1','::1','0.0.0.0')");
+        // Check if table exists before deleting by IP
+        try {
+            $pdo->query('SELECT 1 FROM login_attempts LIMIT 1');
+            qa_http_execute($pdo, "DELETE FROM login_attempts WHERE ip_address IN ('127.0.0.1','::1','0.0.0.0')");
+        } catch (Throwable $e) {
+            // Table may not exist in all databases - ignore gracefully
+        }
     } catch (Throwable $e) {
         $cleanupErrors[] = 'temizlik: ' . $e->getMessage();
         fwrite(STDERR, 'TEMİZLİK HATASI: ' . $e->getMessage() . "\n");

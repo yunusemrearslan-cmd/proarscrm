@@ -17,6 +17,8 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     die('Method not allowed');
 }
 
+requirePostModuleAccess('crm.activities', BASE_URL . 'modules/activities/index.php', 'manage');
+
 $pdo = getDBConnection();
 
 $module = $_POST['module'] ?? '';
@@ -29,15 +31,6 @@ if ($module !== 'activities') {
 // oluşturmasın (purchase/save.php dağıtıcısıyla aynı kural).
 $action = strtolower(trim((string)($_POST['action'] ?? 'create')));
 $id = intval($_POST['id'] ?? 0);
-
-// Tüm yazma yolları (bulk / create / edit) tek noktadan doğrulanır.
-// validateCSRFToken() token'ı tek kullanımlık tükettiği için ikinci bir çağrı
-// her zaman başarısız olur; bu yüzden kontrol dal ayrımından önce yapılır.
-requireModuleAccess('crm.activities', 'manage');
-if (!validateCSRFToken()) {
-    setFlashMessage('Güvenlik dogrulamasi basarisiz. Sayfayi yenileyip tekrar deneyin.', 'danger');
-    redirect(BASE_URL . 'modules/activities/index.php');
-}
 
 if (!in_array($action, ['create', 'edit', 'bulk'], true)) {
     setFlashMessage('Bilinmeyen islem.', 'danger');

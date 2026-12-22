@@ -269,10 +269,17 @@ password=" . $dbPass . "
     register_shutdown_function(static function () use ($lockFp) {
         if (is_resource($lockFp)) { flock($lockFp, LOCK_UN); fclose($lockFp); }
     });
+    // Baseline (live) table count: the clone must reproduce all of them.
+    $liveTableCount = 0;
+    try {
+        $cntPdo = new PDO('mysql:host=' . $dbHost . ';port=' . $dbPort . ';charset=utf8mb4', $dbUser, $dbPass);
+        $cntPdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
+        $liveTableCount = (int)$cntPdo->query("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = " . $cntPdo->quote($liveDb))->fetchColumn();
+    } catch (Throwable $e) { $liveTableCount = 0; }
     echo "Cloning {$liveDb} -> {$qaDb} ...
 ";
-    // Drop + recreate QA DB.
-    exec("\"" . $mysqlBin . "\" --defaults-extra-file=\"" . $optFile . "\" -h " . $dbHost . " -P " . $dbPort . " -u " . $dbUser . " -e \"DROP DATABASE IF EXISTS " . $qaDb . "; CREATE DATABASE " . $qaDb . ";\"", $o, $rc);
+        // Drop + recreate QA DB.
+    exec("\"" . $mysqlBin . "\" --defaults-extra-file=\"" . $optFile . "\" -h " . $dbHost . " -P " . $dbPort . " -u " . $dbUser . " -e \"SET NAMES utf8mb4 COLLATE utf8mb4_unicode_ci; DROP DATABASE IF EXISTS `" . $qaDb . "`; CREATE DATABASE `" . $qaDb . "` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;\"", $o, $rc);
     if ($rc !== 0) { @unlink($optFile); fwrite(STDERR, "DB drop/create failed
 "); exit(1); }
     // Dump live DB to file via proc_open (exec breaks on large output).
@@ -290,7 +297,10 @@ password=" . $dbPass . "
     // Strip DEFINER (proars_app lacks SUPER) and disable FK checks during import
     // (avoids having to strip CONSTRAINT lines, which corrupts the dump).
     $dumpSql = file_get_contents($dumpFile);
-    $dumpSql = preg_replace('/DEFINER=`[^`]*`@`[^`]*`/', '', $dumpSql);
+    $dumpSql = preg_replace('/DEFINER\s*=\s*[^*\s]+@[^*\s]+/i', '', $dumpSql);
+    $dumpSql = str_replace('SET NAMES utf8mb4 */', 'SET NAMES utf8mb4 COLLATE utf8mb4_unicode_ci */', $dumpSql);
+    $dumpSql = str_replace("SET NAMES utf8mb4;", "SET NAMES utf8mb4 COLLATE utf8mb4_unicode_ci;", $dumpSql);
+    $dumpSql = "SET NAMES utf8mb4 COLLATE utf8mb4_unicode_ci;\nUSE `" . $qaDb . "`;\n" . $dumpSql;
     $dumpSql = "SET FOREIGN_KEY_CHECKS=0;
 " . $dumpSql . "
 SET FOREIGN_KEY_CHECKS=1;
@@ -323,9 +333,15 @@ SET FOREIGN_KEY_CHECKS=1;
     };
     // Baseline table count: a partial import must never reach the tests.
     $expectedTables = $qaTableCount();
-    echo "Clone complete.
-
-";
+    echo "Clone complete: {$expectedTables} tables (live: {$liveTableCount}).\n\n";
+    if ($liveTableCount > 0 && $expectedTables !== $liveTableCount) {
+        fwrite(STDERR, "Clone incomplete: {$expectedTables}/{$liveTableCount} tables.\n");
+        exit(1);
+    }
+    if ($expectedTables < 118) {
+        fwrite(STDERR, "Clone incomplete: only {$expectedTables} tables (expected at least 118).\n");
+        exit(1);
+    }
 }
 
 
@@ -446,9 +462,9 @@ foreach (array_keys($selected) as $name) {
         $resetOpt = tempnam(sys_get_temp_dir(), 'qa_mysql_');
         file_put_contents($resetOpt, "[client]\npassword=" . $dbPass . "\n");
         $resetOk = false;
-        for ($attempt = 1; $attempt <= 2 && !$resetOk; $attempt++) {
-            exec('"' . $mysqlBin . '" --defaults-extra-file="' . $resetOpt . '" -h ' . $dbHost . ' -P ' . $dbPort . ' -u ' . $dbUser . ' -e "DROP DATABASE IF EXISTS ' . $qaDb . '; CREATE DATABASE ' . $qaDb . ';"', $ro, $rrc);
-            if ($rrc !== 0) { echo "[WARN] DB reset drop/create failed for {$name}: " . implode(' ', $ro) . "\n"; continue; }
+        exec('"' . $mysqlBin . '" --defaults-extra-file="' . $resetOpt . '" -h ' . $dbHost . ' -P ' . $dbPort . ' -u ' . $dbUser . ' -e "SET NAMES utf8mb4 COLLATE utf8mb4_unicode_ci; DROP DATABASE IF EXISTS `' . $qaDb . '`; CREATE DATABASE `' . $qaDb . '` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;"', $ro, $rrc);
+        if ($rrc !== 0) { echo "[WARN] DB reset drop/create failed for {$name}: " . implode(' ', $ro) . "\n"; }
+        else {
             $rproc = proc_open(
                 '"' . $mysqlBin . '" --defaults-extra-file="' . $resetOpt . '" -h ' . $dbHost . ' -P ' . $dbPort . ' -u ' . $dbUser . ' ' . $qaDb,
                 [0 => ['file', $dumpFile, 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
@@ -461,7 +477,7 @@ foreach (array_keys($selected) as $name) {
                 $rrcImport = proc_close($rproc);
                 $tableCount = $qaTableCount();
                 if ($rrcImport === 0 && $rerr === '' && $tableCount === $expectedTables) { $resetOk = true; }
-                else { echo "[WARN] DB reset import failed for {$name} (attempt {$attempt}): rc={$rrcImport} tables={$tableCount}/{$expectedTables} {$rerr}\n"; }
+                else { echo "[WARN] DB reset import failed for {$name}: rc={$rrcImport} tables={$tableCount}/{$expectedTables} {$rerr}\n"; }
             }
         }
         @unlink($resetOpt);
@@ -471,6 +487,7 @@ foreach (array_keys($selected) as $name) {
             exit(1);
         }
     }
+
     $outLog = sys_get_temp_dir() . '/qa_test_' . $name . '.log';
     $descriptors = [0 => ['pipe', 'r'], 1 => ['file', $outLog, 'w'], 2 => ['file', $outLog, 'a']];
 
