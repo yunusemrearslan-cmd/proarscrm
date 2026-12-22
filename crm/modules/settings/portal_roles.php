@@ -2,7 +2,7 @@
 /**
  * Proars CRM - Müşteri Portalı · Modül ve İşlem Yetki Yönetimi
  *
- * Portal modülleri için işlem bazlı yetkileri (Görüntüleme, Talep Oluşturma,
+ * Portal modülleri için işlem bazlı yetkileri (Görüntüleme, Onaylama, Talep Oluşturma,
  * Değiştirme, İşlem Yapma) rol bazında tanımlar.
  * Portal kullanıcılarına rol ataması müşteri kartındaki
  * "Portal Erişimi" ekranından yapılır.
@@ -13,12 +13,16 @@ require_once INCLUDES_PATH . 'auth_check.php';
 require_once INCLUDES_PATH . 'audit.php';
 require_once INCLUDES_PATH . 'portal_rbac.php';
 
-if (($_SESSION['user_role'] ?? '') !== 'admin') {
+$pdo = getDBConnection();
+$roleStmt = $pdo->prepare('SELECT role FROM users WHERE id = ? AND is_active = 1 LIMIT 1');
+$roleStmt->execute([(int)($_SESSION['user_id'] ?? 0)]);
+$currentRole = (string)$roleStmt->fetchColumn();
+if ($currentRole !== 'admin') {
+    $_SESSION['user_role'] = $currentRole !== '' ? $currentRole : 'user';
     setFlashMessage('Bu sayfaya yalnızca sistem yöneticisi erişebilir.', 'danger');
     redirect(BASE_URL . 'dashboard.php');
 }
 
-$pdo = getDBConnection();
 $roles = portalRoleCatalog();
 $modules = portalModules();
 $capabilities = portalCapabilities();
@@ -120,8 +124,9 @@ require_once INCLUDES_PATH . 'header.php';
     <i class="bi bi-info-circle me-1"></i>
     Yetkisi olmayan (<strong>Görüntüleme</strong> kapalı) modüller portal menüsünde görünmez ve doğrudan adresle
     açılmaya çalışıldığında <strong>403</strong> yetkisiz erişim yanıtı döner.
-    <strong>Talep Oluşturma</strong> yeni destek talebi açma, <strong>Değiştirme</strong> talebe not ekleme ve profil güncelleme yetkisi verir.
-    <strong>İşlem Yapma</strong> seçildiğinde destek talepleri modülündeki tüm işlemler (görüntüleme dahil) serbest olur.
+    <strong>Onaylama</strong> bekleyen siparişi onaylama, <strong>Talep Oluşturma</strong> yeni destek talebi açma,
+    <strong>Değiştirme</strong> talebe not ekleme, sevk edilen siparişi teslim alma ve profil güncelleme yetkisi verir.
+    <strong>İşlem Yapma</strong> seçildiğinde sipariş iptali dahil modüldeki tüm işlemler (görüntüleme dahil) serbest olur.
     Kullanıcıya rol ataması, müşteri kartındaki <strong>Portal Erişimi</strong> ekranından yapılır.
     <strong>Panel</strong> modülünde görüntüleme her rolde açık kalır.
 </div>

@@ -36,8 +36,8 @@ if (!function_exists('portalModules')) {
             'orders' => [
                 'label'        => 'Siparişler',
                 'icon'         => 'bi-bag',
-                'description'  => 'Sipariş listesi',
-                'capabilities' => ['view'],
+                'description'  => 'Sipariş listesi, onaylama, teslim alma ve iptal',
+                'capabilities' => ['view', 'approve', 'update', 'manage'],
             ],
             'tickets' => [
                 'label'        => 'Destek Talepleri',
@@ -106,39 +106,10 @@ if (!function_exists('portalModules')) {
         return $roleKey === '' ? 'viewer' : $roleKey;
     }
 
-    /** Yetki tablosu yoksa veya boşsa migrate_116 rol varsayılanlarını döndürür.
-     * @param string $roleKey
-     * @return array<string, array<string, bool>>
-     */
-    function portalFallbackRolePermissions(string $roleKey): array
-    {
-        $perms = portalDefaultRolePermissions();
-        $roleKey = portalNormalizeRoleKey($roleKey);
-        if (!isset(portalRoleCatalog()[$roleKey])) {
-            return $perms;
-        }
-        foreach (portalRoleSeedDefaults() as $key => $allowed) {
-            if ($allowed !== 1) {
-                continue;
-            }
-            [$seedRole, $moduleKey, $capabilityKey] = explode('.', $key, 3);
-            if ($seedRole === $roleKey && isset($perms[$moduleKey][$capabilityKey])) {
-                $perms[$moduleKey][$capabilityKey] = true;
-            }
-        }
-        return $perms;
-    }
-
-    /** Rol bazlı modül yetki matrisini döndürür
-     * @param PDO $pdo
-     * @param string $roleKey
-     * @return array<string, array<string, bool>>
-     */
     function portalRolePermissions(PDO $pdo, string $roleKey): array
     {
         $roleKey = portalNormalizeRoleKey($roleKey);
         $perms = portalDefaultRolePermissions();
-        $matchedCells = 0;
         try {
             $stmt = $pdo->prepare('SELECT module_key, capability_key, allowed FROM portal_role_capabilities WHERE role_key = ?');
             $stmt->execute([$roleKey]);
@@ -146,17 +117,11 @@ if (!function_exists('portalModules')) {
                 $moduleKey = (string)$row['module_key'];
                 $capability = (string)$row['capability_key'];
                 if (isset($perms[$moduleKey][$capability])) {
-                    $matchedCells++;
                     $perms[$moduleKey][$capability] = (int)$row['allowed'] === 1;
                 }
             }
         } catch (Throwable $e) {
-            // Tablo yoksa güvenli varsayılanlarla devam et
-        }
-
-        if ($matchedCells === 0) {
-            // Eski kurulumda geçerli kayıt yoksa yerleşik rolleri kilitleme; özel roller kapalı kalır.
-            $perms = portalFallbackRolePermissions($roleKey);
+            // DB hatası durumunda güvenli varsayılanlarla devam et
         }
 
         // Panel görüntüleme her rolde zorunludur (giriş sonrası kilitlenmeyi önler)
@@ -181,8 +146,8 @@ if (!function_exists('portalModules')) {
             "SELECT pu.id, pu.customer_id, pu.email, pu.full_name, pu.role, pu.is_active,
                     c.company_name, c.first_name, c.last_name, c.email AS customer_email
              FROM portal_users pu
-             LEFT JOIN customers c ON c.id = pu.customer_id
-             WHERE pu.id = ? AND pu.is_active = 1 LIMIT 1"
+             JOIN customers c ON c.id = pu.customer_id
+             WHERE pu.id = ? AND pu.is_active = 1 AND c.deleted_at IS NULL LIMIT 1"
         );
         $stmt->execute([$userId]);
         $user = $stmt->fetch(PDO::FETCH_ASSOC);
@@ -192,7 +157,7 @@ if (!function_exists('portalModules')) {
 
     /** Rol bazlı modül yetkisi kontrolü
      * @param string $moduleKey Modül anahtarı (dashboard, quotes, orders, tickets, contracts, profile)
-     * @param string $capabilityKey Yetki anahtarı (view, create, update, manage)
+     * @param string $capabilityKey Yetki anahtarı (view, approve, create, update, manage)
      * @return bool Kullanıcının yetkisi varsa true, yoksa false
      */
     function portalCan(string $moduleKey, string $capabilityKey): bool
@@ -207,10 +172,6 @@ if (!function_exists('portalModules')) {
             return false;
         }
         $roleKey = portalNormalizeRoleKey((string)($user['role'] ?? ''));
-        // Viewer rolü ticket oluşturamaz; bu kural eski/bayat DB değerinden bağımsızdır.
-        if ($roleKey === 'viewer' && $moduleKey === 'tickets' && $capabilityKey === 'create') {
-            return false;
-        }
         $perms = portalRolePermissions($pdo, $roleKey);
         if (!empty($perms[$moduleKey][$capabilityKey])) {
             return true;
@@ -459,32 +420,13 @@ if (!function_exists('portalModules')) {
      * @param string $changedByName
      * @return array{ok: bool, message: string}
      */
-    function portalRbacHistoryRevert(PDO $pdo, int $historyId, string $changedByName): array
-    {
-        $stmt = $pdo->prepare('SELECT event_type FROM portal_rbac_history WHERE id = ? LIMIT 1');
-        $stmt->execute([$historyId]);
-        $eventType = $stmt->fetchColumn();
-
-        if ($eventType === false) {
-            return ['ok' => false, 'message' => 'Geçmiş kaydı bulunamadı.'];
-        }
-        if ((string)$eventType === 'user_role') {
-            return portalRbacHistoryRevertUserRole($pdo, $historyId, $changedByName);
-        }
-        if ((string)$eventType !== 'permissions') {
-            return ['ok' => false, 'message' => 'Bu kayıt türü geri alınamıyor.'];
-        }
-
-        return portalRbacHistoryRevertPermissions($pdo, $historyId, $changedByName);
-    }
-
-    /** Yetki matrisi geçmiş kaydını tek işlemde geri alır
+        /** RBAC geçmişi revert'i - tek işlem, doğrulama ve birleştirilmiş handler
      * @param PDO $pdo
      * @param int $historyId
      * @param string $changedByName
      * @return array{ok: bool, message: string}
      */
-    function portalRbacHistoryRevertPermissions(PDO $pdo, int $historyId, string $changedByName): array
+    function portalRbacHistoryRevert(PDO $pdo, int $historyId, string $changedByName): array
     {
         try {
             $pdo->beginTransaction();
@@ -500,24 +442,69 @@ if (!function_exists('portalModules')) {
                 $pdo->rollBack();
                 return ['ok' => false, 'message' => 'Bu kayıt zaten geri alındı.'];
             }
-            if ((string)($entry['event_type'] ?? '') !== 'permissions') {
+
+            $eventType = (string)($entry['event_type'] ?? '');
+            if ($eventType === 'user_role') {
+                // Kullanıcı rolü revert'i - sahiplik ve tutarlılık kontrolü
+                $before = json_decode((string)($entry['before_data'] ?? ''), true);
+                $after = json_decode((string)($entry['after_data'] ?? ''), true);
+                if (!is_array($before) || empty($before)) {
+                    $pdo->rollBack();
+                    return ['ok' => false, 'message' => 'Geri alınacak önceki veri yok.'];
+                }
+                $portalUserId = (int)($entry['portal_user_id'] ?? 0);
+                $previousRole = is_array($before) ? (string)($before['role'] ?? '') : '';
+                $catalog = portalRoleCatalog();
+                if ($portalUserId <= 0 || $previousRole === '' || !isset($catalog[$previousRole])) {
+                    $pdo->rollBack();
+                    return ['ok' => false, 'message' => 'Geri alınacak önceki rol bilgisi geçersiz.'];
+                }
+
+                $userStmt = $pdo->prepare('SELECT id, role FROM portal_users WHERE id = ? LIMIT 1 FOR UPDATE');
+                $userStmt->execute([$portalUserId]);
+                $portalUser = $userStmt->fetch(PDO::FETCH_ASSOC);
+                if (!$portalUser) {
+                    $pdo->rollBack();
+                    return ['ok' => false, 'message' => 'Geri alınacak portal kullanıcısı bulunamadı.'];
+                }
+                $afterRole = is_array($after) ? (string)($after['role'] ?? '') : '';
+                if ($afterRole === '' || (string)$portalUser['role'] !== $afterRole) {
+                    $pdo->rollBack();
+                    return ['ok' => false, 'message' => 'Portal kullanıcısının rolü bu kayıttan sonra değişti.'];
+                }
+
+                // Sahiplik kontrolü: customer_id eşleşmesi
+                $portalCustomerId = (int)($entry['customer_id'] ?? 0);
+                if ($portalCustomerId > 0) {
+                    $custStmt = $pdo->prepare('SELECT id FROM customers WHERE id = ? LIMIT 1');
+                    $custStmt->execute([$portalCustomerId]);
+                    if (!$custStmt->fetchColumn()) {
+                        $pdo->rollBack();
+                        return ['ok' => false, 'message' => 'Geri alınacak müşteri kaydı bulunamadı.'];
+                    }
+                }
+
+                $pdo->prepare('UPDATE portal_users SET role = ?, updated_at = NOW() WHERE id = ?')
+                    ->execute([$previousRole, $portalUserId]);
+            } elseif ($eventType === 'permissions') {
+                // Yetki matrisi revert'i - matris ve tutarlılık kontrolü
+                $before = json_decode((string)($entry['before_data'] ?? ''), true);
+                $after = json_decode((string)($entry['after_data'] ?? ''), true);
+                if (!is_array($before) || empty($before)) {
+                    $pdo->rollBack();
+                    return ['ok' => false, 'message' => 'Geri alınacak önceki yetki verisi yok.'];
+                }
+                if (!is_array($after) || portalRolePermissionMatrix($pdo) !== $after) {
+                    $pdo->rollBack();
+                    return ['ok' => false, 'message' => 'Rol yetki matrisi bu kayıttan sonra değişti.'];
+                }
+                if (portalApplyRolePermissionMatrix($pdo, $before) === 0) {
+                    $pdo->rollBack();
+                    return ['ok' => false, 'message' => 'Rol yetki matrisi geri alınamadı.'];
+                }
+            } else {
                 $pdo->rollBack();
                 return ['ok' => false, 'message' => 'Bu kayıt türü geri alınamıyor.'];
-            }
-
-            $before = json_decode((string)($entry['before_data'] ?? ''), true);
-            $after = json_decode((string)($entry['after_data'] ?? ''), true);
-            if (!is_array($before) || empty($before)) {
-                $pdo->rollBack();
-                return ['ok' => false, 'message' => 'Geri alınacak önceki yetki verisi yok.'];
-            }
-            if (!is_array($after) || portalRolePermissionMatrix($pdo) !== $after) {
-                $pdo->rollBack();
-                return ['ok' => false, 'message' => 'Rol yetki matrisi bu kayıttan sonra değişti.'];
-            }
-            if (portalApplyRolePermissionMatrix($pdo, $before) === 0) {
-                $pdo->rollBack();
-                return ['ok' => false, 'message' => 'Rol yetki matrisi geri alınamadı.'];
             }
 
             $mark = $pdo->prepare('UPDATE portal_rbac_history SET reverted_at = NOW(), reverted_by_name = ?
@@ -534,91 +521,39 @@ if (!function_exists('portalModules')) {
                     'işlem' => 'history_revert',
                     'geçmiş_id' => $historyId,
                 ]);
+            }
+            if ($eventType === 'user_role') {
+                return ['ok' => true, 'message' => 'Kullanıcı rolü önceki hâline döndürüldü.'];
             }
             return ['ok' => true, 'message' => 'Rol yetki matrisi önceki hâline döndürüldü.'];
         } catch (Throwable $e) {
             if ($pdo->inTransaction()) {
                 $pdo->rollBack();
             }
-            error_log('portal_rbac_history yetki geri alınamadı: ' . $e->getMessage());
+            error_log('portal_rbac_history geri alınamadı: ' . $e->getMessage());
 
+            if (isset($eventType) && $eventType === 'user_role') {
+                return ['ok' => false, 'message' => 'Kullanıcı rolü geri alınamadı.'];
+            }
             return ['ok' => false, 'message' => 'Rol yetki matrisi geri alınamadı.'];
         }
     }
 
-    /** Kullanıcı rolü geçmiş kaydını tek işlemde geri alır
-     * @param PDO $pdo
-     * @param int $historyId
-     * @param string $changedByName
-     * @return array{ok: bool, message: string}
+    /** Portal izinleri matrisinin tamam olup olmadığını kontrol eder
+     * @param array<string, array<string, bool>> $matrix
+     * @return bool
      */
-    function portalRbacHistoryRevertUserRole(PDO $pdo, int $historyId, string $changedByName): array
+    function portalPermissionMatrixIsComplete(array $matrix): bool
     {
-        try {
-            $pdo->beginTransaction();
-
-            $stmt = $pdo->prepare('SELECT * FROM portal_rbac_history WHERE id = ? LIMIT 1 FOR UPDATE');
-            $stmt->execute([$historyId]);
-            $entry = $stmt->fetch(PDO::FETCH_ASSOC);
-            if (!$entry) {
-                $pdo->rollBack();
-                return ['ok' => false, 'message' => 'Geçmiş kaydı bulunamadı.'];
+        foreach (array_keys(portalRoleCatalog()) as $roleKey) {
+            if (empty($matrix[$roleKey])) {
+                return false;
             }
-            if (!empty($entry['reverted_at'])) {
-                $pdo->rollBack();
-                return ['ok' => false, 'message' => 'Bu kayıt zaten geri alındı.'];
-            }
-
-            $before = json_decode((string)($entry['before_data'] ?? ''), true);
-            $after = json_decode((string)($entry['after_data'] ?? ''), true);
-            $portalUserId = (int)($entry['portal_user_id'] ?? 0);
-            $previousRole = is_array($before) ? (string)($before['role'] ?? '') : '';
-            $catalog = portalRoleCatalog();
-            if ($portalUserId <= 0 || $previousRole === '' || !isset($catalog[$previousRole])) {
-                $pdo->rollBack();
-                return ['ok' => false, 'message' => 'Geri alınacak önceki rol bilgisi geçersiz.'];
-            }
-
-            $userStmt = $pdo->prepare('SELECT id, role FROM portal_users WHERE id = ? LIMIT 1 FOR UPDATE');
-            $userStmt->execute([$portalUserId]);
-            $portalUser = $userStmt->fetch(PDO::FETCH_ASSOC);
-            if (!$portalUser) {
-                $pdo->rollBack();
-                return ['ok' => false, 'message' => 'Geri alınacak portal kullanıcısı bulunamadı.'];
-            }
-            $afterRole = is_array($after) ? (string)($after['role'] ?? '') : '';
-            if ($afterRole === '' || (string)$portalUser['role'] !== $afterRole) {
-                $pdo->rollBack();
-                return ['ok' => false, 'message' => 'Portal kullanıcısının rolü bu kayıttan sonra değişti.'];
-            }
-
-            $pdo->prepare('UPDATE portal_users SET role = ?, updated_at = NOW() WHERE id = ?')
-                ->execute([$previousRole, $portalUserId]);
-            $mark = $pdo->prepare('UPDATE portal_rbac_history SET reverted_at = NOW(), reverted_by_name = ?
-                                   WHERE id = ? AND reverted_at IS NULL');
-            $mark->execute([mb_substr($changedByName, 0, 100), $historyId]);
-            if ($mark->rowCount() !== 1) {
-                $pdo->rollBack();
-                return ['ok' => false, 'message' => 'Bu kayıt zaten geri alındı.'];
-            }
-
-            $pdo->commit();
-            if (function_exists('auditLog')) {
-                auditLog('portal.permissions', 'portal_rbac_history', $historyId, 'permission_change', [
-                    'işlem' => 'history_revert',
-                    'geçmiş_id' => $historyId,
-                ]);
-            }
-            return ['ok' => true, 'message' => 'Kullanıcı rolü önceki hâline döndürüldü.'];
-        } catch (Throwable $e) {
-            if ($pdo->inTransaction()) {
-                $pdo->rollBack();
-            }
-            error_log('portal_rbac_history geri alınamadı: ' . $e->getMessage());
-            return ['ok' => false, 'message' => 'Kullanıcı rolü geri alınamadı.'];
         }
+        return true;
     }
 }
+
 
 if (!function_exists('portalRoleSeedDefaults')) {
     /** migrate_116 varsayılan portal rol yetkileri.
@@ -631,6 +566,9 @@ if (!function_exists('portalRoleSeedDefaults')) {
             'admin.dashboard.view' => 1,
             'admin.quotes.view' => 1,
             'admin.orders.view' => 1,
+            'admin.orders.approve' => 1,
+            'admin.orders.update' => 1,
+            'admin.orders.manage' => 1,
             'admin.tickets.view' => 1,
             'admin.tickets.create' => 1,
             'admin.tickets.update' => 1,
@@ -641,6 +579,9 @@ if (!function_exists('portalRoleSeedDefaults')) {
             'editor.dashboard.view' => 1,
             'editor.quotes.view' => 1,
             'editor.orders.view' => 1,
+            'editor.orders.approve' => 0,
+            'editor.orders.update' => 0,
+            'editor.orders.manage' => 0,
             'editor.tickets.view' => 1,
             'editor.tickets.create' => 1,
             'editor.tickets.update' => 1,
@@ -651,6 +592,9 @@ if (!function_exists('portalRoleSeedDefaults')) {
             'viewer.dashboard.view' => 1,
             'viewer.quotes.view' => 1,
             'viewer.orders.view' => 1,
+            'viewer.orders.approve' => 0,
+            'viewer.orders.update' => 0,
+            'viewer.orders.manage' => 0,
             'viewer.tickets.view' => 1,
             'viewer.tickets.create' => 0,
             'viewer.tickets.update' => 0,

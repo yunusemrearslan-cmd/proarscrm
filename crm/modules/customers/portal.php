@@ -29,10 +29,7 @@ $backUrl = BASE_URL . 'modules/customers/portal.php?customer_id=' . $customerId;
 $roleCatalog = portalRoleCatalog();
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    if (!validateCSRFToken()) {
-        setFlashMessage('Güvenlik doğrulaması başarısız.', 'danger');
-        redirect($backUrl);
-    }
+    requirePostModuleAccess('crm.customers', $backUrl, 'manage');
 
     $action = $_POST['action'] ?? 'save';
 

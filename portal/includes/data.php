@@ -50,7 +50,7 @@ function portalQuote(PDO $pdo, int $quoteId, int $customerId): ?array
 function portalOrderList(PDO $pdo, int $customerId, string $status = '', string $search = ''): array
 {
     $sql = "SELECT id, order_no, status, total_amount, total_currency, order_date, due_date
-            FROM orders WHERE customer_id = ?";
+            FROM orders WHERE customer_id = ? AND deleted_at IS NULL";
     $params = [$customerId];
     $status = trim($status);
     if ($status !== '') {
@@ -66,6 +66,89 @@ function portalOrderList(PDO $pdo, int $customerId, string $status = '', string 
     $stmt->execute($params);
 
     return $stmt->fetchAll(PDO::FETCH_ASSOC);
+}
+
+/**
+ * Sipariş işlem kataloğu: portalda yapılabilecek durum geçişleri
+ * @return array<string, array{capability: string, from: string[], to: string, label: string, class: string, confirm: string}>
+ */
+function portalOrderActionMeta(): array
+{
+    return [
+        'approve' => [
+            'capability' => 'approve',
+            'from'       => ['pending'],
+            'to'         => 'confirmed',
+            'label'      => 'Onayla',
+            'class'      => 'btn-outline-success',
+            'confirm'    => '',
+        ],
+        'deliver' => [
+            'capability' => 'update',
+            'from'       => ['shipped'],
+            'to'         => 'delivered',
+            'label'      => 'Teslim aldım',
+            'class'      => 'btn-outline-primary',
+            'confirm'    => '',
+        ],
+        'cancel' => [
+            'capability' => 'manage',
+            'from'       => ['pending', 'confirmed'],
+            'to'         => 'cancelled',
+            'label'      => 'İptal et',
+            'class'      => 'btn-outline-danger',
+            'confirm'    => 'Sipariş iptal edilsin mi?',
+        ],
+    ];
+}
+
+/**
+ * Müşterinin tek bir siparişi (silinmişler hariç)
+ */
+function portalOrder(PDO $pdo, int $orderId, int $customerId): ?array
+{
+    $stmt = $pdo->prepare("SELECT id, order_no, status
+                           FROM orders
+                           WHERE id = ? AND customer_id = ? AND deleted_at IS NULL LIMIT 1");
+    $stmt->execute([$orderId, $customerId]);
+
+    return $stmt->fetch(PDO::FETCH_ASSOC) ?: null;
+}
+
+/**
+ * Sipariş satırı için yetkili ve duruma uygun işlem düğmeleri
+ * @param array<string, mixed> $order
+ * @param array<string, bool> $capabilities approve/update/manage yetkileri
+ */
+function portalOrderActionButtons(array $order, array $capabilities): string
+{
+    $orderId = (int)($order['id'] ?? 0);
+    $status = (string)($order['status'] ?? '');
+    if ($orderId <= 0) {
+        return '';
+    }
+
+    $forms = [];
+    foreach (portalOrderActionMeta() as $action => $meta) {
+        if (empty($capabilities[$meta['capability']]) || !in_array($status, $meta['from'], true)) {
+            continue;
+        }
+        $confirm = $meta['confirm'] !== ''
+            ? ' onsubmit="return confirm(\'' . e((string)$meta['confirm']) . '\')"'
+            : '';
+        $forms[] = '<form method="POST" action="orders.php" class="d-inline"' . $confirm . '>'
+            . csrfField()
+            . '<input type="hidden" name="order_id" value="' . $orderId . '">'
+            . '<input type="hidden" name="order_action" value="' . e($action) . '">'
+            . '<button type="submit" class="btn btn-sm ' . e($meta['class']) . '">' . e($meta['label']) . '</button>'
+            . '</form>';
+    }
+
+    if (!$forms) {
+        return '';
+    }
+
+    return '<div class="portal-order-actions">' . implode('', $forms) . '</div>';
 }
 
 /**
@@ -123,7 +206,7 @@ function portalSummary(PDO $pdo, int $customerId): array
     $stmt = $pdo->prepare("SELECT
         (SELECT COUNT(*) FROM quotes WHERE customer_id = ? AND status = 'pending') AS open_quotes,
         (SELECT COUNT(*) FROM quotes WHERE customer_id = ? AND status = 'approved') AS approved_quotes,
-        (SELECT COUNT(*) FROM orders WHERE customer_id = ?) AS orders,
+        (SELECT COUNT(*) FROM orders WHERE customer_id = ? AND deleted_at IS NULL) AS orders,
         (SELECT COUNT(*) FROM contracts WHERE customer_id = ? AND status = 'active') AS active_contracts");
     $stmt->execute([$customerId, $customerId, $customerId, $customerId]);
     $summary = $stmt->fetch(PDO::FETCH_ASSOC) ?: [];

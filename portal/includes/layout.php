@@ -79,13 +79,33 @@ function portalHeader(string $title, string $active = ''): void
         }
         .btn-primary:hover { filter: brightness(0.93); }
         .portal-nav { background: #fff; border-bottom: 1px solid #e5eaf3; }
+        .portal-brand { min-width: 0; max-width: 100%; }
         .portal-nav .nav-link { color: #475569; font-weight: 500; }
         .portal-nav .nav-link.active { color: <?= e($primary) ?>; border-bottom: 2px solid <?= e($primary) ?>; }
         @media (max-width: 576px) {
             .portal-nav .nav { flex-wrap: nowrap; overflow-x: auto; -webkit-overflow-scrolling: touch; }
             .portal-nav .nav-link { padding: .25rem .5rem; font-size: .85rem; white-space: nowrap; }
+            .portal-brand { max-width: 100%; }
+            .portal-brand span.fw-semibold { max-width: calc(100vw - 80px); min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
         }
         .card { border: 1px solid #e5eaf3; box-shadow: 0 1px 2px rgba(15, 23, 42, .04); }
+        .portal-order-actions { display: flex; flex-wrap: wrap; gap: .375rem; justify-content: flex-end; align-items: center; }
+        .portal-order-actions form { margin: 0; }
+        @media (max-width: 767.98px) {
+            .portal-orders-stack { border-collapse: separate; border-spacing: 0; }
+            .portal-orders-stack thead { display: none; }
+            .portal-orders-stack,
+            .portal-orders-stack tbody,
+            .portal-orders-stack tr,
+            .portal-orders-stack td { display: block; width: 100%; }
+            .portal-orders-stack tr { padding: .75rem; border-bottom: 1px solid #e5eaf3; }
+            .portal-orders-stack tr:last-child { border-bottom: 0; }
+            .portal-orders-stack td { border: 0 !important; padding: .2rem 0 !important; text-align: left !important; white-space: normal !important; }
+            .portal-orders-stack td[data-label]::before { content: attr(data-label) ": "; font-weight: 600; color: #475569; }
+            .portal-orders-stack td.portal-order-actions-cell { padding-top: .5rem !important; }
+            .portal-orders-stack td.portal-order-actions-cell::before { display: block; margin-bottom: .25rem; }
+            .portal-orders-stack .portal-order-actions { justify-content: flex-start; }
+        }
         .kpi-value { font-size: 1.85rem; font-weight: 700; line-height: 1.1; }
         .portal-footer { color: #475569; font-size: .82rem; }
     </style>
@@ -93,15 +113,15 @@ function portalHeader(string $title, string $active = ''): void
 <body>
 <nav class="portal-nav mb-4">
     <div class="container">
-        <div class="d-flex flex-wrap align-items-center justify-content-between py-2">
-            <a href="dashboard.php" class="text-decoration-none d-flex align-items-center gap-2">
-                <i class="bi bi-box-seam" style="color: <?= e($primary) ?>; font-size: 1.3rem;"></i>
-                <span class="fw-semibold text-dark"><?= e($company) ?></span>
-                <span class="badge bg-light text-secondary"><?= e(PORTAL_NAME) ?></span>
+        <div class="d-flex flex-nowrap align-items-center justify-content-between gap-2 py-2">
+            <a href="dashboard.php" class="portal-brand text-decoration-none d-flex align-items-center gap-2">
+                <i class="bi bi-box-seam flex-shrink-0" style="color: <?= e($primary) ?>; font-size: 1.3rem;"></i>
+                <span class="fw-semibold text-dark text-truncate"><?= e($company) ?></span>
+                <span class="badge bg-light text-secondary d-none d-sm-inline flex-shrink-0"><?= e(PORTAL_NAME) ?></span>
             </a>
-            <div class="d-flex align-items-center gap-3">
+            <div class="d-flex align-items-center gap-3 flex-shrink-0">
                 <span class="small text-muted d-none d-sm-inline"><?= e($user ? portalDisplayName($user) : '') ?></span>
-                <a href="logout.php" class="btn btn-sm btn-outline-secondary"><i class="bi bi-box-arrow-right me-1"></i>Çıkış</a>
+                <a href="logout.php" class="btn btn-sm btn-outline-secondary flex-shrink-0 text-nowrap"><i class="bi bi-box-arrow-right me-1"></i>Çıkış</a>
             </div>
         </div>
         <ul class="nav nav-underline">
