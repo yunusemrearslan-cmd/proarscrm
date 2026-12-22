@@ -269,12 +269,14 @@ if ($isFullRun) {
         $opt = tempnam(sys_get_temp_dir(), 'qa_mysql_');
         file_put_contents($opt, "[client]\npassword=" . $dbPass . "\n");
         // Drop + recreate QA DB.
-        exec("\"" . $mysqlBin . "\" --defaults-extra-file=\"" . $opt . "\" -h " . $dbHost . " -P " . $dbPort . " -u " . $dbUser . " -e \"SET NAMES utf8mb4 COLLATE utf8mb4_unicode_ci; DROP DATABASE IF EXISTS `" . $qaDb . "`; CREATE DATABASE `" . $qaDb . "` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;\"", $o, $rc);
-        if ($rc !== 0) { @unlink($opt); return false; }
+        exec("\"" . $mysqlBin . "\" --defaults-extra-file=\"" . $opt . "\" -h " . $dbHost . " -P " . $dbPort . " -u " . $dbUser . " -e \"SET NAMES utf8mb4 COLLATE utf8mb4_unicode_ci; DROP DATABASE IF EXISTS `" . $qaDb . "`; CREATE DATABASE IF NOT EXISTS `" . $qaDb . "` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;\"", $o, $rc);
+        if ($rc !== 0) { fwrite(STDERR, "DROP/CREATE failed rc=" . $rc . " output=" . implode(" ", $o) . "
+"); @unlink($opt); return false; }
         // Import schema_fresh.sql (DEFINER stripped so proars_app can import).
         $schemaFile = dirname(__DIR__, 2) . '/crm/sql/proars_crm_schema_fresh.sql';
         $schemaSql = (string)file_get_contents($schemaFile);
-        $schemaSql = preg_replace('/DEFINER\s*=\s*[^*\s]+@[^*\s]+/i', '', $schemaSql);
+        $schemaSql = preg_replace('/\/\*!\d+\s+DEFINER=[^*]+\*\//i', '', $schemaSql);
+        $schemaSql = preg_replace('/DEFINER\s*=\s*[^ ]+/i', '', $schemaSql);
         $schemaTmp = tempnam(sys_get_temp_dir(), 'qa_schema_');
         file_put_contents($schemaTmp, $schemaSql);
         $importProc = proc_open(
