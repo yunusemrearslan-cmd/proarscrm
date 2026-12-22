@@ -263,16 +263,56 @@ if ($isFullRun) {
         $php[] = $ini;
     }
 
-    // Build the QA database from live DB via mysqldump (single step, no migrations).
+    // Build the QA database from schema_fresh.sql plus migrations (CI approach).
+    // This avoids mysqldump, FK stripping and DEFINER handling.
     function qaBuildBaseline(string $mysqlBin, string $dbHost, string $dbPort, string $dbUser, string $dbPass, string $qaDb, array $php): bool {
-        exec($php[0] . " " . __DIR__ . "/qa_clone.php " . $mysqlBin . " " . $dbHost . " " . $dbPort . " " . $dbUser . " " . $dbPass . " proars_crm " . $qaDb, $out, $rc);
-        return $rc === 0;
+        $opt = tempnam(sys_get_temp_dir(), 'qa_mysql_');
+        file_put_contents($opt, "[client]\npassword=" . $dbPass . "\n");
+        // Drop + recreate QA DB.
+        exec("\"" . $mysqlBin . "\" --defaults-extra-file=\"" . $opt . "\" -h " . $dbHost . " -P " . $dbPort . " -u " . $dbUser . " -e \"SET NAMES utf8mb4 COLLATE utf8mb4_unicode_ci; DROP DATABASE IF EXISTS `" . $qaDb . "`; CREATE DATABASE IF NOT EXISTS `" . $qaDb . "` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;\"", $o, $rc);
+        if ($rc !== 0) { fwrite(STDERR, "DROP/CREATE failed rc=" . $rc . " output=" . implode(" ", $o) . "
+"); @unlink($opt); return false; }
+        // Import schema_fresh.sql (DEFINER stripped so proars_app can import).
+        $schemaFile = dirname(__DIR__, 2) . '/crm/sql/proars_crm_schema_fresh.sql';
+        $schemaSql = (string)file_get_contents($schemaFile);
+        $schemaSql = preg_replace('/\/\*!\d+\s+DEFINER=[^*]+\*\//i', '', $schemaSql);
+        $schemaSql = preg_replace('/DEFINER\s*=\s*[^ ]+/i', '', $schemaSql);
+        $schemaTmp = tempnam(sys_get_temp_dir(), 'qa_schema_');
+        file_put_contents($schemaTmp, $schemaSql);
+        $importProc = proc_open(
+            '"' . $mysqlBin . '" --defaults-extra-file="' . $opt . '" -h ' . $dbHost . ' -P ' . $dbPort . ' -u ' . $dbUser . ' ' . $qaDb,
+            [0 => ['file', $schemaTmp, 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
+            $importPipes
+        );
+        if (!is_resource($importProc)) { @unlink($schemaTmp); @unlink($opt); return false; }
+        fclose($importPipes[1]);
+        $importErr = stream_get_contents($importPipes[2]);
+        fclose($importPipes[2]);
+        $rc3 = proc_close($importProc);
+        @unlink($schemaTmp);
+        if ($rc3 !== 0) { @unlink($opt); return false; }
+        // Run migrations.
+        $migEnv = getenv() ?: [];
+        $migEnv['CRM_DB_NAME'] = $qaDb;
+        $migCmd = array_merge($php, [dirname(__DIR__, 2) . '/crm/sql/run_migration.php', '--all']);
+        $migProc = proc_open($migCmd, [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $migPipes, dirname(__DIR__, 2), $migEnv);
+        if (is_resource($migProc)) {
+            if (isset($migPipes[0])) fclose($migPipes[0]);
+            if (isset($migPipes[1])) { stream_get_contents($migPipes[1]); fclose($migPipes[1]); }
+            if (isset($migPipes[2])) { stream_get_contents($migPipes[2]); fclose($migPipes[2]); }
+            proc_close($migProc);
+        }
+        // Recreate receive-flow trigger.
+        $trigFile = __DIR__ . '/receive_trigger.sql';
+        if (is_file($trigFile)) {
+            exec('"' . $mysqlBin . '" --defaults-extra-file="' . $opt . '" -h ' . $dbHost . ' -P ' . $dbPort . ' -u ' . $dbUser . ' ' . $qaDb . ' < "' . $trigFile . '"');
+        }
+        @unlink($opt);
+        return true;
     }
 
-
-    echo "Building QA DB from live DB via mysqldump ...\n";
-    exec($php[0] . " " . __DIR__ . "/qa_clone.php " . $mysqlBin . " " . $dbHost . " " . $dbPort . " " . $dbUser . " " . $dbPass . " proars_crm " . $qaDb, $buildOut, $buildRc);
-    if ($buildRc !== 0) {
+    echo "Building QA DB from schema_fresh.sql + migrations ...\n";
+    if (!qaBuildBaseline($mysqlBin, $dbHost, $dbPort, $dbUser, $dbPass, $qaDb, $php)) {
         fwrite(STDERR, "QA DB build failed.\n");
         exit(1);
     }
@@ -401,9 +441,9 @@ foreach (array_keys($selected) as $name) {
 
     // Reset QA DB to the clean baseline before each test to avoid state leakage (full runs only).
     if ($isFullRun) {
-        exec($php[0] . " " . __DIR__ . "/qa_clone.php " . $mysqlBin . " " . $dbHost . " " . $dbPort . " " . $dbUser . " " . $dbPass . " proars_crm " . $qaDb, $resetOut, $resetRc);
-        if ($resetRc !== 0) {
-            fwrite(STDERR, "QA DB reset failed before {$name}; stopping the run.\n");
+        if (!qaBuildBaseline($mysqlBin, $dbHost, $dbPort, $dbUser, $dbPass, $qaDb, $php)) {
+            fwrite(STDERR, "QA DB reset failed before {$name}; stopping the run.
+");
             exit(1);
         }
     }
