@@ -70,6 +70,8 @@ $tests = [
 
     'email_sync' => ['label' => 'E-posta senkronizasyon regresyon testi (manuel, otomatik, tekrar kayıt, hata UI)', 'script' => 'email_sync_regression.php'],
 
+    'email_mime_charset' => ['label' => 'E-posta gövde okuma: eksik/geçersiz charset, UTF-8 ve JSON güvenliği', 'script' => 'email_mime_charset_regression.php'],
+
     'email_page_load_guard' => ['label' => 'E-posta sayfa acilisi guard regresyon testi: SMTP timeout/kilit butcesi', 'script' => 'email_page_load_guard_regression.php'],
 
     'email_outbox' => ['label' => 'E-posta gönderim kuyruğu: iş tanımı, status dosyası, hata kaydı', 'script' => 'email_outbox_regression.php'],
@@ -224,7 +226,15 @@ if (getenv('CRM_DB_NAME') === false) {
 // run fell back to the live DB while a full run used QA, so results differed.
 $qaDb = getenv('CRM_DB_NAME') ?: 'proars_crm_qa';
 
-// For a full run, clone the live DB into the QA DB so tests start clean.
+// Resolve PHP binary + ini for migrations, server and test execution.
+$php = [PHP_BINARY];
+$ini = php_ini_loaded_file();
+if (is_string($ini) && $ini !== '' && is_file($ini)) {
+    $php[] = '-c';
+    $php[] = $ini;
+}
+
+// For a full run, build a clean QA DB baseline before the first test and before each test.
 $isFullRun = (count($selected) === count($tests));
 if ($isFullRun) {
     $dbHost = getenv('CRM_DB_HOST') ?: '127.0.0.1';
@@ -257,12 +267,6 @@ if ($isFullRun) {
     register_shutdown_function(static function () use ($lockFp) {
         if (is_resource($lockFp)) { flock($lockFp, LOCK_UN); fclose($lockFp); }
     });
-    $php = [PHP_BINARY];
-    $ini = php_ini_loaded_file();
-    if (is_string($ini) && $ini !== '' && is_file($ini)) {
-        $php[] = '-c';
-        $php[] = $ini;
-    }
 
     // Build the QA database from schema_fresh.sql plus migrations (CI approach).
     // This avoids mysqldump, FK stripping and DEFINER handling.
@@ -303,6 +307,21 @@ if ($isFullRun) {
             if (isset($migPipes[2])) { stream_get_contents($migPipes[2]); fclose($migPipes[2]); }
             proc_close($migProc);
         }
+        // Import seed data (users, customers, quotes).
+        $seedFile = dirname(__DIR__, 2) . '/crm/sql/qa_seed.sql';
+        if (is_file($seedFile)) {
+            $seedProc = proc_open(
+                [$mysqlBin, '--defaults-extra-file=' . $opt, '-h', $dbHost, '-P', $dbPort, '-u', $dbUser, $qaDb],
+                [0 => ['file', $seedFile, 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
+                $seedPipes
+            );
+            if (is_resource($seedProc)) {
+                fclose($seedPipes[1]);
+                stream_get_contents($seedPipes[2]);
+                fclose($seedPipes[2]);
+                proc_close($seedProc);
+            }
+        }
         // Recreate receive-flow trigger.
         $trigFile = __DIR__ . '/receive_trigger.sql';
         if (is_file($trigFile)) {
@@ -326,9 +345,9 @@ if ($isFullRun) {
         return $rc === 0 ? (int)($out[0] ?? 0) : -1;
     };
     $expectedTables = $qaTableCount();
-    echo "Clone complete: {$expectedTables} tables.\n\n";
+    echo "QA DB ready: {$expectedTables} tables.\n\n";
     if ($expectedTables < 116) {
-        fwrite(STDERR, "Clone incomplete: only {$expectedTables} tables.\n");
+        fwrite(STDERR, "QA DB baseline incomplete: only {$expectedTables} tables.\n");
         exit(1);
     }
 
@@ -347,14 +366,6 @@ echo "=== Proars CRM Regresyon Testleri ===\n";
 echo "PHP: " . PHP_BINARY . "\n";
 
 echo "HTTP tabanı: {$baseUrl}\n";
-
-// Resolve PHP binary + ini for server and test execution.
-$php = [PHP_BINARY];
-$ini = php_ini_loaded_file();
-if (is_string($ini) && $ini !== '' && is_file($ini)) {
-    $php[] = '-c';
-    $php[] = $ini;
-}
 
 // Start our own built-in PHP server on the QA database.
 $projectRoot = dirname(__DIR__, 2);
