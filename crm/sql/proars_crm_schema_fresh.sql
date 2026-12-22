@@ -157,7 +157,7 @@ DROP TABLE IF EXISTS `calendar_subscriptions`;
 CREATE TABLE `calendar_subscriptions` (
   `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
   `user_id` int(10) unsigned NOT NULL,
-  `token` binary(32) NOT NULL,
+  `token` varbinary(64) NOT NULL,
   `label` varchar(255) DEFAULT NULL,
   `allowed_type` enum('activities','pos','both') NOT NULL DEFAULT 'both',
   `last_used_at` datetime DEFAULT NULL,
@@ -788,7 +788,7 @@ CREATE TABLE `mail_outbox` (
   `cc_emails` varchar(1000) DEFAULT NULL,
   `subject` varchar(255) NOT NULL,
   `body` mediumtext DEFAULT NULL,
-  `status` enum('sent','failed','skipped') NOT NULL DEFAULT 'failed',
+  `status` enum('sent','failed','skipped','queued') NOT NULL DEFAULT 'queued',
   `error_message` text DEFAULT NULL,
   `context` varchar(50) DEFAULT NULL,
   `related_type` varchar(50) DEFAULT NULL,

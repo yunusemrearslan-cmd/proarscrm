@@ -6,7 +6,7 @@
 CREATE TABLE IF NOT EXISTS `calendar_subscriptions` (
     `id`           INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
     `user_id`      INT UNSIGNED NOT NULL,
-    `token`        VARBINARY(32) NOT NULL,
+    `token`        VARBINARY(64) NOT NULL,
     `allowed_type` ENUM('activities', 'pos', 'both') NOT NULL DEFAULT 'both',
     `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     `last_used_at` DATETIME NULL,

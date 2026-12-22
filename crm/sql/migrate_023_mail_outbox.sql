@@ -13,7 +13,7 @@ CREATE TABLE IF NOT EXISTS `mail_outbox` (
     `cc_emails`     VARCHAR(1000) NULL,
     `subject`       VARCHAR(255) NOT NULL,
     `body`          MEDIUMTEXT NULL,
-    `status`        ENUM('sent','failed','skipped') NOT NULL DEFAULT 'failed',
+    `status`        ENUM('sent','failed','skipped','queued') NOT NULL DEFAULT 'queued',
     `error_message` TEXT NULL,
     `context`       VARCHAR(50) NULL,
     `related_type`  VARCHAR(50) NULL,

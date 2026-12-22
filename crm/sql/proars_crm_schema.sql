@@ -157,7 +157,7 @@ DROP TABLE IF EXISTS `calendar_subscriptions`;
 CREATE TABLE `calendar_subscriptions` (
   `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
   `user_id` int(10) unsigned NOT NULL,
-  `token` binary(32) NOT NULL,
+  `token` varbinary(64) NOT NULL,
   `label` varchar(255) DEFAULT NULL,
   `allowed_type` enum('activities','pos','both') NOT NULL DEFAULT 'both',
   `last_used_at` datetime DEFAULT NULL,
