@@ -1,11 +1,10 @@
 <?php
-/**
- * Proars CRM - Portal RBAC geriye dönük uyumluluk ve eski oturum regresyon testi
- *
- * - Eski kayıtta boş rol kalan portal kullanıcısı viewer (güvenli) varsayılanıyla çalışır.
- * - Pasif hesabın eski oturumu 403 yerine giriş sayfasına yönlenir ve oturum temizlenir.
- * - Yerleşik roller için yetki kaydı yoksa güvenli varsayılanlar uygulanır.
- *
+/** Proars CRM - Portal RBAC geriye dönük uyumluluk ve eski oturum regresyon testi
+
+ - Eski kayıtta boş rol kalan portal kullanıcısı viewer (güvenli) varsayılanıyla çalışır.
+ - Pasif hesabın eski oturumu 403 yerine giriş sayfasına yönlenir ve oturum temizlenir.
+ - Yerleşik roller için yetki kaydı yoksa güvenli varsayılanlar uygulanır.
+
  * Kullanım:
  *   CRM_TEST_BASE_URL=http://127.0.0.1:8080/crm/ php crm/tests/portal_rbac_compat_regression.php
  */
@@ -16,7 +15,7 @@ require_once __DIR__ . '/../config/app.php';
 require_once INCLUDES_PATH . 'portal_rbac.php';
 require_once __DIR__ . '/qa_http_helper.php';
 
-$crmBaseUrl = rtrim((string)(getenv('CRM_TEST_BASE_URL') ?: 'http://localhost:8080/crm/'), '/') . '/';
+$crmBaseUrl = rtrim((string)(getenv('CRM_TEST_BASE_URL') ?: 'http://localhost:8080/crm/'), '/') . '/' ;
 $portalBaseEnv = trim((string)(getenv('PORTAL_TEST_BASE_URL') ?: ''));
 if ($portalBaseEnv !== '') {
     $portalBaseUrl = rtrim($portalBaseEnv, '/') . '/';
@@ -67,36 +66,44 @@ register_shutdown_function(static function () use ($pdo, &$portalUserId, &$custo
 });
 
 try {
+    /* portalRolePermissions ve normalize role kontrolü */
+    qa_http_check('Boş rol viewer olarak normalize olur', portalNormalizeRoleKey('') === 'viewer', 'got=' . portalNormalizeRoleKey(''));
+    $unknownRole = 'nonexistent_role_' . $suffix;
+    $unknownPerms = portalRolePermissions($pdo, $unknownRole);
+    $allFalseExceptDashboard = true;
+    foreach ($unknownPerms as $moduleKey => $caps) {
+        foreach ($caps as $capKey => $allowed) {
+            $expected = ($moduleKey === 'dashboard' && $capKey === 'view');
+            if ($allowed !== $expected) {
+                $allFalseExceptDashboard = false;
+                break 2;
+            }
+        }
+    }
+    qa_http_check('portalRolePermissions kayıtsız rol için güvenli varsayılan döner', $allFalseExceptDashboard, 'unexpected permission found');
+
     /* Boş rol alanlı eski kullanıcı ile HTTP testi */
-    $pdo->prepare("INSERT INTO customers (customer_type, company_name, email, is_active, created_at, updated_at)
-                   VALUES ('corporate', ?, ?, 1, NOW(), NOW())")
+    $pdo->prepare("INSERT INTO customers (customer_type, company_name, email, is_active, created_at, updated_at)")
         ->execute(["QA Compat {$suffix}", "qa_compat_customer_{$suffix}@example.test"]);
     $customerId = (int)$pdo->lastInsertId();
 
     $email = "qa_compat_portal_{$suffix}@example.test";
-    $pdo->prepare("INSERT INTO portal_users (customer_id, email, password_hash, full_name, role, is_active)
-                   VALUES (?, ?, ?, ?, '', 1)")
+    $pdo->prepare("INSERT INTO portal_users (customer_id, email, password_hash, full_name, role, is_active)")
         ->execute([$customerId, $email, password_hash($password, PASSWORD_DEFAULT), "QA Compat {$suffix}"]);
     $portalUserId = (int)$pdo->lastInsertId();
 
     $login = $client->request('POST', 'index.php', ['email' => $email, 'password' => $password]);
     $status = $login['status'];
     $loginLoc = $login['location'];
-    qa_http_check('Boş rol alanlı eski kullanıcı giriş yapabilir',
-        $status === 302 && str_ends_with((string)(parse_url($loginLoc, PHP_URL_PATH) ?: $loginLoc), 'dashboard.php'),
-        'status=' . $status . ' loc=' . $loginLoc);
+    qa_http_check('Boş rol alanlı eski kullanıcı giriş yapabilir', $status === 302 && str_ends_with((string)(parse_url($loginLoc, PHP_URL_PATH) ?: $loginLoc), 'dashboard.php'), 'status=' . $status . ' loc=' . $loginLoc);
 
     $dash = $client->request('GET', 'dashboard.php');
     $dashStatus = $dash['status'];
     $dashBody = $dash['body'];
-    qa_http_check('Boş rol alanlı kullanıcı paneli görür, menüde izinli bölümler çıkar',
-        $dashStatus === 200 && str_contains($dashBody, 'quotes.php') && str_contains($dashBody, 'tickets.php')
-        && str_contains($dashBody, 'profile.php'),
-        'status=' . $dashStatus);
+    qa_http_check('Boş rol alanlı kullanıcı paneli görür, menüde izinli bölümler çıkar', $dashStatus === 200 && str_contains($dashBody, 'quotes.php') && str_contains($dashBody, 'tickets.php') && str_contains($dashBody, 'profile.php'), 'status=' . $dashStatus);
 
     $ticketNewStatus = $client->request('GET', 'ticket_new.php')['status'];
-    qa_http_check('Boş rol viewer olarak talep oluşturamaz (403)',
-        $ticketNewStatus === 403, 'status=' . $ticketNewStatus);
+    qa_http_check('Boş rol viewer olarak talep oluşturamaz (403)', $ticketNewStatus === 403, 'status=' . $ticketNewStatus);
 
     /* Pasif hesabın eski oturumu girişe yönlenmeli ve oturum temizlenmeli. */
     $pdo->prepare('UPDATE portal_users SET is_active = 0 WHERE id = ?')->execute([$portalUserId]);
@@ -109,10 +116,7 @@ try {
     $afterStatus = $after['status'];
     $afterLoc = $after['location'];
     $afterPath = (string)(parse_url($afterLoc, PHP_URL_PATH) ?: $afterLoc);
-    qa_http_check('Pasif hesabın eski oturumu girişe yönlenir ve oturum temizlenir',
-        $staleStatus === 302 && str_ends_with($stalePath, 'index.php')
-        && $afterStatus === 302 && str_ends_with($afterPath, 'index.php'),
-        'stale=' . $staleStatus . ' ' . $staleLoc . '; after=' . $afterStatus . ' ' . $afterLoc);
+    qa_http_check('Pasif hesabın eski oturumu girişe yönlenir ve oturum temizlenir', $staleStatus === 302 && str_ends_with($stalePath, 'index.php') && $afterStatus === 302 && str_ends_with($afterPath, 'index.php'), 'stale=' . $staleStatus . ' ' . $staleLoc . '; after=' . $afterStatus . ' ' . $afterLoc);
 } catch (Throwable $e) {
     qa_http_check('Test çalıştırılabildi', false, $e->getMessage());
 }
