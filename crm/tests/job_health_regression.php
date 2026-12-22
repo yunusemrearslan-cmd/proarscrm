@@ -31,6 +31,8 @@ function job_qa_check(string $name, bool $condition, string $detail = ''): void
 
 $pdo = getDBConnection();
 $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
+$stmt = $pdo->prepare("INSERT IGNORE INTO users (id, username, email, password, full_name, role, is_active, created_at, updated_at) VALUES (2, 'qa_admin2', 'admin@proarscrm.com', ?, 'QA Admin2', 'admin', 1, NOW(), NOW())");
+$stmt->execute(['$2y$10$4kwRATZITaTr1CvZmR4DZetQr6udGeP4XihlZ/iA9DLQ58KJ8AW7a']);
 $suffix = bin2hex(random_bytes(4));
 $tempDir = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'crm_job_qa_' . $suffix;
 $createdUserId = null;

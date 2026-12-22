@@ -11,6 +11,10 @@ require_once __DIR__ . '/../config/app.php';
 require_once __DIR__ . '/../../itsm/config/bootstrap.php';
 
 $pdo = getDBConnection();
+$stmt = $pdo->prepare("INSERT IGNORE INTO users (id, username, email, password, full_name, role, is_active, created_at, updated_at) VALUES (1, 'qa_admin', 'qa_admin@example.invalid', ?, 'QA Admin', 'admin', 1, NOW(), NOW())");
+$stmt->execute(['$2y$10$4kwRATZITaTr1CvZmR4DZetQr6udGeP4XihlZ/iA9DLQ58KJ8AW7a']);
+$stmt = $pdo->prepare("INSERT IGNORE INTO customers (id, customer_type, first_name, last_name, email, phone, is_active, created_at, updated_at) VALUES (4, 'individual', 'QA', 'Customer4', 'qa4@example.invalid', '05320000004', 1, NOW(), NOW())");
+$stmt->execute();
 $pdo->beginTransaction();
 
 $passed = 0;

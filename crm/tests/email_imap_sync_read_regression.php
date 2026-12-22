@@ -36,7 +36,15 @@ $check = static function (string $name, bool $ok, string $detail = '') use (&$pa
 
 $ownerId = (int)$pdo->query('SELECT id FROM users ORDER BY id LIMIT 1')->fetchColumn();
 $accountId = 0;
+$createdOwnerId = 0;
 try {
+    if ($ownerId <= 0) {
+        // Boş test veritabanında mesaj sahibi gerekir.
+        $pdo->prepare("INSERT INTO users (username, email, password, full_name, role, is_active, created_at, updated_at) VALUES (?, ?, 'x', 'QA Email', 'admin', 1, NOW(), NOW())")
+            ->execute(['qa-email-owner-' . bin2hex(random_bytes(3)), 'qa-email-owner@example.invalid']);
+        $createdOwnerId = (int)$pdo->lastInsertId();
+        $ownerId = $createdOwnerId;
+    }
     $suffix = bin2hex(random_bytes(4));
     $stmt = $pdo->prepare("INSERT INTO mail_accounts (user_id, name, host, port, encryption, username, password, folder, sent_folder, sync_sent, is_active, created_at, updated_at)
         VALUES (?, ?, '127.0.0.1', ?, 'none', ?, ?, 'INBOX', 'Sent', 1, 1, NOW(), NOW())");
@@ -98,6 +106,13 @@ try {
             $pdo->exec("DELETE FROM mail_accounts WHERE id = $accountId");
         } catch (Throwable $e) {
             echo '[WARN] Temizlik: ' . $e->getMessage() . "\n";
+        }
+    }
+    if ($createdOwnerId > 0) {
+        try {
+            $pdo->prepare('DELETE FROM users WHERE id = ?')->execute([$createdOwnerId]);
+        } catch (Throwable $e) {
+            echo '[WARN] Kullanıcı temizliği: ' . $e->getMessage() . "\n";
         }
     }
 }

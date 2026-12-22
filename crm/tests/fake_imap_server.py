@@ -103,7 +103,6 @@ class Handler(socketserver.StreamRequestHandler):
             if not line:
                 return
             text = line.decode("utf-8", "replace").rstrip("\r\n")
-            print("C:", text, flush=True)
             parts = text.split(" ", 2)
             tag = parts[0]
             command = parts[1].upper() if len(parts) > 1 else ""
