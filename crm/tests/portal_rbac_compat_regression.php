@@ -83,12 +83,14 @@ try {
     qa_http_check('portalRolePermissions kayıtsız rol için güvenli varsayılan döner', $allFalseExceptDashboard, 'unexpected permission found');
 
     /* Boş rol alanlı eski kullanıcı ile HTTP testi */
-    $pdo->prepare("INSERT INTO customers (customer_type, company_name, email, is_active, created_at, updated_at)")
+    $pdo->prepare("INSERT INTO customers (customer_type, company_name, email, is_active, created_at, updated_at)
+                   VALUES ('corporate', ?, ?, 1, NOW(), NOW())")
         ->execute(["QA Compat {$suffix}", "qa_compat_customer_{$suffix}@example.test"]);
     $customerId = (int)$pdo->lastInsertId();
 
     $email = "qa_compat_portal_{$suffix}@example.test";
-    $pdo->prepare("INSERT INTO portal_users (customer_id, email, password_hash, full_name, role, is_active)")
+    $pdo->prepare("INSERT INTO portal_users (customer_id, email, password_hash, full_name, role, is_active)
+                   VALUES (?, ?, ?, ?, '', 1)")
         ->execute([$customerId, $email, password_hash($password, PASSWORD_DEFAULT), "QA Compat {$suffix}"]);
     $portalUserId = (int)$pdo->lastInsertId();
 
