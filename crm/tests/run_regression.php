@@ -334,6 +334,11 @@ SET FOREIGN_KEY_CHECKS=1;
     // Baseline table count: a partial import must never reach the tests.
     $expectedTables = $qaTableCount();
     echo "Clone complete: {$expectedTables} tables (live: {$liveTableCount}).\n\n";
+    // Recreate receive-flow trigger (dump skips triggers).
+    $trigFile = __DIR__ . '/receive_trigger.sql';
+    if (is_file($trigFile)) {
+        exec('"' . $mysqlBin . '" --defaults-extra-file="' . $optFile . '" -h ' . $dbHost . ' -P ' . $dbPort . ' -u ' . $dbUser . ' ' . $qaDb . ' < "' . $trigFile . '"');
+    }
     if ($liveTableCount > 0 && $expectedTables !== $liveTableCount) {
         fwrite(STDERR, "Clone incomplete: {$expectedTables}/{$liveTableCount} tables.\n");
         exit(1);
@@ -476,7 +481,14 @@ foreach (array_keys($selected) as $name) {
                 if (isset($rpipes[2])) { $rerr = trim((string)stream_get_contents($rpipes[2])); fclose($rpipes[2]); }
                 $rrcImport = proc_close($rproc);
                 $tableCount = $qaTableCount();
-                if ($rrcImport === 0 && $rerr === '' && $tableCount === $expectedTables) { $resetOk = true; }
+                if ($rrcImport === 0 && $rerr === '' && $tableCount === $expectedTables) {
+                    $resetOk = true;
+                    // Recreate receive-flow trigger (dump skips triggers).
+                    $trigFile = __DIR__ . '/receive_trigger.sql';
+                    if (is_file($trigFile)) {
+                        exec('"' . $mysqlBin . '" --defaults-extra-file="' . $resetOpt . '" -h ' . $dbHost . ' -P ' . $dbPort . ' -u ' . $dbUser . ' ' . $qaDb . ' < "' . $trigFile . '"');
+                    }
+                }
                 else { echo "[WARN] DB reset import failed for {$name}: rc={$rrcImport} tables={$tableCount}/{$expectedTables} {$rerr}\n"; }
             }
         }
