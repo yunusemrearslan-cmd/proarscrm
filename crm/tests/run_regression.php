@@ -224,6 +224,13 @@ if (getenv('CRM_DB_NAME') === false) {
 $qaDb = getenv('CRM_DB_NAME') ?: 'proars_crm_qa';
 
 // For a full run, clone the live DB into the QA DB so tests start clean.
+$php = [PHP_BINARY];
+$ini = php_ini_loaded_file();
+if (is_string($ini) && $ini !== '' && is_file($ini)) {
+    $php[] = '-c';
+    $php[] = $ini;
+}
+
 $isFullRun = (count($selected) === count($tests));
 if ($isFullRun) {
     $dbHost = getenv('CRM_DB_HOST') ?: '127.0.0.1';
@@ -246,10 +253,6 @@ if ($isFullRun) {
 ");
         exit(1);
     }
-    $optFile = tempnam(sys_get_temp_dir(), 'qa_mysql_');
-    file_put_contents($optFile, "[client]
-password=" . $dbPass . "
-");
     // One full run per QA database: a second run would reset the DB under the first.
     $lockFile = sys_get_temp_dir() . '/proars_regression_' . preg_replace('/[^A-Za-z0-9_]/', '_', $qaDb) . '.lock';
     $lockFp = @fopen($lockFile, 'c');
@@ -260,13 +263,6 @@ password=" . $dbPass . "
     register_shutdown_function(static function () use ($lockFp) {
         if (is_resource($lockFp)) { flock($lockFp, LOCK_UN); fclose($lockFp); }
     });
-    $php = [PHP_BINARY];
-    $ini = php_ini_loaded_file();
-    if (is_string($ini) && $ini !== '' && is_file($ini)) {
-        $php[] = '-c';
-        $php[] = $ini;
-    }
-
     // Build the QA database from schema_fresh.sql plus migrations (CI approach).
     // This avoids mysqldump, FK stripping and DEFINER handling.
     function qaBuildBaseline(string $mysqlBin, string $dbHost, string $dbPort, string $dbUser, string $dbPass, string $qaDb, array $php): bool {
@@ -334,20 +330,6 @@ password=" . $dbPass . "
     }
 
 }
-
-$php = [PHP_BINARY];
-
-$ini = php_ini_loaded_file();
-
-if (is_string($ini) && $ini !== '' && is_file($ini)) {
-
-    $php[] = '-c';
-
-    $php[] = $ini;
-
-}
-
-
 
 // Tests must use our own server: an external server may point at another DB.
 $serverPort = (int)(getenv('CRM_TEST_PORT') ?: 8099);
