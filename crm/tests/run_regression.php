@@ -440,7 +440,11 @@ foreach (array_keys($selected) as $name) {
     $outLog = sys_get_temp_dir() . '/qa_test_' . $name . '.log';
     $descriptors = [0 => ['pipe', 'r'], 1 => ['file', $outLog, 'w'], 2 => ['file', $outLog, 'a']];
 
+    fwrite(STDERR, "[runner] proc_open start: {$name}
+");
     $proc = proc_open($command, $descriptors, $pipes, $cwd);
+    fwrite(STDERR, "[runner] proc_open result: " . (is_resource($proc) ? 'OK' : 'FAIL') . " {$name}
+");
 
     if (!is_resource($proc)) {
 
@@ -464,10 +468,12 @@ foreach (array_keys($selected) as $name) {
     $timeout = 180;
     $start = time();
     $exitCode = null;
+    $termSig = 0;
     while (true) {
         $status = proc_get_status($proc);
         if (!$status['running']) {
             $exitCode = $status['exitcode'];
+            $termSig = $status['termsig'] ?? 0;
             break;
         }
         if (time() - $start >= $timeout) {
@@ -483,7 +489,12 @@ foreach (array_keys($selected) as $name) {
         usleep(200000);
     }
     if (is_resource($proc)) {
-        proc_close($proc);
+        $closeRc = proc_close($proc);
+        fwrite(STDERR, "[runner] proc_close exit: {$closeRc} termsig: {$termSig} {$name}
+");
+    } else {
+        fwrite(STDERR, "[runner] proc not resource at close: {$name}
+");
     }
 
     // Echo captured child output so failures are visible.
