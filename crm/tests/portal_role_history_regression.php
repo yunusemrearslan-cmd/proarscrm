@@ -36,6 +36,7 @@ $cleanedUp = false;
 // then capture the clean baseline.
 $pdo->exec('TRUNCATE TABLE portal_role_capabilities');
 $projectRoot = dirname(__DIR__, 2);
+putenv('CRM_DB_NAME=' . (getenv('CRM_DB_NAME') ?: 'proars_crm_qa'));
 $migFiles = [
     'crm/sql/migrate_116_portal_module_rbac.sql',
     'crm/sql/migrate_117_portal_rbac_history.sql',
@@ -44,7 +45,6 @@ $migFiles = [
     'crm/sql/migrate_131_portal_remove_unused_capabilities.sql',
 ];
 foreach ($migFiles as $mf) {
-    putenv('CRM_DB_NAME=' . (getenv('CRM_DB_NAME') ?: 'proars_crm_qa'));
     $cmd = escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg($projectRoot . '/crm/sql/run_migration.php') . ' ' . escapeshellarg($projectRoot . '/' . $mf) . ' --force';
     exec($cmd . ' 2>&1', $out, $rc);
 }
