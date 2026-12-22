@@ -246,10 +246,6 @@ if ($isFullRun) {
 ");
         exit(1);
     }
-    $optFile = tempnam(sys_get_temp_dir(), 'qa_mysql_');
-    file_put_contents($optFile, "[client]
-password=" . $dbPass . "
-");
     // One full run per QA database: a second run would reset the DB under the first.
     $lockFile = sys_get_temp_dir() . '/proars_regression_' . preg_replace('/[^A-Za-z0-9_]/', '_', $qaDb) . '.lock';
     $lockFp = @fopen($lockFile, 'c');
@@ -335,18 +331,6 @@ password=" . $dbPass . "
 
 }
 
-$php = [PHP_BINARY];
-
-$ini = php_ini_loaded_file();
-
-if (is_string($ini) && $ini !== '' && is_file($ini)) {
-
-    $php[] = '-c';
-
-    $php[] = $ini;
-
-}
-
 
 
 // Tests must use our own server: an external server may point at another DB.
@@ -419,6 +403,13 @@ $failedNames = [];
 $cwd = dirname(__DIR__, 2);
 
 
+$php = [PHP_BINARY];
+$ini = php_ini_loaded_file();
+if (is_string($ini) && $ini !== "" && is_file($ini)) {
+    $php[] = "-c";
+    $php[] = $ini;
+}
+
 
 foreach (array_keys($selected) as $name) {
 
@@ -446,11 +437,13 @@ foreach (array_keys($selected) as $name) {
 
     $command = array_merge($php, [$script]);
 
-    // Reset QA DB to the clean baseline before each test to avoid state leakage.
-    if (!qaBuildBaseline($mysqlBin, $dbHost, $dbPort, $dbUser, $dbPass, $qaDb, $php)) {
-        fwrite(STDERR, "QA DB reset failed before {$name}; stopping the run.
+    // Reset QA DB to the clean baseline before each test to avoid state leakage (full runs only).
+    if ($isFullRun) {
+        if (!qaBuildBaseline($mysqlBin, $dbHost, $dbPort, $dbUser, $dbPass, $qaDb, $php)) {
+            fwrite(STDERR, "QA DB reset failed before {$name}; stopping the run.
 ");
-        exit(1);
+            exit(1);
+        }
     }
 
     $outLog = sys_get_temp_dir() . '/qa_test_' . $name . '.log';
