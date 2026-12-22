@@ -14,11 +14,12 @@ if (PHP_SAPI !== 'cli') {
 
 // Proars CRM bootstrap: config ve consistanslar
 require_once __DIR__ . '/config/app.php';
+require_once INCLUDES_PATH . 'mailer.php';
 require_once __DIR__ . '/includes/functions.php';
 
 // PDO bağlantısı
 try {
-    $pdo = new PDO("mysql:host=".DB_HOST.";dbname=".DB_NAME, DB_USER, DB_PASS);
+    $pdo = new PDO("mysql:host=".DB_HOST.";port=".DB_PORT.";dbname=".DB_NAME, DB_USER, DB_PASS);
     $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
 } catch (PDOException $e) {
     die("Veritabanı bağlantısı kurulamadı: " . $e->getMessage() . "\n");
