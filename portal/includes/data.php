@@ -130,7 +130,7 @@ function portalOrderActionButtons(array $order, array $capabilities): string
 
     $forms = [];
     foreach (portalOrderActionMeta() as $action => $meta) {
-        if (empty($capabilities[$meta['capability']]) || !in_array($status, $meta['from'], true)) {
+        if (!($capabilities[$meta['capability']] ?? false) || !in_array($status, $meta['from'], true)) {
             continue;
         }
         $confirm = $meta['confirm'] !== ''
