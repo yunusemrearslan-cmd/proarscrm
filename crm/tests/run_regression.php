@@ -291,7 +291,7 @@ if ($isFullRun) {
         );
         if (!is_resource($importProc)) { @unlink($schemaTmp); @unlink($opt); return false; }
         fclose($importPipes[1]);
-        $importErr = stream_get_contents($importPipes[2]);
+        stream_get_contents($importPipes[2]);
         fclose($importPipes[2]);
         $rc3 = proc_close($importProc);
         @unlink($schemaTmp);
@@ -307,20 +307,27 @@ if ($isFullRun) {
             if (isset($migPipes[2])) { stream_get_contents($migPipes[2]); fclose($migPipes[2]); }
             proc_close($migProc);
         }
-        // Import seed data (users, customers, quotes).
+        // Seed baseline rows used by data-dependent tests.
         $seedFile = dirname(__DIR__, 2) . '/crm/sql/qa_seed.sql';
-        if (is_file($seedFile)) {
-            $seedProc = proc_open(
-                [$mysqlBin, '--defaults-extra-file=' . $opt, '-h', $dbHost, '-P', $dbPort, '-u', $dbUser, $qaDb],
-                [0 => ['file', $seedFile, 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
-                $seedPipes
-            );
-            if (is_resource($seedProc)) {
-                fclose($seedPipes[1]);
-                stream_get_contents($seedPipes[2]);
-                fclose($seedPipes[2]);
-                proc_close($seedProc);
-            }
+        if (!is_file($seedFile)) {
+            @unlink($opt);
+            return false;
+        }
+        $seedProc = proc_open(
+            [$mysqlBin, '--defaults-extra-file=' . $opt, '-h', $dbHost, '-P', $dbPort, '-u', $dbUser, $qaDb],
+            [0 => ['file', $seedFile, 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
+            $seedPipes
+        );
+        if (!is_resource($seedProc)) {
+            @unlink($opt);
+            return false;
+        }
+        fclose($seedPipes[1]);
+        stream_get_contents($seedPipes[2]);
+        fclose($seedPipes[2]);
+        if (proc_close($seedProc) !== 0) {
+            @unlink($opt);
+            return false;
         }
         // Recreate receive-flow trigger.
         $trigFile = __DIR__ . '/receive_trigger.sql';
@@ -377,38 +384,47 @@ $serverCmd[] = '-t';
 $serverCmd[] = $projectRoot;
 $serverEnv = getenv() ?: [];
 $serverEnv['CRM_DB_NAME'] = $qaDb;
-$probe = @fsockopen($serverHost, $serverPort, $e, $s, 0.2);
-if ($probe) {
-    fclose($probe);
-    fwrite(STDERR, "Port {$serverPort} is already in use. Set CRM_TEST_PORT to a free port.\n");
-    exit(1);
-}
-$serverDescriptors = [0 => ['pipe', 'r'], 1 => ['file', $serverLog, 'w'], 2 => ['file', $serverLog, 'w']];
-$serverProc = proc_open($serverCmd, $serverDescriptors, $serverPipes, $projectRoot, $serverEnv);
-if (!is_resource($serverProc)) {
-    fwrite(STDERR, "Failed to start built-in PHP server.
-");
-    exit(1);
-}
-if (isset($serverPipes[0])) { fclose($serverPipes[0]); }
-register_shutdown_function(function () use ($serverProc) {
+$serverProc = null;
+$stopServer = static function () use (&$serverProc): void {
     if (is_resource($serverProc)) {
         proc_terminate($serverProc);
         proc_close($serverProc);
     }
-});
-// Wait for server readiness.
-$ready = false;
-for ($i = 0; $i < 50; $i++) {
-    $fp = @fsockopen($serverHost, $serverPort, $errno, $errstr, 0.2);
-    if ($fp) { fclose($fp); $ready = true; break; }
-    usleep(100000);
-}
-if (!$ready) {
-    fwrite(STDERR, "Built-in PHP server did not become ready.
-");
+    $serverProc = null;
+};
+$startServer = static function () use (&$serverProc, $serverCmd, $serverHost, $serverPort, $projectRoot, $serverLog, $serverEnv): bool {
+    // Wait briefly for a stopped server to release the port.
+    $probe = false;
+    for ($i = 0; $i < 20; $i++) {
+        $probe = @fsockopen($serverHost, $serverPort, $errno, $errstr, 0.2);
+        if (!$probe) { break; }
+        fclose($probe);
+        usleep(100000);
+    }
+    if ($probe) {
+        return false;
+    }
+    $descriptors = [0 => ['pipe', 'r'], 1 => ['file', $serverLog, 'w'], 2 => ['file', $serverLog, 'w']];
+    $pipes = [];
+    $serverProc = proc_open($serverCmd, $descriptors, $pipes, $projectRoot, $serverEnv);
+    if (!is_resource($serverProc)) {
+        $serverProc = null;
+        return false;
+    }
+    if (isset($pipes[0]) && is_resource($pipes[0])) { fclose($pipes[0]); }
+    for ($i = 0; $i < 50; $i++) {
+        $fp = @fsockopen($serverHost, $serverPort, $errno, $errstr, 0.2);
+        if ($fp) { fclose($fp); return true; }
+        usleep(100000);
+    }
     proc_terminate($serverProc);
     proc_close($serverProc);
+    $serverProc = null;
+    return false;
+};
+register_shutdown_function($stopServer);
+if (!$startServer()) {
+    fwrite(STDERR, "Could not start built-in PHP server on {$serverHost}:{$serverPort} (port busy or startup failed).\n");
     exit(1);
 }
 
@@ -452,9 +468,16 @@ foreach (array_keys($selected) as $name) {
     $command = array_merge($php, [$script]);
 
     // Reset QA DB to the clean baseline before each test to avoid state leakage (full runs only).
+    // Stop the built-in server first so its DB connections do not block DROP DATABASE.
     if ($isFullRun) {
+        $stopServer();
         if (!qaBuildBaseline($mysqlBin, $dbHost, $dbPort, $dbUser, $dbPass, $qaDb, $php)) {
             fwrite(STDERR, "QA DB reset failed before {$name}; stopping the run.
+");
+            exit(1);
+        }
+        if (!$startServer()) {
+            fwrite(STDERR, "Built-in PHP server restart failed before {$name}; stopping the run.
 ");
             exit(1);
         }

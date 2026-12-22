@@ -109,17 +109,13 @@ final class FakeAriEventConnector implements AriEventConnectorInterface
 }
 
 $pdo = getDBConnection();
-$suffix = bin2hex(random_bytes(3));
-$createdUserId = 0;
-$stmt = $pdo->prepare("INSERT INTO users (username, email, password, full_name, role, is_active, created_at, updated_at) VALUES (?, ?, ?, 'QA Admin', 'admin', 1, NOW(), NOW())");
-$stmt->execute(['qa_admin_' . $suffix, "qa_admin_{$suffix}@example.invalid", '$2y$10$4kwRATZITaTr1CvZmR4DZetQr6udGeP4XihlZ/iA9DLQ58KJ8AW7a']);
-$createdUserId = (int)$pdo->lastInsertId();
 $pdo->exec('SET FOREIGN_KEY_CHECKS = 0');
 $pdo->exec("DELETE FROM call_participants WHERE call_id IN (SELECT id FROM calls WHERE provider = 'asterisk')");
 $pdo->exec("DELETE FROM call_notes WHERE call_id IN (SELECT id FROM calls WHERE provider = 'asterisk')");
 $pdo->exec("DELETE FROM call_events WHERE call_id IN (SELECT id FROM calls WHERE provider = 'asterisk')");
 $pdo->exec("DELETE FROM calls WHERE provider = 'asterisk'");
 $pdo->exec('SET FOREIGN_KEY_CHECKS = 1');
+$suffix = bin2hex(random_bytes(3));
 $customerId = 0; $callIds = [];
 
 try {
@@ -800,9 +796,6 @@ PHP
             $pdo->prepare('DELETE FROM calls WHERE id = ?')->execute([$cid]);
         }
         if ($customerId > 0) { $pdo->prepare('DELETE FROM customers WHERE id = ?')->execute([$customerId]); }
-        if ($createdUserId > 0) {
-            $pdo->prepare('DELETE FROM users WHERE id = ?')->execute([$createdUserId]);
-        }
     } catch (Throwable $e) {
         fwrite(STDERR, 'Temizlik hatası: ' . $e->getMessage() . "\n");
     }

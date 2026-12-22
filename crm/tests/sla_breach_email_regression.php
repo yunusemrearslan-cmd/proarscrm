@@ -12,12 +12,12 @@ require_once __DIR__ . '/../../itsm/config/bootstrap.php';
 
 $pdo = getDBConnection();
 $suffix = bin2hex(random_bytes(4));
-$stmt = $pdo->prepare("INSERT INTO users (username, email, password, full_name, role, is_active, created_at, updated_at) VALUES (?, ?, ?, 'QA Admin', 'admin', 1, NOW(), NOW())");
-$stmt->execute(['qa_admin_' . $suffix, "qa_admin_{$suffix}@example.invalid", '$2y$10$4kwRATZITaTr1CvZmR4DZetQr6udGeP4XihlZ/iA9DLQ58KJ8AW7a']);
-$seededUserId = (int)$pdo->lastInsertId();
-$stmt = $pdo->prepare("INSERT INTO customers (customer_type, first_name, last_name, email, is_active, created_at, updated_at) VALUES ('individual', 'QA', 'Customer', ?, 1, NOW(), NOW())");
-$stmt->execute(["qa4_{$suffix}@example.invalid"]);
-$seededCustomerId = (int)$pdo->lastInsertId();
+$userId = (int)$pdo->query("SELECT id FROM users WHERE is_active = 1 ORDER BY (role = 'admin') DESC, id ASC LIMIT 1")->fetchColumn();
+$customerId = (int)$pdo->query('SELECT id FROM customers WHERE is_active = 1 ORDER BY id ASC LIMIT 1')->fetchColumn();
+if ($userId <= 0 || $customerId <= 0) {
+    fwrite(STDERR, "HATA: Test için kullanıcı veya müşteri bulunamadı.\n");
+    exit(2);
+}
 $pdo->beginTransaction();
 
 $passed = 0;
@@ -55,7 +55,7 @@ $ticketId = 0;
 try {
     // 1. Create a test ticket with overdue resolve due date
     $ticketNo = 'TEST-SLA-EMAIL-' . $suffix;
-    $ticketId = createTestTicket($pdo, $ticketNo, $seededCustomerId, $seededUserId);
+    $ticketId = createTestTicket($pdo, $ticketNo, $customerId, $userId);
 
     // Make it overdue
     $pdo->prepare("UPDATE tickets SET resolve_due_at = DATE_SUB(NOW(), INTERVAL 1 HOUR),
@@ -107,15 +107,6 @@ try {
     }
     if ($pdo->inTransaction()) {
         $pdo->rollBack();
-    }
-    try {
-        if ($seededCustomerId > 0) {
-            $pdo->prepare('DELETE FROM customers WHERE id = ?')->execute([$seededCustomerId]);
-        }
-        if ($seededUserId > 0) {
-            $pdo->prepare('DELETE FROM users WHERE id = ?')->execute([$seededUserId]);
-        }
-    } catch (Throwable $ignored) {
     }
 }
 

@@ -27,18 +27,6 @@ if (!function_exists('curl_init')) {
 
 $pdo = getDBConnection();
 $suffix = bin2hex(random_bytes(4));
-$seededUserId = 0;
-$seededCustomerId = 0;
-$seededQuoteId = 0;
-$stmt = $pdo->prepare("INSERT INTO users (username, email, password, full_name, role, is_active, created_at, updated_at) VALUES (?, ?, ?, 'QA Admin', 'admin', 1, NOW(), NOW())");
-$stmt->execute(['qa_admin_' . $suffix, "qa_admin_{$suffix}@example.invalid", '$2y$10$4kwRATZITaTr1CvZmR4DZetQr6udGeP4XihlZ/iA9DLQ58KJ8AW7a']);
-$seededUserId = (int)$pdo->lastInsertId();
-$stmt = $pdo->prepare("INSERT INTO customers (customer_type, first_name, last_name, email, is_active, created_at, updated_at) VALUES ('individual', 'QA', 'Customer', ?, 1, NOW(), NOW())");
-$stmt->execute(["qa1_{$suffix}@example.invalid"]);
-$seededCustomerId = (int)$pdo->lastInsertId();
-$stmt = $pdo->prepare("INSERT INTO quotes (quote_no, customer_id, user_id, status, grand_total, created_at, updated_at) VALUES (?, ?, ?, 'draft', 100.00, NOW(), NOW())");
-$stmt->execute(['QA-QUOTE-' . strtoupper($suffix), $seededCustomerId, $seededUserId]);
-$seededQuoteId = (int)$pdo->lastInsertId();
 $createdUserIds = [];
 $createdUsernames = [];
 $createdAccountIds = [];
@@ -172,7 +160,7 @@ function qa_mail_stop_smtp_capture(?array &$capture): void
 
 function qa_mail_cleanup(PDO $pdo): void
 {
-    global $createdUserIds, $createdUsernames, $createdAccountIds, $cleanupErrors, $seededUserId, $seededCustomerId, $seededQuoteId;
+    global $createdUserIds, $createdUsernames, $createdAccountIds, $cleanupErrors;
     static $done = false;
     if ($done) {
         return;
@@ -239,15 +227,6 @@ function qa_mail_cleanup(PDO $pdo): void
         if ($createdUsernames) {
             $inU = qa_http_in_list($createdUsernames);
             $pdo->prepare("DELETE FROM login_attempts WHERE username IN ($inU)")->execute($createdUsernames);
-        }
-        if ($seededQuoteId > 0) {
-            $pdo->prepare('DELETE FROM quotes WHERE id = ?')->execute([$seededQuoteId]);
-        }
-        if ($seededCustomerId > 0) {
-            $pdo->prepare('DELETE FROM customers WHERE id = ?')->execute([$seededCustomerId]);
-        }
-        if ($seededUserId > 0) {
-            $pdo->prepare('DELETE FROM users WHERE id = ?')->execute([$seededUserId]);
         }
     } catch (Throwable $e) {
         $cleanupErrors[] = 'temizlik: ' . $e->getMessage();
@@ -361,7 +340,7 @@ try {
     $relatedType = '';
     $relatedPath = '';
     $relatedId = 0;
-    $quoteId = $seededQuoteId;
+    $quoteId = (int)$pdo->query('SELECT id FROM quotes WHERE deleted_at IS NULL ORDER BY id LIMIT 1')->fetchColumn();
     if ($quoteId > 0) {
         $relatedType = 'quote';
         $relatedId = $quoteId;
