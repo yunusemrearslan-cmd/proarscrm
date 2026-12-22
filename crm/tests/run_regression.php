@@ -345,6 +345,14 @@ echo "PHP: " . PHP_BINARY . "\n";
 
 echo "HTTP tabanı: {$baseUrl}\n";
 
+// Resolve PHP binary + ini for server and test execution.
+$php = [PHP_BINARY];
+$ini = php_ini_loaded_file();
+if (is_string($ini) && $ini !== '' && is_file($ini)) {
+    $php[] = '-c';
+    $php[] = $ini;
+}
+
 // Start our own built-in PHP server on the QA database.
 $projectRoot = dirname(__DIR__, 2);
 $serverLog = sys_get_temp_dir() . '/proars_regression_server.log';
@@ -401,14 +409,6 @@ $failed = 0;
 $failedNames = [];
 
 $cwd = dirname(__DIR__, 2);
-
-
-$php = [PHP_BINARY];
-$ini = php_ini_loaded_file();
-if (is_string($ini) && $ini !== "" && is_file($ini)) {
-    $php[] = "-c";
-    $php[] = $ini;
-}
 
 
 foreach (array_keys($selected) as $name) {
