@@ -38,13 +38,19 @@ if (!function_exists('curl_init')) {
 }
 
 $pdo = getDBConnection();
-$stmt = $pdo->prepare("INSERT IGNORE INTO users (id, username, email, password, full_name, role, is_active, created_at, updated_at) VALUES (1, 'qa_admin', 'qa_admin@example.invalid', ?, 'QA Admin', 'admin', 1, NOW(), NOW())");
-$stmt->execute(['$2y$10$4kwRATZITaTr1CvZmR4DZetQr6udGeP4XihlZ/iA9DLQ58KJ8AW7a']);
-$stmt = $pdo->prepare("INSERT IGNORE INTO customers (id, customer_type, company_name, first_name, last_name, email, phone, is_active, created_at, updated_at) VALUES (1, 'individual', NULL, 'QA', 'Customer1', 'qa1@example.invalid', '05320000001', 1, NOW(), NOW())");
-$stmt->execute();
-$stmt = $pdo->prepare("INSERT IGNORE INTO quotes (id, quote_no, customer_id, user_id, status, grand_total, created_at, updated_at) VALUES (1, 'QA-QUOTE-1', 1, 1, 'draft', 100.00, NOW(), NOW())");
-$stmt->execute();
 $suffix = bin2hex(random_bytes(4));
+$seededUserId = 0;
+$seededCustomerId = 0;
+$seededQuoteId = 0;
+$stmt = $pdo->prepare("INSERT INTO users (username, email, password, full_name, role, is_active, created_at, updated_at) VALUES (?, ?, ?, 'QA Admin', 'admin', 1, NOW(), NOW())");
+$stmt->execute(['qa_admin_' . $suffix, "qa_admin_{$suffix}@example.invalid", '$2y$10$4kwRATZITaTr1CvZmR4DZetQr6udGeP4XihlZ/iA9DLQ58KJ8AW7a']);
+$seededUserId = (int)$pdo->lastInsertId();
+$stmt = $pdo->prepare("INSERT INTO customers (customer_type, company_name, first_name, last_name, email, is_active, created_at, updated_at) VALUES ('individual', NULL, 'QA', 'Customer', ?, 1, NOW(), NOW())");
+$stmt->execute(["qa1_{$suffix}@example.invalid"]);
+$seededCustomerId = (int)$pdo->lastInsertId();
+$stmt = $pdo->prepare("INSERT INTO quotes (quote_no, customer_id, user_id, status, grand_total, created_at, updated_at) VALUES (?, ?, ?, 'draft', 100.00, NOW(), NOW())");
+$stmt->execute(['QA-QUOTE-' . strtoupper($suffix), $seededCustomerId, $seededUserId]);
+$seededQuoteId = (int)$pdo->lastInsertId();
 $createdCustomerIds = [];
 $tempRoleKeys = [];
 $cookieFiles = [];
@@ -53,7 +59,7 @@ $cleanedUp = false;
 
 function qa_portal_cleanup(PDO $pdo): void
 {
-    global $createdCustomerIds, $tempRoleKeys, $cookieFiles;
+    global $createdCustomerIds, $tempRoleKeys, $cookieFiles, $seededUserId, $seededCustomerId, $seededQuoteId;
     static $done = false;
     if ($done) {
         return;
@@ -81,6 +87,15 @@ function qa_portal_cleanup(PDO $pdo): void
             $pdo->prepare("DELETE FROM portal_role_capabilities WHERE role_key IN ($inR)")->execute($tempRoleKeys);
             $pdo->prepare("DELETE FROM portal_roles WHERE role_key IN ($inR)")->execute($tempRoleKeys);
         }
+        if ($seededQuoteId > 0) {
+            $pdo->prepare('DELETE FROM quotes WHERE id = ?')->execute([$seededQuoteId]);
+        }
+        if ($seededCustomerId > 0) {
+            $pdo->prepare('DELETE FROM customers WHERE id = ?')->execute([$seededCustomerId]);
+        }
+        if ($seededUserId > 0) {
+            $pdo->prepare('DELETE FROM users WHERE id = ?')->execute([$seededUserId]);
+        }
     } catch (Throwable $e) {
         fwrite(STDERR, 'TEMİZLİK HATASI: ' . $e->getMessage() . "\n");
     }
@@ -100,12 +115,7 @@ register_shutdown_function(static function () use ($pdo): void {
 $roles = ['admin', 'editor', 'viewer'];
 $password = 'PortalQa!' . bin2hex(random_bytes(5));
 $fixtures = [];
-$assignedUser = $pdo->query('SELECT id, full_name FROM users ORDER BY id LIMIT 1')->fetch(PDO::FETCH_ASSOC);
-if (!$assignedUser) {
-    fwrite(STDERR, "HATA: Test için atanacak kullanıcı bulunamadı.\n");
-    exit(2);
-}
-$assignedName = htmlspecialchars((string)$assignedUser['full_name'], ENT_QUOTES, 'UTF-8');
+$assignedName = 'QA Admin';
 
 foreach ($roles as $role) {
     $customerEmail = "qa_portal_rbac_customer_{$role}_{$suffix}@example.test";
@@ -125,7 +135,7 @@ foreach ($roles as $role) {
     $ticketNo = 'QA-PRB-' . $suffix . '-' . $role;
     $stmt = $pdo->prepare("INSERT INTO tickets (ticket_no, customer_id, subject, description, channel, priority, status, assigned_user_id, created_by)
                            VALUES (?, ?, ?, ?, 'portal', 'normal', 'new', ?, ?)");
-    $stmt->execute([$ticketNo, $customerId, "QA portal fixture {$role} {$suffix}", 'Fixture ticket for portal RBAC HTTP tests', (int)$assignedUser['id'], $portalUserId]);
+    $stmt->execute([$ticketNo, $customerId, "QA portal fixture {$role} {$suffix}", 'Fixture ticket for portal RBAC HTTP tests', $seededUserId, $portalUserId]);
     $ticketId = (int)$pdo->lastInsertId();
 
     $fixtures[$role] = [
@@ -203,7 +213,7 @@ $limitedMenuOk = $res['status'] === 200
 qa_http_check('[limited] dashboard 200, menü ve özet yalnız izinli modülleri gösterir', $limitedMenuOk, 'status=' . $res['status']);
 $res = $limitedClient->request('GET', 'tickets.php');
 qa_http_check('[limited] GET tickets.php 200 (tickets.view)', $res['status'] === 200 && str_contains($res['body'], 'Ticketlar'), 'status=' . $res['status']);
-foreach (['orders.php', 'quotes.php', 'quote.php?id=1', 'quote_pdf.php?id=1', 'contracts.php'] as $path) {
+foreach (['orders.php', 'quotes.php', 'quote.php?id=' . $seededQuoteId, 'quote_pdf.php?id=' . $seededQuoteId, 'contracts.php'] as $path) {
     $res = $limitedClient->request('GET', $path);
     qa_http_check("[limited] GET {$path} 403 Yetkisiz Erişim", $res['status'] === 403 && str_contains($res['body'], 'Yetkisiz Erişim'), 'status=' . $res['status']);
 }
@@ -548,8 +558,8 @@ $suffixFilter = substr($suffix, 0, 6);
 
 $pendingOrderNo = 'QO-P-' . $suffixFilter;
 $doneOrderNo = 'QO-D-' . $suffixFilter;
-$pdo->prepare("INSERT INTO orders (customer_id, quote_id, order_no, status, total_amount, total_currency, order_date, created_at, updated_at) VALUES (?, 1, ?, 'pending', 10.00, 'TL', CURDATE(), NOW(), NOW())")->execute([$adminCustomerId, $pendingOrderNo]);
-$pdo->prepare("INSERT INTO orders (customer_id, quote_id, order_no, status, total_amount, total_currency, order_date, created_at, updated_at) VALUES (?, 1, ?, 'completed', 20.00, 'TL', CURDATE(), NOW(), NOW())")->execute([$adminCustomerId, $doneOrderNo]);
+$pdo->prepare("INSERT INTO orders (customer_id, quote_id, order_no, status, total_amount, total_currency, order_date, created_at, updated_at) VALUES (?, ?, ?, 'pending', 10.00, 'TL', CURDATE(), NOW(), NOW())")->execute([$adminCustomerId, $seededQuoteId, $pendingOrderNo]);
+$pdo->prepare("INSERT INTO orders (customer_id, quote_id, order_no, status, total_amount, total_currency, order_date, created_at, updated_at) VALUES (?, ?, ?, 'completed', 20.00, 'TL', CURDATE(), NOW(), NOW())")->execute([$adminCustomerId, $seededQuoteId, $doneOrderNo]);
 
 $openTicketNo = 'QT-O-' . $suffixFilter;
 $closedTicketNo = 'QT-C-' . $suffixFilter;
