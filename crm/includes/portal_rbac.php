@@ -203,7 +203,7 @@ if (!function_exists('portalModules')) {
         $user = portalSessionUser(getDBConnection(), $userId);
         if (!$user) {
             // Silinmiş veya pasif hesabın eski oturumu 403'e takılmasın; oturumu temizle.
-            unset($_SESSION['portal_user_id'], $_SESSION['portal_customer_id'], $_SESSION['portal_name'], $GLOBALS['__portal_user_cache']);
+            unset($_SESSION['portal_user_id'], $_SESSION['portal_customer_id'], $_SESSION['portal_name']);
             if (session_status() === PHP_SESSION_ACTIVE && !headers_sent()) {
                 session_regenerate_id(true);
             }
@@ -423,6 +423,13 @@ if (!function_exists('portalModules')) {
      */
     function portalRbacHistoryRevert(PDO $pdo, int $historyId, string $changedByName): array
     {
+        $fail = static function (PDO $pdo, string $message): array {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            return ['ok' => false, 'message' => $message];
+        };
+
         try {
             $pdo->beginTransaction();
 
@@ -430,12 +437,10 @@ if (!function_exists('portalModules')) {
             $stmt->execute([$historyId]);
             $entry = $stmt->fetch(PDO::FETCH_ASSOC);
             if (!$entry) {
-                $pdo->rollBack();
-                return ['ok' => false, 'message' => 'Geçmiş kaydı bulunamadı.'];
+                return $fail($pdo, 'Geçmiş kaydı bulunamadı.');
             }
             if (!empty($entry['reverted_at'])) {
-                $pdo->rollBack();
-                return ['ok' => false, 'message' => 'Bu kayıt zaten geri alındı.'];
+                return $fail($pdo, 'Bu kayıt zaten geri alındı.');
             }
 
             $eventType = (string)($entry['event_type'] ?? '');
@@ -444,38 +449,33 @@ if (!function_exists('portalModules')) {
                 $before = json_decode((string)($entry['before_data'] ?? ''), true);
                 $after = json_decode((string)($entry['after_data'] ?? ''), true);
                 if (!is_array($before) || empty($before)) {
-                    $pdo->rollBack();
-                    return ['ok' => false, 'message' => 'Geri alınacak önceki veri yok.'];
+                    return $fail($pdo, 'Geri alınacak önceki veri yok.');
                 }
                 $portalUserId = (int)($entry['portal_user_id'] ?? 0);
-                $previousRole = is_array($before) ? (string)($before['role'] ?? '') : '';
+                $previousRole = (string)($before['role'] ?? '');
                 $catalog = portalRoleCatalog();
                 if ($portalUserId <= 0 || $previousRole === '' || !isset($catalog[$previousRole])) {
-                    $pdo->rollBack();
-                    return ['ok' => false, 'message' => 'Geri alınacak önceki rol bilgisi geçersiz.'];
+                    return $fail($pdo, 'Geri alınacak önceki rol bilgisi geçersiz.');
                 }
 
                 $userStmt = $pdo->prepare('SELECT id, role FROM portal_users WHERE id = ? LIMIT 1 FOR UPDATE');
                 $userStmt->execute([$portalUserId]);
                 $portalUser = $userStmt->fetch(PDO::FETCH_ASSOC);
                 if (!$portalUser) {
-                    $pdo->rollBack();
-                    return ['ok' => false, 'message' => 'Geri alınacak portal kullanıcısı bulunamadı.'];
+                    return $fail($pdo, 'Geri alınacak portal kullanıcısı bulunamadı.');
                 }
                 $afterRole = is_array($after) ? (string)($after['role'] ?? '') : '';
                 if ($afterRole === '' || (string)$portalUser['role'] !== $afterRole) {
-                    $pdo->rollBack();
-                    return ['ok' => false, 'message' => 'Portal kullanıcısının rolü bu kayıttan sonra değişti.'];
+                    return $fail($pdo, 'Portal kullanıcısının rolü bu kayıttan sonra değişti.');
                 }
 
                 // Sahiplik kontrolü: customer_id eşleşmesi
                 $portalCustomerId = (int)($entry['customer_id'] ?? 0);
                 if ($portalCustomerId > 0) {
-                    $custStmt = $pdo->prepare('SELECT id FROM customers WHERE id = ? LIMIT 1');
+                    $custStmt = $pdo->prepare('SELECT 1 FROM customers WHERE id = ? LIMIT 1');
                     $custStmt->execute([$portalCustomerId]);
                     if (!$custStmt->fetchColumn()) {
-                        $pdo->rollBack();
-                        return ['ok' => false, 'message' => 'Geri alınacak müşteri kaydı bulunamadı.'];
+                        return $fail($pdo, 'Geri alınacak müşteri kaydı bulunamadı.');
                     }
                 }
 
@@ -486,28 +486,23 @@ if (!function_exists('portalModules')) {
                 $before = json_decode((string)($entry['before_data'] ?? ''), true);
                 $after = json_decode((string)($entry['after_data'] ?? ''), true);
                 if (!is_array($before) || empty($before)) {
-                    $pdo->rollBack();
-                    return ['ok' => false, 'message' => 'Geri alınacak önceki yetki verisi yok.'];
+                    return $fail($pdo, 'Geri alınacak önceki yetki verisi yok.');
                 }
                 if (!is_array($after) || portalRolePermissionMatrix($pdo) !== $after) {
-                    $pdo->rollBack();
-                    return ['ok' => false, 'message' => 'Rol yetki matrisi bu kayıttan sonra değişti.'];
+                    return $fail($pdo, 'Rol yetki matrisi bu kayıttan sonra değişti.');
                 }
                 if (portalApplyRolePermissionMatrix($pdo, $before) === 0) {
-                    $pdo->rollBack();
-                    return ['ok' => false, 'message' => 'Rol yetki matrisi geri alınamadı.'];
+                    return $fail($pdo, 'Rol yetki matrisi geri alınamadı.');
                 }
             } else {
-                $pdo->rollBack();
-                return ['ok' => false, 'message' => 'Bu kayıt türü geri alınamıyor.'];
+                return $fail($pdo, 'Bu kayıt türü geri alınamıyor.');
             }
 
             $mark = $pdo->prepare('UPDATE portal_rbac_history SET reverted_at = NOW(), reverted_by_name = ?
                                    WHERE id = ? AND reverted_at IS NULL');
             $mark->execute([mb_substr($changedByName, 0, 100), $historyId]);
             if ($mark->rowCount() !== 1) {
-                $pdo->rollBack();
-                return ['ok' => false, 'message' => 'Bu kayıt zaten geri alındı.'];
+                return $fail($pdo, 'Bu kayıt zaten geri alındı.');
             }
 
             $pdo->commit();
@@ -527,10 +522,12 @@ if (!function_exists('portalModules')) {
             }
             error_log('portal_rbac_history geri alınamadı: ' . $e->getMessage());
 
-            if (isset($eventType) && $eventType === 'user_role') {
-                return ['ok' => false, 'message' => 'Kullanıcı rolü geri alınamadı.'];
-            }
-            return ['ok' => false, 'message' => 'Rol yetki matrisi geri alınamadı.'];
+            return [
+                'ok' => false,
+                'message' => (($eventType ?? '') === 'user_role')
+                    ? 'Kullanıcı rolü geri alınamadı.'
+                    : 'Rol yetki matrisi geri alınamadı.',
+            ];
         }
     }
 
@@ -595,7 +592,21 @@ if (!function_exists('portalRoleSeedMismatches')) {
      */
     function portalRoleSeedMismatches(PDO $pdo): array
     {
-        $knownStale = ['viewer.tickets.create'];
+        // Editor/viewer capabilities whose migrate_116 seed default is 0.
+        // Older databases may still have some of these set to 1.
+        $knownStale = [
+            'editor.orders.approve',
+            'editor.orders.update',
+            'editor.orders.manage',
+            'editor.tickets.manage',
+            'viewer.orders.approve',
+            'viewer.orders.update',
+            'viewer.orders.manage',
+            'viewer.tickets.create',
+            'viewer.tickets.update',
+            'viewer.tickets.manage',
+            'viewer.profile.update',
+        ];
         $seed = portalRoleSeedDefaults();
         $actual = [];
         foreach ($pdo->query('SELECT role_key, module_key, capability_key, allowed FROM portal_role_capabilities') as $row) {

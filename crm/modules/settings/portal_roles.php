@@ -34,7 +34,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         redirect($portalRolesUrl);
     }
 
-    if (($_POST['action'] ?? '') === 'revert') {
+    $action = (string)($_POST['action'] ?? '');
+    if ($action === 'revert') {
         $historyId = (int)($_POST['history_id'] ?? 0);
         $revertResult = portalRbacHistoryRevert(
             $pdo,
@@ -45,12 +46,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         redirect($portalRolesUrl);
     }
 
-    if (($_POST['action'] ?? '') === 'save') {
-        $input = $_POST['perm'] ?? [];
+    if ($action === 'save') {
+        $input = is_array($_POST['perm'] ?? null) ? $_POST['perm'] : [];
         try {
             $pdo->beginTransaction();
             $before = portalRolePermissionMatrix($pdo);
-            $saved = portalApplyRolePermissionMatrix($pdo, is_array($input) ? $input : []);
+            $saved = portalApplyRolePermissionMatrix($pdo, $input);
             if ($saved === 0) {
                 $pdo->rollBack();
                 setFlashMessage('Portal rol yetkileri kaydedilemedi.', 'danger');
@@ -136,7 +137,6 @@ require_once INCLUDES_PATH . 'header.php';
     <input type="hidden" name="action" value="save">
 
     <?php foreach ($roles as $roleKey => $role): ?>
-        <?php $isViewer = ($roleKey === 'viewer'); ?>
     <div class="card mb-4">
         <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
             <span><i class="bi bi-shield-lock me-2"></i><?= e($role['label']) ?></span>
@@ -144,7 +144,7 @@ require_once INCLUDES_PATH . 'header.php';
         </div>
         <div class="card-body p-0">
             <div class="table-responsive">
-                <table class="table align-middle mb-0 table-mobile-cards<?= $isViewer ? ' table-subtle' : '' ?>" style="min-width: 100%;">
+                <table class="table align-middle mb-0 table-mobile-cards<?= $roleKey === 'viewer' ? ' table-subtle' : '' ?>" style="min-width: 100%;">
                     <thead>
                         <tr>
                             <th style="min-width:220px;">Modül</th>
