@@ -12,7 +12,7 @@
 
  *   php crm/tests/run_regression.php email        # e-posta güvenlik + görev yetkisi HTTP paketi
 
- *   php crm/tests/run_regression.php email_task   # yalnız e-posta görevi, hatırlatma ve toplantı oluşturma yetkisi HTTP testi
+ *   php crm/tests/run_regression.php email_task   # yalnız e-posta görevi oluşturma yetkisi HTTP testi
 
  *   php crm/tests/run_regression.php secrets      # yalnız parola şifreleme/anahtar rotasyonu
 
@@ -66,7 +66,7 @@ $tests = [
 
     'email_attachment_cleanup' => ['label' => 'E-posta ek temizliği: kalıcı silmede ek dosyaları temizlenir', 'script' => 'email_attachment_cleanup_regression.php'],
 
-    'email_task' => ['label' => 'E-posta görevi, hatırlatma ve toplantı oluşturma yetkisi: manage oluşturur, view kartı görmez ve POST 403', 'script' => 'email_task_permission_regression.php'],
+    'email_task' => ['label' => 'E-posta görevi oluşturma yetkisi: manage oluşturur, view kart/form görmez ve POST 403', 'script' => 'email_task_permission_regression.php'],
 
     'email_sync' => ['label' => 'E-posta senkronizasyon regresyon testi (manuel, otomatik, tekrar kayıt, hata UI)', 'script' => 'email_sync_regression.php'],
 
@@ -215,63 +215,115 @@ if (!$selected) {
 
 
 
-$baseUrl = getenv('CRM_TEST_BASE_URL');
-if (!is_string($baseUrl) || trim($baseUrl) === '') {
-    $baseUrl = 'http://127.0.0.1:8099/crm/';
-    putenv('CRM_TEST_BASE_URL=' . $baseUrl);
-}
-
 // Use dedicated QA database for tests (never touch live DB).
 if (getenv('CRM_DB_NAME') === false) {
     putenv('CRM_DB_NAME=proars_crm_qa');
 }
+// The test server always uses the QA database. Without this, a single-test
+// run fell back to the live DB while a full run used QA, so results differed.
+$qaDb = getenv('CRM_DB_NAME') ?: 'proars_crm_qa';
 
-// For a full run, rebuild the QA DB from the committed schema.
+// For a full run, clone the live DB into the QA DB so tests start clean.
 $isFullRun = (count($selected) === count($tests));
 if ($isFullRun) {
-    $qaDb = getenv('CRM_DB_NAME') ?: 'proars_crm_qa';
+    $liveDb = getenv('CRM_LIVE_DB_NAME') ?: 'proars_crm';
     $dbHost = getenv('CRM_DB_HOST') ?: '127.0.0.1';
     $dbPort = getenv('CRM_DB_PORT') ?: '3307';
     $dbUser = getenv('CRM_DB_USER') ?: 'proars_app';
-    $mysqlBin = (PHP_OS_FAMILY === 'Windows') ? 'C:/Program Files/MySQL/MySQL Server 8.0/bin/mysql.exe' : 'mysql';
+    $mysqlBin = getenv('CRM_MYSQL_BIN') ?: ((PHP_OS_FAMILY === 'Windows')
+        ? 'C:/Program Files/MySQL/MySQL Server 8.0/bin/mysql.exe'
+        : 'mysql');
+    $dumpBin = getenv('CRM_MYSQLDUMP_BIN') ?: ((PHP_OS_FAMILY === 'Windows')
+        ? 'C:/Program Files/MySQL/MySQL Server 8.0/bin/mysqldump.exe'
+        : 'mysqldump');
+    // Resolve DB password from env, or fall back to local.php.
     $dbPass = getenv('CRM_DB_PASS');
     if ($dbPass === false) {
         $localFile = dirname(__DIR__, 2) . '/crm/config/local.php';
-        if (is_file($localFile)) { require_once $localFile; if (defined('DB_PASS')) { $dbPass = DB_PASS; } }
+        if (is_file($localFile)) {
+            require_once $localFile;
+            if (defined('DB_PASS')) { $dbPass = DB_PASS; }
+        }
+    }
+    if ($dbPass === false || $dbPass === '') {
+        fwrite(STDERR, "CRM_DB_PASS not set and not found in local.php.
+");
+        exit(1);
     }
     $optFile = tempnam(sys_get_temp_dir(), 'qa_mysql_');
     file_put_contents($optFile, "[client]
 password=" . $dbPass . "
 ");
-    $schemaFile = dirname(__DIR__, 2) . '/crm/sql/proars_crm_schema_fresh.sql';
-    echo "Rebuilding {$qaDb} from schema...
+    // One dump per process: concurrent runs must not overwrite each other's file.
+    $dumpFile = tempnam(sys_get_temp_dir(), 'qa_dump_');
+    register_shutdown_function(static function () use ($dumpFile) {
+        @unlink($dumpFile);
+    });
+    // One full run per QA database: a second run would reset the DB under the first.
+    $lockFile = sys_get_temp_dir() . '/proars_regression_' . preg_replace('/[^A-Za-z0-9_]/', '_', $qaDb) . '.lock';
+    $lockFp = @fopen($lockFile, 'c');
+    if (!$lockFp || !flock($lockFp, LOCK_EX | LOCK_NB)) {
+        fwrite(STDERR, "Another regression run is active for {$qaDb}. Wait for it to finish.\n");
+        exit(1);
+    }
+    register_shutdown_function(static function () use ($lockFp) {
+        if (is_resource($lockFp)) { flock($lockFp, LOCK_UN); fclose($lockFp); }
+    });
+    echo "Cloning {$liveDb} -> {$qaDb} ...
 ";
+    // Drop + recreate QA DB.
     exec("\"" . $mysqlBin . "\" --defaults-extra-file=\"" . $optFile . "\" -h " . $dbHost . " -P " . $dbPort . " -u " . $dbUser . " -e \"DROP DATABASE IF EXISTS " . $qaDb . "; CREATE DATABASE " . $qaDb . ";\"", $o, $rc);
     if ($rc !== 0) { @unlink($optFile); fwrite(STDERR, "DB drop/create failed
 "); exit(1); }
-    $schemaSql = file_get_contents($schemaFile);
-    $schemaSql = preg_replace('/DEFINER=`[^`]*`@`[^`]*`/', '', $schemaSql);
-    $schemaTmp = sys_get_temp_dir() . '/qa_schema_tmp.sql';
-    file_put_contents($schemaTmp, $schemaSql);
-    exec("\"" . $mysqlBin . "\" --defaults-extra-file=\"" . $optFile . "\" -h " . $dbHost . " -P " . $dbPort . " -u " . $dbUser . " " . $qaDb . " < \"" . $schemaTmp . "\"", $o2, $rc2);
-    @unlink($schemaTmp);
-    if ($rc2 !== 0) { @unlink($optFile); fwrite(STDERR, "Schema import failed: " . implode(' ', $o2) . "
+    // Dump live DB to file via proc_open (exec breaks on large output).
+    $dumpProc = proc_open(
+        '"' . $dumpBin . '" --defaults-extra-file="' . $optFile . '" --single-transaction --quick --skip-triggers --skip-routines --skip-events -h ' . $dbHost . ' -P ' . $dbPort . ' -u ' . $dbUser . ' ' . $liveDb,
+        [0 => ['pipe', 'r'], 1 => ['file', $dumpFile, 'w'], 2 => ['pipe', 'w']],
+        $dumpPipes
+    );
+    if (!is_resource($dumpProc)) { @unlink($optFile); fwrite(STDERR, "DB dump failed to start
 "); exit(1); }
+    fclose($dumpPipes[0]);
+    $dumpErr = stream_get_contents($dumpPipes[2]);
+    fclose($dumpPipes[2]);
+    $rc2 = proc_close($dumpProc);
+    // Strip DEFINER (proars_app lacks SUPER) and disable FK checks during import
+    // (avoids having to strip CONSTRAINT lines, which corrupts the dump).
+    $dumpSql = file_get_contents($dumpFile);
+    $dumpSql = preg_replace('/DEFINER=`[^`]*`@`[^`]*`/', '', $dumpSql);
+    $dumpSql = "SET FOREIGN_KEY_CHECKS=0;
+" . $dumpSql . "
+SET FOREIGN_KEY_CHECKS=1;
+";
+    file_put_contents($dumpFile, $dumpSql);
+    if ($rc2 !== 0) { @unlink($optFile); @unlink($dumpFile); fwrite(STDERR, "DB dump failed: " . trim($dumpErr) . "
+"); exit(1); }
+    // Import dump into QA DB via proc_open (avoids shell redirect, which hangs on Windows).
+    $importProc = proc_open(
+        '"' . $mysqlBin . '" --defaults-extra-file="' . $optFile . '" -h ' . $dbHost . ' -P ' . $dbPort . ' -u ' . $dbUser . ' ' . $qaDb,
+        [0 => ['file', $dumpFile, 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
+        $importPipes
+    );
+    if (!is_resource($importProc)) { @unlink($optFile); @unlink($dumpFile); fwrite(STDERR, "DB import failed to start
+"); exit(1); }
+    fclose($importPipes[1]);
+    $importErr = stream_get_contents($importPipes[2]);
+    fclose($importPipes[2]);
+    $rc3 = proc_close($importProc);
     @unlink($optFile);
-    // Run migrations.
-    $phpBin = PHP_BINARY;
-    $ini = php_ini_loaded_file();
-    $migCmd = [$phpBin];
-    if (is_string($ini) && $ini !== '' && is_file($ini)) { $migCmd[] = '-c'; $migCmd[] = $ini; }
-    $migCmd[] = dirname(__DIR__, 2) . '/crm/sql/run_migration.php';
-    $migCmd[] = '--all';
-    $migCmd[] = '--force';
-    $migProc = proc_open($migCmd, [0 => ['pipe','r'], 1 => STDOUT, 2 => STDERR], $mpipes, dirname(__DIR__, 2));
-    if (is_resource($migProc)) {
-        if (isset($mpipes[0])) fclose($mpipes[0]);
-        proc_close($migProc);
-    }
-    echo "Rebuild complete.
+    if ($rc3 !== 0) { fwrite(STDERR, "DB import failed: " . trim($importErr) . "
+"); exit(1); }
+    $qaTableCount = static function () use ($mysqlBin, $dbHost, $dbPort, $dbUser, $qaDb, $dbPass): int {
+        $opt = tempnam(sys_get_temp_dir(), 'qa_mysql_');
+        file_put_contents($opt, "[client]\npassword=" . $dbPass . "\n");
+        $out = [];
+        exec('"' . $mysqlBin . '" --defaults-extra-file="' . $opt . '" -h ' . $dbHost . ' -P ' . $dbPort . ' -u ' . $dbUser . ' -N -e "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = \'' . $qaDb . '\'"', $out, $rc);
+        @unlink($opt);
+        return $rc === 0 ? (int)($out[0] ?? 0) : -1;
+    };
+    // Baseline table count: a partial import must never reach the tests.
+    $expectedTables = $qaTableCount();
+    echo "Clone complete.
 
 ";
 }
@@ -292,6 +344,12 @@ if (is_string($ini) && $ini !== '' && is_file($ini)) {
 
 
 
+// Tests must use our own server: an external server may point at another DB.
+$serverPort = (int)(getenv('CRM_TEST_PORT') ?: 8099);
+$serverHost = '127.0.0.1';
+$baseUrl = 'http://' . $serverHost . ':' . $serverPort . '/crm/';
+putenv('CRM_TEST_BASE_URL=' . $baseUrl);
+
 echo "=== Proars CRM Regresyon Testleri ===\n";
 
 echo "PHP: " . PHP_BINARY . "\n";
@@ -299,24 +357,21 @@ echo "PHP: " . PHP_BINARY . "\n";
 echo "HTTP tabanı: {$baseUrl}\n";
 
 // Start our own built-in PHP server on the QA database.
-$serverPort = 8099;
-$serverHost = '127.0.0.1';
 $projectRoot = dirname(__DIR__, 2);
 $serverLog = sys_get_temp_dir() . '/proars_regression_server.log';
-$phpBin = PHP_BINARY;
-$ini = php_ini_loaded_file();
-$serverCmd = [$phpBin];
-if (is_string($ini) && $ini !== '' && is_file($ini)) {
-    $serverCmd[] = '-c';
-    $serverCmd[] = $ini;
-}
+$serverCmd = $php;
 $serverCmd[] = '-S';
 $serverCmd[] = $serverHost . ':' . $serverPort;
 $serverCmd[] = '-t';
 $serverCmd[] = $projectRoot;
-$serverEnv = getenv();
-if (!is_array($serverEnv)) { $serverEnv = []; }
-$serverEnv['CRM_DB_NAME'] = 'proars_crm_qa';
+$serverEnv = getenv() ?: [];
+$serverEnv['CRM_DB_NAME'] = $qaDb;
+$probe = @fsockopen($serverHost, $serverPort, $e, $s, 0.2);
+if ($probe) {
+    fclose($probe);
+    fwrite(STDERR, "Port {$serverPort} is already in use. Set CRM_TEST_PORT to a free port.\n");
+    exit(1);
+}
 $serverDescriptors = [0 => ['pipe', 'r'], 1 => ['file', $serverLog, 'w'], 2 => ['file', $serverLog, 'w']];
 $serverProc = proc_open($serverCmd, $serverDescriptors, $serverPipes, $projectRoot, $serverEnv);
 if (!is_resource($serverProc)) {
@@ -386,89 +441,36 @@ foreach (array_keys($selected) as $name) {
 
     $command = array_merge($php, [$script]);
 
-    // Make sure the built-in server is responsive before starting the test.
-    // A previous hung/killed test can leave the single-threaded server busy.
-    $ready = false;
-    for ($i = 0; $i < 25; $i++) {
-        $fp = @fsockopen($serverHost, $serverPort, $errno, $errstr, 0.2);
-        if ($fp) { fclose($fp); $ready = true; break; }
-        usleep(200000);
-    }
-    if (!$ready && is_resource($serverProc)) {
-        proc_terminate($serverProc);
-        proc_close($serverProc);
-        $serverProc = proc_open($serverCmd, $serverDescriptors, $serverPipes, $projectRoot, $serverEnv);
-        if (is_resource($serverProc) && isset($serverPipes[0])) { fclose($serverPipes[0]); }
-        for ($i = 0; $i < 50; $i++) {
-            $fp = @fsockopen($serverHost, $serverPort, $errno, $errstr, 0.2);
-            if ($fp) { fclose($fp); $ready = true; break; }
-            usleep(100000);
+    // Reset QA DB to the clean baseline before each test to avoid state leakage.
+    if (isset($dumpFile) && is_file($dumpFile)) {
+        $resetOpt = tempnam(sys_get_temp_dir(), 'qa_mysql_');
+        file_put_contents($resetOpt, "[client]\npassword=" . $dbPass . "\n");
+        $resetOk = false;
+        for ($attempt = 1; $attempt <= 2 && !$resetOk; $attempt++) {
+            exec('"' . $mysqlBin . '" --defaults-extra-file="' . $resetOpt . '" -h ' . $dbHost . ' -P ' . $dbPort . ' -u ' . $dbUser . ' -e "DROP DATABASE IF EXISTS ' . $qaDb . '; CREATE DATABASE ' . $qaDb . ';"', $ro, $rrc);
+            if ($rrc !== 0) { echo "[WARN] DB reset drop/create failed for {$name}: " . implode(' ', $ro) . "\n"; continue; }
+            $rproc = proc_open(
+                '"' . $mysqlBin . '" --defaults-extra-file="' . $resetOpt . '" -h ' . $dbHost . ' -P ' . $dbPort . ' -u ' . $dbUser . ' ' . $qaDb,
+                [0 => ['file', $dumpFile, 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
+                $rpipes
+            );
+            $rerr = '';
+            if (is_resource($rproc)) {
+                if (isset($rpipes[1])) fclose($rpipes[1]);
+                if (isset($rpipes[2])) { $rerr = trim((string)stream_get_contents($rpipes[2])); fclose($rpipes[2]); }
+                $rrcImport = proc_close($rproc);
+                $tableCount = $qaTableCount();
+                if ($rrcImport === 0 && $rerr === '' && $tableCount === $expectedTables) { $resetOk = true; }
+                else { echo "[WARN] DB reset import failed for {$name} (attempt {$attempt}): rc={$rrcImport} tables={$tableCount}/{$expectedTables} {$rerr}\n"; }
+            }
+        }
+        @unlink($resetOpt);
+        if (!$resetOk) {
+            // Stop here: running tests on a partial DB only produces misleading failures.
+            fwrite(STDERR, "QA DB reset failed before {$name}; stopping the run.\n");
+            exit(1);
         }
     }
-    if (!$ready) {
-        echo "[FAIL] Built-in PHP server not ready before {$name}.
-
-";
-        $failed++;
-        $failedNames[] = $name;
-        continue;
-    }
-
-    // Make sure the built-in server is responsive before starting the test.
-    $ready = false;
-    for ($i = 0; $i < 25; $i++) {
-        $fp = @fsockopen($serverHost, $serverPort, $errno, $errstr, 0.2);
-        if ($fp) { fclose($fp); $ready = true; break; }
-        usleep(200000);
-    }
-    if (!$ready && is_resource($serverProc)) {
-        proc_terminate($serverProc);
-        proc_close($serverProc);
-        $serverProc = proc_open($serverCmd, $serverDescriptors, $serverPipes, $projectRoot, $serverEnv);
-        if (is_resource($serverProc) && isset($serverPipes[0])) { fclose($serverPipes[0]); }
-        for ($i = 0; $i < 50; $i++) {
-            $fp = @fsockopen($serverHost, $serverPort, $errno, $errstr, 0.2);
-            if ($fp) { fclose($fp); $ready = true; break; }
-            usleep(100000);
-        }
-    }
-    if (!$ready) {
-        echo "[FAIL] Built-in PHP server not ready before {$name}.
-
-";
-        $failed++;
-        $failedNames[] = $name;
-        continue;
-    }
-
-    // Make sure the built-in server is responsive before starting the test.
-    // A previous hung/killed test can leave the single-threaded server busy.
-    $ready = false;
-    for ($i = 0; $i < 25; $i++) {
-        $fp = @fsockopen($serverHost, $serverPort, $errno, $errstr, 0.2);
-        if ($fp) { fclose($fp); $ready = true; break; }
-        usleep(200000);
-    }
-    if (!$ready && is_resource($serverProc)) {
-        proc_terminate($serverProc);
-        proc_close($serverProc);
-        $serverProc = proc_open($serverCmd, $serverDescriptors, $serverPipes, $projectRoot, $serverEnv);
-        if (is_resource($serverProc) && isset($serverPipes[0])) { fclose($serverPipes[0]); }
-        for ($i = 0; $i < 50; $i++) {
-            $fp = @fsockopen($serverHost, $serverPort, $errno, $errstr, 0.2);
-            if ($fp) { fclose($fp); $ready = true; break; }
-            usleep(100000);
-        }
-    }
-    if (!$ready) {
-        echo "[FAIL] Built-in PHP server not ready before {$name}.
-
-";
-        $failed++;
-        $failedNames[] = $name;
-        continue;
-    }
-
     $outLog = sys_get_temp_dir() . '/qa_test_' . $name . '.log';
     $descriptors = [0 => ['pipe', 'r'], 1 => ['file', $outLog, 'w'], 2 => ['file', $outLog, 'a']];
 
