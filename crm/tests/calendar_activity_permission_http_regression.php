@@ -27,6 +27,8 @@ require_once __DIR__ . '/qa_bootstrap.php';
 
 // Restore modules that earlier tests may have disabled.
 $pdo->exec("UPDATE app_modules SET is_enabled = 1 WHERE module_key IN ('crm.activities','crm.calendar')");
+// Reset permission state left by earlier tests (stale QA user permissions).
+$pdo->exec("DELETE FROM user_module_permissions WHERE module_key IN ('crm.activities','crm.calendar') AND user_id IN (SELECT id FROM users WHERE username LIKE 'qa_cal_%')");
 
 if (!function_exists('curl_init')) {
     fwrite(STDERR, "HATA: PHP curl eklentisi gerekli.\n");
