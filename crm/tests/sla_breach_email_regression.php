@@ -11,10 +11,13 @@ require_once __DIR__ . '/../config/app.php';
 require_once __DIR__ . '/../../itsm/config/bootstrap.php';
 
 $pdo = getDBConnection();
-$stmt = $pdo->prepare("INSERT IGNORE INTO users (id, username, email, password, full_name, role, is_active, created_at, updated_at) VALUES (1, 'qa_admin', 'qa_admin@example.invalid', ?, 'QA Admin', 'admin', 1, NOW(), NOW())");
-$stmt->execute(['$2y$10$4kwRATZITaTr1CvZmR4DZetQr6udGeP4XihlZ/iA9DLQ58KJ8AW7a']);
-$stmt = $pdo->prepare("INSERT IGNORE INTO customers (id, customer_type, first_name, last_name, email, phone, is_active, created_at, updated_at) VALUES (4, 'individual', 'QA', 'Customer4', 'qa4@example.invalid', '05320000004', 1, NOW(), NOW())");
-$stmt->execute();
+$suffix = bin2hex(random_bytes(4));
+$stmt = $pdo->prepare("INSERT INTO users (username, email, password, full_name, role, is_active, created_at, updated_at) VALUES (?, ?, ?, 'QA Admin', 'admin', 1, NOW(), NOW())");
+$stmt->execute(['qa_admin_' . $suffix, "qa_admin_{$suffix}@example.invalid", '$2y$10$4kwRATZITaTr1CvZmR4DZetQr6udGeP4XihlZ/iA9DLQ58KJ8AW7a']);
+$seededUserId = (int)$pdo->lastInsertId();
+$stmt = $pdo->prepare("INSERT INTO customers (customer_type, first_name, last_name, email, is_active, created_at, updated_at) VALUES ('individual', 'QA', 'Customer', ?, 1, NOW(), NOW())");
+$stmt->execute(["qa4_{$suffix}@example.invalid"]);
+$seededCustomerId = (int)$pdo->lastInsertId();
 $pdo->beginTransaction();
 
 $passed = 0;
@@ -35,23 +38,24 @@ function check(string $name, bool $cond, string $detail = ''): void
 }
 
 // Helper: create a test ticket with SLA due dates and assignee
-function createTestTicket(PDO $pdo, string $ticketNo): int
+function createTestTicket(PDO $pdo, string $ticketNo, int $customerId, int $userId): int
 {
     $pdo->prepare("INSERT INTO tickets
         (ticket_no, customer_id, subject, channel, ticket_type, priority, impact, urgency,
          priority_source, status, assigned_user_id, created_by, response_due_at, resolve_due_at,
          sla_paused_seconds, sla_breached, sla_response_breached, created_at, updated_at)
-        VALUES (?, 4, 'SLA breach email test', 'internal', 'incident', 'normal', 2, 2, 'matrix',
-                'new', 1, 1, DATE_ADD(NOW(), INTERVAL 1 HOUR), DATE_ADD(NOW(), INTERVAL 2 HOUR),
+        VALUES (?, ?, 'SLA breach email test', 'internal', 'incident', 'normal', 2, 2, 'matrix',
+                'new', ?, ?, DATE_ADD(NOW(), INTERVAL 1 HOUR), DATE_ADD(NOW(), INTERVAL 2 HOUR),
                 0, 0, 0, NOW(), NOW())")
-        ->execute([$ticketNo]);
+        ->execute([$ticketNo, $customerId, $userId, $userId]);
     return (int)$pdo->lastInsertId();
 }
 
+$ticketId = 0;
 try {
     // 1. Create a test ticket with overdue resolve due date
-    $ticketNo = 'TEST-SLA-EMAIL-' . bin2hex(random_bytes(4));
-    $ticketId = createTestTicket($pdo, $ticketNo);
+    $ticketNo = 'TEST-SLA-EMAIL-' . $suffix;
+    $ticketId = createTestTicket($pdo, $ticketNo, $seededCustomerId, $seededUserId);
 
     // Make it overdue
     $pdo->prepare("UPDATE tickets SET resolve_due_at = DATE_SUB(NOW(), INTERVAL 1 HOUR),
@@ -103,6 +107,15 @@ try {
     }
     if ($pdo->inTransaction()) {
         $pdo->rollBack();
+    }
+    try {
+        if ($seededCustomerId > 0) {
+            $pdo->prepare('DELETE FROM customers WHERE id = ?')->execute([$seededCustomerId]);
+        }
+        if ($seededUserId > 0) {
+            $pdo->prepare('DELETE FROM users WHERE id = ?')->execute([$seededUserId]);
+        }
+    } catch (Throwable $ignored) {
     }
 }
 

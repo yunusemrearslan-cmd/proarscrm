@@ -26,13 +26,19 @@ if (!function_exists('curl_init')) {
 }
 
 $pdo = getDBConnection();
-$stmt = $pdo->prepare("INSERT IGNORE INTO users (id, username, email, password, full_name, role, is_active, created_at, updated_at) VALUES (1, 'qa_admin', 'qa_admin@example.invalid', ?, 'QA Admin', 'admin', 1, NOW(), NOW())");
-$stmt->execute(['$2y$10$4kwRATZITaTr1CvZmR4DZetQr6udGeP4XihlZ/iA9DLQ58KJ8AW7a']);
-$stmt = $pdo->prepare("INSERT IGNORE INTO customers (id, customer_type, first_name, last_name, email, phone, is_active, created_at, updated_at) VALUES (1, 'individual', 'QA', 'Customer1', 'qa1@example.invalid', '05320000001', 1, NOW(), NOW())");
-$stmt->execute();
-$stmt = $pdo->prepare("INSERT IGNORE INTO quotes (id, quote_no, customer_id, user_id, status, grand_total, created_at, updated_at) VALUES (1, 'QA-QUOTE-1', 1, 1, 'draft', 100.00, NOW(), NOW())");
-$stmt->execute();
 $suffix = bin2hex(random_bytes(4));
+$seededUserId = 0;
+$seededCustomerId = 0;
+$seededQuoteId = 0;
+$stmt = $pdo->prepare("INSERT INTO users (username, email, password, full_name, role, is_active, created_at, updated_at) VALUES (?, ?, ?, 'QA Admin', 'admin', 1, NOW(), NOW())");
+$stmt->execute(['qa_admin_' . $suffix, "qa_admin_{$suffix}@example.invalid", '$2y$10$4kwRATZITaTr1CvZmR4DZetQr6udGeP4XihlZ/iA9DLQ58KJ8AW7a']);
+$seededUserId = (int)$pdo->lastInsertId();
+$stmt = $pdo->prepare("INSERT INTO customers (customer_type, first_name, last_name, email, is_active, created_at, updated_at) VALUES ('individual', 'QA', 'Customer', ?, 1, NOW(), NOW())");
+$stmt->execute(["qa1_{$suffix}@example.invalid"]);
+$seededCustomerId = (int)$pdo->lastInsertId();
+$stmt = $pdo->prepare("INSERT INTO quotes (quote_no, customer_id, user_id, status, grand_total, created_at, updated_at) VALUES (?, ?, ?, 'draft', 100.00, NOW(), NOW())");
+$stmt->execute(['QA-QUOTE-' . strtoupper($suffix), $seededCustomerId, $seededUserId]);
+$seededQuoteId = (int)$pdo->lastInsertId();
 $createdUserIds = [];
 $createdUsernames = [];
 $createdAccountIds = [];
@@ -166,7 +172,7 @@ function qa_mail_stop_smtp_capture(?array &$capture): void
 
 function qa_mail_cleanup(PDO $pdo): void
 {
-    global $createdUserIds, $createdUsernames, $createdAccountIds, $cleanupErrors;
+    global $createdUserIds, $createdUsernames, $createdAccountIds, $cleanupErrors, $seededUserId, $seededCustomerId, $seededQuoteId;
     static $done = false;
     if ($done) {
         return;
@@ -233,6 +239,15 @@ function qa_mail_cleanup(PDO $pdo): void
         if ($createdUsernames) {
             $inU = qa_http_in_list($createdUsernames);
             $pdo->prepare("DELETE FROM login_attempts WHERE username IN ($inU)")->execute($createdUsernames);
+        }
+        if ($seededQuoteId > 0) {
+            $pdo->prepare('DELETE FROM quotes WHERE id = ?')->execute([$seededQuoteId]);
+        }
+        if ($seededCustomerId > 0) {
+            $pdo->prepare('DELETE FROM customers WHERE id = ?')->execute([$seededCustomerId]);
+        }
+        if ($seededUserId > 0) {
+            $pdo->prepare('DELETE FROM users WHERE id = ?')->execute([$seededUserId]);
         }
     } catch (Throwable $e) {
         $cleanupErrors[] = 'temizlik: ' . $e->getMessage();
@@ -346,7 +361,7 @@ try {
     $relatedType = '';
     $relatedPath = '';
     $relatedId = 0;
-    $quoteId = (int)$pdo->query('SELECT id FROM quotes WHERE deleted_at IS NULL ORDER BY id LIMIT 1')->fetchColumn();
+    $quoteId = $seededQuoteId;
     if ($quoteId > 0) {
         $relatedType = 'quote';
         $relatedId = $quoteId;
