@@ -41,3 +41,23 @@ if (itsmLandingPage() === null) {
 }
 
 // Sayfa bazlı yetki kontrolü her dosyada requireModuleAccess() ile yapılır.
+
+// Page-helper map (used by ci_check and the loader below).
+$itsmPageHelperMap = [
+'module_helpers.php' => ['probe' => 'itsmTicketTypeLabels', 'pages' => ['change_form.php', 'change_view.php', 'changes.php', 'cmdb.php', 'cmdb_form.php', 'cmdb_view.php', 'kb.php', 'kb_form.php', 'kb_view.php', 'problem_form.php', 'problem_view.php', 'problems.php']],
+'ai_client.php' => ['probe' => 'itsmAiEnv', 'pages' => ['settings.php']],
+'ai_service.php' => ['probe' => 'itsmAiAssistTicket', 'pages' => ['ai_assist.php', 'ai_classify.php', 'change_view.php', 'cmdb_view.php', 'kb_view.php', 'problem_view.php']],
+];
+
+// Load page-specific helpers based on the page-helper map.
+$itsmCurrentPage = basename($_SERVER['SCRIPT_NAME'] ?? '');
+if (isset($itsmPageHelperMap) && is_array($itsmPageHelperMap)) {
+    foreach ($itsmPageHelperMap as $helperFile => $info) {
+        if (in_array($itsmCurrentPage, $info['pages'] ?? [], true)) {
+            $helperPath = __DIR__ . '/' . $helperFile;
+            if (is_file($helperPath)) {
+                require_once $helperPath;
+            }
+        }
+    }
+}
