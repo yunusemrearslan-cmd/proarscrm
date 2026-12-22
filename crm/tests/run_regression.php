@@ -264,8 +264,14 @@ if ($isFullRun) {
         fwrite(STDERR, "Another regression run is active for {$qaDb}. Wait for it to finish.\n");
         exit(1);
     }
-    register_shutdown_function(static function () use ($lockFp) {
-        if (is_resource($lockFp)) { flock($lockFp, LOCK_UN); fclose($lockFp); }
+    register_shutdown_function(static function () use ($lockFp, $lockFile) {
+        if (is_resource($lockFp)) {
+            flock($lockFp, LOCK_UN);
+            fclose($lockFp);
+            if (is_string($lockFile)) {
+                @unlink($lockFile);
+            }
+        }
     });
 
     // Build the QA database from schema_fresh.sql plus migrations (CI approach).
@@ -273,10 +279,21 @@ if ($isFullRun) {
     function qaBuildBaseline(string $mysqlBin, string $dbHost, string $dbPort, string $dbUser, string $dbPass, string $qaDb, array $php): bool {
         $opt = tempnam(sys_get_temp_dir(), 'qa_mysql_');
         file_put_contents($opt, "[client]\npassword=" . $dbPass . "\n");
-        // Drop + recreate QA DB.
-        exec("\"" . $mysqlBin . "\" --defaults-extra-file=\"" . $opt . "\" -h " . $dbHost . " -P " . $dbPort . " -u " . $dbUser . " -e \"SET NAMES utf8mb4 COLLATE utf8mb4_unicode_ci; DROP DATABASE IF EXISTS `" . $qaDb . "`; CREATE DATABASE IF NOT EXISTS `" . $qaDb . "` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;\"", $o, $rc);
-        if ($rc !== 0) { fwrite(STDERR, "DROP/CREATE failed rc=" . $rc . " output=" . implode(" ", $o) . "
-"); @unlink($opt); return false; }
+        // Drop the QA DB and verify it is gone before creating it fresh.
+        $mysqlBase = '"' . $mysqlBin . '" --defaults-extra-file="' . $opt . '" -h ' . $dbHost . ' -P ' . $dbPort . ' -u ' . $dbUser;
+        $o = [];
+        exec($mysqlBase . ' -e "SET NAMES utf8mb4 COLLATE utf8mb4_unicode_ci; DROP DATABASE IF EXISTS `' . $qaDb . '`"', $o, $rc);
+        if ($rc !== 0) { fwrite(STDERR, "DROP DATABASE failed rc={$rc}: " . implode(" ", $o) . "\n"); @unlink($opt); return false; }
+        $exists = [];
+        exec($mysqlBase . ' -N -e "SELECT COUNT(*) FROM information_schema.schemata WHERE schema_name = \'' . $qaDb . '\'"', $exists, $existsRc);
+        if ($existsRc !== 0 || (int)($exists[0] ?? 1) !== 0) {
+            fwrite(STDERR, "DROP DATABASE did not remove `{$qaDb}`.\n");
+            @unlink($opt);
+            return false;
+        }
+        $o = [];
+        exec($mysqlBase . ' -e "SET NAMES utf8mb4 COLLATE utf8mb4_unicode_ci; CREATE DATABASE `' . $qaDb . '` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci"', $o, $rc);
+        if ($rc !== 0) { fwrite(STDERR, "CREATE DATABASE failed rc={$rc}: " . implode(" ", $o) . "\n"); @unlink($opt); return false; }
         // Import schema_fresh.sql (DEFINER stripped so proars_app can import).
         $schemaFile = dirname(__DIR__, 2) . '/crm/sql/proars_crm_schema_fresh.sql';
         $schemaSql = (string)file_get_contents($schemaFile);
@@ -306,6 +323,32 @@ if ($isFullRun) {
             if (isset($migPipes[1])) { stream_get_contents($migPipes[1]); fclose($migPipes[1]); }
             if (isset($migPipes[2])) { stream_get_contents($migPipes[2]); fclose($migPipes[2]); }
             proc_close($migProc);
+        }
+        // Force-run critical migrations that schema_fresh.sql may not include.
+        $criticalMigrations = [
+            'migrate_044_smtp_password_external.sql',
+            'migrate_111_email_module.sql',
+            'migrate_120_email_phase1.sql',
+            'migrate_128_calls_module.sql',
+            'migrate_134_customers_soft_delete.sql',
+            'migrate_135_orders_soft_delete.sql',
+            'migrate_136_tickets_soft_delete.sql',
+            'migrate_137_calls_soft_delete.sql',
+        ];
+        foreach ($criticalMigrations as $migName) {
+            $migPath = dirname(__DIR__, 2) . '/crm/sql/' . $migName;
+            if (!is_file($migPath)) { continue; }
+            $reqProc = proc_open(
+                array_merge($php, [dirname(__DIR__, 2) . '/crm/sql/run_migration.php', $migPath, '--force']),
+                [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
+                $reqPipes, dirname(__DIR__, 2), $migEnv
+            );
+            if (is_resource($reqProc)) {
+                if (isset($reqPipes[0])) fclose($reqPipes[0]);
+                if (isset($reqPipes[1])) { stream_get_contents($reqPipes[1]); fclose($reqPipes[1]); }
+                if (isset($reqPipes[2])) { stream_get_contents($reqPipes[2]); fclose($reqPipes[2]); }
+                proc_close($reqProc);
+            }
         }
         // Seed baseline rows used by data-dependent tests.
         $seedFile = dirname(__DIR__, 2) . '/crm/sql/qa_seed.sql';
