@@ -5,14 +5,15 @@ on:
     branches: [master, main]
   pull_request:
     branches: [master, main]
+
 permissions:
   contents: read
   checks: write
 
 jobs:
-  regression:
+  build-baseline:
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 60
     services:
       mysql:
         image: mysql:8.0
@@ -32,8 +33,6 @@ jobs:
     steps:
       - name: Check out code
         uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
 
       - name: Set up PHP
         uses: shivammathur/setup-php@v2
@@ -44,7 +43,6 @@ jobs:
       - name: Set up baseline database cache key
         id: baseline-cache-key
         run: |
-          # Cache key based on schema file and migration files
           SCHEMA_HASH=$(sha256sum crm/sql/proars_crm_schema_fresh.sql | cut -d' ' -f1)
           MIGRATION_HASH=$(find crm/sql/migrate_*.sql -type f -exec sha256sum {} \; | sort | sha256sum | cut -d' ' -f1)
           echo "key=baseline-db-${SCHEMA_HASH}-${MIGRATION_HASH}" >> $GITHUB_OUTPUT
@@ -67,17 +65,61 @@ jobs:
           CRM_DB_ADMIN_USER: root
           CRM_DB_ADMIN_PASS: root
         run: |
-          # Import fresh schema
           mysql -h 127.0.0.1 -P 3307 -u root -proot proars_crm < crm/sql/proars_crm_schema_fresh.sql
-          # Run migrations (with skips for known issues)
           php crm/sql/run_migration.php --all \
             --skip=migrate_021_fix_object_definers.sql \
             --skip=migrate_026_email_snooze.sql \
             --skip=migrate_070_purchase_demo_seed.sql
-          # Export baseline dump for caching
           mysqldump -h 127.0.0.1 -P 3307 -u root -proot proars_crm > /tmp/baseline_dump.sql
 
-      - name: Run regression suite
+      - name: Upload baseline dump
+        uses: actions/upload-artifact@v4
+        with:
+          name: baseline-dump
+          path: /tmp/baseline_dump.sql
+          retention-days: 1
+
+  regression:
+    needs: build-baseline
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3]
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: root
+          MYSQL_DATABASE: proars_crm
+          MYSQL_USER: proars_app
+          MYSQL_PASSWORD: proars_app
+        ports:
+          - 3307:3306
+        options: >-
+          --health-cmd="mysqladmin ping"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=5
+
+    steps:
+      - name: Check out code
+        uses: actions/checkout@v4
+
+      - name: Set up PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          coverage: none
+
+      - name: Download baseline dump
+        uses: actions/download-artifact@v4
+        with:
+          name: baseline-dump
+          path: /tmp
+
+      - name: Run regression suite (shard ${{ matrix.shard }})
         env:
           CRM_DB_NAME: proars_crm
           CRM_DB_HOST: 127.0.0.1
@@ -88,6 +130,9 @@ jobs:
           CRM_DB_ADMIN_PASS: root
           CRM_TEST_BASE_URL: http://127.0.0.1:8080/crm/
           CRM_BASELINE_DUMP: /tmp/baseline_dump.sql
+          CRM_SHARD_INDEX: ${{ matrix.shard }}
+          CRM_SHARD_TOTAL: 4
+          CRM_TEST_PORT: ${{ 8099 + matrix.shard }}
           CRM_JUNIT_FILE: /tmp/proars_regression_junit.xml
         run: |
           set -o pipefail
@@ -104,7 +149,7 @@ jobs:
         if: always()
         uses: dorny/test-reporter@v1
         with:
-          name: Regression tests
+          name: Regression tests (shard ${{ matrix.shard }})
           path: /tmp/proars_regression_junit.xml
           reporter: java-junit
 
@@ -112,23 +157,6 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: regression-results-${{ github.sha }}
+          name: regression-results-${{ matrix.shard }}-${{ github.sha }}
           path: /tmp/final_run.log
           retention-days: 30
-
-      - name: Test summary
-        if: always()
-        run: |
-          echo "### Regression Test Results" >> $GITHUB_STEP_SUMMARY
-          if grep -q "Başarısız test dosyası: 0" /tmp/final_run.log; then
-            echo "✅ All tests passed" >> $GITHUB_STEP_SUMMARY
-            echo '```' >> $GITHUB_STEP_SUMMARY
-            grep "Sonuç:" /tmp/final_run.log | tail -1 >> $GITHUB_STEP_SUMMARY
-            grep "Geçen test dosyası" /tmp/final_run.log | tail -1 >> $GITHUB_STEP_SUMMARY
-            echo '```' >> $GITHUB_STEP_SUMMARY
-          else
-            echo "❌ Some tests failed" >> $GITHUB_STEP_SUMMARY
-            echo '```' >> $GITHUB_STEP_SUMMARY
-            grep "Başarısız:" /tmp/final_run.log | tail -1 >> $GITHUB_STEP_SUMMARY
-            echo '```' >> $GITHUB_STEP_SUMMARY
-          fi
