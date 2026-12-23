@@ -115,12 +115,10 @@ if ($existingAdmin === 0) {
     $stmt = $pdo->prepare("INSERT INTO users (username, email, password, full_name, role, is_active, created_at, updated_at) VALUES ('qa_admin', 'qa_admin@example.invalid', ?, 'QA Admin', 'admin', 1, NOW(), NOW())");
     $stmt->execute(['$2y$10$4kwRATZITaTr1CvZmR4DZetQr6udGeP4XihlZ/iA9DLQ58KJ8AW7a']);
 }
-$pdo->exec('SET FOREIGN_KEY_CHECKS = 0');
 $pdo->exec("DELETE FROM call_participants WHERE call_id IN (SELECT id FROM calls WHERE provider = 'asterisk')");
 $pdo->exec("DELETE FROM call_notes WHERE call_id IN (SELECT id FROM calls WHERE provider = 'asterisk')");
 $pdo->exec("DELETE FROM call_events WHERE call_id IN (SELECT id FROM calls WHERE provider = 'asterisk')");
 $pdo->exec("DELETE FROM calls WHERE provider = 'asterisk'");
-$pdo->exec('SET FOREIGN_KEY_CHECKS = 1');
 $suffix = bin2hex(random_bytes(3));
 $customerId = 0; $callIds = [];
 
@@ -803,11 +801,9 @@ PHP
         }
         if ($customerId > 0) { $pdo->prepare('DELETE FROM customers WHERE id = ?')->execute([$customerId]); }
         // Remove the seeded QA fixtures so they do not leak between runs.
-        $pdo->exec('SET FOREIGN_KEY_CHECKS = 0');
         $pdo->prepare("DELETE FROM quotes WHERE quote_no = 'QA-QUOTE-1'")->execute();
         $pdo->prepare("DELETE FROM customers WHERE email = 'qa1@example.invalid'")->execute();
         $pdo->prepare("DELETE FROM users WHERE username = 'qa_admin'")->execute();
-        $pdo->exec('SET FOREIGN_KEY_CHECKS = 1');
     } catch (Throwable $e) {
         fwrite(STDERR, 'Temizlik hatası: ' . $e->getMessage() . "\n");
     }

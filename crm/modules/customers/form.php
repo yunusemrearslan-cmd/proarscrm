@@ -247,7 +247,9 @@ function toggleCustomerType() {
     document.getElementById('corporateFields').style.display = isCorporate ? 'block' : 'none';
     document.getElementById('individualFields').style.display = isCorporate ? 'none' : 'block';
 }
-
+JS;
+if ($canManage) {
+$pageScripts .= <<<'JS'
 function addContactRow() {
     var uid = 'u_' + Math.random().toString(36).substr(2, 9);
     var html = `
@@ -287,8 +289,9 @@ function removeContactRow(btn) {
     var row = btn.closest('.contact-row');
     row.remove();
 }
-</script>
 JS;
+}
+$pageScripts .= "\n</script>";
 
 require_once INCLUDES_PATH . 'footer.php';
 ?>
