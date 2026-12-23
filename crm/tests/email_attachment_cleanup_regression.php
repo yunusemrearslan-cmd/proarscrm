@@ -14,6 +14,9 @@ function t(string $name, bool $cond, string $detail = ''): void {
 }
 
 $suffix = bin2hex(random_bytes(4));
+$stmt = $pdo->prepare("INSERT INTO users (username, email, password, full_name, role, is_active, created_at, updated_at) VALUES (?, ?, ?, 'QA Attach', 'admin', 1, NOW(), NOW())");
+$stmt->execute(['qa_attach_' . $suffix, 'qa_attach_' . $suffix . '@example.invalid', '$2y$10$4kwRATZITaTr1CvZmR4DZetQr6udGeP4XihlZ/iA9DLQ58KJ8AW7a']);
+$userId = (int)$pdo->lastInsertId();
 
 // Temizlik fonksiyonu
 function cleanup(PDO $pdo, int $msgId): void {
@@ -85,6 +88,7 @@ try {
     }
     // Yetim ek dosyalarini da temizle
     try { emailCleanupOrphanAttachments($pdo); } catch (Throwable $e) {}
+    try { $pdo->prepare('DELETE FROM users WHERE id = ?')->execute([$userId]); } catch (Throwable $e) {}
 }
 
 echo "\nSonuç: {$results['pass']} geçti, {$results['fail']} başarısız.\n";
