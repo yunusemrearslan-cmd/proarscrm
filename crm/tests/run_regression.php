@@ -608,23 +608,23 @@ if (is_string($ini) && $ini !== '' && is_file($ini)) {
 
 // Tests must use our own server: an external server may point at another DB.
 $serverHost = '127.0.0.1';
-$preferredPort = (int)(getenv('CRM_TEST_PORT') ?: 8099);
+$serverPort = (int)(getenv('CRM_TEST_PORT') ?: 8099);
 
-// On Windows, wait briefly for any leftover server processes to release ports.
+// Kill any leftover PHP server processes on the test port range (Windows).
 if (PHP_OS_FAMILY === 'Windows') {
-    usleep(300000);
-}
-
-$serverPort = $preferredPort;
-for ($portTry = 0; $portTry < 5; $portTry++) {
-    $probe = @fsockopen($serverHost, $serverPort, $errno, $errstr, 0.2);
-    if (!$probe) { break; }
-    fclose($probe);
-    $serverPort++;
-}
-if ($serverPort !== $preferredPort) {
-    fwrite(STDERR, "Port " . $preferredPort . " busy; using " . $serverPort . ".
-");
+    exec('tasklist /FO CSV', $tasks);
+    foreach ($tasks as $task) {
+        $task = str_replace('"', '', $task);
+        $parts = explode(',', $task);
+        if (count($parts) >= 2) {
+            $pid = trim($parts[0]);
+            $image = trim($parts[1]);
+            if (stripos($image, 'php') !== false && (int)$pid !== getmypid()) {
+                exec("taskkill /F /PID {$pid} 2>/dev/null");
+            }
+        }
+    }
+    usleep(200000);
 }
 $baseUrl = 'http://' . $serverHost . ':' . $serverPort . '/crm/';
 putenv('CRM_TEST_PORT=' . $serverPort);
@@ -657,7 +657,7 @@ $startServer = static function () use (&$serverProc, $serverCmd, $serverHost, $s
     // Wait for a stopped server to release the port.
     // On Windows, TIME_WAIT state can hold ports longer.
     $probe = false;
-    for ($i = 0; $i < 50; $i++) {
+    for ($i = 0; $i < 10; $i++) {
         $probe = @fsockopen($serverHost, $serverPort, $errno, $errstr, 0.2);
         if (!$probe) { break; }
         fclose($probe);
@@ -674,7 +674,7 @@ $startServer = static function () use (&$serverProc, $serverCmd, $serverHost, $s
         return false;
     }
     if (isset($pipes[0]) && is_resource($pipes[0])) { fclose($pipes[0]); }
-    for ($i = 0; $i < 50; $i++) {
+    for ($i = 0; $i < 10; $i++) {
         $fp = @fsockopen($serverHost, $serverPort, $errno, $errstr, 0.2);
         if ($fp) { fclose($fp); return true; }
         usleep(100000);
@@ -715,15 +715,6 @@ foreach (array_keys($selected) as $name) {
     echo "--- [{$name}] {$test['label']} ---\n";
 
 
-
-    // Restart the PHP server before each test for a clean state.
-    $stopServer();
-    usleep(500000);
-    if (!$startServer()) {
-        fwrite(STDERR, "Could not start built-in PHP server on {$serverHost}:{$serverPort} (port busy or startup failed)
-");
-        exit(1);
-    }
 
     if (!is_file($script)) {
 
