@@ -25,12 +25,15 @@ $once = in_array('--once', $argv, true);
 $offline = in_array('--offline', $argv, true);
 $lockFileArg = '';
 $interval = 3;
+$recoveryInterval = 30;
 foreach (array_slice($argv, 1) as $arg) {
     $arg = (string)$arg;
     if (preg_match('/^--interval=(\d+)$/', $arg, $m)) {
         $interval = max(1, min(60, (int)$m[1]));
     } elseif (preg_match('/^--lock-file=(.+)$/', $arg, $m)) {
         $lockFileArg = trim($m[1]);
+    } elseif (preg_match('/^--recovery-interval=(\d+)$/', $arg, $m)) {
+        $recoveryInterval = max(1, min(3600, (int)$m[1]));
     }
 }
 $log = static function (string $msg): void {
@@ -62,7 +65,6 @@ $log('Çağrı işçisi başladı. PID: ' . getmypid() . ' Aralık: ' . $interva
 $provider = null;
 $providerSig = '';
 $lastRecovery = 0;
-$recoveryInterval = 30;
 $lastProviderError = '';
 $lastProviderErrorAt = 0;
 $providerErrorRepeatSeconds = 60;
@@ -83,14 +85,73 @@ $closeProvider = static function () use (&$provider, &$providerSig): void {
         $providerSig = '';
     }
 };
-$runRecovery = static function (TelephonyProvider $recoveryProvider) use ($pdo, $log): void {
-    try {
-        $recovered = callsRecoverStale($pdo, $recoveryProvider, 60);
-        if ($recovered > 0) {
-            $log('Kurtarma: ' . $recovered . ' yarım kalmış çağrı kapatıldı.');
+$isConnectionLost = static function (Throwable $e): bool {
+    $code = 0;
+    if ($e instanceof PDOException && isset($e->errorInfo[1])) {
+        $code = (int)$e->errorInfo[1];
+    }
+    if (in_array($code, [2006, 2013, 2014, 1053], true)) {
+        return true;
+    }
+    $message = strtolower($e->getMessage());
+    foreach ([
+        'gone away',
+        'lost connection',
+        'no connection to the server',
+        'error while sending query packet',
+        'broken pipe',
+        'packets out of order',
+    ] as $needle) {
+        if (str_contains($message, $needle)) {
+            return true;
         }
+    }
+    return false;
+};
+$reconnectDb = static function () use (&$pdo, $log): bool {
+    try {
+        $pdo = null;
+        $pdo = getDBConnection(true);
+        $log('Veritabanı bağlantısı yenilendi.');
+        return true;
     } catch (Throwable $e) {
-        $log('Kurtarma hatası: ' . $e->getMessage());
+        $pdo = null;
+        $log('Veritabanı bağlantısı yenilenemedi: ' . $e->getMessage());
+        return false;
+    }
+};
+$ensureDb = static function () use (&$pdo, $log, $isConnectionLost, $reconnectDb): void {
+    try {
+        if (!($pdo instanceof PDO)) {
+            $reconnectDb();
+            return;
+        }
+        $pdo->query('SELECT 1');
+    } catch (Throwable $e) {
+        if ($isConnectionLost($e)) {
+            $log('Veritabanı bağlantısı koptu: ' . $e->getMessage());
+            $reconnectDb();
+        }
+    }
+};
+$runRecovery = static function (TelephonyProvider $recoveryProvider) use (&$pdo, $log, $isConnectionLost, $reconnectDb): void {
+    for ($attempt = 0; $attempt < 2; $attempt++) {
+        try {
+            $recovered = callsRecoverStale($pdo, $recoveryProvider, 60);
+            if ($recovered > 0) {
+                $log('Kurtarma: ' . $recovered . ' yarım kalmış çağrı kapatıldı.');
+            }
+            return;
+        } catch (Throwable $e) {
+            if ($attempt === 0 && $isConnectionLost($e)) {
+                $log('Veritabanı bağlantısı koptu: ' . $e->getMessage());
+                if ($reconnectDb()) {
+                    continue;
+                }
+            }
+            $log('Kurtarma hatası: ' . $e->getMessage());
+            return;
+        }
     }
 };
 $settingsSig = static function (array $settings): string {
@@ -105,6 +166,7 @@ $settingsSig = static function (array $settings): string {
 
 try {
     while (true) {
+        $ensureDb();
         $settings = telephonySettings(true);
         if ($offline) {
             $settings['provider'] = 'mock';
@@ -154,6 +216,17 @@ try {
                         $log('Olay işlendi: ' . ($event['type'] ?? '?') . ' → çağrı #' . $callId);
                     }
                 } catch (Throwable $e) {
+                    if ($isConnectionLost($e) && $reconnectDb()) {
+                        try {
+                            $callId = callsProcessProviderEvent($pdo, $event);
+                            if ($callId) {
+                                $log('Olay işlendi: ' . ($event['type'] ?? '?') . ' → çağrı #' . $callId);
+                            }
+                            continue;
+                        } catch (Throwable $retryError) {
+                            $e = $retryError;
+                        }
+                    }
                     $log('Olay işleme hatası: ' . $e->getMessage());
                 }
             }

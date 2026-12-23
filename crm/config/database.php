@@ -74,10 +74,10 @@ if (!defined('DB_PORT')) {
  * PDO bağlantısını oluşturur ve döndürür 
  * @return PDO 
  */ 
-function getDBConnection(): PDO {
+function getDBConnection(bool $fresh = false): PDO {
     static $pdo = null;
 
-    if ($pdo === null) {
+    if ($pdo === null || $fresh) {
         $dsn = sprintf(
             'mysql:host=%s;port=%d;dbname=%s;charset=%s',
             DB_HOST,
@@ -98,6 +98,9 @@ function getDBConnection(): PDO {
         } catch (PDOException $e) {
             // Prodüksiyonda ayrıntı gösterilmez; loglanır.
             error_log('Veritabanı bağlantı hatası: ' . $e->getMessage());
+            if ($fresh) {
+                throw $e;
+            }
             die('<div style="text-align:center;margin-top:50px;">Veritabanına bağlanılamadı. Yapı kontrol edin.</div>');
         }
     }
