@@ -563,7 +563,7 @@ if (is_string($ini) && $ini !== '' && is_file($ini)) {
 $serverHost = '127.0.0.1';
 $preferredPort = (int)(getenv('CRM_TEST_PORT') ?: (8099 + (int)(getenv('CRM_SHARD_INDEX') ?: 0)));
 $serverPort = $preferredPort;
-for ($portTry = 0; $portTry < 20; $portTry++) {
+for ($portTry = 0; $portTry < 5; $portTry++) {
     $probe = @fsockopen($serverHost, $serverPort, $errno, $errstr, 0.2);
     if (!$probe) { break; }
     fclose($probe);
