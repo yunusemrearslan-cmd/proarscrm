@@ -154,7 +154,37 @@ $check('products update: yetkisiz DB no-op', $st->fetch(PDO::FETCH_ASSOC) === $p
 $st = $pdo->prepare('SELECT COUNT(*) FROM stock_movements WHERE product_id=?'); $st->execute([$prodId]);
 $check('products update: yetkisiz stok hareketi yok', (int)$st->fetchColumn() === $movementsBefore);
 
+// ---- product quick-add endpoints (view denied, manage succeeds) ----
+$quickEndpoints = [
+    'products ajax_add' => ['modules/products/ajax_add.php', 'M'],
+    'root ajax_add' => ['ajax_add.php', 'R'],
+];
+$quickCodes = [];
+foreach ($quickEndpoints as $label => [$path, $tag]) {
+    $noCode = "QA-QA-{$suffix}-{$tag}-NO";
+    $okCode = "QA-QA-{$suffix}-{$tag}-OK";
+    $quickPayload = ['name' => "QA Quick {$suffix}", 'unit_price' => '12.50', 'currency' => 'TRY', 'vat_rate_id' => ''];
+
+    $tok = $hNo->csrf($hNo->request('GET', $prodForm)['body']);
+    $check("{$label}: yetkisiz CSRF token", $tok !== '');
+    $res = $hNo->request('POST', $path, $quickPayload + ['stock_code' => $noCode, 'csrf_token' => $tok]);
+    $check("{$label}: yetkisiz 403", $res['status'] === 403, "gelen {$res['status']}");
+    $st = $pdo->prepare('SELECT COUNT(*) FROM products WHERE stock_code=?'); $st->execute([$noCode]);
+    $check("{$label}: yetkisiz DB no-op", (int)$st->fetchColumn() === 0);
+
+    $tok = $hOk->csrf($hOk->request('GET', $prodForm)['body']);
+    $res = $hOk->request('POST', $path, $quickPayload + ['stock_code' => $okCode, 'csrf_token' => $tok]);
+    $check("{$label}: yetkili 200", $res['status'] === 200, "gelen {$res['status']}");
+    $json = json_decode($res['body'], true);
+    $check("{$label}: yetkili success", is_array($json) && ($json['success'] ?? false) === true);
+    $st = $pdo->prepare('SELECT id FROM products WHERE stock_code=?'); $st->execute([$okCode]);
+    $row = $st->fetch(PDO::FETCH_ASSOC);
+    $check("{$label}: yetkili DB insert", is_array($row) && (int)$row['id'] > 0);
+    $quickCodes[] = $okCode;
+}
+
 // cleanup
+foreach ($quickCodes as $code) { $pdo->prepare('DELETE FROM products WHERE stock_code=?')->execute([$code]); }
 if ($prodId>0) {
     $pdo->prepare('DELETE FROM stock_movements WHERE product_id=?')->execute([$prodId]);
     $pdo->prepare('DELETE FROM products WHERE id=?')->execute([$prodId]);

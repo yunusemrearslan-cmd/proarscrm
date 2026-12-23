@@ -21,7 +21,9 @@ if ($Tasks.Count -gt 0) {
     $watch = @($Tasks | ForEach-Object { @{ name = $_; maxHours = 30 } })
 }
 
-. (Join-Path $PSScriptRoot '..\common\log.ps1')
+$logHelper = Join-Path (Split-Path -Parent $PSScriptRoot) 'common\log.ps1'
+if (-not (Test-Path $logHelper)) { Write-Error "Ortak log yardimcisi bulunamadi: $logHelper"; exit 1 }
+. $logHelper
 
 function Write-Chk($status, $message) { Write-LogEntry $logFile $status $message }
 
