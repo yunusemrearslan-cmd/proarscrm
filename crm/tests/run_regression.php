@@ -230,20 +230,6 @@ if (!$selected) {
 
 }
 
-// Shard the selected tests when running in parallel CI shards.
-$shardTotal = (int)(getenv('CRM_SHARD_TOTAL') ?: 1);
-$shardIndex = (int)(getenv('CRM_SHARD_INDEX') ?: 0);
-if ($shardTotal > 1) {
-    $allKeys = array_keys($selected);
-    $shardKeys = [];
-    foreach ($allKeys as $i => $key) {
-        if ($i % $shardTotal === $shardIndex) {
-            $shardKeys[] = $key;
-        }
-    }
-    $selected = array_fill_keys($shardKeys, true);
-}
-
 
 
 // Use a dedicated per-run QA database so parallel runs cannot reset each other.
