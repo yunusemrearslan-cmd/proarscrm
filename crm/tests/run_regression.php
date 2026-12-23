@@ -573,6 +573,27 @@ if (is_string($ini) && $ini !== '' && is_file($ini)) {
         return true;
     }
 
+    function qaLeakCount(string $dbHost, string $dbPort, string $dbUser, string $dbPass, string $qaDb): int
+    {
+        try {
+            $dsn = "mysql:host=" . $dbHost . ";port=" . $dbPort . ";dbname=" . $qaDb . ";charset=utf8mb4";
+            $pdo = new PDO($dsn, $dbUser, $dbPass, [
+                PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
+                PDO::ATTR_TIMEOUT => 5,
+            ]);
+            $sql = "SELECT "
+                . "(SELECT COUNT(*) FROM users WHERE username = 'qa_admin') + "
+                . "(SELECT COUNT(*) FROM customers WHERE email = 'qa1@example.invalid') + "
+                . "(SELECT COUNT(*) FROM quotes WHERE quote_no = 'QA-QUOTE-1')";
+            return (int)$pdo->query($sql)->fetchColumn();
+        } catch (Throwable $e) {
+            fwrite(STDERR, "QA leak check DB error: " . $e->getMessage() . "
+");
+            return -1;
+        }
+    }
+
+
     register_shutdown_function(static function () use ($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $dbUser, $dbPass, $qaDb): void {
         qaCleanupDatabase($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $dbUser, (string)$dbPass, $qaDb);
     });
@@ -798,6 +819,15 @@ foreach (array_keys($selected) as $name) {
 "; }
         }
         @unlink($outLog);
+    }
+
+    // Fail the test if it left QA seed rows behind (cleanup mistake).
+    $leakCount = qaLeakCount($dbHost, $dbPort, $dbUser, $dbPass, $qaDb);
+    if ($leakCount !== 0) {
+        echo "[LEAK] " . $name . " left " . $leakCount . " QA row(s) behind (negative means DB error).
+
+";
+        $exitCode = 1;
     }
 
     if ($exitCode === 0) {
