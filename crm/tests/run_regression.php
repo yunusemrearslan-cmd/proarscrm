@@ -716,6 +716,15 @@ foreach (array_keys($selected) as $name) {
 
 
 
+    // Restart the PHP server before each test for a clean state.
+    $stopServer();
+    usleep(500000);
+    if (!$startServer()) {
+        fwrite(STDERR, "Could not start built-in PHP server on {$serverHost}:{$serverPort} (port busy or startup failed)
+");
+        exit(1);
+    }
+
     if (!is_file($script)) {
 
         echo "[FAIL] Test dosyası bulunamadı: {$script}\n\n";
