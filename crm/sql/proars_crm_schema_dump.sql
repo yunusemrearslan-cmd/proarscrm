@@ -788,7 +788,7 @@ CREATE TABLE `mail_outbox` (
   `cc_emails` varchar(1000) DEFAULT NULL,
   `subject` varchar(255) NOT NULL,
   `body` mediumtext DEFAULT NULL,
-  `status` enum('sent','failed','skipped') NOT NULL DEFAULT 'failed',
+  `status` enum('sent','failed','skipped','queued') NOT NULL DEFAULT 'queued',
   `error_message` text DEFAULT NULL,
   `context` varchar(50) DEFAULT NULL,
   `related_type` varchar(50) DEFAULT NULL,
