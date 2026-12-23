@@ -631,8 +631,9 @@ $startServer = static function () use (&$serverProc, $serverCmd, $serverHost, $s
     return false;
 };
 register_shutdown_function($stopServer);
+
 if (!$startServer()) {
-    fwrite(STDERR, "Could not start built-in PHP server on {$serverHost}:{$serverPort} (port busy or startup failed).\n");
+    fwrite(STDERR, "Could not start built-in PHP server on {$serverHost}:{$serverPort} (port busy or startup failed)\n");
     exit(1);
 }
 
@@ -696,13 +697,8 @@ foreach (array_keys($selected) as $name) {
     // The first test uses the freshly built per-run database. Restore the
     // baseline snapshot before later tests so their rows cannot leak forward.
     if (!$isFirstTest) {
-        $stopServer();
         if (!qaRestoreSnapshot($mysqlBin, $dbHost, $dbPort, $dbUser, $dbPass, $qaDb, $snapshotFile)) {
             fwrite(STDERR, "QA DB snapshot restore failed before {$name}; stopping the run.\n");
-            exit(1);
-        }
-        if (!$startServer()) {
-            fwrite(STDERR, "Built-in PHP server restart failed before {$name}; stopping the run.\n");
             exit(1);
         }
     }
@@ -755,14 +751,6 @@ foreach (array_keys($selected) as $name) {
     }
     if (is_resource($proc)) {
         proc_close($proc);
-
-    // Non-fatal leak detection - diagnostic only, does not fail test
-    $leakCount = qaLeakCount($dbHost, $dbPort, $dbUser, $dbPass, $qaDb);
-    if ($leakCount > 0) {
-        echo "[LEAK] " . $name . " left " . $leakCount . " QA row(s) behind.
-
-";
-    }
     }
 
     // Echo captured child output so failures are visible.
@@ -778,7 +766,13 @@ foreach (array_keys($selected) as $name) {
     }
 
     // Fail the test if it left QA seed rows behind (cleanup mistake).
-        if ($exitCode === 0) {
+    $leakCount = qaLeakCount($dbHost, $dbPort, $dbUser, $dbPass, $qaDb);
+    if ($leakCount > 0) {
+        echo "[LEAK] " . $name . " left " . $leakCount . " QA row(s) behind.\n\n";
+        $exitCode = 1;
+    }
+
+    if ($exitCode === 0) {
 
         echo "[OK] {$name} testi geçti.\n\n";
 

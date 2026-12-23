@@ -34,6 +34,14 @@ $checkRedirect = static function (string $l, array $r, int $e=302) use ($check):
 $hOk = new QaHttpClient($baseUrl); $hNo = new QaHttpClient($baseUrl); $hAnon = new QaHttpClient($baseUrl);
 $login($hOk, $allowed); $login($hNo, $denied);
 
+// ---- form buttons: Kaydet only for manage users ----
+foreach (['customers' => 'modules/customers/form.php', 'products' => 'modules/products/form.php'] as $mod => $formPath) {
+    $okBody = $hOk->request('GET', $formPath)['body'];
+    $noBody = $hNo->request('GET', $formPath)['body'];
+    $check("{$mod} form: yetkili Kaydet gorur", str_contains($okBody, 'Kaydet</button>'));
+    $check("{$mod} form: yetkisiz Kaydet gormez", !str_contains($noBody, 'Kaydet</button>'));
+}
+
 // ---- customers/save.php ----
 $custEmail = "qa_sv_cust_{$suffix}@example.invalid";
 $custPayload = ['id'=>0,'customer_type'=>'individual','first_name'=>'QA','last_name'=>"Save {$suffix}",'phone'=>'5550000000','email'=>$custEmail];
@@ -64,18 +72,29 @@ $custRow=$st->fetch(PDO::FETCH_ASSOC);
 $check('customers save: gecerli DB insert',is_array($custRow)&&(int)$custRow['id']>0);
 $custId=(int)($custRow['id']??0);
 
-// ---- customers/save.php (update by view-only) ----
+// ---- customers/save.php (update: manage succeeds, view-only is denied) ----
 $custUpdatePayload = $custPayload;
 $custUpdatePayload['id'] = $custId;
-$custUpdatePayload['first_name'] = 'Hacked';
-$custUpdatePayload['last_name'] = 'Customer';
+$custUpdatePayload['last_name'] = "Edited {$suffix}";
+$tok = $hOk->csrf($hOk->request('GET', $custForm . '?id=' . $custId)['body']);
+$res = $hOk->request('POST', $custSave, $custUpdatePayload + ['csrf_token' => $tok]);
+$checkRedirect('customers update: yetkili', $res);
+$st = $pdo->prepare('SELECT * FROM customers WHERE id=?'); $st->execute([$custId]);
+$custBeforeAttack = $st->fetch(PDO::FETCH_ASSOC);
+$check('customers update: yetkili DB degisti',
+    is_array($custBeforeAttack) && $custBeforeAttack['last_name'] === "Edited {$suffix}");
+
+$custAttackPayload = $custUpdatePayload;
+$custAttackPayload['first_name'] = 'Hacked';
+$custAttackPayload['last_name'] = 'Customer';
 $tok = $hNo->csrf($hNo->request('GET', $custForm . '?id=' . $custId)['body']);
-$res = $hNo->request('POST', $custSave, $custUpdatePayload + ['csrf_token' => $tok]);
+$check('customers update: yetkisiz CSRF token', $tok !== '');
+$res = $hNo->request('POST', $custSave, $custAttackPayload + ['csrf_token' => $tok]);
 $checkRedirect('customers update: yetkisiz', $res);
-$st = $pdo->prepare('SELECT first_name, last_name, email FROM customers WHERE id=?'); $st->execute([$custId]);
-$custAfter = $st->fetch(PDO::FETCH_ASSOC);
-$check('customers update: yetkisiz DB no-op',
-    is_array($custAfter) && $custAfter['first_name'] === 'QA' && $custAfter['last_name'] === "Save {$suffix}" && $custAfter['email'] === $custEmail);
+$check('customers update: yetkisiz yonlendirme index',
+    str_ends_with($res['location'], '/modules/customers/index.php'), $res['location']);
+$st = $pdo->prepare('SELECT * FROM customers WHERE id=?'); $st->execute([$custId]);
+$check('customers update: yetkisiz DB no-op', $st->fetch(PDO::FETCH_ASSOC) === $custBeforeAttack);
 
 // ---- products/save.php ----
 $prodCode="QA-SV-{$suffix}";
@@ -107,20 +126,39 @@ $prodRow=$st->fetch(PDO::FETCH_ASSOC);
 $check('products save: gecerli DB insert',is_array($prodRow)&&(int)$prodRow['id']>0);
 $prodId=(int)($prodRow['id']??0);
 
-// ---- products/save.php (update by view-only) ----
+// ---- products/save.php (update: manage succeeds, view-only is denied) ----
 $prodUpdatePayload = $prodPayload;
 $prodUpdatePayload['id'] = $prodId;
-$prodUpdatePayload['name'] = 'Hacked Product';
+$prodUpdatePayload['name'] = "QA Edited Product {$suffix}";
+$tok = $hOk->csrf($hOk->request('GET', $prodForm . '?id=' . $prodId)['body']);
+$res = $hOk->request('POST', $prodSave, $prodUpdatePayload + ['csrf_token' => $tok]);
+$checkRedirect('products update: yetkili', $res);
+$st = $pdo->prepare('SELECT * FROM products WHERE id=?'); $st->execute([$prodId]);
+$prodBeforeAttack = $st->fetch(PDO::FETCH_ASSOC);
+$check('products update: yetkili DB degisti',
+    is_array($prodBeforeAttack) && $prodBeforeAttack['name'] === "QA Edited Product {$suffix}");
+$st = $pdo->prepare('SELECT COUNT(*) FROM stock_movements WHERE product_id=?'); $st->execute([$prodId]);
+$movementsBefore = (int)$st->fetchColumn();
+
+$prodAttackPayload = $prodUpdatePayload;
+$prodAttackPayload['name'] = 'Hacked Product';
+$prodAttackPayload['stock_quantity'] = '99';
 $tok = $hNo->csrf($hNo->request('GET', $prodForm . '?id=' . $prodId)['body']);
-$res = $hNo->request('POST', $prodSave, $prodUpdatePayload + ['csrf_token' => $tok]);
+$check('products update: yetkisiz CSRF token', $tok !== '');
+$res = $hNo->request('POST', $prodSave, $prodAttackPayload + ['csrf_token' => $tok]);
 $checkRedirect('products update: yetkisiz', $res);
-$st = $pdo->prepare('SELECT name, stock_code, stock_quantity FROM products WHERE id=?'); $st->execute([$prodId]);
-$prodAfter = $st->fetch(PDO::FETCH_ASSOC);
-$check('products update: yetkisiz DB no-op',
-    is_array($prodAfter) && $prodAfter['name'] === "QA Save Product {$suffix}" && $prodAfter['stock_code'] === $prodCode && (int)$prodAfter['stock_quantity'] === 1);
+$check('products update: yetkisiz yonlendirme index',
+    str_ends_with($res['location'], '/modules/products/index.php'), $res['location']);
+$st = $pdo->prepare('SELECT * FROM products WHERE id=?'); $st->execute([$prodId]);
+$check('products update: yetkisiz DB no-op', $st->fetch(PDO::FETCH_ASSOC) === $prodBeforeAttack);
+$st = $pdo->prepare('SELECT COUNT(*) FROM stock_movements WHERE product_id=?'); $st->execute([$prodId]);
+$check('products update: yetkisiz stok hareketi yok', (int)$st->fetchColumn() === $movementsBefore);
 
 // cleanup
-if ($prodId>0) { $pdo->prepare('DELETE FROM products WHERE id=?')->execute([$prodId]); }
+if ($prodId>0) {
+    $pdo->prepare('DELETE FROM stock_movements WHERE product_id=?')->execute([$prodId]);
+    $pdo->prepare('DELETE FROM products WHERE id=?')->execute([$prodId]);
+}
 if ($custId>0) { $pdo->prepare('DELETE FROM customers WHERE id=?')->execute([$custId]); }
 foreach ([$allowed,$denied] as $u) {
     $pdo->prepare('DELETE FROM user_module_permissions WHERE user_id=?')->execute([$u['id']]);
