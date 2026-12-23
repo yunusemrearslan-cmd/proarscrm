@@ -2,7 +2,9 @@ name: Regression Test Suite
 
 on:
   push:
+    branches: [master, main]
   pull_request:
+    branches: [master, main]
 
 permissions:
   contents: read
@@ -26,6 +28,7 @@ jobs:
           --health-interval=10s
           --health-timeout=5s
           --health-retries=5
+
     steps:
       - name: Check out code
         uses: actions/checkout@v4
@@ -37,6 +40,13 @@ jobs:
         with:
           php-version: '8.3'
           coverage: none
+
+      - name: Cache PHP extensions
+        uses: actions/cache@v4
+        with:
+          path: /usr/share/php
+          key: php-8.3-${{ hashFiles('**/composer.json') }}
+          restore-keys: php-8.3-
 
       - name: Run regression suite
         env:
@@ -58,3 +68,21 @@ jobs:
         with:
           name: regression-results-${{ github.sha }}
           path: /tmp/final_run.log
+          retention-days: 30
+
+      - name: Test summary
+        if: always()
+        run: |
+          echo "### Regression Test Results" >> $GITHUB_STEP_SUMMARY
+          if grep -q "Başarısız test dosyası: 0" /tmp/final_run.log; then
+            echo "✅ All tests passed" >> $GITHUB_STEP_SUMMARY
+            echo '```' >> $GITHUB_STEP_SUMMARY
+            grep "Sonuç:" /tmp/final_run.log | tail -1 >> $GITHUB_STEP_SUMMARY
+            grep "Geçen test dosyası" /tmp/final_run.log | tail -1 >> $GITHUB_STEP_SUMMARY
+            echo '```' >> $GITHUB_STEP_SUMMARY
+          else
+            echo "❌ Some tests failed" >> $GITHUB_STEP_SUMMARY
+            echo '```' >> $GITHUB_STEP_SUMMARY
+            grep "Başarısız:" /tmp/final_run.log | tail -1 >> $GITHUB_STEP_SUMMARY
+            echo '```' >> $GITHUB_STEP_SUMMARY
+          fi
