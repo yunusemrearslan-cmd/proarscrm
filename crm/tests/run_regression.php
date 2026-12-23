@@ -631,8 +631,14 @@ if (is_string($ini) && $ini !== '' && is_file($ini)) {
 // Tests must use our own server: an external server may point at another DB.
 $serverHost = '127.0.0.1';
 $preferredPort = (int)(getenv('CRM_TEST_PORT') ?: (8099 + (int)(getenv('CRM_SHARD_INDEX') ?: 0)));
+
+// On Windows, wait briefly for any leftover server processes to release ports.
+if (PHP_OS_FAMILY === 'Windows') {
+    usleep(300000);
+}
+
 $serverPort = $preferredPort;
-for ($portTry = 0; $portTry < 5; $portTry++) {
+for ($portTry = 0; $portTry < 10; $portTry++) {
     $probe = @fsockopen($serverHost, $serverPort, $errno, $errstr, 0.2);
     if (!$probe) { break; }
     fclose($probe);
@@ -670,9 +676,10 @@ $stopServer = static function () use (&$serverProc): void {
     $serverProc = null;
 };
 $startServer = static function () use (&$serverProc, $serverCmd, $serverHost, $serverPort, $projectRoot, $serverLog, $serverEnv): bool {
-    // Wait briefly for a stopped server to release the port.
+    // Wait for a stopped server to release the port.
+    // On Windows, TIME_WAIT state can hold ports longer.
     $probe = false;
-    for ($i = 0; $i < 20; $i++) {
+    for ($i = 0; $i < 50; $i++) {
         $probe = @fsockopen($serverHost, $serverPort, $errno, $errstr, 0.2);
         if (!$probe) { break; }
         fclose($probe);
