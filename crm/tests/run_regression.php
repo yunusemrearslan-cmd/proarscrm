@@ -750,6 +750,7 @@ foreach (array_keys($selected) as $name) {
     // Wait for the child with a per-test timeout so one hang/crash cannot stall the suite.
     $timeout = 180;
     $start = time();
+    $testStart = microtime(true);
     $exitCode = null;
     while (true) {
         $status = proc_get_status($proc);
@@ -791,8 +792,7 @@ foreach (array_keys($selected) as $name) {
         echo "[OK] {$name} testi geçti.\n\n";
 
         $passed++;
-        $junitResults[] = ['name' => $name, 'passed' => true, 'time' => 0];
-        $junitResults[] = ['name' => $name, 'passed' => true, 'time' => 0];
+        $junitResults[] = ['name' => $name, 'passed' => true, 'time' => round(microtime(true) - $testStart, 3)];
     } else {
 
         echo "[FAIL] {$name} testi başarısız (çıkış kodu: {$exitCode}).\n\n";
@@ -800,8 +800,7 @@ foreach (array_keys($selected) as $name) {
         $failed++;
 
         $failedNames[] = $name;
-        $junitResults[] = ['name' => $name, 'passed' => false, 'time' => 0];
-        $junitResults[] = ['name' => $name, 'passed' => false, 'time' => 0];
+        $junitResults[] = ['name' => $name, 'passed' => false, 'time' => round(microtime(true) - $testStart, 3)];
     }
 
 }
