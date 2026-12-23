@@ -241,7 +241,7 @@ $runSuffix = '_' . getmypid() . '_' . bin2hex(random_bytes(3));
 $qaDb = substr($baseDb, 0, 64 - strlen($runSuffix)) . $runSuffix;
 putenv('CRM_DB_NAME=' . $qaDb);
 
-// Resolve PHP binary + ini for migrations, server and test execution.
+// Resolve PHP binary + ini for server and test execution.
 $php = [PHP_BINARY];
 $ini = php_ini_loaded_file();
 if (is_string($ini) && $ini !== '' && is_file($ini)) {
@@ -446,7 +446,7 @@ if (is_string($ini) && $ini !== '' && is_file($ini)) {
             return false;
         }
 
-        // 2) Run all migrations after the base schema.
+        // 2) Apply remaining schema updates after the base schema.
         $migEnv = getenv() ?: [];
         $migEnv['CRM_DB_NAME'] = $qaDb;
         $migLog = tempnam(sys_get_temp_dir(), 'qa_migrate_');
@@ -517,7 +517,7 @@ if (is_string($ini) && $ini !== '' && is_file($ini)) {
         fwrite(STDERR, "CRM_DB_ADMIN_PASS not set; assuming existing grants for {$qaDb}.\n");
     }
     echo "QA DB: {$qaDb}\n";
-    echo "Building QA DB from schema_fresh.sql + migrations ...\n";
+    echo "Building QA DB from baseline schema ...\n";
     if (!qaBuildBaseline($mysqlBin, $dbHost, $dbPort, $dbUser, $dbPass, $qaDb, $php)) {
         fwrite(STDERR, "QA DB build failed.\n");
         exit(1);

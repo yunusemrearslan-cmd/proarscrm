@@ -2,7 +2,7 @@
 /**
  * Proars CRM - schema baseline count check.
  *
- * Verifies that schema_fresh.sql plus migrations produced the expected
+ * Verifies that the database produced the expected
  * number of base tables and views. Run after migrations in CI.
  */
 
