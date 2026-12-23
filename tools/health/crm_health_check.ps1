@@ -9,15 +9,13 @@ $logFile  = 'C:\Users\yunemar\logs\crm_health.log'
 $mysqlExe = 'C:\xampp\mysql\bin\mysql.exe'
 $phpExe   = 'C:\xampp\php\php.exe'
 $dbName   = 'proars_crm'
-$credFile = if ($env:PROARS_DB_CNF) { $env:PROARS_DB_CNF } else { 'C:\Users\yunemar\.proars\db-backup.cnf' }
-
-function Write-Health($status, $message) {
-    $line = '{0} [{1}] {2}' -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'), $status, $message
-    Add-Content -Path $logFile -Value $line -Encoding UTF8
-    Write-Output $line
-}
+# Uygulamanin kendi veritabani kullanicisi (proars_app) bu dosyadan okunur.
+$credFile = if ($env:PROARS_APP_CNF) { $env:PROARS_APP_CNF } else { 'C:\Users\yunemar\.proars\crm-app.cnf' }
+$alertFile = 'C:\Users\yunemar\logs\crm_health_alert.txt'
 
 . (Join-Path $PSScriptRoot '..\common\log.ps1')
+
+function Write-Health($status, $message) { Write-LogEntry $logFile $status $message }
 
 # Servis calismiyorsa baslatir ve hazir olmasini bekler. Sorun varsa metin dondurur.
 function Ensure-Service($name) {
@@ -25,21 +23,22 @@ function Ensure-Service($name) {
     if (-not $svc) { return "servis yok: $name" }
     if ($svc.Status -eq 'Running') { return $null }
 
-    Write-Health 'WARN' "$name calismiyor, baslatiliyor"
+    Write-Health 'WARN' "$name calismiyor, baslatiliyor" | Out-Null
     Start-Service -Name $name -ErrorAction SilentlyContinue
     try { $svc.WaitForStatus('Running', '00:00:45') }
     catch { return "$name baslamadi" }
     return $null
 }
 
-# Portun acik olmasi yetmez: CRM veritabanina gercek sorgu atar.
-# Basariliysa kullanici sayisi, degilse $null.
+# Portun acik olmasi yetmez: uygulama kullanicisiyla gercek sorgu atar.
+# Basariliysa "<kullanici sayisi> <db kullanicisi>", degilse $null.
 function Test-Db {
     if (-not (Test-Path -LiteralPath $credFile)) { return $null }
-    $out = & $mysqlExe "--defaults-extra-file=$credFile" -N -e "SELECT COUNT(*) FROM $dbName.users" 2>$null
+    $sql = "SELECT CONCAT(COUNT(*), ' ', CURRENT_USER()) FROM $dbName.users"
+    $out = & $mysqlExe "--defaults-extra-file=$credFile" -N -e $sql 2>$null
     if ($LASTEXITCODE -ne 0) { return $null }
-    $count = [int]($out | Select-Object -First 1)
-    if ($count -gt 0) { return $count }
+    $text = (($out | Select-Object -First 1) -as [string]).Trim()
+    if ($text -match '^[1-9][0-9]*\s') { return $text }
     return $null
 }
 
@@ -47,8 +46,18 @@ function Test-Db {
 function Test-PhpCurl {
     if (-not (Test-Path -LiteralPath $phpExe)) { return $false }
     $modules = & $phpExe -m 2>$null
-    if ($LASTEXITCODE -ne 0) { return $false }
-    return (@($modules | Where-Object { $_ -match '^curl$' }).Count -gt 0)
+    return ($LASTEXITCODE -eq 0) -and ($modules -contains 'curl')
+}
+
+# Hata gorunur olsun: masaustune uyari penceresi gonder.
+# msg.exe calismazsa uyari dosyasi birakilir.
+function Send-Alert([string]$text) {
+    $line = ($text -replace '\s+', ' ')
+    if ($line.Length -gt 240) { $line = $line.Substring(0, 240) }
+    & msg.exe * /TIME:300 "Proars CRM saglik kontrolu BASARISIZ: $line" 2>$null | Out-Null
+    if ($LASTEXITCODE -eq 0) { return $true }
+    Set-Content -LiteralPath $alertFile -Value "$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss') $line" -Encoding UTF8
+    return $false
 }
 
 function Test-Crm {
@@ -67,15 +76,27 @@ foreach ($name in $services) {
     if ($msg) { $problems += $msg }
 }
 
-$dbUsers = Test-Db
-if ($null -eq $dbUsers) { $problems += "veritabani sorgusu basarisiz ($dbName)" }
+# Servis yeni basladiysa MySQL birkac saniye baglanti kabul etmez: kisa sure dene.
+$dbUsers = $null
+for ($i = 0; $i -lt 10 -and $null -eq $dbUsers; $i++) {
+    $dbUsers = Test-Db
+    if ($null -eq $dbUsers) { Start-Sleep -Seconds 2 }
+}
+if ($null -eq $dbUsers) { $problems += "veritabani sorgusu basarisiz ($dbName, kimlik: $credFile)" }
 if (-not (Test-PhpCurl)) { $problems += "PHP curl uzantisi yuklu degil ($phpExe)" }
 if (-not (Test-Crm)) { $problems += "CRM yanit vermiyor ($url)" }
 
 if ($problems.Count -eq 0) {
-    Write-Health 'OK' "Apache, MySQL, veritabani, PHP curl ve CRM calisiyor (${dbName}: $dbUsers kullanici)"
+    Write-Health 'OK' "Apache, MySQL, veritabani, PHP curl ve CRM calisiyor (${dbName}: $dbUsers)"
+    if (Test-Path -LiteralPath $alertFile) { Remove-Item -LiteralPath $alertFile -Force }
 } else {
-    Write-Health 'FAIL' ('Saglik kontrolu basarisiz: ' + ($problems -join '; '))
+    $detail = 'Saglik kontrolu basarisiz: ' + ($problems -join '; ')
+    Write-Health 'FAIL' $detail
+    if (Send-Alert $detail) {
+        Write-Health 'INFO' 'Masaustu uyari penceresi gonderildi'
+    } else {
+        Write-Health 'WARN' "Masaustu bildirimi gonderilemedi, uyari dosyasi: $alertFile"
+    }
 }
 
 Trim-LogFile $logFile

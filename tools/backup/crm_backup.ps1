@@ -27,20 +27,13 @@ $zip      = Join-Path $root "$stamp.zip"
 
 . (Join-Path $PSScriptRoot '..\common\log.ps1')
 
-function Write-Log($status, $message) {
-    $line = '{0} [{1}] {2}' -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'), $status, $message
-    Add-Content -Path $logFile -Value $line -Encoding UTF8
-    Write-Output $line
-}
+function Write-Log($status, $message) { Write-LogEntry $logFile $status $message }
 
-# Hata: yarim kalan klasor/arsiv silinir. -KeepZip: yerel arsiv gecerli kalir
-# (ikinci konum hatasinda kullanilir).
-function Fail($message, [switch]$KeepZip) {
+# Hata: yarim kalan klasor ve arsiv silinir, cikis kodu 1 olur.
+function Fail($message) {
     Write-Log 'FAIL' $message
-    if (-not $KeepZip) {
-        Remove-Item $stage -Recurse -Force -ErrorAction SilentlyContinue
-        Remove-Item $zip -Force -ErrorAction SilentlyContinue
-    }
+    Remove-Item $stage -Recurse -Force -ErrorAction SilentlyContinue
+    Remove-Item $zip -Force -ErrorAction SilentlyContinue
     Trim-LogFile $logFile
     exit 1
 }
@@ -55,12 +48,37 @@ function Strip-Definer($path) {
 }
 
 # Son $keep arsivi tutar, eskilerini siler.
-function Remove-OldArchives($dir, $label) {
+function Remove-OldArchives($dir) {
     Get-ChildItem $dir -Filter '*.zip' -File | Sort-Object Name -Descending |
         Select-Object -Skip $keep | ForEach-Object {
             Remove-Item $_.FullName -Force -ErrorAction SilentlyContinue
-            Write-Log 'INFO' "${label}eski arsiv silindi: $($_.Name)"
+            Write-Log 'INFO' "eski arsiv silindi: $($_.FullName)"
         }
+}
+
+# Arsivi ikinci konuma kopyalar ve dogrular.
+# Hata olursa yerel arsiv silinmez; cikis kodu 1 olur.
+function Copy-Offsite($zipPath, $dir) {
+    if (-not $dir) {
+        Write-Log 'WARN' "Ikinci konum tanimli degil ($offsiteCfg). Kopya atlandi."
+        return
+    }
+    if ($dir -match '^[Cc]:') {
+        Write-Log 'WARN' "Ikinci konum C: uzerinde: $dir. Disk arizasina karsi koruma saglamaz."
+    }
+    try {
+        New-Item -ItemType Directory -Path $dir -Force -ErrorAction Stop | Out-Null
+        $copy = Join-Path $dir (Split-Path $zipPath -Leaf)
+        Copy-Item $zipPath $copy -Force -ErrorAction Stop
+        if ((Get-Item $copy).Length -ne (Get-Item $zipPath).Length) { throw 'boyut tutmuyor' }
+    } catch {
+        Write-Log 'FAIL' "Ikinci konum kopyasi basarisiz: $($_.Exception.Message)"
+        Write-Log 'INFO' "Yerel arsiv korundu: $zipPath"
+        Trim-LogFile $logFile
+        exit 1
+    }
+    Write-Log 'OK' "Ikinci konuma kopyalandi: $copy"
+    Remove-OldArchives $dir
 }
 
 New-Item -ItemType Directory -Path $stage -Force | Out-Null
@@ -75,8 +93,7 @@ $viewNames = @(& $mysqlExe "--defaults-extra-file=$credFile" -N -e $viewQuery | 
 
 $dumpArgs = @(
     "--defaults-extra-file=$credFile",
-    '--single-transaction', '--quick', '--routines', '--triggers', '--events',
-    '--default-character-set=utf8mb4', '--skip-lock-tables'
+    '--single-transaction', '--routines', '--events', '--default-character-set=utf8mb4'
 )
 foreach ($v in $viewNames) { $dumpArgs += "--ignore-table=$dbName.$v" }
 $dumpArgs += $dbName
@@ -108,16 +125,17 @@ if ($viewNames.Count -gt 0) {
     & $mysqlExe "--defaults-extra-file=$credFile" -N -e $defQuery |
         ForEach-Object { $p = $_ -split "`t", 2; if ($p.Count -eq 2) { $defs[$p[0]] = $p[1] } }
 
+    # Sirayla bir gorunum sec: tanimi kendinden once yazilmamis bir gorunume bagli olmasin.
     $ordered = @()
     $pending = @($viewNames)
     while ($pending.Count -gt 0) {
-        $ready = $pending | Where-Object {
+        $next = $pending | Where-Object {
             $name = $_
-            -not ($pending | Where-Object { $_ -ne $name -and $defs[$name] -match "\b$([regex]::Escape($_))\b" })
-        }
-        if (-not $ready) { $ready = $pending }   # dongusel bagimlilik: kalanlari oldugu gibi yaz
-        $ordered += $ready
-        $pending = $pending | Where-Object { $ready -notcontains $_ }
+            -not ($pending | Where-Object { $_ -ne $name -and $defs[$name] -match [regex]::Escape($_) })
+        } | Select-Object -First 1
+        if (-not $next) { $next = $pending[0] }   # dongusel bagimlilik: siradakini yaz
+        $ordered += $next
+        $pending = @($pending | Where-Object { $_ -ne $next })
     }
 
     $vp = Start-Process -FilePath $dumpExe -ArgumentList (@(
@@ -155,29 +173,11 @@ Remove-Item $stage -Recurse -Force -ErrorAction SilentlyContinue
 
 Write-Log 'OK' "Yedek alindi: $stamp.zip ($zipMB MB; DB $sqlMB MB, dosya $fileMB MB / $($fileStats.Count))"
 
-# 6) Ikinci konuma kopyala (hata yerel arsivi silmez)
-if (-not $offsiteDir) {
-    Write-Log 'WARN' "Ikinci konum tanimli degil ($offsiteCfg). Kopya atlandi."
-} else {
-    if ($offsiteDir -match '^[Cc]:') {
-        Write-Log 'WARN' "Ikinci konum C: uzerinde: $offsiteDir. Disk arizasina karsi koruma saglamaz."
-    }
-    if (-not (Test-Path $offsiteDir)) {
-        try { New-Item -ItemType Directory -Path $offsiteDir -Force -ErrorAction Stop | Out-Null }
-        catch { Fail "Ikinci konum acilamadi: $offsiteDir" -KeepZip }
-    }
-    $copy = Join-Path $offsiteDir "$stamp.zip"
-    try { Copy-Item $zip $copy -Force -ErrorAction Stop }
-    catch { Fail "Ikinci konuma kopyalanamadi: $($_.Exception.Message)" -KeepZip }
-    if ((Get-Item $copy).Length -ne (Get-Item $zip).Length) {
-        Fail "Kopya boyutu tutmuyor: $copy" -KeepZip
-    }
-    Write-Log 'OK' "Ikinci konuma kopyalandi: $copy"
-    Remove-OldArchives $offsiteDir 'Ikinci konumdan '
-}
+# 6) Ikinci konuma kopyala
+Copy-Offsite $zip $offsiteDir
 
 # 7) Yerel eski arsivleri temizle
-Remove-OldArchives $root ''
+Remove-OldArchives $root
 
 Trim-LogFile $logFile
 exit 0
