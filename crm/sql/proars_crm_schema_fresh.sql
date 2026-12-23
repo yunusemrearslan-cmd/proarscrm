@@ -1916,27 +1916,3 @@ CREATE TABLE `vendor_bank_change_requests` (
 /*!40111 SET SQL_NOTES=@OLD_SQL_NOTES */;
 
 -- Dump completed on 2026-12-15 10:25:09
-
--- ------------------------------------------------------------
--- Table structure for table `sla_breach_log`
--- ------------------------------------------------------------
-CREATE TABLE `sla_breach_log` (
-  `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
-  `sla_breach_id` int(10) unsigned NOT NULL,
-  `table_name` varchar(50) NOT NULL,
-  `record_id` int(10) unsigned NOT NULL,
-  `breach_type` varchar(50) NOT NULL,
-  `notified` tinyint(1) NOT NULL DEFAULT 0,
-  `notified_at` datetime DEFAULT NULL,
-  `created_at` datetime NOT NULL DEFAULT current_timestamp(),
-  `updated_at` datetime NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
-  PRIMARY KEY (`id`),
-  KEY `idx_sla_breach_table` (`table_name`,`record_id`),
-  KEY `idx_sla_breach_notified` (`notified`),
-  KEY `idx_sla_breach_created` (`created_at`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-/*!40101 SET CHARACTER_SET_RESULTS=@OLD_CHARACTER_SET_RESULTS */;
-/*!40101 SET COLLATION_CONNECTION=@OLD_COLLATION_CONNECTION */;
-/*!40111 SET SQL_NOTES=@OLD_SQL_NOTES */;
-
--- Dump completed on 2026-12-15 10:25:09

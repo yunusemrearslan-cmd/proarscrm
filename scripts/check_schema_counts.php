@@ -15,7 +15,7 @@ if (PHP_SAPI !== 'cli') {
     exit(1);
 }
 
-$expectedTables = 107;
+$expectedTables = 106;
 $expectedViews = 11;
 
 require_once __DIR__ . '/../crm/config/app.php';
@@ -24,21 +24,17 @@ try {
     $pdo = getDBConnection();
     $dbName = (string)$pdo->query('SELECT DATABASE()')->fetchColumn();
     $stmt = $pdo->prepare(
-        'SELECT TABLE_TYPE, COUNT(*) AS total FROM information_schema.TABLES WHERE TABLE_SCHEMA = ? GROUP BY TABLE_TYPE'
+        'SELECT TABLE_TYPE, COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = ? GROUP BY TABLE_TYPE'
     );
     $stmt->execute([$dbName]);
-
-    $counts = [];
-    foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
-        $counts[(string)$row['TABLE_TYPE']] = (int)$row['total'];
-    }
+    $counts = $stmt->fetchAll(PDO::FETCH_KEY_PAIR);
 } catch (Throwable $e) {
     fwrite(STDERR, "Schema count check failed: database query error: " . $e->getMessage() . "\n");
     exit(1);
 }
 
-$actualTables = $counts['BASE TABLE'] ?? 0;
-$actualViews = $counts['VIEW'] ?? 0;
+$actualTables = (int)($counts['BASE TABLE'] ?? 0);
+$actualViews = (int)($counts['VIEW'] ?? 0);
 
 printf("Database: %s\n", $dbName);
 printf("Base tables: %d (expected %d)\n", $actualTables, $expectedTables);
