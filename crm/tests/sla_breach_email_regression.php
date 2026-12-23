@@ -12,12 +12,18 @@ require_once __DIR__ . '/../../itsm/config/bootstrap.php';
 
 $pdo = getDBConnection();
 // Seed the user and customer used by the ticket fixture.
-$stmt = $pdo->prepare("INSERT INTO users (username, email, password, full_name, role, is_active, created_at, updated_at) VALUES ('qa_admin', 'qa_admin@example.invalid', ?, 'QA Admin', 'admin', 1, NOW(), NOW())");
-$stmt->execute(['$2y$10$4kwRATZITaTr1CvZmR4DZetQr6udGeP4XihlZ/iA9DLQ58KJ8AW7a']);
-$userId = (int)$pdo->lastInsertId();
-$stmt = $pdo->prepare("INSERT INTO customers (customer_type, first_name, last_name, email, phone, is_active, created_at, updated_at) VALUES ('individual', 'QA', 'Customer1', 'qa1@example.invalid', '05320000001', 1, NOW(), NOW())");
-$stmt->execute();
-$customerId = (int)$pdo->lastInsertId();
+$userId = (int)$pdo->query("SELECT id FROM users WHERE username = 'qa_admin' LIMIT 1")->fetchColumn();
+if ($userId === 0) {
+    $stmt = $pdo->prepare("INSERT INTO users (username, email, password, full_name, role, is_active, created_at, updated_at) VALUES ('qa_admin', 'qa_admin@example.invalid', ?, 'QA Admin', 'admin', 1, NOW(), NOW())");
+    $stmt->execute(['$2y$10$4kwRATZITaTr1CvZmR4DZetQr6udGeP4XihlZ/iA9DLQ58KJ8AW7a']);
+    $userId = (int)$pdo->lastInsertId();
+}
+$customerId = (int)$pdo->query("SELECT id FROM customers WHERE email = 'qa1@example.invalid' LIMIT 1")->fetchColumn();
+if ($customerId === 0) {
+    $stmt = $pdo->prepare("INSERT INTO customers (customer_type, first_name, last_name, email, phone, is_active, created_at, updated_at) VALUES ('individual', 'QA', 'Customer1', 'qa1@example.invalid', '05320000001', 1, NOW(), NOW())");
+    $stmt->execute();
+    $customerId = (int)$pdo->lastInsertId();
+}
 $suffix = bin2hex(random_bytes(4));
 if ($userId <= 0 || $customerId <= 0) {
     fwrite(STDERR, "HATA: Test için QA kullanıcısı veya müşterisi bulunamadı.\n");
