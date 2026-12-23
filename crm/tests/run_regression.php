@@ -560,9 +560,20 @@ if (is_string($ini) && $ini !== '' && is_file($ini)) {
     });
 
 // Tests must use our own server: an external server may point at another DB.
-$serverPort = (int)(getenv('CRM_TEST_PORT') ?: 8099);
 $serverHost = '127.0.0.1';
+$preferredPort = (int)(getenv('CRM_TEST_PORT') ?: (8099 + (int)(getenv('CRM_SHARD_INDEX') ?: 0)));
+$serverPort = $preferredPort;
+for ($portTry = 0; $portTry < 20; $portTry++) {
+    $probe = @fsockopen($serverHost, $serverPort, $errno, $errstr, 0.2);
+    if (!$probe) { break; }
+    fclose($probe);
+    $serverPort++;
+}
+if ($serverPort !== $preferredPort) {
+    fwrite(STDERR, "Port " . $preferredPort . " busy; using " . $serverPort . ".\n");
+}
 $baseUrl = 'http://' . $serverHost . ':' . $serverPort . '/crm/';
+putenv('CRM_TEST_PORT=' . $serverPort);
 putenv('CRM_TEST_BASE_URL=' . $baseUrl);
 
 echo "=== Proars CRM Regresyon Testleri ===\n";
@@ -628,6 +639,25 @@ if (!$startServer()) {
 echo 'Çalışacak testler: ' . implode(', ', array_keys($selected)) . "\n\n";
 
 
+
+function qaLeakCount(string $dbHost, string $dbPort, string $dbUser, string $dbPass, string $qaDb): int
+{
+    try {
+        $dsn = "mysql:host=" . $dbHost . ";port=" . $dbPort . ";dbname=" . $qaDb . ";charset=utf8mb4";
+        $opts = [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION, PDO::ATTR_TIMEOUT => 5];
+        if (defined('PDO::MYSQL_ATTR_INIT_COMMAND')) {
+            $opts[PDO::MYSQL_ATTR_INIT_COMMAND] = "SET NAMES utf8mb4";
+        }
+        $pdo = new PDO($dsn, $dbUser, $dbPass, $opts);
+        $count = 0;
+        $count += (int)$pdo->query("SELECT COUNT(*) FROM users WHERE username = 'qa_admin'")->fetchColumn();
+        $count += (int)$pdo->query("SELECT COUNT(*) FROM customers WHERE email = 'qa1@example.invalid'")->fetchColumn();
+        $count += (int)$pdo->query("SELECT COUNT(*) FROM quotes WHERE quote_no = 'QA-QUOTE-1'")->fetchColumn();
+        return $count;
+    } catch (Throwable $e) {
+        return 0;
+    }
+}
 
 $passed = 0;
 
@@ -738,6 +768,13 @@ foreach (array_keys($selected) as $name) {
 "; }
         }
         @unlink($outLog);
+    }
+
+    // Fail the test if it left QA seed rows behind (cleanup mistake).
+    $leakCount = qaLeakCount($dbHost, $dbPort, $dbUser, $dbPass, $qaDb);
+    if ($leakCount > 0) {
+        echo "[LEAK] " . $name . " left " . $leakCount . " QA row(s) behind.\n\n";
+        $exitCode = 1;
     }
 
     if ($exitCode === 0) {

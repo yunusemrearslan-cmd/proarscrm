@@ -44,7 +44,7 @@ php crm/sql/run_migration.php --all \
 
 ### 4. Verify Database State
 Run the verification query from `scripts/check_schema_counts.php`:
-- Expected base tables: 106 (or 118 with sla_breach_log)
+- Expected base tables: 106
 - Expected views: 11
 - Expected soft-delete columns: 4 (on customers, orders, tickets, calls)
 
@@ -151,7 +151,7 @@ php crm/tests/run_regression.php all
 - **Never**: Use `ALTER TABLE ... COLLATE` on large tables without backup
 
 ## Related Files
-- `crm/sql/proars_crm_schema_fresh.sql` - Baseline schema with `sla_breach_log` table (118 total)
+- `crm/sql/proars_crm_schema_fresh.sql` - Baseline schema (106 base tables, 11 views)
 - `crm/sql/migrate_142_portal_rbac_history_ip.sql` - Migration with IF NOT EXISTS guards
 - `crm/tests/run_regression.php` - Contains `qaBuildBaseline()`, `qaProvisionDatabase()`, `qaSnapshotDatabase()`, `qaRestoreSnapshot()`
 - `crm/config/local.php` - Local development settings (DB_PASS, MYSQL_ROOT_PASS)

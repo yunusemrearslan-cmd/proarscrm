@@ -802,6 +802,10 @@ PHP
             if ($aid > 0) { $pdo->prepare('DELETE FROM activities WHERE id = ?')->execute([$aid]); }
         }
         if ($customerId > 0) { $pdo->prepare('DELETE FROM customers WHERE id = ?')->execute([$customerId]); }
+        // Remove the seeded QA fixtures so they do not leak between runs.
+        $pdo->prepare("DELETE FROM quotes WHERE quote_no = 'QA-QUOTE-1'")->execute();
+        $pdo->prepare("DELETE FROM customers WHERE email = 'qa1@example.invalid'")->execute();
+        $pdo->prepare("DELETE FROM users WHERE username = 'qa_admin'")->execute();
     } catch (Throwable $e) {
         fwrite(STDERR, 'Temizlik hatası: ' . $e->getMessage() . "\n");
     }

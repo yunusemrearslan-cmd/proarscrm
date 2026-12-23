@@ -36,6 +36,112 @@ jobs:
       - name: Run focused CI checks
         run: php scripts/ci_check.php
 
+  backup-restore-smoke:
+    runs-on: ubuntu-latest
+    services:
+      mysql:
+        image: mariadb:10.11
+        env:
+          MARIADB_ROOT_PASSWORD: root
+          MARIADB_DATABASE: proars_crm
+          MARIADB_USER: proars_app
+          MARIADB_PASSWORD: proars_app
+        ports:
+          - 3307:3306
+        options: >-
+          --health-cmd="mariadb-admin ping"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=5
+    steps:
+      - name: Check out code
+        uses: actions/checkout@v4
+
+      - name: Set up PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          coverage: none
+
+      - name: Build source database
+        run: |
+          mysql -h 127.0.0.1 -P 3307 -u root -proot proars_crm < crm/sql/proars_crm_schema_fresh.sql
+          php crm/sql/run_migration.php --all
+
+      - name: Create backup (dump)
+        run: mysqldump -h 127.0.0.1 -P 3307 -u root -proot proars_crm > /tmp/proars_crm_backup.sql
+
+      - name: Restore into throwaway database
+        run: |
+          mysql -h 127.0.0.1 -P 3307 -u root -proot -e "DROP DATABASE IF EXISTS proars_crm_restore_test; CREATE DATABASE proars_crm_restore_test; GRANT ALL PRIVILEGES ON proars_crm_restore_test.* TO 'proars_app'@'%'; FLUSH PRIVILEGES;"
+          mysql -h 127.0.0.1 -P 3307 -u root -proot proars_crm_restore_test < /tmp/proars_crm_backup.sql
+
+      - name: Run smoke test against restored database
+        env:
+          CRM_DB_NAME: proars_crm_restore_test
+          CRM_DB_HOST: 127.0.0.1
+          CRM_DB_PORT: 3307
+          CRM_DB_USER: proars_app
+          CRM_DB_PASS: proars_app
+        run: php crm/tests/smoke_backup_restore.php
+
+  e2e-smoke:
+    runs-on: ubuntu-latest
+    services:
+      mysql:
+        image: mariadb:10.11
+        env:
+          MARIADB_ROOT_PASSWORD: root
+          MARIADB_DATABASE: proars_crm
+          MARIADB_USER: proars_app
+          MARIADB_PASSWORD: proars_app
+        ports:
+          - 3307:3306
+        options: >-
+          --health-cmd="mariadb-admin ping"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=5
+    steps:
+      - name: Check out code
+        uses: actions/checkout@v4
+
+      - name: Set up PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          coverage: none
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Import schema
+        run: |
+          mysql -h 127.0.0.1 -P 3307 -u root -proot proars_crm < crm/sql/proars_crm_schema_fresh.sql
+          php crm/sql/run_migration.php --all
+
+      - name: Install Playwright
+        run: |
+          npm ci
+          npx playwright install chromium
+
+      - name: Start web server
+        run: |
+          php -S 127.0.0.1:8080 -t . > /tmp/server.log 2>&1 &
+          sleep 2
+
+      - name: Run E2E smoke tests
+        env:
+          CRM_TEST_BASE_URL: http://127.0.0.1:8080/crm/
+          CRM_DB_NAME: proars_crm
+          CRM_DB_HOST: 127.0.0.1
+          CRM_DB_PORT: 3307
+          CRM_DB_USER: proars_app
+          CRM_DB_PASS: proars_app
+        run: npx playwright test
+
   schema-baseline:
     runs-on: ubuntu-latest
     timeout-minutes: 60

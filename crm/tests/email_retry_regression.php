@@ -226,6 +226,10 @@ try {
         foreach ($createdMessageIds as $mid) {
             $pdo->prepare("DELETE FROM mail_messages WHERE id = ?")->execute([$mid]);
         }
+        // Remove the seeded QA fixtures so they do not leak between runs.
+        $pdo->prepare("DELETE FROM quotes WHERE quote_no = 'QA-QUOTE-1'")->execute();
+        $pdo->prepare("DELETE FROM customers WHERE email = 'qa1@example.invalid'")->execute();
+        $pdo->prepare("DELETE FROM users WHERE username = 'qa_admin'")->execute();
     } catch (Throwable $e) {
         fwrite(STDERR, "Cleanup error: " . $e->getMessage() . "\n");
     }
