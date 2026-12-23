@@ -18,6 +18,12 @@ require_once INCLUDES_PATH . 'email_module.php';
 
 $port = (int)($argv[1] ?? 9143);
 $pdo = getDBConnection();
+$stmt = $pdo->prepare("INSERT IGNORE INTO users (id, username, email, password, full_name, role, is_active, created_at, updated_at) VALUES (1, 'qa_admin', 'qa_admin@example.invalid', ?, 'QA Admin', 'admin', 1, NOW(), NOW())");
+$stmt->execute(['$2y$10$4kwRATZITaTr1CvZmR4DZetQr6udGeP4XihlZ/iA9DLQ58KJ8AW7a']);
+$stmt = $pdo->prepare("INSERT IGNORE INTO customers (id, customer_type, first_name, last_name, email, phone, is_active, created_at, updated_at) VALUES (1, 'individual', 'QA', 'Customer1', 'qa1@example.invalid', '05320000001', 1, NOW(), NOW())");
+$stmt->execute();
+$stmt = $pdo->prepare("INSERT IGNORE INTO quotes (id, quote_no, customer_id, user_id, status, grand_total, created_at, updated_at) VALUES (1, 'QA-QUOTE-1', 1, 1, 'draft', 100.00, NOW(), NOW())");
+$stmt->execute();
 $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
 
 $pass = 0;
@@ -55,14 +61,14 @@ try {
     $res = emailSyncAccount($pdo, $account, $ownerId ?: null, 30);
     $check('Senkron başarılı', !empty($res['ok']), (string)($res['error'] ?? '') . ' / ' . (string)($res['status'] ?? ''));
     echo 'Durum: ' . (string)($res['status'] ?? '') . "\n";
-    $check('Sunucudaki tüm mailler indirildi (3 gelen + 1 gönderilen)', (int)$res['new'] === 4, 'new=' . (int)$res['new']);
+    $check('Sunucudaki tüm mailler indirildi (6 gelen + 1 gönderilen)', (int)$res['new'] === 7, 'new=' . (int)$res['new']);
 
     $countBy = static function (string $folder) use ($pdo, $accountId): int {
         $st = $pdo->prepare('SELECT COUNT(*) FROM mail_messages WHERE account_id = ? AND folder = ?');
         $st->execute([$accountId, $folder]);
         return (int)$st->fetchColumn();
     };
-    $check('Gelen kutusunda 3 mail', $countBy('inbox') === 3, 'count=' . $countBy('inbox'));
+    $check('Gelen kutusunda 6 mail', $countBy('inbox') === 6, 'count=' . $countBy('inbox'));
     $check('Gönderilen klasöründe 1 mail', $countBy('sent') === 1, 'count=' . $countBy('sent'));
 
     $read = $pdo->query("SELECT * FROM mail_messages WHERE account_id = $accountId AND imap_uid = 1 AND folder = 'inbox' LIMIT 1")->fetch(PDO::FETCH_ASSOC);
@@ -79,6 +85,16 @@ try {
     $check('Geçersiz charset gövdesi geçerli UTF-8', $bad && mb_check_encoding((string)$bad['body_text'], 'UTF-8'));
     $check('Geçersiz charset gövdesi boş değil', $bad && trim((string)$bad['body_text']) !== '');
 
+    // Bozuk ek dosya adı (geçersiz UTF-8) tek başına senkronu durdurmamalı.
+    $poison = $pdo->query("SELECT id, subject FROM mail_messages WHERE account_id = $accountId AND imap_uid = 5 AND folder = 'inbox' LIMIT 1")->fetch(PDO::FETCH_ASSOC);
+    $check('Bozuk ekli mail de kaydedildi', (bool)$poison);
+    if ($poison) {
+        $att = $pdo->query('SELECT filename FROM mail_attachments WHERE message_id = ' . (int)$poison['id'] . ' LIMIT 1')->fetchColumn();
+        $check('Bozuk ek adı geçerli UTF-8 olarak saklandı', $att !== false && mb_check_encoding((string)$att, 'UTF-8'), 'ad=' . var_export($att, true));
+    }
+    $afterPoison = $pdo->query("SELECT id FROM mail_messages WHERE account_id = $accountId AND imap_uid = 6 AND folder = 'inbox' LIMIT 1")->fetchColumn();
+    $check('Bozuk ekten sonra gelen mail indirildi', (bool)$afterPoison);
+
     if ($read) {
         $payload = emailMessageViewPayload($pdo, $read, false);
         $json = json_encode($payload, JSON_UNESCAPED_UNICODE);
@@ -92,7 +108,7 @@ try {
     $account = $pdo->query('SELECT * FROM mail_accounts WHERE id = ' . $accountId)->fetch(PDO::FETCH_ASSOC);
     $res2 = emailSyncAccount($pdo, $account, $ownerId ?: null, 30);
     $check('Yeniden senkron başarılı', !empty($res2['ok']), (string)($res2['error'] ?? ''));
-    $check('Yeniden senkron kopya oluşturmadı', $countBy('inbox') === 3 && $countBy('sent') === 1, 'inbox=' . $countBy('inbox') . ' sent=' . $countBy('sent'));
+    $check('Yeniden senkron kopya oluşturmadı', $countBy('inbox') === 6 && $countBy('sent') === 1, 'inbox=' . $countBy('inbox') . ' sent=' . $countBy('sent'));
 } catch (Throwable $e) {
     $fail++;
     $failures[] = 'Beklenmeyen hata: ' . $e->getMessage();

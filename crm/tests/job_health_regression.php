@@ -31,10 +31,13 @@ function job_qa_check(string $name, bool $condition, string $detail = ''): void
 
 $pdo = getDBConnection();
 $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
+$stmt = $pdo->prepare("INSERT IGNORE INTO users (id, username, email, password, full_name, role, is_active, created_at, updated_at) VALUES (2, 'qa_admin2', 'admin@proarscrm.com', ?, 'QA Admin2', 'admin', 1, NOW(), NOW())");
+$stmt->execute(['$2y$10$4kwRATZITaTr1CvZmR4DZetQr6udGeP4XihlZ/iA9DLQ58KJ8AW7a']);
 $suffix = bin2hex(random_bytes(4));
 $tempDir = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'crm_job_qa_' . $suffix;
 $createdUserId = null;
 $createdUsername = null;
+$freshDir = null;
 $oldStatusDir = getenv('CRM_JOB_STATUS_DIR');
 $oldThreshold = getenv('CRM_JOB_FAILURE_ALERT_THRESHOLD');
 
@@ -95,7 +98,7 @@ try {
         && str_contains((string)($alerts[0]['record']['error'] ?? ''), 'SMTP hatası 3'));
     $recipients = $alerts[0]['recipients'] ?? [];
     job_qa_check('Uyarı alıcıları aktif yöneticileri içerir',
-        in_array($email, $recipients, true),
+        in_array($email, $recipients, true) && in_array('admin@proarscrm.com', $recipients, true),
         implode(', ', $recipients));
     job_qa_check('Uyarı gönderim zamanı kaydedilir', !empty($row['alert_sent_at']) && $row['alert_error'] === '');
 
@@ -184,9 +187,7 @@ try {
     putenv('CRM_JOB_STATUS_DIR=' . $freshDir);
     $emptyAll = jobStatusAll();
     job_qa_check('Kaydı olmayan iş "Henüz çalışmadı" sayılır', jobStatusHealth($emptyAll['daily_backup'], time())['state'] === 'idle');
-    jobStatusDir();
     putenv('CRM_JOB_STATUS_DIR=' . $tempDir);
-    @rmdir($freshDir);
 } catch (Throwable $e) {
     echo "[FAIL] Test çalıştırma hatası — " . $e->getMessage() . "\n";
     $results['fail']++;
@@ -217,6 +218,9 @@ try {
         @unlink($file);
     }
     @rmdir($tempDir);
+    if ($freshDir !== null) {
+        @rmdir($freshDir);
+    }
 }
 
 echo "\nSonuç: {$results['pass']} geçti, {$results['fail']} başarısız.\n";

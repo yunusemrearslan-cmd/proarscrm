@@ -17,7 +17,7 @@ if (PHP_SAPI !== 'cli') {
  * Usage:
  *   php crm/sql/run_migration.php status
  *   php crm/sql/run_migration.php <file.sql> [--force]
- *   php crm/sql/run_migration.php --all [--force]
+ *   php crm/sql/run_migration.php --all [--force] [--skip=<file.sql>]
  *   php crm/sql/run_migration.php down
  */
 
@@ -25,11 +25,13 @@ $file   = null;
 $force  = false;
 $all    = false;
 $status = false;
+$skip   = [];
 
 foreach (array_slice($argv, 1) as $arg) {
     if ($arg === '--force')      $force = true;
     elseif ($arg === '--all')    $all = true;
     elseif ($arg === 'status' || $arg === '--status') $status = true;
+    elseif (str_starts_with($arg, '--skip=')) $skip[basename(substr($arg, 7))] = true;
     elseif ($file === null && !str_starts_with($arg, '--')) $file = $arg;
 }
 
@@ -61,6 +63,16 @@ if ($status) {
 
 if ($all) {
     $targets = crm_pending_migration_files($pdo);
+    if ($skip) {
+        $targets = array_values(array_filter($targets, static function (string $target) use ($skip): bool {
+            $base = basename($target);
+            if (!isset($skip[$base])) {
+                return true;
+            }
+            printf("=== %s (skipped) ===\n\n", $base);
+            return false;
+        }));
+    }
     $anyFailed = false;
     foreach ($targets as $target) {
         printf("=== %s ===\n", basename($target));
@@ -72,7 +84,7 @@ if ($all) {
 }
 
 if ($file === null || !is_file($file) || !is_readable($file)) {
-    fwrite(STDERR, "Usage: php crm/sql/run_migration.php <file.sql|status|--all> [--force]\n");
+            fwrite(STDERR, "Usage: php crm/sql/run_migration.php <file.sql|status|--all> [--force] [--skip=<file.sql>]\n");
     exit(2);
 }
 

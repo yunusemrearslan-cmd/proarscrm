@@ -1,6 +1,7 @@
 -- QA baseline seed data: minimal reference rows so data-dependent regression tests pass.
 -- Imported only by the QA runner (run_regression.php), never in production.
 -- Uses natural keys instead of fixed IDs so the rows stay portable.
+-- QA baseline is rebuilt from schema_fresh.sql + migrations + this seed (never the live DB).
 
 INSERT INTO app_modules (module_key, label, scope, sort_order, is_enabled) VALUES
 ('crm.dashboard', 'CRM · Panel', 'crm', 10, 1),

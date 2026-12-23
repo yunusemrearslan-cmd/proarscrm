@@ -265,6 +265,10 @@ final class QaHttpClient
 
     public function callsCsrf(string $html): string
     {
+        // Cagri sayfasi jetonu JS degiskeni olarak basar: var token = "...".
+        if (preg_match('/\bvar\s+token\s*=\s*"([0-9a-f]{16,})"/', $html, $m)) {
+            return $m[1];
+        }
         return preg_match('/"csrf":"([0-9a-f]{16,})"/', $html, $m) ? $m[1] : '';
     }
 

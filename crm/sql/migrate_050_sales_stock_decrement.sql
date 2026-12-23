@@ -39,7 +39,7 @@ BEGIN
         WHERE oi.order_id = NEW.id
           AND oi.product_id IS NOT NULL;
     END IF;
-END//
+END;
 
 -- -----------------------------------------------------------
 -- İsteğe bağlı: eğer orders tablosu henüz 'delivered' status'ü

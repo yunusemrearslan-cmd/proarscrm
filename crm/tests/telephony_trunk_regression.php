@@ -1,8 +1,9 @@
 <?php
 /**
  * Proars CRM - SIP Trunk originate regresyon testi
- * AsteriskTelephonyProvider originate kanalının trunk adı verildiğinde
- * PJSIP/<trunk>/<önek><numara> üzerinden kurulduğunu, dahili modunun bozulmadığını doğrular.
+ * AsteriskTelephonyProvider originate: trunk modunda önce ajan dahilisi aranır,
+ * ajan cevaplayınca Dial uygulaması hedefi PJSIP/<trunk>/<önek><numara> ile arar.
+ * Dahili modunun bozulmadığını da doğrular.
  * Kullanım: php crm/tests/telephony_trunk_regression.php
  */
 declare(strict_types=1);
@@ -81,51 +82,56 @@ t_check('Ayar anahtarları trunk alanlarını içerir',
     && array_key_exists('trunk_user', $settings) && array_key_exists('trunk_secret', $settings)
     && array_key_exists('trunk_prefix', $settings));
 
-// Trunk modu: dahili olmasa da dış hat trunk üzerinden aranır.
+// Trunk + ajan dahilisi: önce ajan aranır, ajan cevaplayınca hedef trunk üzerinden aranır.
 $trunkCfg = $baseCfg + ['trunk_name' => 'proars-trunk', 'trunk_prefix' => '9'];
 $conn = new TrunkFakeAmiConnection([
     $loginBlock,
     "Response: Success\nMessage: Originate successfully queued\nActionID: {ACTIONID}",
-    "Event: Newchannel\nChannel: PJSIP/proars-trunk-00000001\nUniqueid: 5001.1\nLinkedid: 5001.1\nAccountCode: {ACTIONID}",
+    "Event: Newchannel\nChannel: PJSIP/101-00000001\nUniqueid: 5001.1\nLinkedid: 5001.1\nAccountCode: {ACTIONID}",
 ]);
 $prov = new AsteriskTelephonyProvider($trunkCfg, '', '', new TrunkFakeAmiConnector([$conn]), new TrunkFakeAriHttp(), new TrunkFakeAriEvents());
-$res = $prov->originate('', '05320000000', '02120000000', ['PROARS_CALL_ID' => 7]);
+$res = $prov->originate('101', '05320000000', '02120000000', ['PROARS_CALL_ID' => 7]);
 $writes = implode("\n", $conn->writes);
-t_check('Trunk modu dahili olmadan originate başlatır', !empty($res['ok'])
-    && ($res['channel_id'] ?? '') === 'PJSIP/proars-trunk-00000001' && ($res['uniqueid'] ?? '') === '5001.1', json_encode($res));
-t_check('Trunk kanalı PJSIP/<trunk>/<önek><numara> biçimindedir',
-    str_contains($writes, 'Channel: PJSIP/proars-trunk/905320000000'), $writes);
+t_check('Trunk modu önce ajan dahilisini arar', !empty($res['ok'])
+    && ($res['channel_id'] ?? '') === 'PJSIP/101-00000001' && ($res['uniqueid'] ?? '') === '5001.1', json_encode($res));
+t_check('Trunk modunda originated kanal ajan dahilisidir', str_contains($writes, 'Channel: PJSIP/101'), $writes);
+t_check('Ajan cevaplayınca hedef PJSIP/<trunk>/<önek><numara> Dial edilir',
+    preg_match('/Application: Dial\r?\n/', $writes) === 1
+    && str_contains($writes, 'Data: PJSIP/proars-trunk/905320000000,30'), $writes);
+t_check('Trunk modu context ve Exten göndermez',
+    preg_match('/^Context:/mi', $writes) === 0 && preg_match('/^Exten:/mi', $writes) === 0, $writes);
 t_check('Trunk originate arayan numarayı CallerID olarak taşır', str_contains($writes, 'CallerID: 02120000000'));
 t_check('Trunk originate PROARS_CALL_ID değişkenini taşır', str_contains($writes, 'Variable: PROARS_CALL_ID=7'));
-t_check('Dahili tanımlı değilse hedef cevaplanınca bekleme uygulaması kullanılır',
-    preg_match('/Application: Wait\r?\n/', $writes) === 1 && str_contains($writes, 'Data: 3600'));
 
-// Trunk + ajan dahilisi: hedef cevaplanınca ajan dahilisi aranır.
+// Önek boş: hedef numara doğrudan trunk kanalına gider.
 $conn2 = new TrunkFakeAmiConnection([
     $loginBlock,
     "Response: Success\nMessage: Originate successfully queued\nActionID: {ACTIONID}",
-    "Event: Newchannel\nChannel: PJSIP/proars-trunk-00000002\nUniqueid: 5002.1\nLinkedid: 5002.1\nAccountCode: {ACTIONID}",
+    "Event: Newchannel\nChannel: PJSIP/101-00000002\nUniqueid: 5002.1\nLinkedid: 5002.1\nAccountCode: {ACTIONID}",
 ]);
-$prov2 = new AsteriskTelephonyProvider($trunkCfg, '', '', new TrunkFakeAmiConnector([$conn2]), new TrunkFakeAriHttp(), new TrunkFakeAriEvents());
-$res2 = $prov2->originate('101', '05320000001', '');
+$prov2 = new AsteriskTelephonyProvider($baseCfg + ['trunk_name' => 'proars-trunk'], '', '', new TrunkFakeAmiConnector([$conn2]), new TrunkFakeAriHttp(), new TrunkFakeAriEvents());
+$res2 = $prov2->originate('101', '05320000002', '');
 $writes2 = implode("\n", $conn2->writes);
-t_check('Trunk modu ajan dahilisiyle Dial uygulamasını kurar', !empty($res2['ok'])
-    && preg_match('/Application: Dial\r?\n/', $writes2) === 1 && str_contains($writes2, 'Data: PJSIP/101,30'), $writes2);
+t_check('Önek boşsa Dial hedefi trunk üzerinde hedef numaradır', !empty($res2['ok'])
+    && str_contains($writes2, 'Data: PJSIP/proars-trunk/05320000002,30'), $writes2);
 
-// Önek boş: kanal numarası doğrudan hedef numaradır.
-$conn3 = new TrunkFakeAmiConnection([
+// Trunk modu + ajan dahilisi yok: hedef doğrudan trunk üzerinden aranır.
+$connNoExt = new TrunkFakeAmiConnection([
     $loginBlock,
     "Response: Success\nMessage: Originate successfully queued\nActionID: {ACTIONID}",
-    "Event: Newchannel\nChannel: PJSIP/proars-trunk-00000003\nUniqueid: 5003.1\nLinkedid: 5003.1\nAccountCode: {ACTIONID}",
+    "Event: Newchannel\nChannel: PJSIP/proars-trunk-00000005\nUniqueid: 5005.1\nLinkedid: 5005.1\nAccountCode: {ACTIONID}",
 ]);
-$prov3 = new AsteriskTelephonyProvider($baseCfg + ['trunk_name' => 'proars-trunk'], '', '', new TrunkFakeAmiConnector([$conn3]), new TrunkFakeAriHttp(), new TrunkFakeAriEvents());
-$res3 = $prov3->originate('', '05320000002', '');
-t_check('Önek boşsa kanal numarası hedef numaradır', !empty($res3['ok'])
-    && str_contains(implode("\n", $conn3->writes), 'Channel: PJSIP/proars-trunk/05320000002'));
+$ast = new AsteriskTelephonyProvider($trunkCfg, '', '', new TrunkFakeAmiConnector([$connNoExt]), new TrunkFakeAriHttp(), new TrunkFakeAriEvents());
+$noExt = $ast->originate('', '05320000000', '');
+$writesNoExt = implode("\n", $connNoExt->writes);
+t_check('Trunk modu ajan dahilisi yoksa hedefi doğrudan trunk üzerinden arar', !empty($noExt['ok'])
+    && str_contains($writesNoExt, 'Channel: PJSIP/proars-trunk/905320000000')
+    && preg_match('/Application: Wait\r?\n/', $writesNoExt) === 1 && str_contains($writesNoExt, 'Data: 3600'), $writesNoExt);
+t_check('Trunk modu (dahili yok) context ve Exten göndermez',
+    preg_match('/^Context:/mi', $writesNoExt) === 0 && preg_match('/^Exten:/mi', $writesNoExt) === 0, $writesNoExt);
 
 // Trunk modu hedefsiz isteği reddeder.
-$ast = new AsteriskTelephonyProvider($trunkCfg, '', '');
-t_check('Trunk modu hedef numara olmadan originate reddeder', empty($ast->originate('', '', '')['ok']));
+t_check('Trunk modu hedef numara olmadan originate reddeder', empty($ast->originate('101', '', '')['ok']));
 
 // Geriye dönük dahili modu (trunk adı boş).
 $conn4 = new TrunkFakeAmiConnection([
@@ -136,10 +142,11 @@ $conn4 = new TrunkFakeAmiConnection([
 $prov4 = new AsteriskTelephonyProvider($baseCfg, '', '', new TrunkFakeAmiConnector([$conn4]), new TrunkFakeAriHttp(), new TrunkFakeAriEvents());
 $res4 = $prov4->originate('101', '05320000003', '101');
 $writes4 = implode("\n", $conn4->writes);
-t_check('Trunk adı boşken eski dahili modu korunur', !empty($res4['ok'])
+t_check('Trunk adı boşken eski dahili modu korunur (Context + Exten)', !empty($res4['ok'])
     && ($res4['channel_id'] ?? '') === 'PJSIP/101-00000004'
     && str_contains($writes4, 'Channel: PJSIP/101') && str_contains($writes4, 'Context: from-internal')
-    && str_contains($writes4, 'Exten: 05320000003'), $writes4);
+    && str_contains($writes4, 'Exten: 05320000003')
+    && preg_match('/^Application:/mi', $writes4) === 0, $writes4);
 t_check('Trunk adı boşken eksik dahili reddedilir', empty($ast->originate('', '05320000000', '')['ok']) && empty($baseCfg['trunk_name'] ?? ''));
 
 echo "\nSonuç: {$pass} geçti, {$fail} başarısız.\n";

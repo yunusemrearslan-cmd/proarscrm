@@ -90,12 +90,12 @@ SELECT
     i1.invoice_no      AS invoice_no,
     i1.issue_date      AS invoice_date,
     i1.total_amount    AS invoice_amount,
-    i1.currency        AS currency,
+    i1.total_currency  AS currency,
     i2.id              AS duplicate_invoice_id,
     i2.invoice_no      AS duplicate_invoice_no,
     i2.issue_date      AS duplicate_invoice_date,
     i2.total_amount    AS duplicate_invoice_amount,
-    i2.currency        AS duplicate_currency,
+    i2.total_currency  AS duplicate_currency,
     c.id               AS vendor_id,
     c.company_name     AS vendor_name
 FROM invoices i1
@@ -115,7 +115,7 @@ WHERE
                 / NULLIF(GREATEST(i1.total_amount, i2.total_amount), 0)
                 * 100
                 <= 2.0
-            AND i1.currency = i2.currency
+            AND i1.total_currency = i2.total_currency
         )
     )
 ORDER BY c.company_name, i1.invoice_no, i1.issue_date;

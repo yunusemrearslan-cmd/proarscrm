@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Minimal fake IMAP server for Proars CRM regression tests.
 
-Serves one INBOX (3 messages) and one Sent folder (1 message) over plain TCP.
-Message 1 is already read, message 3 has a broken charset value.
+Serves one INBOX (4 messages) and one Sent folder (1 message) over plain TCP.
+Message 1 is already read, message 3 has a broken charset value, message 4 comes
+after it to prove one bad mail does not stop the sync.
 
 Usage: python fake_imap_server.py PORT
 """
@@ -60,6 +61,61 @@ INBOX = [
             "Content-Type: text/plain; charset=x-unknown-8bit\r\n"
             "\r\n",
             b"Bozuk charset govdesi: \xfd\xf0\xfc\xfe\xe7",
+        ),
+    },
+    {
+        "uid": 4,
+            "seen": False,
+            "raw": msg(
+                "From: Can <can@example.com>\r\n"
+                "To: bize@example.com\r\n"
+                "Subject: Bozuk charsetten sonra gelen mail\r\n"
+                "Date: Mon, 21 Dec 2026 12:00:00 +0300\r\n"
+                "Message-ID: <after-bad-4@example.com>\r\n"
+                "MIME-Version: 1.0\r\n"
+                "Content-Type: text/plain; charset=UTF-8\r\n"
+                "\r\n",
+            "Bozuk mailden sonra gelen saglam mail.".encode("utf-8"),
+        ),
+    },
+    {
+        "uid": 5,
+        "seen": False,
+        "raw": (
+            "From: Deniz <deniz@example.com>\r\n"
+            "To: bize@example.com\r\n"
+            "Subject: Bozuk dosya adi\r\n"
+            "Date: Mon, 21 Dec 2026 13:00:00 +0300\r\n"
+            "Message-ID: <poison-attachment-5@example.com>\r\n"
+            "MIME-Version: 1.0\r\n"
+            "Content-Type: multipart/mixed; boundary=\"BOUND5\"\r\n"
+            "\r\n"
+            "--BOUND5\r\n"
+            "Content-Type: text/plain; charset=UTF-8\r\n"
+            "\r\n"
+            "Eki bozuk mail.\r\n"
+            "--BOUND5\r\n"
+            "Content-Type: application/octet-stream\r\n"
+            "Content-Transfer-Encoding: base64\r\n"
+            "Content-Disposition: attachment; filename=\"fatura\xfd.txt\"\r\n"
+            "\r\n"
+            "ZWNr\r\n"
+            "--BOUND5--\r\n"
+        ).encode("latin-1"),
+    },
+    {
+        "uid": 6,
+        "seen": False,
+        "raw": msg(
+            "From: Ece <ece@example.com>\r\n"
+            "To: bize@example.com\r\n"
+            "Subject: Bozuk ekten sonra gelen mail\r\n"
+            "Date: Mon, 21 Dec 2026 14:00:00 +0300\r\n"
+            "Message-ID: <after-poison-6@example.com>\r\n"
+            "MIME-Version: 1.0\r\n"
+            "Content-Type: text/plain; charset=UTF-8\r\n"
+            "\r\n",
+            "Bozuk ekli mailden sonra gelen saglam mail.".encode("utf-8"),
         ),
     },
 ]

@@ -21,10 +21,4 @@ CREATE TABLE IF NOT EXISTS `mail_pending_import` (
   KEY `idx_pending_email` (`from_email`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
--- -----------------------------------------------------------------
--- İstatistik sütunu mail_fetch_account içinde eklenmesi
--- (zaten var ama burada tanımlayalım)
--- -----------------------------------------------------------------
-
-ALTER TABLE mail_fetch_account_stats ADD COLUMN IF NOT EXISTS pending INT UNSIGNED NOT NULL DEFAULT 0;
--- (eğer tablo yoksa yorum satırı olarak bırakılabilir; migration yalnızca var olanı düzeltir)
+-- mail_fetch_account_stats tablosu eski e-posta modülüne aitti; yeni şemada yok.

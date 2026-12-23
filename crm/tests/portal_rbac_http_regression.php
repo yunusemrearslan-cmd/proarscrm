@@ -17,6 +17,7 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/../config/app.php';
+require_once INCLUDES_PATH . 'portal_rbac.php';
 require_once __DIR__ . '/qa_http_helper.php';
 
 $crmBaseUrl = rtrim((string)(getenv('CRM_TEST_BASE_URL') ?: 'http://localhost:8080/crm/'), '/') . '/';
@@ -38,16 +39,21 @@ if (!function_exists('curl_init')) {
 }
 
 $pdo = getDBConnection();
+$stmt = $pdo->prepare("INSERT IGNORE INTO users (id, username, email, password, full_name, role, is_active, created_at, updated_at) VALUES (1, 'qa_admin', 'qa_admin@example.invalid', ?, 'QA Admin', 'admin', 1, NOW(), NOW())");
+$stmt->execute(['$2y$10$4kwRATZITaTr1CvZmR4DZetQr6udGeP4XihlZ/iA9DLQ58KJ8AW7a']);
+$stmt = $pdo->prepare("INSERT IGNORE INTO customers (id, customer_type, company_name, first_name, last_name, email, phone, is_active, created_at, updated_at) VALUES (1, 'individual', NULL, 'QA', 'Customer1', 'qa1@example.invalid', '05320000001', 1, NOW(), NOW())");
+$stmt->execute();
+$stmt = $pdo->prepare("INSERT IGNORE INTO quotes (id, quote_no, customer_id, user_id, status, grand_total, created_at, updated_at) VALUES (1, 'QA-QUOTE-1', 1, 1, 'draft', 100.00, NOW(), NOW())");
+$stmt->execute();
 $suffix = bin2hex(random_bytes(4));
 $createdCustomerIds = [];
 $tempRoleKeys = [];
 $cookieFiles = [];
 $results = ['pass' => 0, 'fail' => 0, 'failures' => []];
-$cleanedUp = false;
 
 function qa_portal_cleanup(PDO $pdo): void
 {
-    global $createdCustomerIds, $tempRoleKeys, $cookieFiles;
+    global $createdCustomerIds, $tempRoleKeys;
     static $done = false;
     if ($done) {
         return;
@@ -65,8 +71,8 @@ function qa_portal_cleanup(PDO $pdo): void
                 $inT = implode(',', array_fill(0, count($ticketIds), '?'));
                 $pdo->prepare("DELETE FROM ticket_events WHERE ticket_id IN ($inT)")->execute($ticketIds);
                 $pdo->prepare("DELETE FROM tickets WHERE id IN ($inT)")->execute($ticketIds);
-            $pdo->prepare("DELETE FROM orders WHERE customer_id IN ($inC)")->execute($customerIds);
             }
+            $pdo->prepare("DELETE FROM orders WHERE customer_id IN ($inC)")->execute($customerIds);
             $pdo->prepare("DELETE FROM portal_users WHERE customer_id IN ($inC)")->execute($customerIds);
             $pdo->prepare("DELETE FROM customers WHERE id IN ($inC)")->execute($customerIds);
         }
@@ -91,7 +97,7 @@ register_shutdown_function(static function () use ($pdo): void {
 /* Geçici QA verileri                                                  */
 /* ------------------------------------------------------------------ */
 
-$roles = ['admin', 'editor', 'viewer'];
+$roles = array_keys(portalRoleCatalog());
 $password = 'PortalQa!' . bin2hex(random_bytes(5));
 $fixtures = [];
 $assignedUser = $pdo->query('SELECT id, full_name FROM users ORDER BY id LIMIT 1')->fetch(PDO::FETCH_ASSOC);

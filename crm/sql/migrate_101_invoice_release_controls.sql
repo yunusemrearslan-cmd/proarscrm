@@ -46,7 +46,7 @@ CREATE TABLE IF NOT EXISTS `invoice_payment_exceptions` (
         FOREIGN KEY (`invoice_id`) REFERENCES `invoices`(`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_turkish_ci;
 
---rollback
+-- rollback
 -- DROP TABLE IF EXISTS `invoice_payment_exceptions`;
 -- DROP TABLE IF EXISTS `invoice_payment_releases`;
 -- ALTER TABLE `invoices` DROP COLUMN `release_reason`, `released_at`, `released_by`;

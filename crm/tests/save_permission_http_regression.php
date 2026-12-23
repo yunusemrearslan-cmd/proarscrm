@@ -21,8 +21,8 @@ $makeUser = static function (string $label, array $perms) use ($pdo, $suffix): a
     foreach ($perms as $mk => $acc) { $st->execute([$id, $mk, $acc]); }
     return ['id'=>$id,'username'=>$u,'password'=>$p];
 };
-$allowed = $makeUser('ok', ['crm.customers'=>'view','crm.products'=>'view']);
-$denied  = $makeUser('no', ['crm.customers'=>'none','crm.products'=>'none']);
+$allowed = $makeUser('ok', ['crm.customers'=>'manage','crm.products'=>'manage']);
+$denied  = $makeUser('no', ['crm.customers'=>'view','crm.products'=>'view']);
 $login = static function (QaHttpClient $h, array $u) { $h->login($u['username'], $u['password']); };
 $check = static function (string $l, bool $c, string $d='') use (&$results): void {
     if ($c) { $results['pass']++; } else { $results['fail']++; $results['failures'][] = $d !== '' ? "{$l}: {$d}" : $l; }

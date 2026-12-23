@@ -1,4 +1,8 @@
 /*M!999999\- enable the sandbox mode */ 
+-- Committed fresh-install and QA/CI baseline schema. Required by .github/workflows/ci.yml
+-- and crm/tests/run_regression.php. The regression runner does NOT clone the live database;
+-- it builds each QA baseline from this file + migrations + qa_seed.sql.
+-- Do not delete unless CI and the regression runner switch to a replacement baseline.
 -- MariaDB dump 10.19  Distrib 10.11.16-MariaDB, for Win64 (AMD64)
 --
 -- Host: 127.0.0.1    Database: proars_crm
@@ -1907,6 +1911,30 @@ CREATE TABLE `vendor_bank_change_requests` (
 /*!40014 SET FOREIGN_KEY_CHECKS=@OLD_FOREIGN_KEY_CHECKS */;
 /*!40014 SET UNIQUE_CHECKS=@OLD_UNIQUE_CHECKS */;
 /*!40101 SET CHARACTER_SET_CLIENT=@OLD_CHARACTER_SET_CLIENT */;
+/*!40101 SET CHARACTER_SET_RESULTS=@OLD_CHARACTER_SET_RESULTS */;
+/*!40101 SET COLLATION_CONNECTION=@OLD_COLLATION_CONNECTION */;
+/*!40111 SET SQL_NOTES=@OLD_SQL_NOTES */;
+
+-- Dump completed on 2026-12-15 10:25:09
+
+-- ------------------------------------------------------------
+-- Table structure for table `sla_breach_log`
+-- ------------------------------------------------------------
+CREATE TABLE `sla_breach_log` (
+  `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
+  `sla_breach_id` int(10) unsigned NOT NULL,
+  `table_name` varchar(50) NOT NULL,
+  `record_id` int(10) unsigned NOT NULL,
+  `breach_type` varchar(50) NOT NULL,
+  `notified` tinyint(1) NOT NULL DEFAULT 0,
+  `notified_at` datetime DEFAULT NULL,
+  `created_at` datetime NOT NULL DEFAULT current_timestamp(),
+  `updated_at` datetime NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
+  PRIMARY KEY (`id`),
+  KEY `idx_sla_breach_table` (`table_name`,`record_id`),
+  KEY `idx_sla_breach_notified` (`notified`),
+  KEY `idx_sla_breach_created` (`created_at`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET CHARACTER_SET_RESULTS=@OLD_CHARACTER_SET_RESULTS */;
 /*!40101 SET COLLATION_CONNECTION=@OLD_COLLATION_CONNECTION */;
 /*!40111 SET SQL_NOTES=@OLD_SQL_NOTES */;

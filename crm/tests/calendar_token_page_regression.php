@@ -51,10 +51,28 @@ $count = static function (string $sql, array $params = []) use ($execute): int {
     return (int)$execute($sql, $params)->fetchColumn();
 };
 
-$cleanup = static function () use ($pdo, &$createdUserIds, &$cleanedUp, &$cleanupErrors): void {
+$cleanup = static function () use ($pdo, &$createdUserIds, &$createdSubscriptionIds, &$cleanedUp, &$cleanupErrors): void {
     if ($cleanedUp) {
         return;
     }
+    try {
+        $subscriptionIds = array_values(array_filter(array_map('intval', $createdSubscriptionIds)));
+        if ($subscriptionIds) {
+            $inS = qa_http_in_list($subscriptionIds);
+            qa_http_execute($pdo, "DELETE FROM calendar_subscriptions WHERE id IN ($inS)", $subscriptionIds);
+        }
+        if ($createdUserIds) {
+            $inU = qa_http_in_list($createdUserIds);
+            qa_http_execute($pdo, "DELETE FROM calendar_subscriptions WHERE user_id IN ($inU)", $createdUserIds);
+        }
+    } catch (Throwable $e) {
+        $cleanupErrors[] = 'calendar_subscriptions: ' . $e->getMessage();
+    }
+    qa_http_cleanup($pdo);
+};
+
+register_shutdown_function($cleanup);
+
 $probe = curl_init($baseUrl . 'index.php');
 curl_setopt_array($probe, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 5, CURLOPT_CONNECTTIMEOUT => 3]);
 $probeBody = curl_exec($probe);
@@ -64,19 +82,6 @@ if ($probeBody === false || $probeCode === 0) {
     fwrite(STDERR, "HATA: Sunucuya ulaşılamadı: {$baseUrl}\n");
     exit(2);
 }
-
-    try {
-        if ($createdUserIds) {
-            $in = qa_http_in_list($createdUserIds);
-            qa_http_execute($pdo, "DELETE FROM calendar_subscriptions WHERE user_id IN ($in)", $createdUserIds);
-        }
-    } catch (Throwable $e) {
-        $cleanupErrors[] = 'calendar_subscriptions: ' . $e->getMessage();
-    }
-    qa_http_cleanup($pdo);
-};
-
-register_shutdown_function($cleanup);
 
 try {
     $makeUser = static function (string $label) use ($pdo, $execute, $suffix, &$createdUserIds, &$createdUsernames): array {

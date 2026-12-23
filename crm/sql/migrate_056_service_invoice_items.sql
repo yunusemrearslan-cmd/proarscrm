@@ -32,5 +32,4 @@ CREATE TABLE IF NOT EXISTS `service_invoice_items` (
 
 -- Index for quick lookup of uninvoiced service forms
 CREATE INDEX IF NOT EXISTS idx_service_forms_invoiced
-  ON service_forms(status, customer_id, created_at)
-  WHERE status = 'invoiced';
+  ON service_forms(status, customer_id, created_at);

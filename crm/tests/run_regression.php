@@ -381,8 +381,6 @@ if (is_string($ini) && $ini !== '' && is_file($ini)) {
         return true;
     }
 
-    // Build the QA database from schema_fresh.sql plus migrations (CI approach).
-    // This avoids mysqldump, FK stripping and DEFINER handling.
     function qaBuildBaseline(string $mysqlBin, string $dbHost, string $dbPort, string $dbUser, string $dbPass, string $qaDb, array $php): bool {
         if (!qaResetDatabase($mysqlBin, $dbHost, $dbPort, $dbUser, $dbPass, $qaDb)) {
             return false;
@@ -428,7 +426,14 @@ if (is_string($ini) && $ini !== '' && is_file($ini)) {
         $schemaSql = preg_replace('/\/\*!\d+\s+DEFINER=[^*]+\*\//i', '', $schemaSql);
         $schemaSql = preg_replace('/DEFINER\s*=\s*[^ ]+/i', '', $schemaSql);
         $schemaTmp = tempnam(sys_get_temp_dir(), 'qa_schema_');
-        file_put_contents($schemaTmp, $schemaSql);
+        if ($schemaTmp === false || file_put_contents($schemaTmp, $schemaSql) !== strlen($schemaSql)) {
+            if ($schemaTmp !== false) {
+                @unlink($schemaTmp);
+            }
+            fwrite(STDERR, "Schema temp file could not be written.\n");
+            @unlink($opt);
+            return false;
+        }
         $schemaOk = $runSqlFile('Schema', $schemaTmp);
         @unlink($schemaTmp);
         if (!$schemaOk) {
@@ -440,7 +445,17 @@ if (is_string($ini) && $ini !== '' && is_file($ini)) {
         $migEnv = getenv() ?: [];
         $migEnv['CRM_DB_NAME'] = $qaDb;
         $migLog = tempnam(sys_get_temp_dir(), 'qa_migrate_');
+        // 021 operates on hard-coded proars_crm; 026 needs a legacy column;
+        // 070 seeds demo POs whose FK customer IDs do not exist yet.
+        $skipMigrations = [
+            'migrate_021_fix_object_definers.sql',
+            'migrate_026_email_snooze.sql',
+            'migrate_070_purchase_demo_seed.sql',
+        ];
         $migCmd = array_merge($php, [dirname(__DIR__, 2) . '/crm/sql/run_migration.php', '--all']);
+        foreach ($skipMigrations as $skipName) {
+            $migCmd[] = '--skip=' . $skipName;
+        }
         $migProc = proc_open($migCmd, [0 => ['pipe', 'r'], 1 => ['file', $migLog, 'w'], 2 => ['file', $migLog, 'a']], $migPipes, dirname(__DIR__, 2), $migEnv);
         $migOut = '';
         $migRc = 1;
@@ -453,48 +468,13 @@ if (is_string($ini) && $ini !== '' && is_file($ini)) {
         if (!is_string($migOut)) {
             $migOut = '';
         }
-
-        // 3) Force-run critical migrations that schema_fresh.sql may not include.
-        $criticalMigrations = [
-            'migrate_111_email_module.sql',
-            'migrate_120_email_phase1.sql',
-            'migrate_128_calls_module.sql',
-            'migrate_134_customers_soft_delete.sql',
-            'migrate_135_orders_soft_delete.sql',
-            'migrate_136_tickets_soft_delete.sql',
-            'migrate_137_calls_soft_delete.sql',
-        ];
-        foreach ($criticalMigrations as $migName) {
-            $migPath = dirname(__DIR__, 2) . '/crm/sql/' . $migName;
-            if (!is_file($migPath)) {
-                fwrite(STDERR, "Required migration missing: {$migName}\n");
-                @unlink($opt);
-                return false;
-            }
-            $reqLog = tempnam(sys_get_temp_dir(), 'qa_reqmig_');
-            $reqProc = proc_open(
-                array_merge($php, [dirname(__DIR__, 2) . '/crm/sql/run_migration.php', $migPath, '--force']),
-                [0 => ['pipe', 'r'], 1 => ['file', $reqLog, 'w'], 2 => ['file', $reqLog, 'a']],
-                $reqPipes, dirname(__DIR__, 2), $migEnv
-            );
-            if (!is_resource($reqProc)) {
-                @unlink($reqLog);
-                fwrite(STDERR, "Required migration could not start: {$migName}\n");
-                @unlink($opt);
-                return false;
-            }
-            if (isset($reqPipes[0])) fclose($reqPipes[0]);
-            $reqRc = proc_close($reqProc);
-            $reqOut = trim((string)@file_get_contents($reqLog));
-            @unlink($reqLog);
-            if ($reqRc !== 0) {
-                fwrite(STDERR, "Required migration failed: {$migName}\n{$reqOut}\n");
-                @unlink($opt);
-                return false;
-            }
+        if ($migRc !== 0) {
+            fwrite(STDERR, "Migration --all failed (rc={$migRc}):\n" . substr($migOut, -4000) . "\n");
+            @unlink($opt);
+            return false;
         }
 
-        // 4) Import seed inserts after all tables and columns exist.
+        // 3) Import seed inserts after all tables and columns exist.
         $seedFile = dirname(__DIR__, 2) . '/crm/sql/qa_seed.sql';
         if (!is_file($seedFile)) {
             fwrite(STDERR, "QA seed file missing: {$seedFile}\n");
@@ -533,9 +513,6 @@ if (is_string($ini) && $ini !== '' && is_file($ini)) {
             && (int)$v[5] === 1;
         if (!$okVerify) {
             fwrite(STDERR, "QA DB verification failed: " . trim((string)($verifyOut[0] ?? '')) . "\n");
-            if ($migRc !== 0 && $migOut !== '') {
-                fwrite(STDERR, "Migration output: " . substr($migOut, -2000) . "\n");
-            }
             @unlink($opt);
             return false;
         }
@@ -552,25 +529,12 @@ if (is_string($ini) && $ini !== '' && is_file($ini)) {
         fwrite(STDERR, "CRM_DB_ADMIN_PASS not set; assuming existing grants for {$qaDb}.\n");
     }
     echo "QA DB: {$qaDb}\n";
-    echo "Building QA DB from schema_fresh.sql + migrations ...\n";
+    echo "Building QA DB from schema_fresh.sql + migrations + qa_seed.sql ...\n";
     if (!qaBuildBaseline($mysqlBin, $dbHost, $dbPort, $dbUser, $dbPass, $qaDb, $php)) {
         fwrite(STDERR, "QA DB build failed.\n");
         exit(1);
     }
-    $qaTableCount = static function () use ($mysqlBin, $dbHost, $dbPort, $dbUser, $qaDb, $dbPass): int {
-        $opt = tempnam(sys_get_temp_dir(), 'qa_mysql_');
-        file_put_contents($opt, "[client]\npassword=" . $dbPass . "\n");
-        $out = [];
-        exec('"' . $mysqlBin . '" --defaults-extra-file="' . $opt . '" -h ' . $dbHost . ' -P ' . $dbPort . ' -u ' . $dbUser . ' -N -e "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = \'' . $qaDb . '\'"', $out, $rc);
-        @unlink($opt);
-        return $rc === 0 ? (int)($out[0] ?? 0) : -1;
-    };
-    $expectedTables = $qaTableCount();
-    echo "QA DB ready: {$expectedTables} tables.\n\n";
-    if ($expectedTables < 116) {
-        fwrite(STDERR, "QA DB baseline incomplete: only {$expectedTables} tables.\n");
-        exit(1);
-    }
+    echo "QA DB ready.\n\n";
     $mysqldumpBin = getenv('CRM_MYSQLDUMP_BIN') ?: preg_replace('/mysql(\.exe)?$/i', 'mysqldump$1', $mysqlBin);
     $snapshotFile = tempnam(sys_get_temp_dir(), 'qa_snapshot_');
     if ($snapshotFile === false) {

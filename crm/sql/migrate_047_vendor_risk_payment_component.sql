@@ -64,11 +64,11 @@ SELECT
 FROM vw_vendor_summary v
 LEFT JOIN (
     SELECT vendor_name,
-           SUM(payment_reminder_flag = '30_days_overdue') AS overdue_30,
-           SUM(payment_reminder_flag = 'overdue')         AS overdue_any,
+           SUM(payment_reminder_flag COLLATE utf8mb4_turkish_ci = '30_days_overdue') AS overdue_30,
+           SUM(payment_reminder_flag COLLATE utf8mb4_turkish_ci = 'overdue')         AS overdue_any,
            COUNT(DISTINCT CASE
-               WHEN payment_reminder_flag IN ('overdue', '30_days_overdue') THEN invoice_id
+               WHEN payment_reminder_flag COLLATE utf8mb4_turkish_ci IN ('overdue', '30_days_overdue') THEN invoice_id
            END) AS overdue_invoice_count
     FROM vw_vendor_payment_history
     GROUP BY vendor_name
-) pay ON pay.vendor_name = v.vendor_name;
+) pay ON pay.vendor_name COLLATE utf8mb4_turkish_ci = v.vendor_name COLLATE utf8mb4_turkish_ci;

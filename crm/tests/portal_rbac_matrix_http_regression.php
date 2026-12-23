@@ -12,6 +12,7 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/../config/app.php';
+require_once INCLUDES_PATH . 'portal_rbac.php';
 require_once __DIR__ . '/qa_http_helper.php';
 
 $crmBaseUrl = rtrim((string)(getenv('CRM_TEST_BASE_URL') ?: 'http://localhost:8080/crm/'), '/') . '/';
@@ -73,7 +74,7 @@ register_shutdown_function(static function () use ($pdo): void {
     qa_matrix_cleanup($pdo);
 });
 
-$roles = ['viewer', 'editor', 'admin'];
+$roles = array_keys(portalRoleCatalog());
 $fixtures = [];
 foreach ($roles as $role) {
     $pdo->prepare("INSERT INTO customers (customer_type, company_name, email, is_active, created_at, updated_at) VALUES ('corporate', ?, ?, 1, NOW(), NOW())")

@@ -11,6 +11,10 @@ require_once __DIR__ . '/../config/app.php';
 require_once __DIR__ . '/../../itsm/config/bootstrap.php';
 
 $pdo = getDBConnection();
+$stmt = $pdo->prepare("INSERT IGNORE INTO users (id, username, email, password, full_name, role, is_active, created_at, updated_at) VALUES (1, 'qa_admin', 'qa_admin@example.invalid', ?, 'QA Admin', 'admin', 1, NOW(), NOW())");
+$stmt->execute(['$2y$10$4kwRATZITaTr1CvZmR4DZetQr6udGeP4XihlZ/iA9DLQ58KJ8AW7a']);
+$stmt = $pdo->prepare("INSERT IGNORE INTO customers (id, customer_type, first_name, last_name, email, phone, is_active, created_at, updated_at) VALUES (4, 'individual', 'QA', 'Customer4', 'qa4@example.invalid', '05320000004', 1, NOW(), NOW())");
+$stmt->execute();
 $suffix = bin2hex(random_bytes(4));
 $userId = (int)$pdo->query("SELECT id FROM users WHERE is_active = 1 ORDER BY (role = 'admin') DESC, id ASC LIMIT 1")->fetchColumn();
 $customerId = (int)$pdo->query('SELECT id FROM customers WHERE is_active = 1 ORDER BY id ASC LIMIT 1')->fetchColumn();
@@ -100,11 +104,7 @@ try {
           "events={$eventCount}");
 
 } finally {
-    if ($ticketId > 0) {
-        $pdo->prepare("DELETE FROM mail_outbox WHERE context = 'itsm' AND related_id = ?")->execute([$ticketId]);
-        $pdo->prepare("DELETE FROM ticket_events WHERE ticket_id = ?")->execute([$ticketId]);
-        $pdo->prepare("DELETE FROM tickets WHERE id = ?")->execute([$ticketId]);
-    }
+    // All test writes are inside this transaction; rollback removes them together.
     if ($pdo->inTransaction()) {
         $pdo->rollBack();
     }

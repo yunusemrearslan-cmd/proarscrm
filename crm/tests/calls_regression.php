@@ -15,6 +15,16 @@ $created = ['users' => [], 'usernames' => [], 'calls' => [], 'customers' => [], 
 $cookieFiles = [];
 $results = ['pass' => 0, 'fail' => 0, 'failures' => []];
 
+// Test mock santral bekler. QA veritabaninda saglayiciyi mock'a sabitle.
+// Canli veritabaninda bu ayara dokunulmaz.
+if (str_ends_with((string)DB_NAME, '_qa')) {
+    $mockSet = $pdo->prepare("UPDATE settings SET setting_value = 'mock' WHERE setting_key = 'telephony_provider'");
+    $mockSet->execute();
+    if ($mockSet->rowCount() === 0) {
+        $pdo->prepare("INSERT INTO settings (setting_key, setting_value) VALUES ('telephony_provider', 'mock')")->execute();
+    }
+}
+
 function callsCleanup(PDO $pdo): void {
     global $created, $cookieFiles;
     static $done = false;
@@ -119,7 +129,7 @@ try {
     qa_http_check('Yetkisiz kullanıcı ITSM Çağrı Merkezi 403', $r['status'] === 403, "HTTP {$r['status']}");
     $r = $hNone->request('GET', 'modules/calls/settings.php');
     qa_http_check('Yetkisiz kullanıcı santral ayarları 403', $r['status'] === 403, "HTTP {$r['status']}");
-    $r = $hNone->request('GET', $baseUrl . 'search.php?q=' . urlencode($phone));
+    $r = $hNone->request('GET', 'modules/search/search.php?q=' . urlencode($phone));
     qa_http_check('Çağrı yetkisi olmayan kullanıcı CRM genel aramada engellenmez (404/200)', in_array($r['status'], [200, 404], true), "HTTP {$r['status']}");
 
     // Görüntüleme kullanıcısı: sayfayı görür, arama başlatamaz

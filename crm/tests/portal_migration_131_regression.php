@@ -10,6 +10,7 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/../config/app.php';
+require_once INCLUDES_PATH . 'portal_rbac.php';
 
 if (PHP_SAPI !== 'cli') {
     http_response_code(403);
@@ -49,13 +50,16 @@ try {
     $pdo->prepare('INSERT INTO portal_roles (role_key, label, description, sort_order, is_system) VALUES (?, ?, ?, 99, 0)')
         ->execute([$tempRoleKey, 'QA Migration 131', 'Geçici test rolü']);
     $insert = $pdo->prepare('INSERT INTO portal_role_capabilities (role_key, module_key, capability_key, allowed) VALUES (?, ?, ?, 1)');
+    $validPairs = [];
+    foreach (portalModules() as $moduleKey => $module) {
+        foreach ($module['capabilities'] as $capabilityKey) {
+            $validPairs[] = [$moduleKey, $capabilityKey];
+            $insert->execute([$tempRoleKey, $moduleKey, $capabilityKey]);
+        }
+    }
     foreach ([
         ['quotes', 'approve'], ['quotes', 'manage'],
-        ['orders', 'approve'], ['orders', 'update'], ['orders', 'manage'],
         ['tickets', 'approve'],
-        ['quotes', 'view'], ['orders', 'view'], ['tickets', 'view'],
-        ['tickets', 'create'], ['tickets', 'update'], ['tickets', 'manage'],
-        ['profile', 'view'], ['profile', 'update'],
     ] as [$moduleKey, $capabilityKey]) {
         $insert->execute([$tempRoleKey, $moduleKey, $capabilityKey]);
     }
@@ -77,12 +81,10 @@ try {
             'quotes.approve', 'quotes.manage', 'tickets.approve',
         ]),
         implode(', ', $keys));
+    $expectedKeys = array_map(static fn(array $pair): string => $pair[0] . '.' . $pair[1], $validPairs);
+    sort($expectedKeys);
     qa_mig131_check('Geçerli yetki satırları korunur',
-        $keys === [
-            'orders.approve', 'orders.manage', 'orders.update', 'orders.view',
-            'profile.update', 'profile.view', 'quotes.view',
-            'tickets.create', 'tickets.manage', 'tickets.update', 'tickets.view',
-        ],
+        $keys === $expectedKeys,
         implode(', ', $keys));
     qa_mig131_check('Migration ikinci kez sorunsuz çalışır', (static function () use ($pdo, $statements): bool {
         foreach ($statements as $statement) {

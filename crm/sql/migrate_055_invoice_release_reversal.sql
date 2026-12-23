@@ -27,6 +27,6 @@ CREATE TABLE IF NOT EXISTS `invoice_payment_releases` (
         REFERENCES `users`(`id`) ON DELETE RESTRICT
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_turkish_ci;
 
---rollback
+-- rollback
 -- DROP TABLE IF EXISTS `invoice_payment_releases`;
 -- ALTER TABLE `invoices` DROP COLUMN `released_by`, `released_at`, `release_reason`;

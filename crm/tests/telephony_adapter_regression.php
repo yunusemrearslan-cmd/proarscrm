@@ -109,6 +109,8 @@ final class FakeAriEventConnector implements AriEventConnectorInterface
 }
 
 $pdo = getDBConnection();
+$stmt = $pdo->prepare("INSERT IGNORE INTO users (id, username, email, password, full_name, role, is_active, created_at, updated_at) VALUES (1, 'qa_admin', 'qa_admin@example.invalid', ?, 'QA Admin', 'admin', 1, NOW(), NOW())");
+$stmt->execute(['$2y$10$4kwRATZITaTr1CvZmR4DZetQr6udGeP4XihlZ/iA9DLQ58KJ8AW7a']);
 $pdo->exec('SET FOREIGN_KEY_CHECKS = 0');
 $pdo->exec("DELETE FROM call_participants WHERE call_id IN (SELECT id FROM calls WHERE provider = 'asterisk')");
 $pdo->exec("DELETE FROM call_notes WHERE call_id IN (SELECT id FROM calls WHERE provider = 'asterisk')");
@@ -792,8 +794,8 @@ PHP
             $act = $pdo->prepare('SELECT activity_id FROM calls WHERE id = ?');
             $act->execute([$cid]);
             $aid = (int)($act->fetchColumn() ?: 0);
-            if ($aid > 0) { $pdo->prepare('DELETE FROM activities WHERE id = ?')->execute([$aid]); }
             $pdo->prepare('DELETE FROM calls WHERE id = ?')->execute([$cid]);
+            if ($aid > 0) { $pdo->prepare('DELETE FROM activities WHERE id = ?')->execute([$aid]); }
         }
         if ($customerId > 0) { $pdo->prepare('DELETE FROM customers WHERE id = ?')->execute([$customerId]); }
     } catch (Throwable $e) {

@@ -1,6 +1,6 @@
 -- migrate_045: recent‑PO view
-CREATE OR REPLACE VIEW vw_recent_purchase_orders
-SQL SECURITY INVOKER AS
+CREATE OR REPLACE SQL SECURITY INVOKER VIEW vw_recent_purchase_orders
+AS
 SELECT po.id               AS id,
        po.po_no,
        po.supplier_name,
