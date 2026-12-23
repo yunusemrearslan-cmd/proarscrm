@@ -1,5 +1,6 @@
--- Final CRM database views.
--- Applied after all tables exist so views never block the base schema import.
+-- Final CRM database views. Run after all tables exist.
+-- Order rule: a view that reads another view comes after it.
+-- Only vw_vendor_risk reads views, so it is last. All others read tables only.
 -- CREATE OR REPLACE keeps the migration safe to run again.
 
 CREATE OR REPLACE VIEW `vw_monthly_purchasing_analysis` AS
