@@ -809,13 +809,8 @@ foreach (array_keys($selected) as $name) {
 
     // Fail the test if it left QA seed rows behind (cleanup mistake).
     $leakCount = qaLeakCount($dbHost, $dbPort, $dbUser, $dbPass, $qaDb);
-    if ($leakCount < 0) {
-        echo "[LEAK-CHECK-ERROR] " . $name . " could not verify cleanup (DB error).
-
-";
-        $exitCode = 1;
-    } elseif ($leakCount > 0) {
-        echo "[LEAK] " . $name . " left " . $leakCount . " QA row(s) behind.
+    if ($leakCount !== 0) {
+        echo "[LEAK] " . $name . " left " . $leakCount . " QA row(s) behind (negative means DB error).
 
 ";
         $exitCode = 1;
