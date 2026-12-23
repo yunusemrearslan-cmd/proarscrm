@@ -823,7 +823,7 @@ foreach ($junitResults as $jr) {
     $case->addAttribute('name', $jr['name']);
     $case->addAttribute('time', (string) $jr['time']);
     if (!$jr['passed']) {
-        $case->addChild('failure', 'exit code non-zero')->addAttribute('message', 'exit code non-zero');
+        $case->addChild('failure')->addAttribute('message', 'exit code non-zero');
     }
 }
 @file_put_contents($junitFile, $doc->asXML());
