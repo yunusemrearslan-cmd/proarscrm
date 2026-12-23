@@ -3,7 +3,7 @@
 # Kurulum: powershell -NoProfile -ExecutionPolicy Bypass -File tools\health\install_task.ps1
 
 $task    = 'Proars CRM Saglik Kontrolu'
-$script  = 'C:\Users\yunemar\Documents\Proars CRM\tools\health\crm_health_check.ps1'
+$script  = Join-Path $PSScriptRoot 'crm_health_check.ps1'
 $action  = New-ScheduledTaskAction -Execute 'powershell.exe' `
            -Argument "-NoProfile -ExecutionPolicy Bypass -File `"$script`""
 $trigger = New-ScheduledTaskTrigger -AtStartup

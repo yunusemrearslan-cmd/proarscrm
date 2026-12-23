@@ -6,7 +6,7 @@
 param([switch]$RunOnce, [string]$At = '02:00')
 
 $task   = 'Proars CRM Gunluk Yedek'
-$script = 'C:\Users\yunemar\Documents\Proars CRM\tools\backup\crm_backup.ps1'
+$script = Join-Path $PSScriptRoot 'crm_backup.ps1'
 $action = New-ScheduledTaskAction -Execute 'powershell.exe' `
           -Argument "-NoProfile -ExecutionPolicy Bypass -File `"$script`""
 $trigger   = New-ScheduledTaskTrigger -Daily -At $At

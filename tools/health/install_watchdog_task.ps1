@@ -5,7 +5,7 @@
 param([switch]$RunOnce, [string]$At = '08:00')
 
 $task   = 'Proars CRM Gorev Bekcisi'
-$script = 'C:\Users\yunemar\Documents\Proars CRM\tools\health\task_watchdog.ps1'
+$script = Join-Path $PSScriptRoot 'task_watchdog.ps1'
 $action = New-ScheduledTaskAction -Execute 'powershell.exe' `
           -Argument "-NoProfile -ExecutionPolicy Bypass -File `"$script`""
 $trigger   = New-ScheduledTaskTrigger -Daily -At $At
