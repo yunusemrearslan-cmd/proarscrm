@@ -106,7 +106,7 @@ $command = escapeshellarg($dumpBinary)
     . ' --host=' . escapeshellarg($dbHost)
     . ' --port=' . escapeshellarg($dbPort)
     . ' --user=' . escapeshellarg($dbUser)
-    . ' --default-character-set=utf8mb4 --single-transaction --quick --skip-lock-tables --routines --events --triggers'
+    . ' --default-character-set=utf8mb4 --single-transaction --routines --events'
     . ' ' . escapeshellarg($dbName)
     . ' > ' . escapeshellarg($dumpFile)
     . ' 2> ' . escapeshellarg($errorFile);
@@ -133,17 +133,17 @@ if ($dumpProblem !== '') {
 }
 dailyBackupLog("Dump written: " . basename($dumpFile) . " ($dumpSize bytes)");
 
-// Remove root DEFINER clauses so the dump can be restored by the limited app user.
+// Drop root DEFINER clauses so the limited app user can restore the dump.
+// Trigger and view clauses differ, but one pattern removes both.
 $sql = file_get_contents($dumpFile);
 if ($sql === false) {
     dailyBackupFail('Could not read the dump for sanitizing.');
 }
-$sanitized = preg_replace('/\/\*!50017 DEFINER=`[^`]+`@`[^`]+`\*\//', '/*!50017 */', $sql, -1, $triggerDefiners);
-$sanitized = preg_replace('/\/\*!50013 DEFINER=`[^`]+`@`[^`]+` SQL SECURITY DEFINER \*\//', '/*!50013 SQL SECURITY DEFINER */', $sanitized, -1, $viewDefiners);
+$sanitized = preg_replace('/\/\*!5001[37] DEFINER=`[^`]*`@`[^`]*`(?: SQL SECURITY DEFINER )?\*\//', '', $sql, -1, $definers);
 if ($sanitized === null || file_put_contents($dumpFile, $sanitized, LOCK_EX) === false) {
     dailyBackupFail('Could not sanitize DEFINER clauses in the dump.');
 }
-dailyBackupLog('Dump sanitized: trigger_definer=' . (int)$triggerDefiners . ' view_definer=' . (int)$viewDefiners);
+dailyBackupLog('Dump sanitized: definer=' . (int)$definers);
 
 // Restore test into a temporary database, then remove the temporary database.
 $drill = backupRestoreDrill($pdo, [
@@ -166,11 +166,7 @@ if ($encKey === '') {
     dailyBackupFail('encryption_key is missing in config/secrets.php.');
 }
 
-$sqlData = file_get_contents($dumpFile);
-if ($sqlData === false) {
-    dailyBackupFail('Could not read the SQL dump for the off-PC copy.');
-}
-$gzipData = gzencode($sqlData, 9);
+$gzipData = gzencode($sanitized, 9);
 if ($gzipData === false) {
     dailyBackupFail('Could not compress the SQL dump.');
 }
