@@ -312,9 +312,11 @@ if (is_string($ini) && $ini !== '' && is_file($ini)) {
             fwrite(STDERR, "QA DB credentials temp file could not be written.\n");
             return false;
         }
-        $sql = 'SET NAMES utf8mb4 COLLATE utf8mb4_unicode_ci; DROP DATABASE IF EXISTS `' . $qaDb . '`; CREATE DATABASE `' . $qaDb . '` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;';
+        // If DROP fails, the database still exists and CREATE fails too, so the
+        // non-zero exit code detects the failed DROP.
+        $sql = 'DROP DATABASE IF EXISTS `' . $qaDb . '`; CREATE DATABASE `' . $qaDb . '` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci';
         $out = [];
-        exec(escapeshellarg($mysqlBin) . ' --defaults-extra-file=' . escapeshellarg($opt) . ' -h ' . $dbHost . ' -P ' . $dbPort . ' -u ' . $dbUser . ' -e ' . escapeshellarg($sql) . '', $out, $rc);
+        exec(escapeshellarg($mysqlBin) . ' --defaults-extra-file=' . escapeshellarg($opt) . ' -h ' . $dbHost . ' -P ' . $dbPort . ' -u ' . $dbUser . ' -e ' . escapeshellarg($sql), $out, $rc);
         @unlink($opt);
         if ($rc !== 0) {
             fwrite(STDERR, "QA DB reset failed rc={$rc}: " . implode(' ', $out) . "\n");
