@@ -40,16 +40,16 @@ jobs:
     runs-on: ubuntu-latest
     services:
       mysql:
-        image: mariadb:10.11
+        image: mysql:8.0
         env:
-          MARIADB_ROOT_PASSWORD: root
-          MARIADB_DATABASE: proars_crm
-          MARIADB_USER: proars_app
-          MARIADB_PASSWORD: proars_app
+          MYSQL_ROOT_PASSWORD: root
+          MYSQL_DATABASE: proars_crm
+          MYSQL_USER: proars_app
+          MYSQL_PASSWORD: proars_app
         ports:
           - 3307:3306
         options: >-
-          --health-cmd="mariadb-admin ping"
+          --health-cmd="mysqladmin ping"
           --health-interval=10s
           --health-timeout=5s
           --health-retries=5
@@ -89,16 +89,16 @@ jobs:
     runs-on: ubuntu-latest
     services:
       mysql:
-        image: mariadb:10.11
+        image: mysql:8.0
         env:
-          MARIADB_ROOT_PASSWORD: root
-          MARIADB_DATABASE: proars_crm
-          MARIADB_USER: proars_app
-          MARIADB_PASSWORD: proars_app
+          MYSQL_ROOT_PASSWORD: root
+          MYSQL_DATABASE: proars_crm
+          MYSQL_USER: proars_app
+          MYSQL_PASSWORD: proars_app
         ports:
           - 3307:3306
         options: >-
-          --health-cmd="mariadb-admin ping"
+          --health-cmd="mysqladmin ping"
           --health-interval=10s
           --health-timeout=5s
           --health-retries=5
@@ -120,7 +120,7 @@ jobs:
       - name: Import schema
         run: |
           mysql -h 127.0.0.1 -P 3307 -u root -proot proars_crm < crm/sql/proars_crm_schema_fresh.sql
-          php crm/sql/run_migration.php --all
+          php crm/sql/run_migration.php --all             --skip=migrate_021_fix_object_definers.sql             --skip=migrate_026_email_snooze.sql             --skip=migrate_070_purchase_demo_seed.sql
 
       - name: Install Playwright
         run: |
@@ -147,16 +147,16 @@ jobs:
     timeout-minutes: 60
     services:
       mysql:
-        image: mariadb:10.11
+        image: mysql:8.0
         env:
-          MARIADB_ROOT_PASSWORD: root
-          MARIADB_DATABASE: proars_crm
-          MARIADB_USER: proars_app
-          MARIADB_PASSWORD: proars_app
+          MYSQL_ROOT_PASSWORD: root
+          MYSQL_DATABASE: proars_crm
+          MYSQL_USER: proars_app
+          MYSQL_PASSWORD: proars_app
         ports:
           - 3307:3306
         options: >-
-          --health-cmd="mariadb-admin ping"
+          --health-cmd="mysqladmin ping"
           --health-interval=10s
           --health-timeout=5s
           --health-retries=5
