@@ -18,15 +18,11 @@ declare(strict_types=1);
 require_once __DIR__ . '/../config/app.php';
 require_once INCLUDES_PATH . 'email_module.php';
 require_once INCLUDES_PATH . 'email_phase2.php';
+require_once __DIR__ . '/qa_http_helper.php';
 
 $pdo = getDBConnection();
 // Seed the user referenced by the queue fixtures.
-$userId = (int)$pdo->query("SELECT id FROM users WHERE username = 'qa_admin' LIMIT 1")->fetchColumn();
-if ($userId === 0) {
-    $stmt = $pdo->prepare("INSERT INTO users (username, email, password, full_name, role, is_active, created_at, updated_at) VALUES ('qa_admin', 'qa_admin@example.invalid', ?, 'QA Admin', 'admin', 1, NOW(), NOW())");
-    $stmt->execute(['$2y$10$4kwRATZITaTr1CvZmR4DZetQr6udGeP4XihlZ/iA9DLQ58KJ8AW7a']);
-    $userId = (int)$pdo->lastInsertId();
-}
+$userId = qa_seed_admin($pdo);
 $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
 
 $pass = 0;

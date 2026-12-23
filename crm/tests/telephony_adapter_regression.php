@@ -12,6 +12,7 @@ if (PHP_SAPI !== 'cli') {
 require_once __DIR__ . '/../config/app.php';
 require_once INCLUDES_PATH . 'calls.php';
 require_once INCLUDES_PATH . 'telephony/transport.php';
+require_once __DIR__ . '/qa_http_helper.php';
 if (session_status() !== PHP_SESSION_ACTIVE) {
     session_start(['use_cookies' => 0, 'cache_limiter' => '']);
 }
@@ -110,11 +111,7 @@ final class FakeAriEventConnector implements AriEventConnectorInterface
 
 $pdo = getDBConnection();
 // Seed an active user for call activity creation.
-$existingAdmin = (int)$pdo->query("SELECT id FROM users WHERE username = 'qa_admin' LIMIT 1")->fetchColumn();
-if ($existingAdmin === 0) {
-    $stmt = $pdo->prepare("INSERT INTO users (username, email, password, full_name, role, is_active, created_at, updated_at) VALUES ('qa_admin', 'qa_admin@example.invalid', ?, 'QA Admin', 'admin', 1, NOW(), NOW())");
-    $stmt->execute(['$2y$10$4kwRATZITaTr1CvZmR4DZetQr6udGeP4XihlZ/iA9DLQ58KJ8AW7a']);
-}
+$existingAdmin = qa_seed_admin($pdo);
 $pdo->exec("DELETE FROM call_participants WHERE call_id IN (SELECT id FROM calls WHERE provider = 'asterisk')");
 $pdo->exec("DELETE FROM call_notes WHERE call_id IN (SELECT id FROM calls WHERE provider = 'asterisk')");
 $pdo->exec("DELETE FROM call_events WHERE call_id IN (SELECT id FROM calls WHERE provider = 'asterisk')");

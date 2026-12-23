@@ -39,12 +39,7 @@ if (!function_exists('curl_init')) {
 }
 
 $pdo = getDBConnection();
-$userId = (int)$pdo->query("SELECT id FROM users WHERE username = 'qa_admin' LIMIT 1")->fetchColumn();
-if ($userId === 0) {
-    $stmt = $pdo->prepare("INSERT INTO users (username, email, password, full_name, role, is_active, created_at, updated_at) VALUES ('qa_admin', 'qa_admin@example.invalid', ?, 'QA Admin', 'admin', 1, NOW(), NOW())");
-    $stmt->execute(['$2y$10$4kwRATZITaTr1CvZmR4DZetQr6udGeP4XihlZ/iA9DLQ58KJ8AW7a']);
-    $userId = (int)$pdo->lastInsertId();
-}
+$userId = qa_seed_admin($pdo);
 $stmt = $pdo->prepare("INSERT INTO customers (customer_type, company_name, first_name, last_name, email, phone, is_active, created_at, updated_at) VALUES ('individual', NULL, 'QA', 'Customer1', 'qa1@example.invalid', '05320000001', 1, NOW(), NOW())");
 $stmt->execute();
 $customerId = (int)$pdo->lastInsertId();
