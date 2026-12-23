@@ -1693,13 +1693,12 @@ function emailSyncImapFolder(PDO $pdo, ImapMailbox $client, array $account, int 
             }
             $saved = false;
             $saveErr = null;
-            for ($tryNo = 1; $tryNo <= 3 && !$saved; $tryNo++) {
             $pdo->beginTransaction();
             try {
                 $stmt = $pdo->prepare("INSERT INTO mail_messages
                     (account_id, user_id, folder, custom_folder, folder_before_trash, direction, imap_uid, imap_folder, message_id, in_reply_to, refs, from_name, from_email,
-                     to_emails, cc_emails, subject, body_text, body_html, snippet, has_attachments, is_read, is_starred, send_status,
-                     received_at, sent_at, created_at, updated_at)
+                    to_emails, cc_emails, subject, body_text, body_html, snippet, has_attachments, is_read, is_starred, send_status,
+                    received_at, sent_at, created_at, updated_at)
                     VALUES (?, ?, ?, NULL, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW(), NOW())");
                 $stmt->execute([
                     $accountId, $ownerId, $destFolder, $direction, $uid, $folder,
@@ -1720,9 +1719,7 @@ function emailSyncImapFolder(PDO $pdo, ImapMailbox $client, array $account, int 
             } catch (Throwable $inner) {
                 if ($pdo->inTransaction()) $pdo->rollBack();
                 $saveErr = $inner;
-                error_log('[email/sync] mesaj kaydedilemedi uid=' . $uid . ' deneme=' . $tryNo . ': ' . $inner->getMessage());
-                if ($tryNo < 3) usleep(200000);
-            }
+                error_log('[email/sync] mesaj kaydedilemedi uid=' . $uid . ': ' . $inner->getMessage());
             }
             if ($saved) {
                 $newCount++;
