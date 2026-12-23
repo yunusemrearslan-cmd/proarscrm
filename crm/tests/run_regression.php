@@ -40,6 +40,9 @@
 
 declare(strict_types=1);
 
+    // Clean up telephony worker lock file to prevent shared-state leakage between test runs
+    @unlink('crm/logs/telephony_worker.lock');
+
 
 
 if (PHP_SAPI !== 'cli') {
@@ -631,7 +634,6 @@ $failed = 0;
 $failedNames = [];
 
 $cwd = dirname(__DIR__, 2);
-$isFirstTest = true;
 
 foreach (array_keys($selected) as $name) {
 
@@ -659,22 +661,17 @@ foreach (array_keys($selected) as $name) {
 
     $command = array_merge($php, [$script]);
 
-    // Restore the seeded snapshot between tests to avoid state leakage and migration replay.
+    // Restore the baseline snapshot before every test, including single-test runs.
     // Stop the built-in server first so its DB connections do not block DROP DATABASE.
-    if (!$isFirstTest) {
-        $stopServer();
-        if (!qaRestoreSnapshot($mysqlBin, $dbHost, $dbPort, $dbUser, $dbPass, $qaDb, $snapshotFile)) {
-            fwrite(STDERR, "QA DB snapshot restore failed before {$name}; stopping the run.
-");
-            exit(1);
-        }
-        if (!$startServer()) {
-            fwrite(STDERR, "Built-in PHP server restart failed before {$name}; stopping the run.
-");
-            exit(1);
-        }
+    $stopServer();
+    if (!qaRestoreSnapshot($mysqlBin, $dbHost, $dbPort, $dbUser, $dbPass, $qaDb, $snapshotFile)) {
+        fwrite(STDERR, "QA DB snapshot restore failed before {$name}; stopping the run.\n");
+        exit(1);
     }
-    $isFirstTest = false;
+    if (!$startServer()) {
+        fwrite(STDERR, "Built-in PHP server restart failed before {$name}; stopping the run.\n");
+        exit(1);
+    }
 
     $outLog = sys_get_temp_dir() . '/qa_test_' . $name . '.log';
     $descriptors = [0 => ['pipe', 'r'], 1 => ['file', $outLog, 'w'], 2 => ['file', $outLog, 'a']];
