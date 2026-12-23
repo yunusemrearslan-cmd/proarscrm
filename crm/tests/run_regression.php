@@ -421,6 +421,26 @@ if (is_string($ini) && $ini !== '' && is_file($ini)) {
             return true;
         };
 
+        // If a cached baseline dump is available (e.g. from CI cache), import it
+        // instead of rebuilding from schema + migrations.
+        $cachedBaseline = getenv('CRM_BASELINE_DUMP');
+        if (is_string($cachedBaseline) && $cachedBaseline !== '' && is_file($cachedBaseline)) {
+            fwrite(STDERR, "Using cached baseline dump: {$cachedBaseline}\n");
+            if (!$runSqlFile('Cached baseline', $cachedBaseline)) {
+                @unlink($opt);
+                return false;
+            }
+            // Skip schema import and migrations; go straight to verification.
+            // Recreate receive-flow trigger (may not be in cached dump).
+            $trigFile = __DIR__ . '/receive_trigger.sql';
+            if (is_file($trigFile) && !$runSqlFile('Receive trigger', $trigFile)) {
+                @unlink($opt);
+                return false;
+            }
+            @unlink($opt);
+            return true;
+        }
+
         // 1) Import schema tables first (DEFINER stripped so proars_app can import).
         $schemaFile = dirname(__DIR__, 2) . '/crm/sql/proars_crm_schema_fresh.sql';
         $schemaSql = @file_get_contents($schemaFile);
