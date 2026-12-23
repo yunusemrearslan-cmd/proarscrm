@@ -55,11 +55,6 @@ jobs:
             --skip=migrate_026_email_snooze.sql \
             --skip=migrate_070_purchase_demo_seed.sql
 
-      - name: Start web server
-        run: |
-          php -S 127.0.0.1:8080 -t . > /tmp/server.log 2>&1 &
-          sleep 2
-
       - name: Run regression suite
         env:
           CRM_DB_NAME: proars_crm
