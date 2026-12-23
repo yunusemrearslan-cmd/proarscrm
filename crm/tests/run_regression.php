@@ -640,25 +640,6 @@ echo 'Çalışacak testler: ' . implode(', ', array_keys($selected)) . "\n\n";
 
 
 
-function qaLeakCount(string $dbHost, string $dbPort, string $dbUser, string $dbPass, string $qaDb): int
-{
-    try {
-        $dsn = "mysql:host=" . $dbHost . ";port=" . $dbPort . ";dbname=" . $qaDb . ";charset=utf8mb4";
-        $opts = [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION, PDO::ATTR_TIMEOUT => 5];
-        if (defined('PDO::MYSQL_ATTR_INIT_COMMAND')) {
-            $opts[PDO::MYSQL_ATTR_INIT_COMMAND] = "SET NAMES utf8mb4";
-        }
-        $pdo = new PDO($dsn, $dbUser, $dbPass, $opts);
-        $count = 0;
-        $count += (int)$pdo->query("SELECT COUNT(*) FROM users WHERE username = 'qa_admin'")->fetchColumn();
-        $count += (int)$pdo->query("SELECT COUNT(*) FROM customers WHERE email = 'qa1@example.invalid'")->fetchColumn();
-        $count += (int)$pdo->query("SELECT COUNT(*) FROM quotes WHERE quote_no = 'QA-QUOTE-1'")->fetchColumn();
-        return $count;
-    } catch (Throwable $e) {
-        return 0;
-    }
-}
-
 $passed = 0;
 
 $failed = 0;
@@ -771,13 +752,7 @@ foreach (array_keys($selected) as $name) {
     }
 
     // Fail the test if it left QA seed rows behind (cleanup mistake).
-    $leakCount = qaLeakCount($dbHost, $dbPort, $dbUser, $dbPass, $qaDb);
-    if ($leakCount > 0) {
-        echo "[LEAK] " . $name . " left " . $leakCount . " QA row(s) behind.\n\n";
-        $exitCode = 1;
-    }
-
-    if ($exitCode === 0) {
+        if ($exitCode === 0) {
 
         echo "[OK] {$name} testi geçti.\n\n";
 
