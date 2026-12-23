@@ -326,6 +326,38 @@ if (is_string($ini) && $ini !== '' && is_file($ini)) {
         return true;
     }
 
+    function qaCleanupDatabase(string $mysqlBin, string $dbHost, string $dbPort, string $adminUser, string $adminPass, string $dbUser, string $dbPass, string $qaDb): void
+    {
+        if ($qaDb === '') {
+            return;
+        }
+        $grantUser = str_replace("'", "''", $dbUser);
+        $adminBaseArgs = ' -h ' . $dbHost . ' -P ' . $dbPort . ' -u ' . $adminUser;
+        $dropSql = 'DROP DATABASE IF EXISTS `' . $qaDb . '`;';
+        $revokeSql = 'REVOKE ALL PRIVILEGES ON `' . $qaDb . '`.* FROM \'' . $grantUser . '\'@\'localhost\'; FLUSH PRIVILEGES;';
+        if ($adminPass !== false && $adminPass !== '') {
+            $opt = qaMysqlCredentialsFile($adminPass);
+            if ($opt !== false) {
+                $out = [];
+                exec(escapeshellarg($mysqlBin) . ' --defaults-extra-file=' . escapeshellarg($opt) . $adminBaseArgs . ' -e ' . escapeshellarg($revokeSql), $out, $revokeRc);
+                exec(escapeshellarg($mysqlBin) . ' --defaults-extra-file=' . escapeshellarg($opt) . $adminBaseArgs . ' -e ' . escapeshellarg($dropSql), $out, $dropRc);
+                @unlink($opt);
+                if ($dropRc === 0) {
+                    return;
+                }
+            }
+        }
+        // Fallback without admin rights: drop the database with app credentials.
+        // The database-level grant cannot be revoked by the app user.
+        $opt = qaMysqlCredentialsFile((string)$dbPass);
+        if ($opt === false) {
+            return;
+        }
+        $out = [];
+        exec(escapeshellarg($mysqlBin) . ' --defaults-extra-file=' . escapeshellarg($opt) . ' -h ' . $dbHost . ' -P ' . $dbPort . ' -u ' . $dbUser . ' -e ' . escapeshellarg($dropSql), $out, $rc);
+        @unlink($opt);
+    }
+
     function qaSnapshotDatabase(string $mysqldumpBin, string $dbHost, string $dbPort, string $dbUser, string $dbPass, string $qaDb, string $snapshotFile): bool {
         $opt = qaMysqlCredentialsFile($dbPass);
         if ($opt === false) {
@@ -529,6 +561,10 @@ if (is_string($ini) && $ini !== '' && is_file($ini)) {
         return true;
     }
 
+    register_shutdown_function(static function () use ($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $dbUser, $dbPass, $qaDb): void {
+        qaCleanupDatabase($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $dbUser, (string)$dbPass, $qaDb);
+    });
+
     if ($adminPass !== false && $adminPass !== '') {
         if (!qaProvisionDatabase($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $dbUser, $qaDb)) {
             fwrite(STDERR, "QA DB provision failed.\n");
@@ -647,6 +683,8 @@ $failed = 0;
 
 $failedNames = [];
 
+$junitResults = [];
+
 $cwd = dirname(__DIR__, 2);
 $isFirstTest = true;
 
@@ -667,6 +705,7 @@ foreach (array_keys($selected) as $name) {
         $failed++;
 
         $failedNames[] = $name;
+        $junitResults[] = ['name' => $name, 'passed' => false, 'time' => 0.0];
 
         continue;
 
@@ -698,6 +737,7 @@ foreach (array_keys($selected) as $name) {
         $failed++;
 
         $failedNames[] = $name;
+        $junitResults[] = ['name' => $name, 'passed' => false, 'time' => 0.0];
 
         continue;
 
@@ -712,6 +752,7 @@ foreach (array_keys($selected) as $name) {
     // Wait for the child with a per-test timeout so one hang/crash cannot stall the suite.
     $timeout = 180;
     $start = time();
+    $testStart = microtime(true);
     $exitCode = null;
     while (true) {
         $status = proc_get_status($proc);
@@ -753,6 +794,7 @@ foreach (array_keys($selected) as $name) {
         echo "[OK] {$name} testi geçti.\n\n";
 
         $passed++;
+        $junitResults[] = ['name' => $name, 'passed' => true, 'time' => round(microtime(true) - $testStart, 3)];
 
     } else {
 
@@ -761,12 +803,29 @@ foreach (array_keys($selected) as $name) {
         $failed++;
 
         $failedNames[] = $name;
+        $junitResults[] = ['name' => $name, 'passed' => false, 'time' => round(microtime(true) - $testStart, 3)];
 
     }
 
 }
 
 
+
+// Emit JUnit XML for CI test reporters.
+$junitFile = getenv('CRM_JUNIT_FILE') ?: '/tmp/proars_regression_junit.xml';
+$testsuites = '<testsuite name="proars_regression" tests="' . count($junitResults) . '" failures="' . $failed . '">';
+foreach ($junitResults as $jr) {
+    $testsuites .= '<testcase name="' . htmlspecialchars($jr['name'], ENT_XML1, 'UTF-8') . '" time="' . $jr['time'] . '">';
+    if (!$jr['passed']) {
+        $testsuites .= '<failure message="exit code non-zero"/>';
+    }
+    $testsuites .= '</testcase>';
+}
+$testsuites .= '</testsuite>';
+$junitXml = '<?xml version="1.0" encoding="UTF-8"?>' . "
+" . '<testsuites>' . $testsuites . '</testsuites>' . "
+";
+@file_put_contents($junitFile, $junitXml);
 
 echo "=== ÖZET ===\n";
 
