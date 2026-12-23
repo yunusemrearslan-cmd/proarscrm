@@ -811,21 +811,22 @@ foreach (array_keys($selected) as $name) {
 
 
 
-// Emit JUnit XML for CI test reporters.
+// Emit JUnit XML for CI test reporters (SimpleXML handles escaping).
 $junitFile = getenv('CRM_JUNIT_FILE') ?: '/tmp/proars_regression_junit.xml';
-$testsuites = '<testsuite name="proars_regression" tests="' . count($junitResults) . '" failures="' . $failed . '">';
+$doc = new SimpleXMLElement('<?xml version="1.0" encoding="UTF-8"?><testsuites/>');
+$suite = $doc->addChild('testsuite');
+$suite->addAttribute('name', 'proars_regression');
+$suite->addAttribute('tests', (string) count($junitResults));
+$suite->addAttribute('failures', (string) $failed);
 foreach ($junitResults as $jr) {
-    $testsuites .= '<testcase name="' . htmlspecialchars($jr['name'], ENT_XML1, 'UTF-8') . '" time="' . $jr['time'] . '">';
+    $case = $suite->addChild('testcase');
+    $case->addAttribute('name', $jr['name']);
+    $case->addAttribute('time', (string) $jr['time']);
     if (!$jr['passed']) {
-        $testsuites .= '<failure message="exit code non-zero"/>';
+        $case->addChild('failure', 'exit code non-zero')->addAttribute('message', 'exit code non-zero');
     }
-    $testsuites .= '</testcase>';
 }
-$testsuites .= '</testsuite>';
-$junitXml = '<?xml version="1.0" encoding="UTF-8"?>' . "
-" . '<testsuites>' . $testsuites . '</testsuites>' . "
-";
-@file_put_contents($junitFile, $junitXml);
+@file_put_contents($junitFile, $doc->asXML());
 
 echo "=== ÖZET ===\n";
 
