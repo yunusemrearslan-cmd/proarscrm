@@ -1,32 +1,31 @@
 # Proars CRM - gunluk yedek
 # Veritabani dokumu + C:/xampp/htdocs/crm dosyalari, gunluk tek zip arsivi.
-# Sifre betikte yok; baglanti bilgileri kimlik dosyasindan okunur.
-# Arsiv: <root>\yyyyMMdd-HHmmss.zip icinde <stamp>\files ve <stamp>\*.sql
-# Basarisiz calismada yarim kalan klasor/arsiv silinir; son $keep arsiv tutulur.
+# Baglanti bilgileri kimlik dosyasindan okunur (proars_backup, yalniz okuma).
+# Arsiv: <root>\yyyyMMdd-HHmmss.zip -> <stamp>\files, <stamp>\*.sql
+# Son $keep arsiv tutulur (yerel ve ikinci konumda ayni kural).
 
-$stamp     = Get-Date -Format 'yyyyMMdd-HHmmss'
-$root      = 'C:\Users\yunemar\backups\crm_daily'
-$keep      = 14
-$srcFiles  = 'C:\xampp\htdocs\crm'
-$dumpExe   = 'C:\xampp\mysql\bin\mysqldump.exe'
-$mysqlExe  = 'C:\xampp\mysql\bin\mysql.exe'
-$tarExe    = "$env:SystemRoot\System32\tar.exe"
-$dbName    = 'proars_crm'
-$credFile  = if ($env:PROARS_DB_CNF) { $env:PROARS_DB_CNF } else { 'C:\Users\yunemar\.proars\db-backup.cnf' }
-$logFile   = 'C:\Users\yunemar\logs\crm_backup.log'
-# Ikinci konum (baska disk, USB veya ag paylasimi). C: disinda olmali.
-# PROARS_OFFSITE_DIR ortam degiskeni, yoksa config dosyasindaki tek satir okunur.
+$stamp    = Get-Date -Format 'yyyyMMdd-HHmmss'
+$root     = 'C:\Users\yunemar\backups\crm_daily'
+$keep     = 14
+$srcFiles = 'C:\xampp\htdocs\crm'
+$dumpExe  = 'C:\xampp\mysql\bin\mysqldump.exe'
+$mysqlExe = 'C:\xampp\mysql\bin\mysql.exe'
+$tarExe   = "$env:SystemRoot\System32\tar.exe"
+$dbName   = 'proars_crm'
+$logFile  = 'C:\Users\yunemar\logs\crm_backup.log'
+$credFile = if ($env:PROARS_DB_CNF) { $env:PROARS_DB_CNF } else { 'C:\Users\yunemar\.proars\db-backup.cnf' }
 $offsiteCfg = 'C:\Users\yunemar\.proars\offsite.txt'
 $offsiteDir = if ($env:PROARS_OFFSITE_DIR) { $env:PROARS_OFFSITE_DIR }
               elseif (Test-Path $offsiteCfg) { (Get-Content $offsiteCfg -TotalCount 1).Trim() }
               else { '' }
 
-$work   = Join-Path $root '.work'
-$stage  = Join-Path $work $stamp
-$files  = Join-Path $stage 'files'
-$sql    = Join-Path $stage "$stamp`_$dbName.sql"
+$stage    = Join-Path $root ".work\$stamp"
+$files    = Join-Path $stage 'files'
+$sql      = Join-Path $stage "$stamp`_$dbName.sql"
 $viewsSql = Join-Path $stage 'views.sql'
-$zip    = Join-Path $root "$stamp.zip"
+$zip      = Join-Path $root "$stamp.zip"
+
+. (Join-Path $PSScriptRoot '..\common\log.ps1')
 
 function Write-Log($status, $message) {
     $line = '{0} [{1}] {2}' -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'), $status, $message
@@ -34,15 +33,20 @@ function Write-Log($status, $message) {
     Write-Output $line
 }
 
-function Trim-Log {
-    if (-not (Test-Path $logFile)) { return }
-    $lines = Get-Content -Path $logFile -Tail 500
-    Set-Content -Path $logFile -Value $lines -Encoding UTF8
+# Hata: yarim kalan klasor/arsiv silinir. -KeepZip: yerel arsiv gecerli kalir
+# (ikinci konum hatasinda kullanilir).
+function Fail($message, [switch]$KeepZip) {
+    Write-Log 'FAIL' $message
+    if (-not $KeepZip) {
+        Remove-Item $stage -Recurse -Force -ErrorAction SilentlyContinue
+        Remove-Item $zip -Force -ErrorAction SilentlyContinue
+    }
+    Trim-LogFile $logFile
+    exit 1
 }
 
 # Baska bir veritabanina geri yuklenebilsin diye DEFINER kaldirilir.
-# Aksi halde view/trigger tanimlayan kullanici yeni veritabaninda yetkisiz kalir.
-# Latin1 bayt-es-bayt esler; boylece dokumdeki ikili ek dosyalari bozulmaz.
+# Latin1 bayt-es-bayt esler; dokumdeki ikili ek dosyalari bozulmaz.
 function Strip-Definer($path) {
     $latin1 = [Text.Encoding]::GetEncoding(28591)
     $text = $latin1.GetString([IO.File]::ReadAllBytes($path))
@@ -50,22 +54,15 @@ function Strip-Definer($path) {
     [IO.File]::WriteAllBytes($path, $latin1.GetBytes($text))
 }
 
-# Ikinci konum hatasi yerel arsivi silmez: yerel yedek gecerli kalir.
-function FailMirror($message) {
-    Write-Log 'FAIL' $message
-    Trim-Log
-    exit 1
+# Son $keep arsivi tutar, eskilerini siler.
+function Remove-OldArchives($dir, $label) {
+    Get-ChildItem $dir -Filter '*.zip' -File | Sort-Object Name -Descending |
+        Select-Object -Skip $keep | ForEach-Object {
+            Remove-Item $_.FullName -Force -ErrorAction SilentlyContinue
+            Write-Log 'INFO' "${label}eski arsiv silindi: $($_.Name)"
+        }
 }
 
-function Fail($message) {
-    Write-Log 'FAIL' $message
-    Remove-Item $stage -Recurse -Force -ErrorAction SilentlyContinue
-    Remove-Item $zip -Force -ErrorAction SilentlyContinue
-    Trim-Log
-    exit 1
-}
-
-New-Item -ItemType Directory -Path $root -Force | Out-Null
 New-Item -ItemType Directory -Path $stage -Force | Out-Null
 Write-Log 'INFO' "Yedek basladi: $zip"
 
@@ -97,15 +94,14 @@ if (-not (Test-Path $sql) -or (Get-Item $sql).Length -lt 1024) {
 Remove-Item (Join-Path $stage 'dump_errors.txt') -ErrorAction SilentlyContinue
 Strip-Definer $sql
 
-# 2) Dosya kopyasi
-# Acik kalan gunluk/gecici dosyalar kopyayi kilitlemesin diye bu klasorler atlanir.
+# 2) Dosya kopyasi (acik log/gecici dosyalar kopyayi kilitlemesin diye atlanir)
 $rc = Start-Process -FilePath 'robocopy.exe' -ArgumentList @(
     $srcFiles, $files, '/E', '/R:1', '/W:1', '/NFL', '/NDL', '/NJH', '/NJS', '/NP',
     '/XD', "$srcFiles\crm\logs", "$srcFiles\crm\tmp", "$srcFiles\crm\storage\tmp"
 ) -NoNewWindow -Wait -PassThru
 if ($rc.ExitCode -ge 8) { Fail "Dosya kopyasi basarisiz (robocopy kod $($rc.ExitCode))." }
 
-# 3) Gorunumler: bagimlilik sirasi ile ayri dosya (restore: once dokum, sonra views.sql)
+# 3) Gorunumler: bagimlilik sirasinda ayri dosya (restore: once dokum, sonra views.sql)
 if ($viewNames.Count -gt 0) {
     $defs = @{}
     $defQuery = "SELECT table_name, replace(view_definition, char(9), ' ') FROM information_schema.views WHERE table_schema='$dbName'"
@@ -146,12 +142,12 @@ $fileMB = [math]::Round($fileStats.Sum / 1MB, 1)
     "Dosyalar     : $srcFiles -> files ($($fileStats.Count) dosya, $fileMB MB)",
     "Gorunumler   : views.sql ($($viewNames.Count) view)",
     "Geri yukleme: arsivi ac; mysql db < dokum.sql ; mysql db < views.sql",
-    "Ikinci konum  : $(if ($offsiteDir) { $offsiteDir } else { 'tanimli degil' })",
+    "Ikinci konum : $(if ($offsiteDir) { $offsiteDir } else { 'tanimli degil' })",
     "Saklama      : son $keep arsiv (her iki konumda)"
 ) | Set-Content -Path (Join-Path $stage 'YEDEK_OZET.txt') -Encoding UTF8
 
-# 5) Arsivle ve gecici klasoru sil
-$tp = Start-Process -FilePath $tarExe -ArgumentList @('-a', '-c', '-f', $zip, '-C', $work, $stamp) `
+# 5) Arsivle, gecici klasoru sil
+$tp = Start-Process -FilePath $tarExe -ArgumentList @('-a', '-c', '-f', $zip, '-C', (Split-Path $stage), $stamp) `
       -NoNewWindow -Wait -PassThru
 if ($tp.ExitCode -ne 0 -or -not (Test-Path $zip)) { Fail "Arsiv olusturulamadi (tar kod $($tp.ExitCode))." }
 $zipMB = [math]::Round((Get-Item $zip).Length / 1MB, 1)
@@ -159,7 +155,7 @@ Remove-Item $stage -Recurse -Force -ErrorAction SilentlyContinue
 
 Write-Log 'OK' "Yedek alindi: $stamp.zip ($zipMB MB; DB $sqlMB MB, dosya $fileMB MB / $($fileStats.Count))"
 
-# 6) Ikinci konuma kopyala
+# 6) Ikinci konuma kopyala (hata yerel arsivi silmez)
 if (-not $offsiteDir) {
     Write-Log 'WARN' "Ikinci konum tanimli degil ($offsiteCfg). Kopya atlandi."
 } else {
@@ -168,25 +164,20 @@ if (-not $offsiteDir) {
     }
     if (-not (Test-Path $offsiteDir)) {
         try { New-Item -ItemType Directory -Path $offsiteDir -Force -ErrorAction Stop | Out-Null }
-        catch { FailMirror "Ikinci konum acilamadi: $offsiteDir" }
+        catch { Fail "Ikinci konum acilamadi: $offsiteDir" -KeepZip }
     }
     $copy = Join-Path $offsiteDir "$stamp.zip"
     try { Copy-Item $zip $copy -Force -ErrorAction Stop }
-    catch { FailMirror "Ikinci konuma kopyalanamadi: $($_.Exception.Message)" }
-    if ((Get-Item $copy).Length -ne (Get-Item $zip).Length) { FailMirror "Kopya boyutu tutmuyor: $copy" }
-    Write-Log 'OK' "Ikinci konuma kopyalandi: $copy"
-
-    Get-ChildItem $offsiteDir -Filter '*.zip' -File | Sort-Object Name -Descending | Select-Object -Skip $keep | ForEach-Object {
-        Remove-Item $_.FullName -Force -ErrorAction SilentlyContinue
-        Write-Log 'INFO' "Ikinci konumdan eski arsiv silindi: $($_.Name)"
+    catch { Fail "Ikinci konuma kopyalanamadi: $($_.Exception.Message)" -KeepZip }
+    if ((Get-Item $copy).Length -ne (Get-Item $zip).Length) {
+        Fail "Kopya boyutu tutmuyor: $copy" -KeepZip
     }
+    Write-Log 'OK' "Ikinci konuma kopyalandi: $copy"
+    Remove-OldArchives $offsiteDir 'Ikinci konumdan '
 }
 
-# 7) Eski arsivleri temizle
-Get-ChildItem $root -Filter '*.zip' -File | Sort-Object Name -Descending | Select-Object -Skip $keep | ForEach-Object {
-    Remove-Item $_.FullName -Force -ErrorAction SilentlyContinue
-    Write-Log 'INFO' "Eski arsiv silindi: $($_.Name)"
-}
+# 7) Yerel eski arsivleri temizle
+Remove-OldArchives $root ''
 
-Trim-Log
+Trim-LogFile $logFile
 exit 0
