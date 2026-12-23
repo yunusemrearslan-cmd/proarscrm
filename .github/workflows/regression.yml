@@ -62,8 +62,15 @@ jobs:
 
       - name: Run regression suite
         env:
+          CRM_DB_NAME: proars_crm
+          CRM_DB_HOST: 127.0.0.1
+          CRM_DB_PORT: 3307
+          CRM_DB_USER: proars_app
+          CRM_DB_PASS: proars_app
+          CRM_DB_ADMIN_USER: root
+          CRM_DB_ADMIN_PASS: root
           CRM_TEST_BASE_URL: http://127.0.0.1:8080/crm/
-        run: php crm/tests/run_regression.php all
+        run: php crm/tests/run_regression.php all 2>&1 | tee /tmp/final_run.log
 
       - name: Upload test results as artifact
         if: always()
