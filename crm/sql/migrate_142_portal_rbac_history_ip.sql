@@ -1,0 +1,11 @@
+-- ============================================================
+-- 142 - Portal RBAC geçmişi IP adresi
+-- ------------------------------------------------------------
+-- Portal rol ve yetki değişikliklerinde değiştirenin ve geri alanın
+-- IP adresini saklar. Denetim izi yönetim ekranında gösterilir.
+-- ============================================================
+
+ALTER TABLE `portal_rbac_history`
+    ADD COLUMN `ip_address` VARCHAR(45) NULL DEFAULT NULL AFTER `changed_by_name`,
+    ADD COLUMN `reverted_by_ip` VARCHAR(45) NULL DEFAULT NULL AFTER `reverted_by_name`,
+    ADD KEY `idx_prh_ip` (`ip_address`);

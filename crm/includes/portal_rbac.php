@@ -16,7 +16,7 @@ if (!function_exists('auditLog')) {
 if (!function_exists('portalModules')) {
 
     /** Portal modül kataloğu ve her modülde geçerli işlemler
-     * @return array<string, array{label: string, icon: string, description: string, capabilities: string[]}>
+     * @return array<string, array{label: string, icon: string, description: string, menu: ?array{label: string, href: string}, extra_menu: array<int, array{key: string, label: string, href: string, capability: string}>, capabilities: string[]}>
      */
     function portalModules(): array
     {
@@ -25,50 +25,150 @@ if (!function_exists('portalModules')) {
                 'label'        => 'Panel',
                 'icon'         => 'bi-grid-1x2',
                 'description'  => 'Özet ekranı',
+                'menu'         => ['label' => 'Panel', 'href' => 'dashboard.php'],
                 'capabilities' => ['view'],
             ],
             'quotes' => [
                 'label'        => 'Teklifler',
                 'icon'         => 'bi-file-earmark-text',
                 'description'  => 'Teklif listesi, detayı ve PDF indirme',
+                'menu'         => ['label' => 'Teklifler', 'href' => 'quotes.php'],
                 'capabilities' => ['view'],
             ],
             'orders' => [
                 'label'        => 'Siparişler',
                 'icon'         => 'bi-bag',
                 'description'  => 'Sipariş listesi, onaylama, teslim alma ve iptal',
+                'menu'         => ['label' => 'Siparişler', 'href' => 'orders.php'],
                 'capabilities' => ['view', 'approve', 'update', 'manage'],
             ],
             'tickets' => [
                 'label'        => 'Destek Talepleri',
                 'icon'         => 'bi-headset',
                 'description'  => 'Ticket listesi, detayı, yeni talep ve not ekleme',
+                'menu'         => ['label' => 'Ticketlar', 'href' => 'tickets.php'],
                 'capabilities' => ['view', 'create', 'update', 'manage'],
             ],
             'contracts' => [
                 'label'        => 'Sözleşmeler',
                 'icon'         => 'bi-file-earmark-check',
                 'description'  => 'Sözleşme listesi',
+                'menu'         => ['label' => 'Sözleşmeler', 'href' => 'contracts.php'],
                 'capabilities' => ['view'],
             ],
             'profile' => [
                 'label'        => 'Profil',
                 'icon'         => 'bi-person',
                 'description'  => 'Profil bilgileri ve hesap ayarları',
+                'menu'         => ['label' => 'Profil', 'href' => 'profile.php'],
+                'extra_menu'   => [
+                    ['key' => '2fa', 'label' => '2FA', 'href' => '2fa_setup.php', 'capability' => 'view'],
+                ],
                 'capabilities' => ['view', 'update'],
             ],
         ];
     }
 
+    /** Portal menü öğeleri, modül kataloğundan türetilir.
+     * @return array<string, array{label: string, href: string, module: string, capability: string}>
+     */
+    function portalMenuItems(): array
+    {
+        $items = [];
+        foreach (portalModules() as $moduleKey => $module) {
+            if (!empty($module['menu']['label']) && !empty($module['menu']['href'])) {
+                $items[$moduleKey] = [
+                    'label'      => (string)$module['menu']['label'],
+                    'href'       => (string)$module['menu']['href'],
+                    'module'     => $moduleKey,
+                    'capability' => 'view',
+                ];
+            }
+            foreach ((array)($module['extra_menu'] ?? []) as $extra) {
+                $key = (string)($extra['key'] ?? '');
+                if ($key === '') {
+                    continue;
+                }
+                $items[$key] = [
+                    'label'      => (string)($extra['label'] ?? $key),
+                    'href'       => (string)($extra['href'] ?? ''),
+                    'module'     => $moduleKey,
+                    'capability' => (string)($extra['capability'] ?? 'view'),
+                ];
+            }
+        }
+        return $items;
+    }
+
+    /** Modül ve işlem anahtarlarının katalogda geçerli olup olmadığını döner.
+     */
+    function portalModuleSupportsCapability(string $moduleKey, string $capabilityKey): bool
+    {
+        $modules = portalModules();
+        return isset($modules[$moduleKey])
+            && in_array($capabilityKey, $modules[$moduleKey]['capabilities'], true);
+    }
+
+    /** Modülün görüntüleme dışındaki yetki haritasını döner.
+     * @return array<string, bool>
+     */
+    function portalModuleActionCapabilities(string $moduleKey): array
+    {
+        $module = portalModules()[$moduleKey] ?? null;
+        if (!$module) {
+            return [];
+        }
+        $caps = [];
+        foreach ($module['capabilities'] as $capability) {
+            if ($capability === 'view') {
+                continue;
+            }
+            $caps[$capability] = portalCan($moduleKey, $capability);
+        }
+        return $caps;
+    }
+
     /** Rol kataloğu
-     * @return array<string, array{label: string, description: string, sort_order: int, is_system: bool}>
+     * @return array<string, array{label: string, description: string, sort_order: int, is_system: bool, default_capabilities: array<string, array<string, bool>>}>
      */
     function portalRoleCatalog(): array
     {
         return [
-            'admin'   => ['label' => 'Yönetici',         'description' => 'Tüm portal bölümlerini ve işlemlerini yönetebilir.',          'sort_order' => 10, 'is_system' => true],
-            'editor'  => ['label' => 'Yetkili Kullanıcı', 'description' => 'Bölümleri görüntüler; destek taleplerini ve profilini yönetir.', 'sort_order' => 20, 'is_system' => false],
-            'viewer'  => ['label' => 'Görüntüleme',      'description' => 'Bölümleri yalnızca görüntüler, değişiklik yapamaz.',           'sort_order' => 30, 'is_system' => false],
+            'admin' => [
+                'label' => 'Yönetici',
+                'description' => 'Tüm portal bölümlerini ve işlemlerini yönetebilir.',
+                'sort_order' => 10,
+                'is_system' => true,
+                'default_capabilities' => ['*' => ['*' => true]],
+            ],
+            'editor' => [
+                'label' => 'Yetkili Kullanıcı',
+                'description' => 'Bölümleri görüntüler; destek taleplerini ve profilini yönetir.',
+                'sort_order' => 20,
+                'is_system' => false,
+                'default_capabilities' => [
+                    'dashboard' => ['view' => true],
+                    'quotes'    => ['view' => true],
+                    'orders'    => ['view' => true],
+                    'tickets'   => ['view' => true, 'create' => true, 'update' => true],
+                    'contracts' => ['view' => true],
+                    'profile'   => ['view' => true, 'update' => true],
+                ],
+            ],
+            'viewer' => [
+                'label' => 'Görüntüleme',
+                'description' => 'Bölümleri yalnızca görüntüler, değişiklik yapamaz.',
+                'sort_order' => 30,
+                'is_system' => false,
+                'default_capabilities' => [
+                    'dashboard' => ['view' => true],
+                    'quotes'    => ['view' => true],
+                    'orders'    => ['view' => true],
+                    'tickets'   => ['view' => true],
+                    'contracts' => ['view' => true],
+                    'profile'   => ['view' => true],
+                ],
+            ],
         ];
     }
 
@@ -137,11 +237,8 @@ if (!function_exists('portalModules')) {
      */
     function portalSessionUser(PDO $pdo, int $userId): ?array
     {
-        static $cache = [];
-        if (array_key_exists($userId, $cache)) {
-            return $cache[$userId];
-        }
-
+        // Her çağrıda taze veri okunur: rol değişikliği veya hesabın
+        // devre dışı bırakılması aktif oturumda anında etkili olur.
         $stmt = $pdo->prepare(
             "SELECT pu.id, pu.customer_id, pu.email, pu.full_name, pu.role, pu.is_active,
                     c.company_name, c.first_name, c.last_name, c.email AS customer_email
@@ -152,7 +249,7 @@ if (!function_exists('portalModules')) {
         $stmt->execute([$userId]);
         $user = $stmt->fetch(PDO::FETCH_ASSOC);
 
-        return $cache[$userId] = $user ?: null;
+        return $user ?: null;
     }
 
     /** Rol bazlı modül yetkisi kontrolü
@@ -177,11 +274,9 @@ if (!function_exists('portalModules')) {
             return true;
         }
         // "İşlem Yapma" (manage) modüldeki diğer tüm geçerli işlemleri kapsar.
-        $module = portalModules()[$moduleKey] ?? null;
         if ($capabilityKey !== 'manage'
-            && $module
-            && in_array($capabilityKey, $module['capabilities'], true)
-            && in_array('manage', $module['capabilities'], true)) {
+            && portalModuleSupportsCapability($moduleKey, $capabilityKey)
+            && portalModuleSupportsCapability($moduleKey, 'manage')) {
             return !empty($perms[$moduleKey]['manage']);
         }
 
@@ -362,6 +457,14 @@ if (!function_exists('portalModules')) {
         return mb_substr(implode("\n", $lines), 0, 500);
     }
 
+    /** İstemcinin doğrudan bağlantı IP'si (başlıklara güvenilmez).
+     */
+    function portalRbacClientIp(): ?string
+    {
+        $ip = $_SERVER['REMOTE_ADDR'] ?? null;
+        return is_string($ip) && $ip !== '' ? mb_substr($ip, 0, 45) : null;
+    }
+
     /** Portal RBAC geçmişine kayıt ekler
      * @param PDO $pdo
      * @param string $eventType 'permissions' | 'user_role'
@@ -374,8 +477,8 @@ if (!function_exists('portalModules')) {
             $stmt = $pdo->prepare(
                 "INSERT INTO portal_rbac_history
                  (event_type, role_key, portal_user_id, customer_id, target_label, summary,
-                  before_data, after_data, changed_by, changed_by_name)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+                  before_data, after_data, changed_by, changed_by_name, ip_address)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
             );
             $stmt->execute([
                 $eventType,
@@ -388,6 +491,9 @@ if (!function_exists('portalModules')) {
                 isset($data['after_data']) ? json_encode($data['after_data'], JSON_UNESCAPED_UNICODE) : null,
                 !empty($data['changed_by']) ? (int)$data['changed_by'] : null,
                 isset($data['changed_by_name']) ? mb_substr((string)$data['changed_by_name'], 0, 100) : null,
+                isset($data['ip_address']) && $data['ip_address'] !== ''
+                    ? mb_substr((string)$data['ip_address'], 0, 45)
+                    : portalRbacClientIp(),
             ]);
             return true;
         } catch (Throwable $e) {
@@ -421,8 +527,10 @@ if (!function_exists('portalModules')) {
      * @param string $changedByName
      * @return array{ok: bool, message: string}
      */
-    function portalRbacHistoryRevert(PDO $pdo, int $historyId, string $changedByName): array
+    function portalRbacHistoryRevert(PDO $pdo, int $historyId, string $changedByName, ?string $changedByIp = null): array
     {
+        $revertBefore = null;
+        $revertAfter = null;
         $fail = static function (PDO $pdo, string $message): array {
             if ($pdo->inTransaction()) {
                 $pdo->rollBack();
@@ -465,6 +573,8 @@ if (!function_exists('portalModules')) {
                     return $fail($pdo, 'Geri alınacak portal kullanıcısı bulunamadı.');
                 }
                 $afterRole = is_array($after) ? (string)($after['role'] ?? '') : '';
+                $revertBefore = ['role' => $afterRole];
+                $revertAfter = ['role' => $previousRole];
                 if ($afterRole === '' || (string)$portalUser['role'] !== $afterRole) {
                     return $fail($pdo, 'Portal kullanıcısının rolü bu kayıttan sonra değişti.');
                 }
@@ -494,13 +604,18 @@ if (!function_exists('portalModules')) {
                 if (portalApplyRolePermissionMatrix($pdo, $before) === 0) {
                     return $fail($pdo, 'Rol yetki matrisi geri alınamadı.');
                 }
+                $revertBefore = $after;
+                $revertAfter = $before;
             } else {
                 return $fail($pdo, 'Bu kayıt türü geri alınamıyor.');
             }
 
-            $mark = $pdo->prepare('UPDATE portal_rbac_history SET reverted_at = NOW(), reverted_by_name = ?
+            $revertIp = $changedByIp !== null && $changedByIp !== ''
+                ? mb_substr($changedByIp, 0, 45)
+                : portalRbacClientIp();
+            $mark = $pdo->prepare('UPDATE portal_rbac_history SET reverted_at = NOW(), reverted_by_name = ?, reverted_by_ip = ?
                                    WHERE id = ? AND reverted_at IS NULL');
-            $mark->execute([mb_substr($changedByName, 0, 100), $historyId]);
+            $mark->execute([mb_substr($changedByName, 0, 100), $revertIp, $historyId]);
             if ($mark->rowCount() !== 1) {
                 return $fail($pdo, 'Bu kayıt zaten geri alındı.');
             }
@@ -510,7 +625,9 @@ if (!function_exists('portalModules')) {
                 auditLog('portal.permissions', 'portal_rbac_history', $historyId, 'permission_change', [
                     'işlem' => 'history_revert',
                     'geçmiş_id' => $historyId,
-                ]);
+                    'önce' => $revertBefore,
+                    'sonra' => $revertAfter,
+                ], $revertBefore !== null ? ['önce' => $revertBefore] : null);
             }
             if ($eventType === 'user_role') {
                 return ['ok' => true, 'message' => 'Kullanıcı rolü önceki hâline döndürüldü.'];
@@ -541,47 +658,21 @@ if (!function_exists('portalRoleSeedDefaults')) {
      */
     function portalRoleSeedDefaults(): array
     {
-        return [
-            'admin.dashboard.view' => 1,
-            'admin.quotes.view' => 1,
-            'admin.orders.view' => 1,
-            'admin.orders.approve' => 1,
-            'admin.orders.update' => 1,
-            'admin.orders.manage' => 1,
-            'admin.tickets.view' => 1,
-            'admin.tickets.create' => 1,
-            'admin.tickets.update' => 1,
-            'admin.tickets.manage' => 1,
-            'admin.contracts.view' => 1,
-            'admin.profile.view' => 1,
-            'admin.profile.update' => 1,
-            'editor.dashboard.view' => 1,
-            'editor.quotes.view' => 1,
-            'editor.orders.view' => 1,
-            'editor.orders.approve' => 0,
-            'editor.orders.update' => 0,
-            'editor.orders.manage' => 0,
-            'editor.tickets.view' => 1,
-            'editor.tickets.create' => 1,
-            'editor.tickets.update' => 1,
-            'editor.tickets.manage' => 0,
-            'editor.contracts.view' => 1,
-            'editor.profile.view' => 1,
-            'editor.profile.update' => 1,
-            'viewer.dashboard.view' => 1,
-            'viewer.quotes.view' => 1,
-            'viewer.orders.view' => 1,
-            'viewer.orders.approve' => 0,
-            'viewer.orders.update' => 0,
-            'viewer.orders.manage' => 0,
-            'viewer.tickets.view' => 1,
-            'viewer.tickets.create' => 0,
-            'viewer.tickets.update' => 0,
-            'viewer.tickets.manage' => 0,
-            'viewer.contracts.view' => 1,
-            'viewer.profile.view' => 1,
-            'viewer.profile.update' => 0,
-        ];
+        $seed = [];
+        foreach (portalRoleCatalog() as $roleKey => $role) {
+            $defaults = (array)($role['default_capabilities'] ?? []);
+            foreach (portalModules() as $moduleKey => $module) {
+                foreach ($module['capabilities'] as $capability) {
+                    $allowed = $defaults['*']['*']
+                        ?? $defaults['*'][$capability]
+                        ?? $defaults[$moduleKey]['*']
+                        ?? $defaults[$moduleKey][$capability]
+                        ?? false;
+                    $seed["{$roleKey}.{$moduleKey}.{$capability}"] = $allowed ? 1 : 0;
+                }
+            }
+        }
+        return $seed;
     }
 }
 

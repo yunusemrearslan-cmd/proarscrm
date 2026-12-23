@@ -14,7 +14,7 @@ if (!isLoggedIn()) {
 
 // Kullanıcı aktiflik kontrolü
 $pdo = getDBConnection();
-$stmt = $pdo->prepare("SELECT is_active FROM users WHERE id = ?");
+$stmt = $pdo->prepare("SELECT is_active, role FROM users WHERE id = ?");
 $stmt->execute([$_SESSION['user_id']]);
 $user = $stmt->fetch();
 
@@ -22,6 +22,8 @@ if (!$user || !$user['is_active']) {
     session_destroy();
     redirect(BASE_URL . 'index.php');
 }
+// Rol değişiklikleri aktif oturumda anında etkili olsun.
+$_SESSION['user_role'] = (string)($user['role'] ?? 'user');
 
 // Modül bazlı yetki kontrolü (Admin Kontrol > Yetki Yönetimi)
 // POST istekleri kendi yetki kontrollerini (requirePostModuleAccess) kendi içinde yapar.

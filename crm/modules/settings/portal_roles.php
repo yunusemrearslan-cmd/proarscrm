@@ -40,7 +40,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $revertResult = portalRbacHistoryRevert(
             $pdo,
             $historyId,
-            (string)($_SESSION['full_name'] ?? 'Yönetici')
+            (string)($_SESSION['full_name'] ?? $_SESSION['username'] ?? 'Yönetici')
         );
         setFlashMessage($revertResult['message'], $revertResult['ok'] ? 'success' : 'warning');
         redirect($portalRolesUrl);
@@ -87,7 +87,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     setFlashMessage('Rol yetki değişiklikleri geçmişe kaydedilemediği için kaydedilmedi.', 'danger');
                     redirect($portalRolesUrl);
                 }
-                auditLog('portal.permissions', 'portal_role_capabilities', 0, 'permission_change', ['değişiklikler' => $changes]);
+                auditLog(
+                    'portal.permissions',
+                    'portal_role_capabilities',
+                    0,
+                    'permission_change',
+                    ['değişiklikler' => $changes, 'sonra' => $after],
+                    ['önce' => $before]
+                );
             }
             $pdo->commit();
         } catch (Throwable $e) {
@@ -223,6 +230,7 @@ require_once INCLUDES_PATH . 'header.php';
                             <th>Hedef</th>
                             <th>Değişiklik</th>
                             <th>Yapan</th>
+                            <th>IP</th>
                             <th>Durum</th>
                             <th class="text-end">Aksiyon</th>
                         </tr>
@@ -232,9 +240,15 @@ require_once INCLUDES_PATH . 'header.php';
                             <?php
                             $entryType = (string)($entry['event_type'] ?? '');
                             $beforeData = json_decode((string)($entry['before_data'] ?? ''), true);
+                            $afterData = json_decode((string)($entry['after_data'] ?? ''), true);
                             $hasBefore = is_array($beforeData) && !empty($beforeData);
+                            $hasAfter = is_array($afterData) && !empty($afterData);
                             $isReverted = !empty($entry['reverted_at']);
                             $canRevert = !$isReverted && $hasBefore && in_array($entryType, ['permissions', 'user_role'], true);
+                            $formatAuditData = static function (array $data): string {
+                                $encoded = json_encode($data, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT);
+                                return $encoded !== false ? $encoded : '';
+                            };
                             ?>
                             <tr>
                                 <td class="small text-nowrap" data-label="Tarih">
@@ -250,14 +264,31 @@ require_once INCLUDES_PATH . 'header.php';
                                     <?php endif; ?>
                                 </td>
                                 <td class="small" data-label="Hedef"><?= e((string)($entry['target_label'] ?? '-')) ?></td>
-                                <td class="small" data-label="Değişiklik"><?= nl2br(e((string)($entry['summary'] ?? '-'))) ?></td>
+                                <td class="small" data-label="Değişiklik">
+                                    <?= nl2br(e((string)($entry['summary'] ?? '-'))) ?>
+                                    <?php if ($hasBefore || $hasAfter): ?>
+                                    <details class="mt-1">
+                                        <summary class="text-muted small">Önceki / yeni değerler</summary>
+                                        <?php if ($hasBefore): ?>
+                                            <div class="fw-semibold small mt-2">Önceki değerler</div>
+                                            <pre class="small bg-light p-2 rounded mb-2" style="white-space:pre-wrap;max-height:240px;overflow:auto;"><?= e($formatAuditData($beforeData)) ?></pre>
+                                        <?php endif; ?>
+                                        <?php if ($hasAfter): ?>
+                                            <div class="fw-semibold small">Yeni değerler</div>
+                                            <pre class="small bg-light p-2 rounded mb-0" style="white-space:pre-wrap;max-height:240px;overflow:auto;"><?= e($formatAuditData($afterData)) ?></pre>
+                                        <?php endif; ?>
+                                    </details>
+                                    <?php endif; ?>
+                                </td>
                                 <td class="small text-nowrap" data-label="Yapan"><?= e((string)($entry['changed_by_name'] ?? '-')) ?></td>
+                                <td class="small text-nowrap" data-label="IP"><?= e((string)($entry['ip_address'] ?? '-')) ?></td>
                                 <td class="small" data-label="Durum">
                                     <?php if ($isReverted): ?>
                                         <span class="badge bg-secondary">Geri alındı</span>
                                         <div class="text-muted">
                                             <?= $entry['reverted_at'] ? date('d.m.Y H:i', strtotime((string)$entry['reverted_at'])) : '' ?>
                                             <?= !empty($entry['reverted_by_name']) ? ' · ' . e((string)$entry['reverted_by_name']) : '' ?>
+                                            <?= !empty($entry['reverted_by_ip']) ? ' · IP: ' . e((string)$entry['reverted_by_ip']) : '' ?>
                                         </div>
                                     <?php else: ?>
                                         <span class="badge bg-success">Aktif</span>

@@ -43,12 +43,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 }
 
 $orders = portalOrderList($pdo, $customerId);
-$orderCaps = [
-    'approve' => portalCan('orders', 'approve'),
-    'update'  => portalCan('orders', 'update'),
-    'manage'  => portalCan('orders', 'manage'),
-];
-$showOrderActions = $orderCaps['approve'] || $orderCaps['update'] || $orderCaps['manage'];
+$orderCaps = portalModuleActionCapabilities('orders');
+$showOrderActions = !empty(array_filter($orderCaps));
 
 portalHeader('Siparişler', 'orders');
 ?>

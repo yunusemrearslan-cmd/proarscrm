@@ -41,8 +41,21 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 
     if ($action === 'toggle') {
+        $oldStmt = $pdo->prepare('SELECT id, is_active FROM portal_users WHERE customer_id = ? LIMIT 1');
+        $oldStmt->execute([$customerId]);
+        $oldAccount = $oldStmt->fetch(PDO::FETCH_ASSOC) ?: [];
         $pdo->prepare('UPDATE portal_users SET is_active = 1 - is_active, updated_at = NOW() WHERE customer_id = ?')
             ->execute([$customerId]);
+        if ($oldAccount) {
+            auditLog(
+                'crm.customers',
+                'portal_users',
+                (int)$oldAccount['id'],
+                'status_change',
+                ['is_active' => (int)$oldAccount['is_active'] === 1 ? 0 : 1],
+                ['is_active' => (int)$oldAccount['is_active']]
+            );
+        }
         setFlashMessage('Portal hesabı durumu değiştirildi.', 'success');
         redirect($backUrl);
     }
@@ -78,7 +91,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         redirect($backUrl);
     }
 
-    $stmt = $pdo->prepare('SELECT id, role FROM portal_users WHERE customer_id = ?');
+    $stmt = $pdo->prepare('SELECT id, role, email, full_name FROM portal_users WHERE customer_id = ?');
     $stmt->execute([$customerId]);
     $existing = $stmt->fetch(PDO::FETCH_ASSOC) ?: [];
     $existingId = (int)($existing['id'] ?? 0);
@@ -120,6 +133,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     setFlashMessage('Rol değişikliği geçmişe kaydedilemediği için hesap güncellenmedi.', 'danger');
                     redirect($backUrl);
                 }
+                auditLog(
+                    'crm.customers',
+                    'portal_users',
+                    $existingId,
+                    'permission_change',
+                    ['role' => $role],
+                    ['role' => $existingRole]
+                );
             }
             $pdo->commit();
         } catch (Throwable $e) {
@@ -142,10 +163,40 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             redirect($backUrl);
         }
         try {
+            $pdo->beginTransaction();
             $pdo->prepare('INSERT INTO portal_users (customer_id, email, password_hash, full_name, role, is_active, created_at)
                            VALUES (?, ?, ?, ?, ?, 1, NOW())')
                 ->execute([$customerId, $email, password_hash($password, PASSWORD_DEFAULT), $fullName, $role]);
+            $newPortalUserId = (int)$pdo->lastInsertId();
+            $logged = portalRbacHistoryLog($pdo, 'user_role', [
+                'role_key'        => $role,
+                'portal_user_id'  => $newPortalUserId,
+                'customer_id'     => $customerId,
+                'target_label'    => ($fullName !== '' ? $fullName : $email) . ' (' . $email . ')',
+                'summary'         => '— → ' . portalRoleLabel($role),
+                'before_data'     => ['role' => null],
+                'after_data'      => ['role' => $role],
+                'changed_by'      => (int)($_SESSION['user_id'] ?? 0),
+                'changed_by_name' => (string)($_SESSION['full_name'] ?? $_SESSION['username'] ?? ''),
+            ]);
+            if (!$logged) {
+                $pdo->rollBack();
+                setFlashMessage('Rol değişikliği geçmişe kaydedilemediği için hesap oluşturulmadı.', 'danger');
+                redirect($backUrl);
+            }
+            auditLog(
+                'crm.customers',
+                'portal_users',
+                $newPortalUserId,
+                'permission_change',
+                ['role' => $role],
+                ['role' => null]
+            );
+            $pdo->commit();
         } catch (Throwable $e) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
             error_log('Portal hesabı oluşturulamadı: ' . $e->getMessage());
             setFlashMessage(
                 $e instanceof PDOException && (string)$e->getCode() === '23000'

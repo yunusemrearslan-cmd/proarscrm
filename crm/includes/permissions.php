@@ -92,22 +92,21 @@ if (!function_exists('appModules')) {
 
         $role = $role ?? ($_SESSION['user_role'] ?? 'user');
 
-        static $perUser = [];
-        if (!isset($perUser[$userId])) {
-            $perUser[$userId] = [];
-            try {
-                $stmt = getDBConnection()->prepare("SELECT module_key, access FROM user_module_permissions WHERE user_id = ?");
-                $stmt->execute([$userId]);
-                foreach ($stmt->fetchAll() as $row) {
-                    $perUser[$userId][$row['module_key']] = $row['access'];
-                }
-            } catch (Throwable $e) {
-                // Tablo yoksa varsayılanlarla devam et
+        // Her çağrıda taze yetki okunur; yetki değişiklikleri aktif oturumda
+        // anında etkili olur.
+        $perUser = [];
+        try {
+            $stmt = getDBConnection()->prepare("SELECT module_key, access FROM user_module_permissions WHERE user_id = ?");
+            $stmt->execute([$userId]);
+            foreach ($stmt->fetchAll() as $row) {
+                $perUser[$row['module_key']] = $row['access'];
             }
+        } catch (Throwable $e) {
+            // Tablo yoksa varsayılanlarla devam et
         }
 
-        if (isset($perUser[$userId][$moduleKey])) {
-            return $perUser[$userId][$moduleKey];
+        if (isset($perUser[$moduleKey])) {
+            return $perUser[$moduleKey];
         }
 
         return defaultModuleAccess($role, $moduleKey);

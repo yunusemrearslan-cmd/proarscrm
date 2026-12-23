@@ -37,16 +37,8 @@ function portalHeader(string $title, string $active = ''): void
     $primary = (string)getSetting('theme_primary_color', '#2563eb');
     $user = portalUser();
     $flash = portalFlash();
-    // Her menü öğesi ilgili modülün görüntüleme yetkisine bağlıdır.
-    $menu = [
-        'dashboard' => ['Panel', 'dashboard.php', 'dashboard'],
-        'quotes'    => ['Teklifler', 'quotes.php', 'quotes'],
-        'orders'    => ['Siparişler', 'orders.php', 'orders'],
-        'contracts' => ['Sözleşmeler', 'contracts.php', 'contracts'],
-        'tickets'   => ['Ticketlar', 'tickets.php', 'tickets'],
-        'profile'   => ['Profil', 'profile.php', 'profile'],
-        '2fa'       => ['2FA', '2fa_setup.php', 'profile'],
-    ];
+    // Menü öğeleri portal modül kataloğundan türetilir.
+    $menu = portalMenuItems();
     ?>
 <!DOCTYPE html>
 <html lang="tr">
@@ -125,10 +117,10 @@ function portalHeader(string $title, string $active = ''): void
             </div>
         </div>
         <ul class="nav nav-underline">
-            <?php foreach ($menu as $key => [$label, $href, $module]): ?>
-                <?php if (!portalCan($module, 'view')) { continue; } ?>
+            <?php foreach ($menu as $key => $item): ?>
+                <?php if (!portalCan($item['module'], $item['capability'])) { continue; } ?>
                 <li class="nav-item">
-                    <a class="nav-link <?= $active === $key ? 'active' : '' ?>" href="<?= e($href) ?>"><?= e($label) ?></a>
+                    <a class="nav-link <?= $active === $key ? 'active' : '' ?>" href="<?= e($item['href']) ?>"><?= e($item['label']) ?></a>
                 </li>
             <?php endforeach; ?>
         </ul>

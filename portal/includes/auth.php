@@ -14,15 +14,13 @@ const PORTAL_LOCK_SECONDS = 600;
  */
 function portalUser(): ?array
 {
-    if (array_key_exists('__portal_user_cache', $GLOBALS)) {
-        return $GLOBALS['__portal_user_cache'];
-    }
-
     $userId = (int)($_SESSION['portal_user_id'] ?? 0);
     if ($userId <= 0) {
-        return $GLOBALS['__portal_user_cache'] = null;
+        return null;
     }
 
+    // Her çağrıda taze veri okunur: rol değişikliği veya hesabın
+    // devre dışı bırakılması aktif oturumda anında etkili olur.
     $stmt = getDBConnection()->prepare("SELECT pu.*, c.company_name, c.first_name, c.last_name, c.email AS customer_email
                                         FROM portal_users pu
                                         JOIN customers c ON c.id = pu.customer_id
@@ -33,10 +31,10 @@ function portalUser(): ?array
     if (!$user) {
         portalLogout();
 
-        return $GLOBALS['__portal_user_cache'] = null;
+        return null;
     }
 
-    return $GLOBALS['__portal_user_cache'] = $user;
+    return $user;
 }
 
 /**

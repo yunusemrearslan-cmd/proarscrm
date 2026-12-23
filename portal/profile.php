@@ -16,11 +16,7 @@ $pdo = getDBConnection();
 $customerId = (int)$user['customer_id'];
 $canEditProfile = portalCan('profile', 'update');
 $canOrdersView = portalCan('orders', 'view');
-$orderCaps = $canOrdersView ? [
-    'approve' => portalCan('orders', 'approve'),
-    'update'  => portalCan('orders', 'update'),
-    'manage'  => portalCan('orders', 'manage'),
-] : [];
+$orderCaps = $canOrdersView ? portalModuleActionCapabilities('orders') : [];
 $showOrderActions = !empty(array_filter($orderCaps));
 $canTicketsView = portalCan('tickets', 'view');
 $canTicketsCreate = portalCan('tickets', 'create');
