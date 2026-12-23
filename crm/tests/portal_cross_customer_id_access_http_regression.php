@@ -93,14 +93,7 @@ function qa_cross_cleanup(PDO $pdo): void
     }
 
     // Remove the seeded QA fixtures so they do not leak between runs.
-    try {
-        $pdo->prepare("DELETE FROM quotes WHERE quote_no = 'QA-QUOTE-1'")->execute();
-        $pdo->prepare("DELETE FROM customers WHERE email = 'qa1@example.invalid'")->execute();
-        $pdo->prepare("DELETE FROM users WHERE username = 'qa_admin'")->execute();
-    } catch (Throwable $e) {
-        fwrite(STDERR, 'TEMIZLIK HATASI: ' . $e->getMessage() . "
-");
-    }
+    qa_cleanup_qa_rows($pdo);
 
     qa_http_cleanup($pdo);
 }
