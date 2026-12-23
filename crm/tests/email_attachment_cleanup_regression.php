@@ -13,7 +13,6 @@ function t(string $name, bool $cond, string $detail = ''): void {
     else { $results['fail']++; $results['failures'][] = $name . ($detail !== '' ? ' — ' . $detail : ''); echo "[FAIL] {$name}" . ($detail !== '' ? " — {$detail}" : '') . "\n"; }
 }
 
-$userId = 1;
 $suffix = bin2hex(random_bytes(4));
 
 // Temizlik fonksiyonu

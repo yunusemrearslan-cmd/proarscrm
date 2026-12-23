@@ -21,12 +21,15 @@ require_once INCLUDES_PATH . 'email_phase2.php';
 
 $pdo = getDBConnection();
     // Setup self-contained test data (users, customers, quotes)
-    $stmt = $pdo->prepare("INSERT IGNORE INTO users (id, username, email, password, full_name, role, is_active, created_at, updated_at) VALUES (1, 'qa_admin', 'qa_admin@example.invalid', ?, 'QA Admin', 'admin', 1, NOW(), NOW())");
+    $stmt = $pdo->prepare("INSERT INTO users (username, email, password, full_name, role, is_active, created_at, updated_at) VALUES ('qa_admin', 'qa_admin@example.invalid', ?, 'QA Admin', 'admin', 1, NOW(), NOW())");
     $stmt->execute(['$2y$10$4kwRATZITaTr1CvZmR4DZetQr6udGeP4XihlZ/iA9DLQ58KJ8AW7a']);
-    $stmt = $pdo->prepare("INSERT IGNORE INTO customers (id, customer_type, first_name, last_name, email, phone, is_active, created_at, updated_at) VALUES (1, 'individual', 'QA', 'Customer1', 'qa1@example.invalid', '05320000001', 1, NOW(), NOW())");
+    $userId = (int)$pdo->lastInsertId();
+    $stmt = $pdo->prepare("INSERT INTO customers (customer_type, first_name, last_name, email, phone, is_active, created_at, updated_at) VALUES ('individual', 'QA', 'Customer1', 'qa1@example.invalid', '05320000001', 1, NOW(), NOW())");
     $stmt->execute();
-    $stmt = $pdo->prepare("INSERT IGNORE INTO quotes (id, quote_no, customer_id, user_id, status, grand_total, created_at, updated_at) VALUES (1, 'QA-QUOTE-1', 1, 1, 'draft', 100.00, NOW(), NOW())");
-    $stmt->execute();
+    $customerId = (int)$pdo->lastInsertId();
+    $stmt = $pdo->prepare("INSERT INTO quotes (quote_no, customer_id, user_id, status, grand_total, created_at, updated_at) VALUES ('QA-QUOTE-1', ?, ?, 'draft', 100.00, NOW(), NOW())");
+    $stmt->execute([$customerId, $userId]);
+    $quoteId = (int)$pdo->lastInsertId();
 $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
 
 $pass = 0;
@@ -43,7 +46,6 @@ $check = static function (string $name, bool $ok, string $detail = '') use (&$pa
     }
 };
 
-$userId = 1;
 $createdQueueIds = [];
 $createdMessageIds = [];
 

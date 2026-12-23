@@ -249,7 +249,7 @@ if (is_string($ini) && $ini !== '' && is_file($ini)) {
     $php[] = $ini;
 }
 
-// Every run builds a clean QA DB baseline before the first test and between tests.
+// Each run starts from a clean per-run QA database; later tests restore its baseline snapshot.
     $dbHost = getenv('CRM_DB_HOST') ?: '127.0.0.1';
     $dbPort = getenv('CRM_DB_PORT') ?: '3307';
     $dbUser = getenv('CRM_DB_USER') ?: 'proars_app';
@@ -613,6 +613,7 @@ $failed = 0;
 $failedNames = [];
 
 $cwd = dirname(__DIR__, 2);
+$isFirstTest = true;
 
 foreach (array_keys($selected) as $name) {
 
@@ -640,17 +641,20 @@ foreach (array_keys($selected) as $name) {
 
     $command = array_merge($php, [$script]);
 
-    // Restore the baseline snapshot before every test, including single-test runs.
-    // Stop the built-in server first so its DB connections do not block DROP DATABASE.
-    $stopServer();
-    if (!qaRestoreSnapshot($mysqlBin, $dbHost, $dbPort, $dbUser, $dbPass, $qaDb, $snapshotFile)) {
-        fwrite(STDERR, "QA DB snapshot restore failed before {$name}; stopping the run.\n");
-        exit(1);
+    // The first test uses the freshly built per-run database. Restore the
+    // baseline snapshot before later tests so their rows cannot leak forward.
+    if (!$isFirstTest) {
+        $stopServer();
+        if (!qaRestoreSnapshot($mysqlBin, $dbHost, $dbPort, $dbUser, $dbPass, $qaDb, $snapshotFile)) {
+            fwrite(STDERR, "QA DB snapshot restore failed before {$name}; stopping the run.\n");
+            exit(1);
+        }
+        if (!$startServer()) {
+            fwrite(STDERR, "Built-in PHP server restart failed before {$name}; stopping the run.\n");
+            exit(1);
+        }
     }
-    if (!$startServer()) {
-        fwrite(STDERR, "Built-in PHP server restart failed before {$name}; stopping the run.\n");
-        exit(1);
-    }
+    $isFirstTest = false;
 
     $outLog = sys_get_temp_dir() . '/qa_test_' . $name . '.log';
     $descriptors = [0 => ['pipe', 'r'], 1 => ['file', $outLog, 'w'], 2 => ['file', $outLog, 'a']];

@@ -17,7 +17,6 @@ $pdo = getDBConnection();
 $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
 $results = ['pass' => 0, 'fail' => 0, 'failures' => []];
 
-$userId = 1;
 $customerId = (int)$pdo->query("SELECT id FROM customers ORDER BY id ASC LIMIT 1")->fetchColumn();
 if ($customerId <= 0) {
     echo "[SKIP] Test icin musteri kaydi yok.\n";

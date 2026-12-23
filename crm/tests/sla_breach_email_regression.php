@@ -12,17 +12,20 @@ require_once __DIR__ . '/../../itsm/config/bootstrap.php';
 
 $pdo = getDBConnection();
     // Setup self-contained test data (users, customers, quotes)
-    $stmt = $pdo->prepare("INSERT IGNORE INTO users (id, username, email, password, full_name, role, is_active, created_at, updated_at) VALUES (1, 'qa_admin', 'qa_admin@example.invalid', ?, 'QA Admin', 'admin', 1, NOW(), NOW())");
+    $stmt = $pdo->prepare("INSERT INTO users (username, email, password, full_name, role, is_active, created_at, updated_at) VALUES ('qa_admin', 'qa_admin@example.invalid', ?, 'QA Admin', 'admin', 1, NOW(), NOW())");
     $stmt->execute(['$2y$10$4kwRATZITaTr1CvZmR4DZetQr6udGeP4XihlZ/iA9DLQ58KJ8AW7a']);
-    $stmt = $pdo->prepare("INSERT IGNORE INTO customers (id, customer_type, first_name, last_name, email, phone, is_active, created_at, updated_at) VALUES (1, 'individual', 'QA', 'Customer1', 'qa1@example.invalid', '05320000001', 1, NOW(), NOW())");
+    $userId = (int)$pdo->lastInsertId();
+    $stmt = $pdo->prepare("INSERT INTO customers (customer_type, first_name, last_name, email, phone, is_active, created_at, updated_at) VALUES ('individual', 'QA', 'Customer1', 'qa1@example.invalid', '05320000001', 1, NOW(), NOW())");
     $stmt->execute();
-    $stmt = $pdo->prepare("INSERT IGNORE INTO quotes (id, quote_no, customer_id, user_id, status, grand_total, created_at, updated_at) VALUES (1, 'QA-QUOTE-1', 1, 1, 'draft', 100.00, NOW(), NOW())");
-    $stmt->execute();
+    $customerId = (int)$pdo->lastInsertId();
+    $stmt = $pdo->prepare("INSERT INTO quotes (quote_no, customer_id, user_id, status, grand_total, created_at, updated_at) VALUES ('QA-QUOTE-1', ?, ?, 'draft', 100.00, NOW(), NOW())");
+    $stmt->execute([$customerId, $userId]);
+    $quoteId = (int)$pdo->lastInsertId();
 $suffix = bin2hex(random_bytes(4));
 $userId = (int)$pdo->query("SELECT id FROM users WHERE username = 'qa_admin' AND is_active = 1")->fetchColumn();
 $customerId = (int)$pdo->query("SELECT id FROM customers WHERE email = 'qa1@example.invalid' AND is_active = 1 ORDER BY id LIMIT 1")->fetchColumn();
 if ($userId <= 0 || $customerId <= 0) {
-    fwrite(STDERR, "HATA: Test için qa_seed kullanıcısı veya müşterisi bulunamadı.\n");
+    fwrite(STDERR, "HATA: Test için QA kullanıcısı veya müşterisi bulunamadı.\n");
     exit(2);
 }
 $pdo->beginTransaction();

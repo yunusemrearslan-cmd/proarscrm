@@ -26,7 +26,6 @@ $check = static function (string $name, bool $ok, string $detail = '') use (&$pa
     }
 };
 
-$userId = 1;
 $createdMessageIds = [];
 $createdCopyIds = [];
 

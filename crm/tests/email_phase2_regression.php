@@ -29,7 +29,6 @@ function t2(string $name, bool $cond, string $detail = ''): void
 }
 
 $suffix = bin2hex(random_bytes(4));
-$userId = 1;
 $userCheck = $pdo->prepare('SELECT id FROM users WHERE id = ? LIMIT 1');
 $userCheck->execute([$userId]);
 if (!$userCheck->fetchColumn()) {
