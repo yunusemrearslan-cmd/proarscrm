@@ -285,7 +285,7 @@ if (is_string($ini) && $ini !== '' && is_file($ini)) {
         $sql = 'CREATE DATABASE IF NOT EXISTS `' . $qaDb . '` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci; '
             . 'GRANT ALL PRIVILEGES ON `' . $qaDb . '`.* TO \'' . $grantUser . '\'@\'localhost\'; FLUSH PRIVILEGES;';
         $out = [];
-        exec('"' . $mysqlBin . '" --defaults-extra-file="' . $opt . '" -h ' . $dbHost . ' -P ' . $dbPort . ' -u ' . $adminUser . ' -e "' . $sql . '"', $out, $rc);
+        exec(escapeshellarg($mysqlBin) . ' --defaults-extra-file=' . escapeshellarg($opt) . ' -h ' . $dbHost . ' -P ' . $dbPort . ' -u ' . $adminUser . ' -e ' . escapeshellarg($sql) . '', $out, $rc);
         @unlink($opt);
         if ($rc !== 0) {
             fwrite(STDERR, "QA DB provision failed rc={$rc}: " . implode(' ', $out) . "\n");
@@ -314,7 +314,7 @@ if (is_string($ini) && $ini !== '' && is_file($ini)) {
         }
         $sql = 'SET NAMES utf8mb4 COLLATE utf8mb4_unicode_ci; DROP DATABASE IF EXISTS `' . $qaDb . '`; CREATE DATABASE `' . $qaDb . '` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;';
         $out = [];
-        exec('"' . $mysqlBin . '" --defaults-extra-file="' . $opt . '" -h ' . $dbHost . ' -P ' . $dbPort . ' -u ' . $dbUser . ' -e "' . $sql . '"', $out, $rc);
+        exec(escapeshellarg($mysqlBin) . ' --defaults-extra-file=' . escapeshellarg($opt) . ' -h ' . $dbHost . ' -P ' . $dbPort . ' -u ' . $dbUser . ' -e ' . escapeshellarg($sql) . '', $out, $rc);
         @unlink($opt);
         if ($rc !== 0) {
             fwrite(STDERR, "QA DB reset failed rc={$rc}: " . implode(' ', $out) . "\n");
@@ -393,7 +393,7 @@ if (is_string($ini) && $ini !== '' && is_file($ini)) {
             fwrite(STDERR, "QA DB credentials temp file could not be written.\n");
             return false;
         }
-        $mysqlBase = '"' . $mysqlBin . '" --defaults-extra-file="' . $opt . '" -h ' . $dbHost . ' -P ' . $dbPort . ' -u ' . $dbUser;
+        $mysqlBase = escapeshellarg($mysqlBin) . ' --defaults-extra-file=' . escapeshellarg($opt) . ' -h ' . $dbHost . ' -P ' . $dbPort . ' -u ' . $dbUser;
 
         // Run a mysql import from a SQL file, capture all output, and report failures.
         $runSqlFile = static function (string $label, string $sqlFile) use ($mysqlBin, $opt, $dbHost, $dbPort, $dbUser, $qaDb): bool {
@@ -490,7 +490,7 @@ if (is_string($ini) && $ini !== '' && is_file($ini)) {
             . "(SELECT COUNT(*) FROM `" . $qaDb . "`.app_modules WHERE is_enabled=1) AS modules_count, "
             . "(SELECT COUNT(*) FROM information_schema.columns WHERE table_schema='" . $qaDb . "' AND column_name='deleted_at' AND table_name IN ('customers','orders','tickets','calls')) AS soft_delete_columns";
         $verifyOut = [];
-        exec($mysqlBase . ' -N -B -e "' . $verifyQuery . '"', $verifyOut, $verifyRc);
+        exec($mysqlBase . ' -N -B -e ' . escapeshellarg($verifyQuery), $verifyOut, $verifyRc);
         $v = preg_split('/\s+/', trim((string)($verifyOut[0] ?? '')));
         $okVerify = $verifyRc === 0
             && is_array($v) && count($v) === 3
