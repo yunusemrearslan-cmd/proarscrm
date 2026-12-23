@@ -608,27 +608,17 @@ if (is_string($ini) && $ini !== '' && is_file($ini)) {
 
 // Tests must use our own server: an external server may point at another DB.
 $serverHost = '127.0.0.1';
-$preferredPort = (int)(getenv('CRM_TEST_PORT') ?: (8099 + (int)(getenv('CRM_SHARD_INDEX') ?: 0)));
+$port = (int)(getenv('CRM_TEST_PORT') ?: 8099);
 
 // On Windows, wait briefly for any leftover server processes to release ports.
 if (PHP_OS_FAMILY === 'Windows') {
     usleep(300000);
 }
 
-$serverPort = $preferredPort;
-for ($portTry = 0; $portTry < 10; $portTry++) {
-    $probe = @fsockopen($serverHost, $serverPort, $errno, $errstr, 0.2);
-    if (!$probe) { break; }
-    fclose($probe);
-    $serverPort++;
-}
-if ($serverPort !== $preferredPort) {
-    fwrite(STDERR, "Port " . $preferredPort . " busy; using " . $serverPort . ".\n");
-}
+$serverPort = $port;
 $baseUrl = 'http://' . $serverHost . ':' . $serverPort . '/crm/';
 putenv('CRM_TEST_PORT=' . $serverPort);
 putenv('CRM_TEST_BASE_URL=' . $baseUrl);
-
 echo "=== Proars CRM Regresyon Testleri ===\n";
 
 echo "PHP: " . PHP_BINARY . "\n";
