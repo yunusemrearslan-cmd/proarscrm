@@ -1,7 +1,7 @@
 /*M!999999\- enable the sandbox mode */ 
 -- Committed fresh-install and QA/CI baseline schema. Required by .github/workflows/ci.yml
 -- and crm/tests/run_regression.php. The regression runner does NOT clone the live database;
--- it builds each QA baseline from this file + migrations + qa_seed.sql.
+-- it builds each QA baseline from this file + migrations (all tests self-seed users/customers/quotes).
 -- Do not delete unless CI and the regression runner switch to a replacement baseline.
 -- MariaDB dump 10.19  Distrib 10.11.16-MariaDB, for Win64 (AMD64)
 --
