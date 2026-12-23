@@ -100,13 +100,13 @@ register_shutdown_function(static function () use ($pdo): void {
 $roles = array_keys(portalRoleCatalog());
 $password = 'PortalQa!' . bin2hex(random_bytes(5));
 $fixtures = [];
-$assignedUser = $pdo->query('SELECT id, full_name FROM users ORDER BY id LIMIT 1')->fetch(PDO::FETCH_ASSOC);
+$assignedUser = $pdo->query("SELECT id, full_name FROM users WHERE username = 'qa_admin' AND is_active = 1 LIMIT 1")->fetch(PDO::FETCH_ASSOC);
 if (!$assignedUser) {
     fwrite(STDERR, "HATA: Test için atanacak kullanıcı bulunamadı.\n");
     exit(2);
 }
 $assignedName = htmlspecialchars((string)$assignedUser['full_name'], ENT_QUOTES, 'UTF-8');
-$quoteId = (int)$pdo->query('SELECT id FROM quotes WHERE deleted_at IS NULL ORDER BY id LIMIT 1')->fetchColumn();
+$quoteId = (int)$pdo->query("SELECT id FROM quotes WHERE quote_no = 'QA-QUOTE-1' AND deleted_at IS NULL LIMIT 1")->fetchColumn();
 if ($quoteId <= 0) {
     fwrite(STDERR, "HATA: Test için teklif bulunamadı.\n");
     exit(2);

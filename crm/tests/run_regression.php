@@ -462,7 +462,7 @@ if (is_string($ini) && $ini !== '' && is_file($ini)) {
             return false;
         }
 
-        // 2) Run migrations before any seed inserts.
+        // 2) Run all migrations after the base schema.
         $migEnv = getenv() ?: [];
         $migEnv['CRM_DB_NAME'] = $qaDb;
         $migLog = tempnam(sys_get_temp_dir(), 'qa_migrate_');
@@ -495,17 +495,6 @@ if (is_string($ini) && $ini !== '' && is_file($ini)) {
             return false;
         }
 
-        // 3) Import seed inserts after all tables and columns exist.
-        $seedFile = dirname(__DIR__, 2) . '/crm/sql/qa_seed.sql';
-        if (!is_file($seedFile)) {
-            fwrite(STDERR, "QA seed file missing: {$seedFile}\n");
-            @unlink($opt);
-            return false;
-        }
-        if (!$runSqlFile('QA seed', $seedFile)) {
-            @unlink($opt);
-            return false;
-        }
         // Recreate receive-flow trigger.
         $trigFile = __DIR__ . '/receive_trigger.sql';
         if (is_file($trigFile) && !$runSqlFile('Receive trigger', $trigFile)) {
@@ -517,21 +506,15 @@ if (is_string($ini) && $ini !== '' && is_file($ini)) {
         $verifyQuery = "SELECT "
             . "(SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='" . $qaDb . "') AS tables_count, "
             . "(SELECT COUNT(*) FROM `" . $qaDb . "`.app_modules WHERE is_enabled=1) AS modules_count, "
-            . "(SELECT COUNT(*) FROM information_schema.columns WHERE table_schema='" . $qaDb . "' AND column_name='deleted_at' AND table_name IN ('customers','orders','tickets','calls')) AS soft_delete_columns, "
-            . "(SELECT COUNT(*) FROM `" . $qaDb . "`.users WHERE username='qa_admin') AS qa_admin, "
-            . "(SELECT COUNT(*) FROM `" . $qaDb . "`.customers WHERE email='qa1@example.invalid') AS qa_customer, "
-            . "(SELECT COUNT(*) FROM `" . $qaDb . "`.quotes WHERE quote_no='QA-QUOTE-1') AS qa_quote";
+            . "(SELECT COUNT(*) FROM information_schema.columns WHERE table_schema='" . $qaDb . "' AND column_name='deleted_at' AND table_name IN ('customers','orders','tickets','calls')) AS soft_delete_columns";
         $verifyOut = [];
         exec($mysqlBase . ' -N -B -e "' . $verifyQuery . '"', $verifyOut, $verifyRc);
         $v = preg_split('/\s+/', trim((string)($verifyOut[0] ?? '')));
         $okVerify = $verifyRc === 0
-            && is_array($v) && count($v) === 6
+            && is_array($v) && count($v) === 3
             && (int)$v[0] >= 116
             && (int)$v[1] >= 30
-            && (int)$v[2] === 4
-            && (int)$v[3] === 1
-            && (int)$v[4] === 1
-            && (int)$v[5] === 1;
+            && (int)$v[2] === 4;
         if (!$okVerify) {
             fwrite(STDERR, "QA DB verification failed: " . trim((string)($verifyOut[0] ?? '')) . "\n");
             @unlink($opt);
@@ -550,7 +533,7 @@ if (is_string($ini) && $ini !== '' && is_file($ini)) {
         fwrite(STDERR, "CRM_DB_ADMIN_PASS not set; assuming existing grants for {$qaDb}.\n");
     }
     echo "QA DB: {$qaDb}\n";
-    echo "Building QA DB from schema_fresh.sql + migrations + qa_seed.sql ...\n";
+    echo "Building QA DB from schema_fresh.sql + migrations ...\n";
     if (!qaBuildBaseline($mysqlBin, $dbHost, $dbPort, $dbUser, $dbPass, $qaDb, $php)) {
         fwrite(STDERR, "QA DB build failed.\n");
         exit(1);

@@ -346,13 +346,13 @@ try {
     $relatedType = '';
     $relatedPath = '';
     $relatedId = 0;
-    $quoteId = (int)$pdo->query('SELECT id FROM quotes WHERE deleted_at IS NULL ORDER BY id LIMIT 1')->fetchColumn();
+    $quoteId = (int)$pdo->query("SELECT id FROM quotes WHERE quote_no = 'QA-QUOTE-1' AND deleted_at IS NULL LIMIT 1")->fetchColumn();
     if ($quoteId > 0) {
         $relatedType = 'quote';
         $relatedId = $quoteId;
         $relatedPath = 'modules/quotes/view.php?id=' . $quoteId;
     } else {
-        $customerId = (int)$pdo->query('SELECT id FROM customers WHERE is_active = 1 ORDER BY id LIMIT 1')->fetchColumn();
+        $customerId = (int)$pdo->query("SELECT id FROM customers WHERE email = 'qa1@example.invalid' AND is_active = 1 ORDER BY id LIMIT 1")->fetchColumn();
         if ($customerId > 0) {
             $relatedType = 'customer';
             $relatedId = $customerId;
