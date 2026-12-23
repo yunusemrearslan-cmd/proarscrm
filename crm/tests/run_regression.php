@@ -312,27 +312,6 @@ if (is_string($ini) && $ini !== '' && is_file($ini)) {
             fwrite(STDERR, "QA DB credentials temp file could not be written.\n");
             return false;
         }
-        // Check for active connections to QA DB
-        $checkSql = "SELECT COUNT(*) FROM information_schema.processlist WHERE db = '" . $qaDb . "' AND command != 'Sleep'";
-        $checkOut = [];
-        $checkExec = '"' . $mysqlBin . '" --defaults-extra-file="' . $opt . '" -h ' . $dbHost . ' -P ' . $dbPort . ' -u ' . $dbUser . ' -N -e "' . $checkSql . '"';
-        $checkRc = 0;
-        $checkOut = [];
-        exec($checkExec, $checkOut, $checkRc);
-        $activeConnections = $checkRc === 0 ? max(0, (int)($checkOut[0] ?? 0)) : 0;
-        if ($activeConnections > 0) {
-            fwrite(STDERR, "QA DB reset skipped: {$activeConnections} active connections detected.\n");
-            // Wait briefly then re-check
-            usleep(500000);
-            $checkRc = 0;
-            $checkOut = [];
-            exec($checkExec, $checkOut, $checkRc);
-            $activeConnections = $checkRc === 0 ? max(0, (int)($checkOut[0] ?? 0)) : 0;
-            if ($activeConnections > 0) {
-                fwrite(STDERR, "QA DB reset failed: {$activeConnections} connections still active.\n");
-                return false;
-            }
-        }
         $sql = 'SET NAMES utf8mb4 COLLATE utf8mb4_unicode_ci; DROP DATABASE IF EXISTS `' . $qaDb . '`; CREATE DATABASE `' . $qaDb . '` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;';
         $out = [];
         exec('"' . $mysqlBin . '" --defaults-extra-file="' . $opt . '" -h ' . $dbHost . ' -P ' . $dbPort . ' -u ' . $dbUser . ' -e "' . $sql . '"', $out, $rc);
