@@ -131,19 +131,12 @@ function qa_http_cleanup(PDO $pdo): void
         }
 
         // Clean login_attempts - safely handle missing table
-        if ($createdUsernames) {
-            $in = qa_http_in_list($createdUsernames);
-            // Check if table exists before deleting
-            try {
-                $pdo->query('SELECT 1 FROM login_attempts LIMIT 1');
-                qa_http_execute($pdo, "DELETE FROM login_attempts WHERE username IN ($in)", $createdUsernames);
-            } catch (Throwable $e) {
-                // Table may not exist in all databases - ignore gracefully
-            }
-        }
-        // Check if table exists before deleting by IP
         try {
             $pdo->query('SELECT 1 FROM login_attempts LIMIT 1');
+            if ($createdUsernames) {
+                $in = qa_http_in_list($createdUsernames);
+                qa_http_execute($pdo, "DELETE FROM login_attempts WHERE username IN ($in)", $createdUsernames);
+            }
             qa_http_execute($pdo, "DELETE FROM login_attempts WHERE ip_address IN ('127.0.0.1','::1','0.0.0.0')");
         } catch (Throwable $e) {
             // Table may not exist in all databases - ignore gracefully
