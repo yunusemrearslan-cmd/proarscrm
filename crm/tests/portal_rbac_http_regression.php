@@ -94,6 +94,8 @@ function qa_portal_cleanup(PDO $pdo): void
     // Remove the seeded QA fixtures so they do not leak between runs.
     try {
         $pdo->prepare("DELETE FROM quotes WHERE quote_no = 'QA-QUOTE-1'")->execute();
+        $pdo->prepare("DELETE FROM portal_rbac_history WHERE changed_by IN (SELECT id FROM users WHERE username = 'qa_admin')")->execute();
+        $pdo->prepare("DELETE FROM portal_users WHERE customer_id IN (SELECT id FROM customers WHERE email = 'qa1@example.invalid')")->execute();
         $pdo->prepare("DELETE FROM customers WHERE email = 'qa1@example.invalid'")->execute();
         $pdo->prepare("DELETE FROM users WHERE username = 'qa_admin'")->execute();
     } catch (Throwable $e) {
