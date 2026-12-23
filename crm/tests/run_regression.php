@@ -504,7 +504,7 @@ if (is_string($ini) && $ini !== '' && is_file($ini)) {
         // 021 operates on hard-coded proars_crm; 026 needs a legacy column;
         // 070 seeds demo POs whose FK customer IDs do not exist yet.
         $skipMigrations = [
-            'migrate_021_fix_object_definers.sql',
+            
             'migrate_026_email_snooze.sql',
             'migrate_070_purchase_demo_seed.sql',
         ];
@@ -563,11 +563,10 @@ if (is_string($ini) && $ini !== '' && is_file($ini)) {
     {
         try {
             $dsn = "mysql:host=" . $dbHost . ";port=" . $dbPort . ";dbname=" . $qaDb . ";charset=utf8mb4";
-            $opts = [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION, PDO::ATTR_TIMEOUT => 5];
-            if (defined('PDO::MYSQL_ATTR_INIT_COMMAND')) {
-                $opts[PDO::MYSQL_ATTR_INIT_COMMAND] = "SET NAMES utf8mb4";
-            }
-            $pdo = new PDO($dsn, $dbUser, $dbPass, $opts);
+            $pdo = new PDO($dsn, $dbUser, $dbPass, [
+                PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
+                PDO::ATTR_TIMEOUT => 5,
+            ]);
             $sql = "SELECT "
                 . "(SELECT COUNT(*) FROM users WHERE username = 'qa_admin') + "
                 . "(SELECT COUNT(*) FROM customers WHERE email = 'qa1@example.invalid') + "
