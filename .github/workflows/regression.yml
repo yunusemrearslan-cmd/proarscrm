@@ -5,6 +5,16 @@ on:
     branches: [master, main]
   pull_request:
     branches: [master, main]
+  workflow_call:
+    inputs:
+      php_version:
+        required: false
+        type: string
+        default: '8.3'
+      shard_count:
+        required: false
+        type: number
+        default: 4
 
 permissions:
   contents: read
@@ -38,7 +48,7 @@ jobs:
       - name: Set up PHP
         uses: shivammathur/setup-php@v2
         with:
-          php-version: '8.3'
+          php-version: ${{ inputs.php_version || '8.3' }}
           coverage: none
 
       - name: Cache PHP extensions
