@@ -7,6 +7,7 @@ $services = @('MySQLXampp', 'Apache2.4')
 $url      = 'http://127.0.0.1:8080/crm/'
 $logFile  = 'C:\Users\yunemar\logs\crm_health.log'
 $mysqlExe = 'C:\xampp\mysql\bin\mysql.exe'
+$phpExe   = 'C:\xampp\php\php.exe'
 $dbName   = 'proars_crm'
 $credFile = if ($env:PROARS_DB_CNF) { $env:PROARS_DB_CNF } else { 'C:\Users\yunemar\.proars\db-backup.cnf' }
 
@@ -16,10 +17,7 @@ function Write-Health($status, $message) {
     Write-Output $line
 }
 
-function Trim-Log {
-    if (-not (Test-Path $logFile)) { return }
-    Set-Content -Path $logFile -Value (Get-Content $logFile -Tail 500) -Encoding UTF8
-}
+. (Join-Path $PSScriptRoot '..\common\log.ps1')
 
 # Servis calismiyorsa baslatir ve hazir olmasini bekler. Sorun varsa metin dondurur.
 function Ensure-Service($name) {
@@ -45,6 +43,14 @@ function Test-Db {
     return $null
 }
 
+# PHP curl uzantisi yuklu mu? Eksikse dis servis cagrilari sessizce bozulur.
+function Test-PhpCurl {
+    if (-not (Test-Path -LiteralPath $phpExe)) { return $false }
+    $modules = & $phpExe -m 2>$null
+    if ($LASTEXITCODE -ne 0) { return $false }
+    return (@($modules | Where-Object { $_ -match '^curl$' }).Count -gt 0)
+}
+
 function Test-Crm {
     try {
         $r = Invoke-WebRequest -Uri $url -UseBasicParsing -TimeoutSec 10
@@ -63,13 +69,14 @@ foreach ($name in $services) {
 
 $dbUsers = Test-Db
 if ($null -eq $dbUsers) { $problems += "veritabani sorgusu basarisiz ($dbName)" }
+if (-not (Test-PhpCurl)) { $problems += "PHP curl uzantisi yuklu degil ($phpExe)" }
 if (-not (Test-Crm)) { $problems += "CRM yanit vermiyor ($url)" }
 
 if ($problems.Count -eq 0) {
-    Write-Health 'OK' "Apache, MySQL, veritabani ve CRM calisiyor (${dbName}: $dbUsers kullanici)"
+    Write-Health 'OK' "Apache, MySQL, veritabani, PHP curl ve CRM calisiyor (${dbName}: $dbUsers kullanici)"
 } else {
     Write-Health 'FAIL' ('Saglik kontrolu basarisiz: ' + ($problems -join '; '))
 }
 
-Trim-Log
+Trim-LogFile $logFile
 if ($problems.Count -eq 0) { exit 0 } else { exit 1 }
