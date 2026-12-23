@@ -356,6 +356,24 @@ if (!function_exists('portalModules')) {
         return $matrix;
     }
 
+    /** Yetki matrisi yazıcılarını sıraya sokar.
+     * İşlem içinde çağrılmalıdır; kilit sonraki okumaların güncel
+     * matrisi görmesini sağlar.
+     */
+    function portalLockRolePermissionMatrix(PDO $pdo): void
+    {
+        $pdo->query('SELECT role_key FROM portal_roles ORDER BY role_key FOR UPDATE')->fetchAll(PDO::FETCH_COLUMN);
+    }
+
+    /** Yetki matrisinin formda taşınan sürüm özetini döner.
+     * @param array<string, array<string, array<string, bool>>>|null $matrix
+     */
+    function portalRolePermissionMatrixVersion(PDO $pdo, ?array $matrix = null): string
+    {
+        $matrix = $matrix ?? portalRolePermissionMatrix($pdo);
+        return hash('sha256', (string)json_encode($matrix, JSON_UNESCAPED_UNICODE));
+    }
+
     /** Yetki matrisini portal_role_capabilities tablosuna kaydeder.
      * Panel görüntüleme her rolde açık kalır. Çağıran taraf zaten bir işlem
      * açtıysa bu işleme katılır; hata durumunda işlem çağırana geri fırlatılır.
@@ -372,6 +390,7 @@ if (!function_exists('portalModules')) {
             if ($ownsTransaction) {
                 $pdo->beginTransaction();
             }
+            portalLockRolePermissionMatrix($pdo);
 
             $roleStmt = $pdo->prepare(
                 "INSERT IGNORE INTO portal_roles (role_key, label, description, sort_order, is_system)
@@ -593,6 +612,7 @@ if (!function_exists('portalModules')) {
                     ->execute([$previousRole, $portalUserId]);
             } elseif ($eventType === 'permissions') {
                 // Yetki matrisi revert'i - matris ve tutarlılık kontrolü
+                portalLockRolePermissionMatrix($pdo);
                 $before = json_decode((string)($entry['before_data'] ?? ''), true);
                 $after = json_decode((string)($entry['after_data'] ?? ''), true);
                 if (!is_array($before) || empty($before)) {

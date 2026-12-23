@@ -101,6 +101,13 @@ function qa_matrix_form(array $matrix): array
     return $form;
 }
 
+function qa_active_matrix_version(string $html): string
+{
+    return preg_match('/name="matrix_version"\s+value="([^"]+)"/', $html, $m) === 1
+        ? html_entity_decode($m[1], ENT_QUOTES)
+        : '';
+}
+
 if (!qa_http_probe($crmBaseUrl . 'index.php') || !qa_http_probe($portalBaseUrl . 'index.php')) {
     fwrite(STDERR, "HATA: CRM veya portal sunucusuna ulaşılamadı.\n");
     exit(2);
@@ -215,6 +222,7 @@ try {
     $saveAllowed = $adminClient->request('POST', 'modules/settings/portal_roles.php', array_merge([
         'csrf_token' => $adminClient->csrfFrom($rolesPage['body']),
         'action' => 'save',
+        'matrix_version' => qa_active_matrix_version($rolesPage['body']),
     ], qa_matrix_form($allowedMatrix)), true);
     $ticketNewCapabilityOn = $portalClient->request('GET', 'ticket_new.php');
     qa_http_check(
@@ -229,6 +237,7 @@ try {
     $saveDenied = $adminClient->request('POST', 'modules/settings/portal_roles.php', array_merge([
         'csrf_token' => $adminClient->csrfFrom($rolesPage['body']),
         'action' => 'save',
+        'matrix_version' => qa_active_matrix_version($rolesPage['body']),
     ], qa_matrix_form($baselineMatrix)), true);
     $ticketNewCapabilityOff = $portalClient->request('GET', 'ticket_new.php');
     qa_http_check(

@@ -226,9 +226,13 @@ try {
     }
     $rolesPage = $client->request('GET', 'modules/settings/portal_roles.php');
     $csrf = $client->csrfFrom($rolesPage['body']);
+    $matrixVersion = preg_match('/name="matrix_version"\s+value="([^"]+)"/', $rolesPage['body'], $mv) === 1
+        ? html_entity_decode($mv[1], ENT_QUOTES)
+        : '';
     $savePermissions = $client->request('POST', 'modules/settings/portal_roles.php', array_merge([
         'csrf_token' => $csrf,
         'action' => 'save',
+        'matrix_version' => $matrixVersion,
     ], $form), true);
     unset($GLOBALS['__portal_role_permission_cache']);
     $permHistory = $pdo->query("SELECT * FROM portal_rbac_history WHERE event_type = 'permissions' AND changed_by = " . $adminId . ' ORDER BY id DESC LIMIT 1')->fetch(PDO::FETCH_ASSOC);

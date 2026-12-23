@@ -29,6 +29,9 @@ if (!class_exists('AsteriskTelephonyProvider')) {
         private array $inboundEmitted = [];
         /** @var array<string,array<string,string>> */
         private array $pendingAri = [];
+        private ?string $lastPollError = null;
+        private ?string $lastAmiError = null;
+        private ?string $lastAriError = null;
 
         public function __construct(
             array $settings,
@@ -66,6 +69,23 @@ if (!class_exists('AsteriskTelephonyProvider')) {
         public function name(): string
         {
             return 'asterisk';
+        }
+
+        public function lastPollError(): ?string
+        {
+            return $this->lastPollError;
+        }
+
+        private function refreshPollError(): void
+        {
+            $errors = [];
+            if ($this->amiEventConn === null && $this->lastAmiError !== null && $this->lastAmiError !== '') {
+                $errors[] = $this->lastAmiError;
+            }
+            if ($this->ariEventConn === null && $this->lastAriError !== null && $this->lastAriError !== '') {
+                $errors[] = $this->lastAriError;
+            }
+            $this->lastPollError = $errors ? implode(' ', array_values(array_unique($errors))) : null;
         }
 
         private function amiHost(): string
@@ -255,7 +275,7 @@ if (!class_exists('AsteriskTelephonyProvider')) {
 
         private function trunkName(): string
         {
-            return $this->cleanId((string)($this->cfg['trunk_name'] ?? ''), '/[^0-9A-Za-z_\-]/');
+            return telephonyTrunkName((string)($this->cfg['trunk_name'] ?? ''));
         }
 
         public function originate(string $extension, string $target, string $callerId, array $vars = []): array
@@ -269,22 +289,30 @@ if (!class_exists('AsteriskTelephonyProvider')) {
             $prefix = $this->cleanId((string)($this->cfg['trunk_prefix'] ?? ''), '/[^0-9*#+]/');
             $actionId = 'proars-orig-' . bin2hex(random_bytes(6));
             if ($trunk !== '') {
-                // SIP Trunk modu: dış hat doğrudan trunk uç noktası üzerinden aranır.
+                // Trunk modu: context/Exten yok; hedef PJSIP/<trunk>/<onek><hedef> kanaliyla aranir.
+                // Dial uygulamasi: ajan varsa once ajan aranir (Dial), yoksa cevaplanan kanal acik kalir (Wait).
                 $dialNumber = $prefix . $dest;
-                $channelBase = 'PJSIP/' . $trunk;
-                $fields = [
-                    'Channel' => $channelBase . '/' . $dialNumber,
-                    'CallerID' => $callerId !== '' ? $callerId : $dialNumber,
-                    'Async' => 'true',
-                    'Account' => $actionId,
-                ];
+                $trunkChannel = 'PJSIP/' . $trunk . '/' . $dialNumber;
                 if ($ext !== '') {
-                    // Hedef cevapladığında ajan dahilisi aranır ve köprülenir.
-                    $fields['Application'] = 'Dial';
-                    $fields['Data'] = 'PJSIP/' . $ext . ',30';
+                    $channelBase = 'PJSIP/' . $ext;
+                    $fields = [
+                        'Channel' => $channelBase,
+                        'CallerID' => $callerId !== '' ? $callerId : $ext,
+                        'Application' => 'Dial',
+                        'Data' => $trunkChannel . ',30',
+                        'Async' => 'true',
+                        'Account' => $actionId,
+                    ];
                 } else {
-                    $fields['Application'] = 'Wait';
-                    $fields['Data'] = '3600';
+                    $channelBase = 'PJSIP/' . $trunk;
+                    $fields = [
+                        'Channel' => $trunkChannel,
+                        'CallerID' => $callerId !== '' ? $callerId : $dialNumber,
+                        'Application' => 'Wait',
+                        'Data' => '3600',
+                        'Async' => 'true',
+                        'Account' => $actionId,
+                    ];
                 }
             } else {
                 // Dahili modu (geriye dönük): önce ajan dahili aranır, bağlam hedefi dış hatta yönlendirir.
@@ -790,8 +818,9 @@ if (!class_exists('AsteriskTelephonyProvider')) {
             if ($this->amiEventConn !== null) {
                 return $this->amiEventConn;
             }
-            [$conn] = $this->amiOpen(true, 2.0);
+            [$conn, $err] = $this->amiOpen(true, 2.0);
             $this->amiEventConn = $conn;
+            $this->lastAmiError = $conn === null ? ($err ?? 'AMI bağlantısı kurulamadı.') : null;
             return $conn;
         }
 
@@ -803,12 +832,15 @@ if (!class_exists('AsteriskTelephonyProvider')) {
             }
             $wsUrl = trim((string)($this->cfg['ws_url'] ?? ''));
             if ($wsUrl === '') {
+                $this->lastAriError = null;
                 return null;
             }
             try {
                 $conn = $this->ariEventConnector->connect($wsUrl, (string)($this->cfg['ari_user'] ?? ''), $this->ariSecret, 2.0);
+                $this->lastAriError = $conn === null ? 'ARI olay bağlantısı kurulamadı (' . $wsUrl . ').' : null;
             } catch (Throwable $e) {
                 $conn = null;
+                $this->lastAriError = 'ARI olay bağlantısı kurulamadı: ' . $e->getMessage();
             }
             $this->ariEventConn = $conn;
             return $conn;
@@ -819,6 +851,7 @@ if (!class_exists('AsteriskTelephonyProvider')) {
             $wait = max(0.2, min(10.0, (float)$waitSeconds));
             $deadline = microtime(true) + $wait;
             $events = [];
+            $this->lastPollError = null;
             while (microtime(true) < $deadline) {
                 $ami = $this->ensureAmiEvents();
                 if ($ami !== null) {
@@ -828,6 +861,7 @@ if (!class_exists('AsteriskTelephonyProvider')) {
                         } catch (Throwable $e) {
                             $ami->close();
                             $this->amiEventConn = null;
+                            $this->lastAmiError = 'AMI bağlantısı koptu: ' . $e->getMessage();
                             $block = null;
                             break;
                         }
@@ -844,6 +878,7 @@ if (!class_exists('AsteriskTelephonyProvider')) {
                     } catch (Throwable $e) {
                         $ari->close();
                         $this->ariEventConn = null;
+                        $this->lastAriError = 'ARI olay bağlantısı koptu: ' . $e->getMessage();
                         $ariEvent = null;
                     }
                     if (is_array($ariEvent)) {
@@ -851,12 +886,14 @@ if (!class_exists('AsteriskTelephonyProvider')) {
                     }
                 }
                 if ($events) {
+                    $this->refreshPollError();
                     return $events;
                 }
                 if ($ami === null && $ari === null) {
                     break;
                 }
             }
+            $this->refreshPollError();
             return $events;
         }
     }

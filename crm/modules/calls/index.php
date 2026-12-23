@@ -84,6 +84,9 @@ require_once INCLUDES_PATH . 'header.php';
     </div>
     <div class="d-flex gap-2 flex-wrap">
         <a href="<?= BASE_URL ?>modules/activities/index.php" class="btn btn-outline-secondary"><i class="bi bi-check2-square me-1"></i>Aktiviteler</a>
+        <?php if (canAccessModule('crm.softphone', 'manage')): ?>
+        <a href="<?= BASE_URL ?>modules/softphone/index.php" class="btn btn-outline-success"><i class="bi bi-headset me-1"></i>WebRTC Telefon</a>
+        <?php endif; ?>
         <?php if ($isAdmin): ?>
         <a href="<?= BASE_URL ?>modules/calls/settings.php" class="btn btn-outline-primary"><i class="bi bi-gear me-1"></i>Santral Ayarları</a>
         <?php endif; ?>

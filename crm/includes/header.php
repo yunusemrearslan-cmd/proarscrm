@@ -155,6 +155,13 @@ $roleLabels = ['admin' => 'Yönetici', 'manager' => 'İşletme Yöneticisi', 'us
                     </a>
                 </li>
                 <?php endif; ?>
+                <?php if (canAccessModule('crm.softphone', 'manage')): ?>
+                <li class="nav-item">
+                    <a class="nav-link <?= $currentDir === 'softphone' ? 'active' : '' ?>" href="<?= BASE_URL ?>modules/softphone/index.php">
+                        <i class="bi bi-headset"></i> WebRTC Telefon
+                    </a>
+                </li>
+                <?php endif; ?>
                 <li class="nav-item dropdown">
                     <a class="nav-link dropdown-toggle <?= $currentDir === 'purchase' ? 'active' : '' ?>" href="#" role="button" data-bs-toggle="dropdown" aria-expanded="false">
                         <i class="bi bi-cart3"></i> Satın Alma

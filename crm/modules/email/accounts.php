@@ -125,7 +125,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     if ($action === 'resync' && $account) {
         // UID durumunu sıfırla: sonraki senkron sunucudaki tüm mailleri baştan tarar.
-        // Var olan kayıtlar UID/message_id eşleşmesiyle atlanır, kopya oluşmaz.
+        // Var olan kayıtlar silinmez; sunucudaki ham içerik yeniden ayrıştırılıp güncellenir, kopya oluşmaz.
         $pdo->prepare('UPDATE mail_accounts SET last_uid = 0, uidvalidity = 0, last_sent_uid = 0, sent_uidvalidity = 0, last_checked_at = NULL, last_status = ?, updated_at = NOW() WHERE id = ?')
             ->execute(['Tüm mailler yeniden indirilecek', (int)$account['id']]);
         setFlashMessage('Hesap baştan taranacak şekilde sıfırlandı. "Senkronize et" düğmesine basın; sunucudaki tüm mailler indirilir.', 'success');

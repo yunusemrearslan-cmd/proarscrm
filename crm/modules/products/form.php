@@ -8,6 +8,7 @@ startSecureSession();
 require_once INCLUDES_PATH . 'auth_check.php';
 
 $canSeeCost = canViewCosts();
+$canManage = canAccessModule('crm.products', 'manage');
 
 $pdo = getDBConnection();
 $editId = intval($_GET['id'] ?? 0);
@@ -151,7 +152,9 @@ require_once INCLUDES_PATH . 'header.php';
 
             <div class="text-end mt-4">
                 <a href="index.php" class="btn btn-outline-secondary me-2">İptal</a>
+                <?php if ($canManage): ?>
                 <button type="submit" class="btn btn-app btn-lg"><i class="bi bi-check-lg me-2"></i>Kaydet</button>
+                <?php endif; ?>
             </div>
         </form>
     </div>

@@ -55,6 +55,11 @@ if (!function_exists('appModules')) {
             return 'manage';
         }
 
+        // WebRTC telefon: işletme yöneticisi kullanabilir, kullanıcı rolüne açıkça verilir.
+        if ($moduleKey === 'crm.softphone') {
+            return $role === 'manager' ? 'manage' : 'none';
+        }
+
         $isItsm = str_starts_with($moduleKey, 'itsm.');
         $isCalls = in_array($moduleKey, ['crm.calls', 'itsm.calls'], true);
         $adminOnly = in_array($moduleKey, ['crm.reports', 'crm.users', 'crm.settings', 'crm.audit', 'crm.integrations', 'crm.commission', 'crm.kvkk'], true);

@@ -641,7 +641,7 @@ if (!function_exists('callsSaveNote')) {
             $pdo->prepare("UPDATE calls SET status = 'ended', ended_at = NOW(), duration_seconds = ?, updated_at = NOW() WHERE id = ?")
                 ->execute([$duration, $callId]);
             $channel = trim((string)($call['provider_call_id'] ?? ''));
-            if ($attemptHangup) {
+            if ($attemptHangup && ($call['provider'] ?? 'mock') !== 'webrtc') {
                 if ($channel === '') {
                     if (($call['provider'] ?? 'mock') !== 'mock') {
                         $hangupError = 'Santral kanal kimliği yok; çağrı yalnız CRM\'de kapatıldı.';
@@ -772,6 +772,7 @@ if (!function_exists('callsFormat')) {
         $stmt = $pdo->prepare("SELECT id FROM calls
             WHERE status IN ('ringing','answered','held')
               AND deleted_at IS NULL
+              AND provider <> 'webrtc'
               AND (agent_user_id = ? OR agent_user_id IS NULL)
             ORDER BY (agent_user_id = ?) DESC, id DESC LIMIT 1");
         $stmt->execute([$userId, $userId]);
@@ -911,6 +912,21 @@ if (!function_exists('callsFormat')) {
                 continue;
             }
             $rowProvider = (string)($row['provider'] ?? 'mock');
+            // WebRTC çağrıları tarayıcıda yaşar; istemci nabzı kesilince kapatılır.
+            if ($rowProvider === 'webrtc') {
+                if ($now - max($started, $updated) < max(180, $graceSeconds * 3)) {
+                    continue;
+                }
+                $from = !empty($row['answered_at']) ? (string)$row['answered_at'] : (string)$row['started_at'];
+                $duration = max(0, $now - (strtotime($from) ?: $now));
+                $endStmt->execute([date('Y-m-d H:i:s', $now), $duration, (int)$row['id']]);
+                if ($endStmt->rowCount() > 0) {
+                    callsLogEvent($pdo, (int)$row['id'], null, 'recovered', 'WebRTC istemci bağlantısı kesildi; çağrı otomatik kapatıldı.');
+                    callsSyncActivity($pdo, (int)$row['id']);
+                    $ended++;
+                }
+                continue;
+            }
             // Bir sağlayıcı yalnız kendi sağlayıcısına ait çağrıları kurtarır.
             if ($rowProvider !== $provider->name()) {
                 continue;

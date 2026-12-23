@@ -6,6 +6,7 @@ require_once __DIR__ . '/../../config/app.php';
 startSecureSession();
 require_once INCLUDES_PATH . 'auth_check.php';
 
+$canManage = canAccessModule('crm.customers', 'manage');
 $pdo = getDBConnection();
 $editId = intval($_GET['id'] ?? 0);
 $customer = null;
@@ -144,7 +145,9 @@ require_once INCLUDES_PATH . 'header.php';
             <div class="card mb-4">
                 <div class="card-header d-flex justify-content-between align-items-center">
                     <div><i class="bi bi-people me-2"></i>Yetkili Kişiler</div>
+                    <?php if ($canManage): ?>
                     <button type="button" class="btn btn-sm btn-outline-primary" onclick="addContactRow()"><i class="bi bi-plus-lg me-1"></i>Yeni Yetkili Ekle</button>
+                    <?php endif; ?>
                 </div>
                 <div class="card-body" id="contactsContainer">
                     <?php if (empty($contacts)): ?>
@@ -174,9 +177,11 @@ require_once INCLUDES_PATH . 'header.php';
                                 <label class="form-label">Telefonu</label>
                                 <input type="text" class="form-control" name="contacts[phone][]">
                             </div>
+                            <?php if ($canManage): ?>
                             <div class="col-md-1">
                                 <button type="button" class="btn btn-outline-danger btn-sm w-100" onclick="removeContactRow(this)"><i class="bi bi-trash"></i></button>
                             </div>
+                            <?php endif; ?>
                         </div>
                     <?php else: ?>
                         <?php foreach ($contacts as $contact): ?>
@@ -205,9 +210,11 @@ require_once INCLUDES_PATH . 'header.php';
                                     <label class="form-label">Telefonu</label>
                                     <input type="text" class="form-control" name="contacts[phone][]" value="<?= e($contact['phone'] ?? '') ?>">
                                 </div>
+                                <?php if ($canManage): ?>
                                 <div class="col-md-1">
                                     <button type="button" class="btn btn-outline-danger btn-sm w-100" onclick="removeContactRow(this)"><i class="bi bi-trash"></i></button>
                                 </div>
+                                <?php endif; ?>
                             </div>
                         <?php endforeach; ?>
                     <?php endif; ?>
@@ -224,7 +231,9 @@ require_once INCLUDES_PATH . 'header.php';
 
             <div class="text-end">
                 <a href="index.php" class="btn btn-outline-secondary me-2">İptal</a>
+                <?php if ($canManage): ?>
                 <button type="submit" class="btn btn-app btn-lg"><i class="bi bi-check-lg me-2"></i>Kaydet</button>
+                <?php endif; ?>
             </div>
         </form>
     </div>

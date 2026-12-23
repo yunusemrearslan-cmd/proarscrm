@@ -25,7 +25,12 @@ $sql      = Join-Path $stage "$stamp`_$dbName.sql"
 $viewsSql = Join-Path $stage 'views.sql'
 $zip      = Join-Path $root "$stamp.zip"
 
-. (Join-Path $PSScriptRoot '..\common\log.ps1')
+$logHelper = Join-Path $PSScriptRoot '..\common\log.ps1'
+if (-not (Test-Path -LiteralPath $logHelper)) {
+    Write-Error "Ortak log yardimcisi bulunamadi: $logHelper | Bu betik tools/common/log.ps1 dosyasi olmadan calismaz. Depoyu eksiksiz kopyalayin."
+    exit 1
+}
+. $logHelper
 
 function Write-Log($status, $message) { Write-LogEntry $logFile $status $message }
 

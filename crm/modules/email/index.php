@@ -586,13 +586,13 @@ $emailJsVersion = APP_VERSION . '.' . (int)@filemtime(ASSETS_PATH . 'js/email.js
                     </div>
                 <?php else: ?>
                 <?= emailRenderRows($rows, $threadMap, $linkCounts, $scope === 'all') ?>
+                <?php endif; ?>
             </div>
-                    <?php if ($page < $totalPages): ?><a class="btn btn-sm btn-outline-secondary" href="<?= e($buildUrl(['page' => $page + 1])) ?>">Sonraki</a><?php endif; ?>
-                </div>
+            <?php if ($page < $totalPages): ?>
+            <div style="padding:0.5rem;text-align:center;">
+                <a class="btn btn-sm btn-outline-secondary" href="<?= e($buildUrl(['page' => $page + 1])) ?>">Sonraki</a>
             </div>
             <?php endif; ?>
-        </section>
-
             <div class="mail-list-sentinel" id="mailListSentinel" role="status" aria-live="polite">
                 <span class="mls-spinner" hidden><i class="bi bi-arrow-repeat"></i></span>
                 <span class="mls-text"><?= $totalPages > 1 ? 'Daha fazla mail için kaydırın' : '' ?></span>

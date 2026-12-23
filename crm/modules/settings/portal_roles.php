@@ -48,9 +48,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     if ($action === 'save') {
         $input = is_array($_POST['perm'] ?? null) ? $_POST['perm'] : [];
+        $submittedVersion = trim((string)($_POST['matrix_version'] ?? ''));
         try {
             $pdo->beginTransaction();
+            portalLockRolePermissionMatrix($pdo);
             $before = portalRolePermissionMatrix($pdo);
+            $currentVersion = portalRolePermissionMatrixVersion($pdo, $before);
+            if ($submittedVersion === '' || !hash_equals($currentVersion, $submittedVersion)) {
+                $pdo->rollBack();
+                setFlashMessage('Rol yetki matrisi başka bir yönetici tarafından değiştirildi. Lütfen sayfayı yenileyip tekrar deneyin.', 'warning');
+                redirect($portalRolesUrl);
+            }
             $saved = portalApplyRolePermissionMatrix($pdo, $input);
             if ($saved === 0) {
                 $pdo->rollBack();
@@ -112,6 +120,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 }
 
 $matrix = portalRolePermissionMatrix($pdo);
+$matrixVersion = portalRolePermissionMatrixVersion($pdo, $matrix);
 $history = portalRbacHistoryList($pdo, 50);
 
 $pageTitle = 'Portal Rolleri ve Yetkileri';
@@ -142,6 +151,7 @@ require_once INCLUDES_PATH . 'header.php';
 <form method="POST">
     <?= csrfField() ?>
     <input type="hidden" name="action" value="save">
+    <input type="hidden" name="matrix_version" value="<?= e($matrixVersion) ?>">
 
     <?php foreach ($roles as $roleKey => $role): ?>
     <div class="card mb-4">

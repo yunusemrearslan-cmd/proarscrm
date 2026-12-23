@@ -26,6 +26,12 @@ if (empty($token) || empty($_SESSION['csrf_token']) || !hash_equals($_SESSION['c
     exit;
 }
 
+if (!canAccessModule('crm.products', 'manage')) {
+    http_response_code(403);
+    echo json_encode(['error' => 'Bu işlem için yetkiniz yok.']);
+    exit;
+}
+
 $pdo = getDBConnection();
 
 $stock_code = trim($_POST['stock_code'] ?? '');

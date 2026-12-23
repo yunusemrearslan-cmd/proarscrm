@@ -770,6 +770,15 @@ function emailNormalizeUtf8(string $value, string $charset = ''): string
     return is_string($scrubbed) ? $scrubbed : '';
 }
 
+function emailDbSafe(string $value): string
+{
+    if ($value === '' || mb_check_encoding($value, 'UTF-8')) {
+        return $value;
+    }
+    $scrubbed = @mb_convert_encoding($value, 'UTF-8', 'UTF-8');
+    return is_string($scrubbed) ? $scrubbed : '';
+}
+
 function emailDecodeHeader(string $value): string
 {
     $value = trim($value);
@@ -1101,7 +1110,7 @@ function emailAddAttachment(PDO $pdo, int $messageId, string $filename, string $
 {
     $filename = trim(basename(str_replace(['\\', "\0"], ['/', ''], $filename)));
     if ($filename === '') $filename = 'ek';
-    $filename = mb_substr($filename, 0, 255, 'UTF-8');
+    $filename = mb_substr(emailDbSafe($filename), 0, 255, 'UTF-8');
     $size = strlen($data);
     if ($size <= 0) {
         return 0;
@@ -1110,8 +1119,8 @@ function emailAddAttachment(PDO $pdo, int $messageId, string $filename, string $
         error_log('[email] Ek boyut sınırını aşıyor, atlandı: ' . $filename . ' (' . $size . ' bayt)');
         return 0;
     }
-    $contentId = $contentId !== null && $contentId !== '' ? mb_substr($contentId, 0, 255, 'UTF-8') : null;
-    $contentType = mb_substr($contentType ?: 'application/octet-stream', 0, 150);
+    $contentId = $contentId !== null && $contentId !== '' ? mb_substr(emailDbSafe($contentId), 0, 255, 'UTF-8') : null;
+    $contentType = mb_substr(emailDbSafe($contentType ?: 'application/octet-stream'), 0, 150);
     $filePath = emailStoreAttachmentFile($filename, $data);
     if ($filePath !== '') {
         try {
@@ -1516,6 +1525,7 @@ function emailSyncAccount(PDO $pdo, array $account, ?int $fallbackUserId = null,
 
             $inbox = emailSyncImapFolder($pdo, $client, $account, $ownerId, $inboxFolder, 'inbox', 'in', (int)($account['last_uid'] ?? 0), (int)($account['uidvalidity'] ?? 0), $deadline, 300);
             $totalNew = (int)$inbox['new'];
+            $totalFailed = (int)($inbox['failed'] ?? 0);
             $sentLastUid = (int)($account['last_sent_uid'] ?? 0);
             $sentUidValidity = (int)($account['sent_uidvalidity'] ?? 0);
             $sentNote = '';
@@ -1524,6 +1534,7 @@ function emailSyncAccount(PDO $pdo, array $account, ?int $fallbackUserId = null,
                 try {
                     $sent = emailSyncImapFolder($pdo, $client, $account, $ownerId, $sentFolder, 'sent', 'out', $sentLastUid, $sentUidValidity, $deadline, 200);
                     $totalNew += (int)$sent['new'];
+                    $totalFailed += (int)($sent['failed'] ?? 0);
                     $sentLastUid = (int)$sent['last_uid'];
                     $sentUidValidity = (int)$sent['uidvalidity'];
                 } catch (Throwable $sentErr) {
@@ -1539,7 +1550,8 @@ function emailSyncAccount(PDO $pdo, array $account, ?int $fallbackUserId = null,
 
             try { $client->logout(); } catch (Throwable $ignored) {}
 
-            $status = 'Senkronize edildi: ' . $totalNew . ' yeni mail' . $sentNote;
+            $retryNote = $totalFailed > 0 ? ' · ' . $totalFailed . ' mail kaydedilemedi, sonraki koşuda yeniden denenecek' : '';
+            $status = 'Senkronize edildi: ' . $totalNew . ' yeni mail' . $retryNote . $sentNote;
             $pdo->prepare('UPDATE mail_accounts SET last_uid = ?, uidvalidity = ?, last_sent_uid = ?, sent_uidvalidity = ?, last_checked_at = NOW(), last_status = ?, error_count = 0, updated_at = NOW() WHERE id = ?')
                 ->execute([(int)$inbox['last_uid'], (int)$inbox['uidvalidity'], $sentLastUid, $sentUidValidity, mb_substr($status, 0, 255), $accountId]);
 
@@ -1572,7 +1584,12 @@ function emailSyncAccount(PDO $pdo, array $account, ?int $fallbackUserId = null,
 /**
  * Tek bir IMAP klasöründen yeni mesajları toplu (25'lik parçalar) çeker.
  *
- * @return array{new:int,last_uid:int,uidvalidity:int}
+ * Kaydetme hatası: mail atlanmaz. İmleç o mailin gerisinde kalır, mail sonraki
+ * koşuda yeniden denenir. Bu koşuda sonraki mailler yine indirilir; var olan
+ * kayıtlar imap_uid denetimiyle atlandığı için kopya oluşmaz.
+ * Ayrıştırma hatası kalıcıdır; o mail atlanır ve imleç ilerler.
+ *
+ * @return array{new:int,last_uid:int,uidvalidity:int,failed:int}
  */
 function emailSyncImapFolder(PDO $pdo, ImapMailbox $client, array $account, int $ownerId, string $folder, string $destFolder, string $direction, int $lastUid, int $storedUidValidity, float $deadline, int $maxMessages = 300): array
 {
@@ -1583,6 +1600,8 @@ function emailSyncImapFolder(PDO $pdo, ImapMailbox $client, array $account, int 
     }
     $newCount = 0;
     $maxUid = $lastUid;
+    $failedCount = 0;
+    $firstFailedUid = 0;
     $fromEmail = trim((string)($account['smtp_from_email'] ?? '')) ?: (string)($account['username'] ?? '');
 
     while ($newCount < $maxMessages && microtime(true) < ($deadline - 3)) {
@@ -1598,12 +1617,6 @@ function emailSyncImapFolder(PDO $pdo, ImapMailbox $client, array $account, int 
         foreach ($raws as $uid => $raw) {
             $uid = (int)$uid;
             if ($uid <= 0) continue;
-            $dup = $pdo->prepare('SELECT id FROM mail_messages WHERE account_id = ? AND imap_uid = ? AND COALESCE(imap_folder, ?) = ? LIMIT 1');
-            $dup->execute([$accountId, $uid, (string)($account['folder'] ?? 'INBOX'), $folder]);
-            if ($dup->fetchColumn()) {
-                $maxUid = max($maxUid, $uid);
-                continue;
-            }
             try {
                 $parsed = emailParseMime((string)$raw);
             } catch (Throwable $parseErr) {
@@ -1615,10 +1628,43 @@ function emailSyncImapFolder(PDO $pdo, ImapMailbox $client, array $account, int 
             $bodyLimit = 400000;
             if (strlen((string)$parsed['body_text']) > $bodyLimit) $parsed['body_text'] = mb_strcut((string)$parsed['body_text'], 0, $bodyLimit, 'UTF-8');
             if (strlen((string)$parsed['body_html']) > $bodyLimit) $parsed['body_html'] = mb_strcut((string)$parsed['body_html'], 0, $bodyLimit, 'UTF-8');
+            // Var olan kaydı silmeden güncelle: "Tümünü yeniden indir" eski/bozuk
+            // gövdeleri yeni ayrıştırıcı çıktısıyla onarır; kopya oluşturmaz.
+            $refreshExisting = static function (int $existingId) use ($pdo, $parsed, $direction, $fromEmail): void {
+                $pdo->prepare("UPDATE mail_messages SET
+                    message_id = COALESCE(NULLIF(?, ''), message_id),
+                    in_reply_to = COALESCE(NULLIF(?, ''), in_reply_to),
+                    refs = COALESCE(NULLIF(?, ''), refs),
+                    from_name = ?, from_email = ?, to_emails = ?, cc_emails = ?,
+                    subject = ?, body_text = ?, body_html = ?, snippet = ?, updated_at = NOW()
+                    WHERE id = ?")
+                    ->execute([
+                        $parsed['message_id'], $parsed['in_reply_to'], $parsed['refs'],
+                        $parsed['from_name'], $parsed['from_email'] ?: ($direction === 'out' ? $fromEmail : 'unknown@unknown'),
+                        $parsed['to_emails'] ?: null, $parsed['cc_emails'] ?: null,
+                        mb_substr((string)$parsed['subject'], 0, 500, 'UTF-8'),
+                        $parsed['body_text'], $parsed['body_html'], emailSnippet((string)$parsed['body_text']),
+                        $existingId,
+                    ]);
+            };
+            $dup = $pdo->prepare('SELECT id FROM mail_messages WHERE account_id = ? AND imap_uid = ? AND COALESCE(imap_folder, ?) = ? LIMIT 1');
+            $dup->execute([$accountId, $uid, (string)($account['folder'] ?? 'INBOX'), $folder]);
+            $existingId = (int)$dup->fetchColumn();
+            if ($existingId > 0) {
+                try { $refreshExisting($existingId); } catch (Throwable $refreshErr) {
+                    error_log('[email/sync] mevcut mail güncellenemedi uid=' . $uid . ': ' . $refreshErr->getMessage());
+                }
+                $maxUid = max($maxUid, $uid);
+                continue;
+            }
             if ($parsed['message_id'] !== '') {
                 $dup2 = $pdo->prepare('SELECT id FROM mail_messages WHERE message_id = ? AND user_id = ? LIMIT 1');
                 $dup2->execute([$parsed['message_id'], $ownerId]);
-                if ($dup2->fetchColumn()) {
+                $existingId = (int)$dup2->fetchColumn();
+                if ($existingId > 0) {
+                    try { $refreshExisting($existingId); } catch (Throwable $refreshErr) {
+                        error_log('[email/sync] mevcut mail güncellenemedi uid=' . $uid . ': ' . $refreshErr->getMessage());
+                    }
                     $maxUid = max($maxUid, $uid);
                     continue;
                 }
@@ -1645,6 +1691,9 @@ function emailSyncImapFolder(PDO $pdo, ImapMailbox $client, array $account, int 
             if (count($attachments) < count($parsed['attachments'])) {
                 error_log('[email/sync] ' . (count($parsed['attachments']) - count($attachments)) . ' büyük ek atlandı, uid=' . $uid);
             }
+            $saved = false;
+            $saveErr = null;
+            for ($tryNo = 1; $tryNo <= 3 && !$saved; $tryNo++) {
             $pdo->beginTransaction();
             try {
                 $stmt = $pdo->prepare("INSERT INTO mail_messages
@@ -1667,17 +1716,33 @@ function emailSyncImapFolder(PDO $pdo, ImapMailbox $client, array $account, int 
                     emailAddAttachment($pdo, $msgId, (string)$att['filename'], (string)$att['content_type'], (string)$att['data'], $att['content_id'] ?? null, (int)($att['is_inline'] ?? 0));
                 }
                 $pdo->commit();
-                $newCount++;
-                $maxUid = max($maxUid, $uid);
+                $saved = true;
             } catch (Throwable $inner) {
                 if ($pdo->inTransaction()) $pdo->rollBack();
-                error_log('[email/sync] mesaj kaydedilemedi uid=' . $uid . ': ' . $inner->getMessage());
+                $saveErr = $inner;
+                error_log('[email/sync] mesaj kaydedilemedi uid=' . $uid . ' deneme=' . $tryNo . ': ' . $inner->getMessage());
+                if ($tryNo < 3) usleep(200000);
             }
+            }
+            if ($saved) {
+                $newCount++;
+            } else {
+                // Mail atlanmaz: imleç bu UID'nin gerisinde kalır, sonraki koşuda yeniden denenir.
+                $failedCount++;
+                $firstFailedUid = $firstFailedUid === 0 ? $uid : min($firstFailedUid, $uid);
+                error_log('[email/sync] mesaj kaydedilemedi, sonraki koşuda yeniden denenecek uid=' . $uid . ': ' . ($saveErr ? $saveErr->getMessage() : 'bilinmeyen hata'));
+            }
+            $maxUid = max($maxUid, $uid);
         }
         if (count($batch) < 25) break;
     }
 
-    return ['new' => $newCount, 'last_uid' => $maxUid, 'uidvalidity' => $uidValidity];
+    if ($firstFailedUid > 0 && $maxUid >= $firstFailedUid) {
+        // İmleci kaydedilemeyen mailin bir öncesine çek: sonraki koşu oradan devam eder.
+        $maxUid = $firstFailedUid - 1;
+    }
+
+    return ['new' => $newCount, 'last_uid' => $maxUid, 'uidvalidity' => $uidValidity, 'failed' => $failedCount];
 }
 
 /** Son mesajların okundu / yıldızlı bayraklarını sunucudan alır. */

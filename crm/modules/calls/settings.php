@@ -37,7 +37,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             'telephony_caller_id' => trim((string)($_POST['caller_id'] ?? '')),
             'telephony_context' => trim((string)($_POST['context'] ?? '')) ?: 'from-internal',
             'telephony_inbound_extensions' => implode(',', array_values(array_filter(array_map('trim', preg_split('/[\s,;]+/', (string)($_POST['inbound_extensions'] ?? '')))))),
-            'telephony_trunk_name' => preg_replace('/[^0-9A-Za-z_\-]/', '', trim((string)($_POST['trunk_name'] ?? ''))) ?? '',
+            'telephony_trunk_name' => telephonyTrunkName((string)($_POST['trunk_name'] ?? '')),
             'telephony_trunk_host' => trim((string)($_POST['trunk_host'] ?? '')),
             'telephony_trunk_user' => trim((string)($_POST['trunk_user'] ?? '')),
             'telephony_trunk_prefix' => preg_replace('/[^0-9*#+]/', '', trim((string)($_POST['trunk_prefix'] ?? ''))) ?? '',
@@ -80,7 +80,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             'caller_id' => trim((string)($_POST['caller_id'] ?? '')),
             'context' => trim((string)($_POST['context'] ?? '')) ?: 'from-internal',
             'inbound_extensions' => '',
-            'trunk_name' => preg_replace('/[^0-9A-Za-z_\-]/', '', trim((string)($_POST['trunk_name'] ?? ''))) ?? '',
+            'trunk_name' => telephonyTrunkName((string)($_POST['trunk_name'] ?? '')),
             'trunk_host' => trim((string)($_POST['trunk_host'] ?? '')),
             'trunk_user' => trim((string)($_POST['trunk_user'] ?? '')),
             'trunk_prefix' => preg_replace('/[^0-9*#+]/', '', trim((string)($_POST['trunk_prefix'] ?? ''))) ?? '',
@@ -137,6 +137,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if ($action === 'save_user_extension') {
         $targetUserId = (int)($_POST['target_user_id'] ?? 0);
         $extension = preg_replace('/[^0-9A-Za-z_\-]/', '', trim((string)($_POST['extension'] ?? '')));
+        $sipUser = mb_substr(preg_replace('/[^0-9A-Za-z_.@\-]/', '', trim((string)($_POST['sip_user'] ?? ''))) ?? '', 0, 100, 'UTF-8');
         $chk = $pdo->prepare('SELECT id FROM users WHERE id = ? AND is_active = 1 LIMIT 1');
         $chk->execute([$targetUserId]);
         if (!$chk->fetchColumn()) {
@@ -154,16 +155,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $exists = $pdo->prepare('SELECT user_id FROM user_telephony WHERE user_id = ? LIMIT 1');
         $exists->execute([$targetUserId]);
         if ($exists->fetchColumn()) {
-            $pdo->prepare('UPDATE user_telephony SET extension = ?, updated_at = NOW() WHERE user_id = ?')->execute([$extension !== '' ? $extension : null, $targetUserId]);
+            $pdo->prepare('UPDATE user_telephony SET extension = ?, sip_user = ?, updated_at = NOW() WHERE user_id = ?')->execute([$extension !== '' ? $extension : null, $sipUser !== '' ? $sipUser : null, $targetUserId]);
         } else {
-            $pdo->prepare('INSERT INTO user_telephony (user_id, extension) VALUES (?, ?)')->execute([$targetUserId, $extension !== '' ? $extension : null]);
+            $pdo->prepare('INSERT INTO user_telephony (user_id, extension, sip_user) VALUES (?, ?, ?)')->execute([$targetUserId, $extension !== '' ? $extension : null, $sipUser !== '' ? $sipUser : null]);
         }
         if (!empty($_POST['clear_sip_secret'])) {
             $pdo->prepare('UPDATE user_telephony SET sip_secret_enc = NULL WHERE user_id = ?')->execute([$targetUserId]);
         } elseif (trim((string)($_POST['sip_secret'] ?? '')) !== '') {
             $pdo->prepare('UPDATE user_telephony SET sip_secret_enc = ? WHERE user_id = ?')->execute([secretEncrypt(trim((string)$_POST['sip_secret'])), $targetUserId]);
         }
-        auditLog('crm.calls', 'user_telephony', $targetUserId, 'update', ['extension' => $extension]);
+        auditLog('crm.calls', 'user_telephony', $targetUserId, 'update', ['extension' => $extension, 'sip_user' => $sipUser]);
         setFlashMessage('Kullanıcı dahili bilgisi kaydedildi.', 'success');
         redirect(BASE_URL . 'modules/calls/settings.php#extensions');
     }
@@ -174,7 +175,7 @@ $hasAmiSecret = !empty($settings['ami_secret']);
 $hasAriSecret = !empty($settings['ari_secret']);
 $hasTrunkSecret = !empty($settings['trunk_secret']);
 $outcomes = callsOutcomes($pdo, false);
-$users = $pdo->query("SELECT u.id, u.full_name, u.username, u.role, ut.extension, (ut.sip_secret_enc IS NOT NULL AND ut.sip_secret_enc <> '') AS has_secret
+$users = $pdo->query("SELECT u.id, u.full_name, u.username, u.role, ut.extension, ut.sip_user, (ut.sip_secret_enc IS NOT NULL AND ut.sip_secret_enc <> '') AS has_secret
     FROM users u LEFT JOIN user_telephony ut ON ut.user_id = u.id WHERE u.is_active = 1 ORDER BY (u.role = 'admin') DESC, u.full_name ASC")->fetchAll(PDO::FETCH_ASSOC);
 
 require_once INCLUDES_PATH . 'header.php';
@@ -250,10 +251,10 @@ require_once INCLUDES_PATH . 'header.php';
             <div class="col-md-4">
                 <label class="form-label" for="context">Outbound context (arama bağlamı)</label>
                 <input type="text" class="form-control" id="context" name="context" value="<?= e($settings['context']) ?>">
-                <div class="form-text">Dahili modunda dış aramayı trunk'a yönlendiren bağlam.</div>
+                <div class="form-text">Yalnız dahili modunda (trunk adı boşken) kullanılır. Trunk modunda context kullanılmaz; hedef doğrudan <code>PJSIP/&lt;trunk&gt;/&lt;numara&gt;</code> ile aranır.</div>
             </div>
             <div class="col-md-4">
-                <label class="form-label" for="ws_url">WebRTC WSS adresi (ileride softphone için)</label>
+                <label class="form-label" for="ws_url">WebRTC WSS adresi (softphone)</label>
                 <input type="text" class="form-control" id="ws_url" name="ws_url" value="<?= e($settings['ws_url']) ?>">
             </div>
             <div class="col-md-4">
@@ -264,7 +265,7 @@ require_once INCLUDES_PATH . 'header.php';
             <div class="col-12">
                 <hr>
                 <h6 class="mb-1"><i class="bi bi-diagram-3 me-1"></i>SIP Trunk (dış hat)</h6>
-                <p class="small text-muted mb-0">Trunk adı girildiğinde aramalar kullanıcı dahilisi yerine doğrudan <code>PJSIP/&lt;trunk&gt;/&lt;numara&gt;</code> kanalıyla SIP trunk üzerinden çıkar. Trunk'ın Asterisk/FreePBX üzerinde tanımlı ve kayıtlı olması gerekir.</p>
+                <p class="small text-muted mb-0">Trunk adı girildiğinde context ve Exten kullanılmaz; Asterisk dialplanına girilmeden <code>PJSIP/&lt;trunk&gt;/&lt;numara&gt;</code> kanalı doğrudan aranır. Dialplan uygulaması: kullanıcının dahilisi varsa <code>Dial</code> (önce ajan aranır, ajan cevaplayınca hedef trunk üzerinden aranır); dahili yoksa <code>Wait</code> (hedef doğrudan aranır). Trunk'ın Asterisk/FreePBX üzerinde tanımlı ve kayıtlı olması gerekir.</p>
             </div>
             <div class="col-md-4">
                 <label class="form-label" for="trunk_name">Trunk adı (PJSIP uç noktası)</label>
@@ -366,10 +367,10 @@ require_once INCLUDES_PATH . 'header.php';
 <div class="card mb-4" id="extensions">
     <div class="card-header"><i class="bi bi-person-badge me-2"></i>Kullanıcı Dahilileri</div>
     <div class="card-body">
-        <p class="small text-muted">Giden aramada kullanıcının dahili telefonu aranır; gelen aramada numara bu dahiliyle eşleştirilir. SIP şifresi (ileride WebRTC için) şifreli saklanır ve gösterilmez.</p>
+        <p class="small text-muted">Giden aramada kullanıcının dahili telefonu aranır; gelen aramada numara bu dahiliyle eşleştirilir. WebRTC telefon modülü kullanıcının <strong>SIP kullanıcı adı</strong> ve <strong>SIP şifresi</strong> ile santrale bağlanır. Şifreler şifreli saklanır ve gösterilmez.</p>
         <div class="table-responsive">
             <table class="table table-sm align-middle">
-                <thead><tr><th>Kullanıcı</th><th>Dahili</th><th>SIP Şifresi (opsiyonel)</th><th></th></tr></thead>
+                <thead><tr><th>Kullanıcı</th><th>Dahili</th><th>SIP Kullanıcı Adı (WebRTC)</th><th>SIP Şifresi (opsiyonel)</th><th></th></tr></thead>
                 <tbody>
                 <?php foreach ($users as $u): ?>
                 <tr>
@@ -381,7 +382,10 @@ require_once INCLUDES_PATH . 'header.php';
                         <input type="text" class="form-control form-control-sm" name="extension" form="extForm<?= (int)$u['id'] ?>" value="<?= e($u['extension'] ?? '') ?>" placeholder="Örn. 101" maxlength="30" style="max-width:130px;">
                     </td>
                     <td>
-                        <input type="password" class="form-control form-control-sm" name="sip_secret" form="extForm<?= (int)$u['id'] ?>" value="" autocomplete="new-password" placeholder="<?= !empty($u['has_secret']) ? 'Kayıtlı · değiştirmek için yazın' : 'Opsiyonel' ?>" style="max-width:220px;">
+                        <input type="text" class="form-control form-control-sm" name="sip_user" form="extForm<?= (int)$u['id'] ?>" value="<?= e($u['sip_user'] ?? '') ?>" placeholder="Örn. 101-pbx101" maxlength="100" autocomplete="off" style="max-width:190px;">
+                    </td>
+                    <td>
+                        <input type="password" class="form-control form-control-sm" name="sip_secret" form="extForm<?= (int)$u['id'] ?>" value="" autocomplete="new-password" placeholder="<?= !empty($u['has_secret']) ? 'Kayıtlı · değiştirmek için yazın' : 'WebRTC için gerekli' ?>" style="max-width:220px;">
                     </td>
                     <td class="text-end">
                         <form method="POST" id="extForm<?= (int)$u['id'] ?>">

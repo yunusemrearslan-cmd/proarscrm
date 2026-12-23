@@ -41,14 +41,39 @@ function mailHeaderDecode(string $value): string
  */
 function mailToUtf8(string $text, string $charset): string
 {
-    $charset = strtoupper(trim($charset, " \t\"'"));
-    if ($charset === '' || in_array($charset, ['UTF-8', 'UTF8', 'US-ASCII', 'ASCII'], true)) {
-        return $text;
+    if ($text === '') {
+        return '';
     }
 
-    $converted = @mb_convert_encoding($text, 'UTF-8', $charset);
+    $charset = strtoupper(trim($charset, " \t\"'"));
+    $known = array_map('strtoupper', mb_list_encodings());
 
-    return $converted !== false ? $converted : $text;
+    // Bilinmeyen etiket (ör. x-unknown-8bit) dönüşüm hatası fırlatır;
+    // bu yüzden bilinen kodlama değilse Türkçe 8-bit varsayılanı kullanılır.
+    if ($charset === '' || in_array($charset, ['UTF-8', 'UTF8', 'US-ASCII', 'ASCII'], true)) {
+        // Etiket yok veya ASCII iddiası: baytlar geçerli UTF-8 ise dokunma.
+        if (mb_check_encoding($text, 'UTF-8')) {
+            return $text;
+        }
+        $source = 'ISO-8859-9';
+    } else {
+        $source = in_array($charset, $known, true) ? $charset : 'ISO-8859-9';
+    }
+
+    try {
+        $converted = mb_convert_encoding($text, 'UTF-8', $source);
+    } catch (Throwable $e) {
+        $converted = $text;
+    }
+    if (!mb_check_encoding($converted, 'UTF-8')) {
+        try {
+            $converted = mb_convert_encoding($converted, 'UTF-8', 'UTF-8');
+        } catch (Throwable $e) {
+            return '';
+        }
+    }
+
+    return $converted;
 }
 
 /**

@@ -53,6 +53,11 @@ $freshPermissionMatrix = static function (PDO $pdo): array {
     unset($GLOBALS['__portal_role_permission_cache']);
     return portalRolePermissionMatrix($pdo);
 };
+$matrixVersionFrom = static function (string $html): string {
+    return preg_match('/name="matrix_version"\s+value="([^"]+)"/', $html, $m) === 1
+        ? html_entity_decode($m[1], ENT_QUOTES)
+        : '';
+};
 
 function qa_prh_cleanup(PDO $pdo): void
 {
@@ -284,6 +289,7 @@ try {
     $savePermissions = $client->request('POST', 'modules/settings/portal_roles.php', [
         'csrf_token' => $csrf,
         'action' => 'save',
+        'matrix_version' => $matrixVersionFrom($rolesPage['body']),
         'perm' => $modifiedMatrix,
     ], true);
     $savedMatrix = $freshPermissionMatrix($pdo);
@@ -341,6 +347,7 @@ try {
     $client->request('POST', 'modules/settings/portal_roles.php', [
         'csrf_token' => $csrf,
         'action' => 'save',
+        'matrix_version' => $matrixVersionFrom($rolesPage['body']),
         'perm' => $staleMatrix,
     ], true);
     $staleHistoryId = (int)$pdo->query("SELECT id FROM portal_rbac_history WHERE event_type = 'permissions' AND changed_by = " . (int)$adminId . " ORDER BY id DESC LIMIT 1")->fetchColumn();
@@ -355,6 +362,7 @@ try {
     $client->request('POST', 'modules/settings/portal_roles.php', [
         'csrf_token' => $csrf,
         'action' => 'save',
+        'matrix_version' => $matrixVersionFrom($rolesPage['body']),
         'perm' => $newerMatrix,
     ], true);
 
@@ -379,6 +387,45 @@ try {
         'action' => 'revert',
         'history_id' => $latestHistoryId,
     ], true);
+
+    /* İki yönetici aynı matrisi açar; ilk kayıt sonrası eski form reddedilir */
+    portalApplyRolePermissionMatrix($pdo, $originalPermissionMatrix);
+    $pageA = $client->request('GET', 'modules/settings/portal_roles.php');
+    $csrfA = $client->csrfFrom($pageA['body']);
+    $versionA = $matrixVersionFrom($pageA['body']);
+    $matrixA = $originalPermissionMatrix;
+    $matrixA['viewer']['tickets']['create'] = empty($matrixA['viewer']['tickets']['create']);
+    $saveA = $client->request('POST', 'modules/settings/portal_roles.php', [
+        'csrf_token' => $csrfA,
+        'action' => 'save',
+        'matrix_version' => $versionA,
+        'perm' => $matrixA,
+    ], true);
+    $matrixAfterA = $freshPermissionMatrix($pdo);
+    $historyCountAfterA = (int)$pdo->query("SELECT COUNT(*) FROM portal_rbac_history WHERE event_type = 'permissions' AND changed_by = " . (int)$adminId)->fetchColumn();
+
+    $matrixB = $originalPermissionMatrix;
+    $matrixB['viewer']['tickets']['view'] = empty($matrixB['viewer']['tickets']['view']);
+    $pageB = $client->request('GET', 'modules/settings/portal_roles.php');
+    $csrfB = $client->csrfFrom($pageB['body']);
+    $saveB = $client->request('POST', 'modules/settings/portal_roles.php', [
+        'csrf_token' => $csrfB,
+        'action' => 'save',
+        'matrix_version' => $versionA,
+        'perm' => $matrixB,
+    ], true);
+    $matrixAfterB = $freshPermissionMatrix($pdo);
+    $historyCountAfterB = (int)$pdo->query("SELECT COUNT(*) FROM portal_rbac_history WHERE event_type = 'permissions' AND changed_by = " . (int)$adminId)->fetchColumn();
+    qa_http_check('İki yönetici aynı anda kaydederse eski form yeni değişikliği ezmez',
+        $saveA['status'] === 200
+        && str_contains($saveA['body'], 'Portal rol yetkileri kaydedildi')
+        && $matrixAfterA === $matrixA
+        && $saveB['status'] === 200
+        && str_contains($saveB['body'], 'başka bir yönetici tarafından değiştirildi')
+        && $matrixAfterB === $matrixA
+        && $historyCountAfterB === $historyCountAfterA,
+        'A=' . $saveA['status'] . ' B=' . $saveB['status'] . ' history=' . $historyCountAfterA . '/' . $historyCountAfterB);
+    portalApplyRolePermissionMatrix($pdo, $originalPermissionMatrix);
 } catch (Throwable $e) {
     qa_http_check('Test çalıştırma hatası', false, $e->getMessage());
     qa_prh_cleanup($pdo);

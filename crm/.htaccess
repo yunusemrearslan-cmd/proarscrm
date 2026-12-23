@@ -2,6 +2,7 @@ Options -Indexes
 
 <IfModule mod_rewrite.c>
     RewriteEngine On
+    RewriteBase /crm/
 
     # CLI-only and private folders
     RewriteRule ^(?:tools|sql|backup|logs|scripts|config|storage|tmp|vendor|assets/php)(?:/|$) - [F,L]

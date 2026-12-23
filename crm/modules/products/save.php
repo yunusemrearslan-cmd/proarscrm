@@ -11,7 +11,7 @@ require_once INCLUDES_PATH . 'audit.php';
 
 $canEditCost = canViewCosts();
 
-requirePostModuleAccess('crm.products', BASE_URL . 'modules/products/index.php', 'view');
+requirePostModuleAccess('crm.products', BASE_URL . 'modules/products/index.php', 'manage');
 
 $pdo = getDBConnection();
 $id = intval($_POST['id'] ?? 0);

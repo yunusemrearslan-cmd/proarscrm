@@ -13,7 +13,12 @@ $dbName   = 'proars_crm'
 $credFile = if ($env:PROARS_APP_CNF) { $env:PROARS_APP_CNF } else { 'C:\Users\yunemar\.proars\crm-app.cnf' }
 $alertFile = 'C:\Users\yunemar\logs\crm_health_alert.txt'
 
-. (Join-Path $PSScriptRoot '..\common\log.ps1')
+$logHelper = Join-Path $PSScriptRoot '..\common\log.ps1'
+if (-not (Test-Path -LiteralPath $logHelper)) {
+    Write-Error "Ortak log yardimcisi bulunamadi: $logHelper | Bu betik tools/common/log.ps1 dosyasi olmadan calismaz. Depoyu eksiksiz kopyalayin."
+    exit 1
+}
+. $logHelper
 
 function Write-Health($status, $message) { Write-LogEntry $logFile $status $message }
 

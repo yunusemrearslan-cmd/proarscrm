@@ -63,6 +63,18 @@ $provider = null;
 $providerSig = '';
 $lastRecovery = 0;
 $recoveryInterval = 30;
+$lastProviderError = '';
+$lastProviderErrorAt = 0;
+$providerErrorRepeatSeconds = 60;
+$logProviderError = static function (string $message) use ($log, &$lastProviderError, &$lastProviderErrorAt, $providerErrorRepeatSeconds): void {
+    $now = time();
+    if ($message === $lastProviderError && ($now - $lastProviderErrorAt) < $providerErrorRepeatSeconds) {
+        return;
+    }
+    $log($message);
+    $lastProviderError = $message;
+    $lastProviderErrorAt = $now;
+};
 
 $closeProvider = static function () use (&$provider, &$providerSig): void {
     if ($provider !== null) {
@@ -121,11 +133,20 @@ try {
             $provider = telephonyProvider($settings);
             $providerSig = $sig;
             $lastRecovery = 0;
+            $lastProviderError = '';
+            $lastProviderErrorAt = 0;
         }
 
         $startedAt = microtime(true);
         try {
             $events = $provider->pollEvents(max(1, min(2, $interval)));
+            $pollError = method_exists($provider, 'lastPollError') ? $provider->lastPollError() : null;
+            if (is_string($pollError) && trim($pollError) !== '') {
+                $logProviderError('Santral bağlantı hatası: ' . trim($pollError));
+            } else {
+                $lastProviderError = '';
+                $lastProviderErrorAt = 0;
+            }
             foreach ($events as $event) {
                 try {
                     $callId = callsProcessProviderEvent($pdo, $event);
@@ -137,7 +158,7 @@ try {
                 }
             }
         } catch (Throwable $e) {
-            $log('Santral hatası: ' . $e->getMessage());
+            $logProviderError('Santral hatası: ' . $e->getMessage());
             $closeProvider();
         }
 

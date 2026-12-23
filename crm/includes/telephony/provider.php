@@ -14,7 +14,7 @@ if (!interface_exists('TelephonyProvider')) {
         /** @return array{ok:bool,message:string} */
         public function testConnection(): array;
 
-        /** Dahiliyi arar ve hedef numaraya bağlar. @return array{ok:bool,channel_id:?string,error:?string} */
+        /** Arama başlatır: dahili modunda ajanı arar, trunk modunda hedefi PJSIP trunk üzerinden arar. @return array{ok:bool,channel_id:?string,error:?string} */
         public function originate(string $extension, string $target, string $callerId, array $vars = []): array;
 
         /** @return array{ok:bool,error:?string} */
@@ -101,6 +101,14 @@ if (!function_exists('telephonySettings')) {
                 : $default;
         }
         return $cache = $out;
+    }
+}
+
+if (!function_exists('telephonyTrunkName')) {
+    /** PJSIP trunk uç nokta adını güvenli karakterlere temizler. */
+    function telephonyTrunkName(string $value): string
+    {
+        return preg_replace('/[^0-9A-Za-z_\-]/', '', trim($value)) ?? '';
     }
 }
 

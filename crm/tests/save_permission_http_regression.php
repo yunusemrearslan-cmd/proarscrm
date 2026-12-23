@@ -64,6 +64,19 @@ $custRow=$st->fetch(PDO::FETCH_ASSOC);
 $check('customers save: gecerli DB insert',is_array($custRow)&&(int)$custRow['id']>0);
 $custId=(int)($custRow['id']??0);
 
+// ---- customers/save.php (update by view-only) ----
+$custUpdatePayload = $custPayload;
+$custUpdatePayload['id'] = $custId;
+$custUpdatePayload['first_name'] = 'Hacked';
+$custUpdatePayload['last_name'] = 'Customer';
+$tok = $hNo->csrf($hNo->request('GET', $custForm . '?id=' . $custId)['body']);
+$res = $hNo->request('POST', $custSave, $custUpdatePayload + ['csrf_token' => $tok]);
+$checkRedirect('customers update: yetkisiz', $res);
+$st = $pdo->prepare('SELECT first_name, last_name, email FROM customers WHERE id=?'); $st->execute([$custId]);
+$custAfter = $st->fetch(PDO::FETCH_ASSOC);
+$check('customers update: yetkisiz DB no-op',
+    is_array($custAfter) && $custAfter['first_name'] === 'QA' && $custAfter['last_name'] === "Save {$suffix}" && $custAfter['email'] === $custEmail);
+
 // ---- products/save.php ----
 $prodCode="QA-SV-{$suffix}";
 $prodPayload=['id'=>0,'stock_code'=>$prodCode,'name'=>"QA Save Product {$suffix}",'description'=>'test','unit_price'=>'10.00','cost_price'=>'5.00','currency'=>'TRY','vat_rate_id'=>'','stock_quantity'=>'1'];
@@ -93,6 +106,18 @@ $st=$pdo->prepare('SELECT id FROM products WHERE stock_code=? LIMIT 1'); $st->ex
 $prodRow=$st->fetch(PDO::FETCH_ASSOC);
 $check('products save: gecerli DB insert',is_array($prodRow)&&(int)$prodRow['id']>0);
 $prodId=(int)($prodRow['id']??0);
+
+// ---- products/save.php (update by view-only) ----
+$prodUpdatePayload = $prodPayload;
+$prodUpdatePayload['id'] = $prodId;
+$prodUpdatePayload['name'] = 'Hacked Product';
+$tok = $hNo->csrf($hNo->request('GET', $prodForm . '?id=' . $prodId)['body']);
+$res = $hNo->request('POST', $prodSave, $prodUpdatePayload + ['csrf_token' => $tok]);
+$checkRedirect('products update: yetkisiz', $res);
+$st = $pdo->prepare('SELECT name, stock_code, stock_quantity FROM products WHERE id=?'); $st->execute([$prodId]);
+$prodAfter = $st->fetch(PDO::FETCH_ASSOC);
+$check('products update: yetkisiz DB no-op',
+    is_array($prodAfter) && $prodAfter['name'] === "QA Save Product {$suffix}" && $prodAfter['stock_code'] === $prodCode && (int)$prodAfter['stock_quantity'] === 1);
 
 // cleanup
 if ($prodId>0) { $pdo->prepare('DELETE FROM products WHERE id=?')->execute([$prodId]); }

@@ -7,7 +7,7 @@ startSecureSession();
 require_once INCLUDES_PATH . 'auth_check.php';
 require_once INCLUDES_PATH . 'audit.php';
 
-$result = saveRecord('crm.customers', BASE_URL . 'modules/customers/index.php', 'view', 'customers', function () {
+$result = saveRecord('crm.customers', BASE_URL . 'modules/customers/index.php', 'manage', 'customers', function () {
     $pdo = getDBConnection();
 $id = intval($_POST['id'] ?? 0);
 $type = $_POST['customer_type'] ?? 'corporate';

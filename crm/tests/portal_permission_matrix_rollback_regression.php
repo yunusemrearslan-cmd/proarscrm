@@ -52,6 +52,7 @@ $client->login($username, $password);
 // roles page
 $rh = $client->request('GET', 'modules/settings/portal_roles.php')['body'];
 $csrf = $client->csrf($rh);
+$matrixVersion = preg_match('/name="matrix_version"\s+value="([^"]+)"/', $rh, $mv) === 1 ? html_entity_decode($mv[1], ENT_QUOTES) : '';
 
 $modified = $originalMatrix;
 $modified['viewer']['tickets']['create'] = empty($modified['viewer']['tickets']['create']);
@@ -66,6 +67,7 @@ try {
     $client->request('POST', 'modules/settings/portal_roles.php', [
         'csrf_token' => $csrf,
         'action' => 'save',
+        'matrix_version' => $matrixVersion,
         'perm' => $modified,
     ]);
 

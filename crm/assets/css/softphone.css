@@ -1,0 +1,47 @@
+/* Proars CRM - WebRTC Telefon modülü */
+.softphone-page .card { border-radius: 14px; }
+.softphone-page .card-header { font-weight: 600; }
+.softphone-page table td, .softphone-page table th { font-size: 13px; }
+.sp-conn-badge {
+    display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px;
+    border-radius: 999px; background: #e2e8f0; color: #334155; font-size: 12px; font-weight: 600; white-space: nowrap;
+}
+.sp-conn-badge .sp-dot { width: 8px; height: 8px; border-radius: 50%; background: #64748b; }
+.sp-conn-badge.is-success { background: #dcfce7; color: #166534; }
+.sp-conn-badge.is-success .sp-dot { background: #16a34a; }
+.sp-conn-badge.is-warning { background: #fef3c7; color: #92400e; }
+.sp-conn-badge.is-warning .sp-dot { background: #d97706; }
+.sp-conn-badge.is-danger { background: #fee2e2; color: #991b1b; }
+.sp-conn-badge.is-danger .sp-dot { background: #dc2626; }
+.sp-keypad { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.sp-keypad .sp-key { padding: 10px 0; font-size: 18px; font-weight: 600; border-radius: 10px; }
+.sp-keypad-sm { gap: 6px; }
+.sp-keypad-sm .btn { padding: 7px 0; font-weight: 600; }
+.sp-search-wrap { position: relative; }
+.sp-search-results {
+    position: absolute; left: 0; right: 0; top: 100%; z-index: 20; margin-top: 4px;
+    background: #fff; border: 1px solid #cbd5e1; border-radius: 10px; box-shadow: 0 12px 28px rgba(15,23,42,.16);
+    max-height: 230px; overflow-y: auto; display: none;
+}
+.sp-search-results.is-open { display: block; }
+.sp-search-results .sp-result { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 7px 10px; border-bottom: 1px solid #e2e8f0; font-size: 13px; }
+.sp-search-results .sp-result:last-child { border-bottom: 0; }
+.sp-call-head { background: #1d4ed8; color: #fff; }
+.sp-call-head.is-inbound { background: #047857; }
+.sp-call-head.is-failed { background: #b91c1c; }
+.sp-call-status { font-size: 12px; padding: 3px 10px; border-radius: 999px; background: rgba(255,255,255,.2); color: #fff; white-space: nowrap; }
+.sp-call-name { font-size: 18px; font-weight: 700; }
+.sp-call-num { font-size: 14px; color: #475569; }
+.sp-call-timer { font-size: 26px; font-weight: 700; font-variant-numeric: tabular-nums; letter-spacing: .5px; white-space: nowrap; }
+.sp-call-actions { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 12px; }
+.sp-call-actions .btn { padding: 8px 6px; white-space: nowrap; }
+.sp-call-actions .sp-hangup { grid-column: span 3; }
+.sp-call-actions .btn.active { background: #1d4ed8; color: #fff; border-color: #1d4ed8; }
+.sp-panel { border: 1px dashed #cbd5e1; border-radius: 10px; padding: 10px; margin-top: 10px; background: #f8fafc; }
+.sp-label { display: block; font-size: 12px; color: #475569; font-weight: 600; margin-bottom: 4px; }
+.sp-inline-alert { background: #fee2e2; color: #991b1b; border-radius: 8px; padding: 7px 10px; font-size: 13px; margin-bottom: 10px; }
+.sp-inline-alert.sp-info { background: #fef3c7; color: #92400e; }
+@media (max-width: 575.98px) {
+    .sp-call-actions { grid-template-columns: repeat(2, 1fr); }
+    .sp-call-actions .sp-hangup { grid-column: span 2; }
+}
