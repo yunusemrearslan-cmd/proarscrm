@@ -17,6 +17,18 @@
  */
 
 declare(strict_types=1);
+// Guard: verify qaLeakCount and history tracking are present in this file.
+$runRegressionSelfSource = @file_get_contents(__FILE__);
+if ($runRegressionSelfSource !== false) {
+    if (strpos($runRegressionSelfSource, 'function qaLeakCount') === false) {
+        fwrite(STDERR, "GUARD FAIL: qaLeakCount() function missing from run_regression.php\n");
+        exit(1);
+    }
+    if (strpos($runRegressionSelfSource, 'qa_test_history.json') === false) {
+        fwrite(STDERR, "GUARD FAIL: qa_test_history.json tracking missing from run_regression.php\n");
+        exit(1);
+    }
+}
 if (PHP_SAPI !== 'cli') {
     http_response_code(403);
     header('Content-Type: text/plain; charset=UTF-8');
@@ -98,7 +110,6 @@ if (in_array('--list', $args, true) || in_array('-h', $args, true)) {
 
 // Filter out flags.
 $changedMode = in_array('--changed', $argv, true);
-$failFast = in_array('--fail-fast', $argv, true);
 $args = array_values(array_filter($args, function ($a) {
     return strpos($a, '--') !== 0;
 }));
@@ -137,13 +148,13 @@ foreach ($args as $arg) {
     if (!isset($tests[$arg])) {
         fwrite(STDERR, "Bilinmeyen test: {$arg}\nGeçerli testler: " . implode(', ', array_keys($tests)) . "\n");
         exit(2);
-
     }
-
     $selected[$arg] = true;
 }
 
 if (!$selected) {
+    $selected = array_fill_keys(array_keys($tests), true);
+}
 
 // Deterministic sharding: hash the test name so adding/removing tests
 // does not reshuffle which shard runs which test.
@@ -159,9 +170,6 @@ if ($shardIndex !== false && $shardTotal !== false) {
             }
         }
     }
-}
-
-    $selected = array_fill_keys(array_keys($tests), true);
 }
 
 
@@ -234,7 +242,6 @@ function qaLeakCount(string $dbHost, string $dbPort, string $dbUser, string $dbP
         return -1;
     }
 }
-
 if ($adminPass === '') {
     fwrite(STDERR, "CRM_DB_ADMIN_PASS is not set (no MYSQL_ROOT_PASS in local.php).
 ");
@@ -253,6 +260,18 @@ register_shutdown_function(static function () use ($mysqlBin, $dbHost, $dbPort, 
         }
     }
 });
+// Register history persistence on shutdown so it survives early exits.
+register_shutdown_function(static function () use ($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $dbUser, $dbPass, $qaDb, &$fakeImapProc, &$serverProc): void {
+    // Only write history if test execution has started (passed/failed defined).
+    if (!isset($GLOBALS['runRegressionPassed'])) return;
+    $historyFile = getenv("CRM_TEST_HISTORY_FILE") ?: (sys_get_temp_dir() . "/qa_test_history.json");
+    $history = is_file($historyFile) ? (json_decode(file_get_contents($historyFile), true) ?: []) : [];
+    if (!is_array($history)) { $history = []; }
+    $totalDuration = 0;
+    foreach ($GLOBALS['runRegressionJunitResults'] ?? [] as $jr) { $totalDuration += (int) ($jr['duration'] ?? 0); }
+    $history[] = ['failed_tests' => $GLOBALS['runRegressionFailedNames'] ?? [], 'duration_ms' => $totalDuration, 'passed' => $GLOBALS['runRegressionPassed'] ?? 0, 'failed' => $GLOBALS['runRegressionFailed'] ?? 0, 'timestamp' => date('c'), 'leak_count' => qaLeakCount($dbHost, $dbPort, $dbUser, (string)$dbPass, $qaDb)];
+    @file_put_contents($historyFile, json_encode($history, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE), LOCK_EX);
+});
 if (!qaProvisionDatabase($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $dbUser, $qaDb)) {
     fwrite(STDERR, "QA DB provision failed.
 ");
@@ -265,6 +284,22 @@ if (!qaBuildBaseline($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $dbUse
         exit(1);
     }
 echo "QA DB ready.\n\n";
+
+// Clean up leftover PHP CLI server processes from previous runs (Windows only)
+if (PHP_OS_FAMILY === 'Windows') {
+    $currentPid = getmypid();
+    $tasklistOutput = [];
+    @exec('tasklist /FI "IMAGENAME eq php.exe" /FO CSV 2>/nul', $tasklistOutput);
+    foreach ($tasklistOutput as $line) {
+        if (preg_match('/"php\.exe","(\d+)"/i', $line, $pidMatch)) {
+            $pid = (int)$pidMatch[1];
+            if ($pid > 0 && $pid !== $currentPid) {
+                @exec('taskkill /PID ' . $pid . ' /F 2>/nul');
+            }
+        }
+    }
+    usleep(500000); // 0.5s wait for process termination
+}
 
 // Tests must use our own server: an external server may point at another DB.
 $serverHost = '127.0.0.1';
@@ -375,6 +410,11 @@ $passed = 0;
 $failed = 0;
 $failedNames = [];
 $junitResults = [];
+// Expose to shutdown function for history persistence across early exits.
+$GLOBALS['runRegressionPassed'] = &$passed;
+$GLOBALS['runRegressionFailed'] = &$failed;
+$GLOBALS['runRegressionFailedNames'] = &$failedNames;
+$GLOBALS['runRegressionJunitResults'] = &$junitResults;
 
 $recordFailure = static function (string $name, string $message) use (&$failed, &$failedNames, &$junitResults): void {
     echo "[FAIL] {$message}
@@ -476,7 +516,6 @@ foreach (array_keys($selected) as $name) {
         $failedNames[] = $name;
         $junitResults[] = ['name' => $name, 'passed' => false, 'duration' => round((microtime(true) - $testStart) * 1000, 1)];
     }
-    if ($failFast && $exitCode !== 0) { break; }
 }
 
 // Emit JUnit XML for CI test reporters when CRM_JUNIT_FILE is set.
@@ -502,13 +541,6 @@ echo "Başarısız test dosyası: {$failed}
 if ($failedNames) { echo "Başarısız: " . implode(", ", $failedNames) . "
 "; }
 
-// Persist run summary to qa_test_history.json for flaky-test monitoring.
-$historyFile = getenv("CRM_TEST_HISTORY_FILE") ?: (sys_get_temp_dir() . "/qa_test_history.json");
-$history = is_file($historyFile) ? (json_decode(file_get_contents($historyFile), true) ?: []) : [];
-if (!is_array($history)) { $history = []; }
-$totalDuration = 0;
-foreach ($junitResults as $jr) { $totalDuration += (int) ($jr['duration'] ?? 0); }
-$history[] = ['failed_tests' => $failedNames, 'duration_ms' => $totalDuration, 'passed' => $passed, 'failed' => $failed, 'timestamp' => date('c'), 'leak_count' => qaLeakCount($dbHost, $dbPort, $dbUser, (string)$dbPass, $qaDb)];
-@file_put_contents($historyFile, json_encode($history, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE), LOCK_EX);
+// History persistence is handled by the shutdown function above.
 
 exit($failed > 0 ? 1 : 0);

@@ -238,6 +238,31 @@ function qaBuildBaseline(string $mysqlBin, string $dbHost, string $dbPort, strin
             return false;
         }
 
+        // Populate the CI cache dump when CRM_BASELINE_DUMP is set and missing.
+        $dumpPath = getenv('CRM_BASELINE_DUMP');
+        if (is_string($dumpPath) && $dumpPath !== '' && !is_file($dumpPath)) {
+            $mysqldumpBin = getenv('CRM_MYSQLDUMP_BIN');
+            if (!is_string($mysqldumpBin) || $mysqldumpBin === '') {
+                $mysqldumpBin = str_replace('mysql.exe', 'mysqldump.exe', $mysqlBin);
+                $mysqldumpBin = str_replace('mysql', 'mysqldump', $mysqldumpBin);
+            }
+            $dumpOpt = qaMysqlCredentialsFile($dbPass);
+            if ($dumpOpt !== false) {
+                $dumpCmd = escapeshellarg($mysqldumpBin)
+                    . ' --defaults-extra-file=' . escapeshellarg($dumpOpt)
+                    . ' -h ' . escapeshellarg($dbHost)
+                    . ' -P ' . escapeshellarg($dbPort)
+                    . ' -u ' . escapeshellarg($dbUser)
+                    . ' ' . escapeshellarg($qaDb);
+                $dumpOut = [];
+                exec($dumpCmd . ' > ' . escapeshellarg($dumpPath) . ' 2>&1', $dumpOut, $dumpRc);
+                @unlink($dumpOpt);
+                if ($dumpRc !== 0) {
+                    @unlink($dumpPath);
+                }
+            }
+        }
+
         return $verify();
     } finally {
         @unlink($opt);
