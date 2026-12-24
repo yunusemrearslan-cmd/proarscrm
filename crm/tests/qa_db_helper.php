@@ -1,5 +1,14 @@
 <?php
 
+// Santral testleri yalniz QA veritabaninda calisir; canli veriye dokunmaz.
+function qaRequireTelephonyTestDatabase(): void {
+    $qaDb = (string)(getenv('CRM_DB_NAME') ?: '');
+    if (!str_starts_with($qaDb, 'proars_crm_qa_')) {
+        fwrite(STDERR, "Bu test yalnız QA veritabanında çalışır (CRM_DB_NAME=proars_crm_qa_... veya run_regression.php).\n");
+        exit(2);
+    }
+}
+
 // Create the per-run database and grant the app user access to it.
 function qaProvisionDatabase(string $mysqlBin, string $dbHost, string $dbPort, string $adminUser, string $adminPass, string $dbUser, string $qaDb): bool {
     $opt = qaMysqlCredentialsFile($adminPass);

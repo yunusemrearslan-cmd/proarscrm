@@ -109,10 +109,17 @@ if ($healthCheck) {
         } else {
             $lockPid ??= !empty($healthRecord['pid']) ? (int)$healthRecord['pid'] : null;
             $updatedTs = (int)($healthRecord['updated_ts'] ?? strtotime((string)($healthRecord['updated_at'] ?? '')));
-            $healthAge = $updatedTs > 0 ? max(0, time() - $updatedTs) : null;
+            $nowTs = time();
             $maxAge = max(30, (int)($healthRecord['interval_seconds'] ?? $interval) * 4);
-            if ($healthAge === null || $healthAge > $maxAge) {
-                $issues[] = 'Sağlık kaydı güncel değil' . ($healthAge !== null ? ' (' . $healthAge . ' sn)' : '') . '.';
+            if ($updatedTs <= 0) {
+                $issues[] = 'Sağlık kaydı güncel değil.';
+            } elseif ($updatedTs > $nowTs + 60) {
+                $issues[] = 'Sağlık kaydı ileri tarihli (' . ($updatedTs - $nowTs) . ' sn); makine saati kontrol edin.';
+            } else {
+                $healthAge = max(0, $nowTs - $updatedTs);
+                if ($healthAge > $maxAge) {
+                    $issues[] = 'Sağlık kaydı güncel değil (' . $healthAge . ' sn).';
+                }
             }
             foreach ((array)($healthRecord['issues'] ?? []) as $issue) {
                 $issueMsg = is_array($issue) ? $sanitizeHealthText((string)($issue['message'] ?? '')) : '';
@@ -212,8 +219,16 @@ $logThrottled = static function (string $message) use ($log, &$lastLog): void {
 $resetLogThrottle = static function () use (&$lastLog): void {
     $lastLog = ['message' => '', 'at' => 0];
 };
-$writeRuntimeHealth = static function () use ($writeWorkerHealth, &$dbOk, &$dbError, &$teleOk, &$teleError, &$teleMode, $interval, $recoveryInterval, $offline): void {
+$writeRuntimeHealth = static function () use ($writeWorkerHealth, &$pdo, &$dbOk, &$dbError, &$teleOk, &$teleError, &$teleMode, $interval, $recoveryInterval, $offline): void {
     $issues = [];
+    $dbConnectionId = null;
+    if ($dbOk && $pdo instanceof PDO) {
+        try {
+            $dbConnectionId = (int)$pdo->query('SELECT CONNECTION_ID()')->fetchColumn();
+        } catch (Throwable $e) {
+            $dbConnectionId = null;
+        }
+    }
     if (!$dbOk) {
         $issues[] = ['code' => 'db', 'message' => 'Veritabanı bağlantısı kullanılamıyor' . ($dbError !== null && $dbError !== '' ? ': ' . $dbError : '.')];
     }
@@ -226,7 +241,7 @@ $writeRuntimeHealth = static function () use ($writeWorkerHealth, &$dbOk, &$dbEr
         'interval_seconds' => $interval,
         'recovery_interval_seconds' => $recoveryInterval,
         'offline' => $offline,
-        'database' => ['ok' => $dbOk, 'error' => $dbError],
+        'database' => ['ok' => $dbOk, 'error' => $dbError, 'connection_id' => $dbConnectionId],
         'telephony' => ['ok' => $teleOk, 'mode' => $teleMode, 'error' => $teleError],
         'lock' => ['ok' => true],
         'issues' => $issues,

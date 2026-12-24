@@ -47,6 +47,10 @@ if (!function_exists('telephonyTrunkCheckRedact')) {
                 $text = str_replace($secret, '[gizli]', $text);
             }
         }
+        // URL icindeki kullanici/sifre bilgisini maskele (or. http://kullanici:sifre@host).
+        $text = preg_replace('#([a-z][a-z0-9+.\-]*://)([^/\s@]+)@#i', '$1[gizli]@', $text) ?? $text;
+        // Anahtar=deger bicimindeki gizli alanlari maskele.
+        $text = preg_replace('/\b(password|passwd|secret|token|authorization)(\s*[=:]\s*)(?:"[^"]*"|\'[^\']*\'|\S+)/i', '$1$2[gizli]', $text) ?? $text;
         return $text;
     }
 }
@@ -359,6 +363,9 @@ if ($trunk !== '') {
                     'state' => (string)($data['state'] ?? ''),
                     'channel_ids' => is_array($data['channel_ids'] ?? null) ? array_values($data['channel_ids']) : [],
                 ];
+            } elseif (!empty($res['ok']) && !is_array($res['data'])) {
+                $report['ari']['ok'] = false;
+                $report['ari']['error'] = 'ARI yanıtı okunamadı (geçersiz JSON).';
             }
         }
     } catch (Throwable $e) {
