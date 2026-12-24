@@ -207,6 +207,3 @@ function qaBuildBaseline(string $mysqlBin, string $dbHost, string $dbPort, strin
         @unlink($opt);
     }
 }
-register_shutdown_function(static function () use ($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $dbUser, $dbPass, $qaDb): void {
-    qaCleanupDatabase($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $dbUser, $dbPass, $qaDb);
-});

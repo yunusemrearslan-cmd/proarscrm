@@ -32,7 +32,6 @@
 
  */
 
-
 declare(strict_types=1);
 
 if (PHP_SAPI !== 'cli') {
@@ -46,7 +45,6 @@ if (PHP_SAPI !== 'cli') {
     exit(1);
 
 }
-
 
 $tests = [
 
@@ -152,7 +150,6 @@ $tests = [
 
 ];
 
-
 $args = array_slice($argv, 1);
 
 // Parse arguments.
@@ -161,7 +158,6 @@ $showList = in_array('--list', $args, true) || in_array('-h', $args, true);
 $args = array_values(array_filter($args, function ($a) {
     return $a !== '--list' && $a !== '-h' && strpos($a, '--') !== 0;
 }));
-
 
 if ($showList) {
 
@@ -174,7 +170,6 @@ if ($showList) {
     exit(0);
 
 }
-
 
 $selected = [];
 foreach ($args as $arg) {
@@ -199,37 +194,14 @@ foreach ($args as $arg) {
 
 }
 
-
 if (!$selected) {
 
     $selected = array_fill_keys(array_keys($tests), true);
 
 }
-
-// Deterministic sharding: hash the test name so adding/removing tests
-// does not reshuffle which shard runs which test.
-$shardIndex = getenv('CRM_SHARD_INDEX');
-$shardTotal = getenv('CRM_SHARD_TOTAL');
-if ($shardIndex !== false && $shardTotal !== false) {
-    $shardIndex = (int)$shardIndex;
-    $shardTotal = (int)$shardTotal;
-    if ($shardTotal > 1) {
-        foreach (array_keys($selected) as $name) {
-            if (crc32($name) % $shardTotal !== $shardIndex) {
-                unset($selected[$name]);
-            }
-        }
-    }
-}
-
 // Use a dedicated per-run QA database so parallel runs cannot reset each other.
 $baseDb = getenv('CRM_DB_NAME') ?: 'proars_crm_qa';
-$baseDb = preg_replace('/[^A-Za-z0-9_]/', '_', $baseDb);
-if ($baseDb === '') {
-    $baseDb = 'proars_crm_qa';
-}
-$runSuffix = '_' . getmypid() . '_' . bin2hex(random_bytes(3));
-$qaDb = substr($baseDb, 0, 64 - strlen($runSuffix)) . $runSuffix;
+$qaDb = $baseDb . '_' . getmypid() . '_' . bin2hex(random_bytes(3));
 putenv('CRM_DB_NAME=' . $qaDb);
 
 // Resolve PHP binary + ini for server and test execution.
@@ -239,53 +211,60 @@ if (is_string($ini) && $ini !== '' && is_file($ini)) {
     $php[] = '-c';
     $php[] = $ini;
 }
-
 // Each run starts from a clean per-run QA database built from schema_fresh.sql + migrations.
-    $dbHost = getenv('CRM_DB_HOST') ?: '127.0.0.1';
-    $dbPort = getenv('CRM_DB_PORT') ?: '3307';
-    $dbUser = getenv('CRM_DB_USER') ?: 'proars_app';
-    $mysqlBin = getenv('CRM_MYSQL_BIN') ?: ((PHP_OS_FAMILY === 'Windows')
-        ? 'C:/Program Files/MySQL/MySQL Server 8.0/bin/mysql.exe'
-        : 'mysql');
-    // Resolve DB passwords from env, or fall back to local.php.
-    $dbPass = getenv('CRM_DB_PASS');
-    $adminUser = getenv('CRM_DB_ADMIN_USER') ?: 'root';
-    $adminPass = getenv('CRM_DB_ADMIN_PASS');
-    if ($dbPass === false || $adminPass === false) {
-        $localFile = dirname(__DIR__, 2) . '/crm/config/local.php';
-        if (is_file($localFile)) {
-            require_once $localFile;
-            if ($dbPass === false && defined('DB_PASS')) { $dbPass = DB_PASS; }
-            if ($adminPass === false && defined('MYSQL_ROOT_PASS')) { $adminPass = MYSQL_ROOT_PASS; }
-        }
+$dbHost = getenv('CRM_DB_HOST') ?: '127.0.0.1';
+$dbPort = getenv('CRM_DB_PORT') ?: '3307';
+$dbUser = getenv('CRM_DB_USER') ?: 'proars_app';
+$mysqlBin = getenv('CRM_MYSQL_BIN') ?: ((PHP_OS_FAMILY === 'Windows')
+    ? 'C:/Program Files/MySQL/MySQL Server 8.0/bin/mysql.exe'
+    : 'mysql');
+// Resolve DB passwords from env, or fall back to local.php.
+$dbPass = getenv('CRM_DB_PASS');
+$adminUser = getenv('CRM_DB_ADMIN_USER') ?: 'root';
+$adminPass = getenv('CRM_DB_ADMIN_PASS');
+if ($dbPass === false || $adminPass === false) {
+    $localFile = dirname(__DIR__, 2) . '/crm/config/local.php';
+    if (is_file($localFile)) {
+        require_once $localFile;
+        if ($dbPass === false && defined('DB_PASS')) { $dbPass = DB_PASS; }
+        if ($adminPass === false && defined('MYSQL_ROOT_PASS')) { $adminPass = MYSQL_ROOT_PASS; }
     }
-    if ($dbPass === false || $dbPass === '') {
-        fwrite(STDERR, "CRM_DB_PASS not set and not found in local.php.
+}
+if ($dbPass === false || $dbPass === '') {
+    fwrite(STDERR, "CRM_DB_PASS not set and not found in local.php.
 ");
-        exit(1);
-    }
-    if ($adminPass === false) {
-        $adminPass = '';
-    }
+    exit(1);
+}
+if ($adminPass === false) {
+    $adminPass = '';
+}
 
 require_once __DIR__ . '/qa_db_helper.php';
 
-    if ($adminPass === '') {
-        fwrite(STDERR, "CRM_DB_ADMIN_PASS is not set (no MYSQL_ROOT_PASS in local.php).\n");
-        fwrite(STDERR, "Each run creates a new QA database. Set CRM_DB_ADMIN_PASS or define MYSQL_ROOT_PASS in local.php.\n");
-        exit(1);
-    }
-    if (!qaProvisionDatabase($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $dbUser, $qaDb)) {
-        fwrite(STDERR, "QA DB provision failed.\n");
-        exit(1);
-    }
-    echo "QA DB: {$qaDb}\n";
-    echo "Building QA DB from baseline schema ...\n";
-    if (!qaBuildBaseline($mysqlBin, $dbHost, $dbPort, $dbUser, $dbPass, $qaDb, $php)) {
+// Register cleanup on shutdown so the per-run database is dropped even on fatal errors.
+register_shutdown_function(static function () use ($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $dbUser, $dbPass, $qaDb): void {
+    qaCleanupDatabase($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $dbUser, $dbPass, $qaDb);
+});
+
+if ($adminPass === '') {
+    fwrite(STDERR, "CRM_DB_ADMIN_PASS is not set (no MYSQL_ROOT_PASS in local.php).
+");
+    fwrite(STDERR, "Each run creates a new QA database. Set CRM_DB_ADMIN_PASS or define MYSQL_ROOT_PASS in local.php.
+");
+    exit(1);
+}
+if (!qaProvisionDatabase($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $dbUser, $qaDb)) {
+    fwrite(STDERR, "QA DB provision failed.
+");
+    exit(1);
+}
+echo "QA DB: {$qaDb}\n";
+echo "Building QA DB from baseline schema ...\n";
+if (!qaBuildBaseline($mysqlBin, $dbHost, $dbPort, $dbUser, $dbPass, $qaDb, $php)) {
         fwrite(STDERR, "QA DB build failed.\n");
         exit(1);
     }
-    echo "QA DB ready.\n\n";
+echo "QA DB ready.\n\n";
 
 // Tests must use our own server: an external server may point at another DB.
 $serverHost = '127.0.0.1';
@@ -408,7 +387,6 @@ if (isset($selected['email_sync_save_failure'])) {
 
 echo 'Çalışacak testler: ' . implode(', ', array_keys($selected)) . "\n\n";
 
-
 $passed = 0;
 
 $failed = 0;
@@ -439,7 +417,6 @@ foreach (array_keys($selected) as $name) {
         continue;
     }
 
-
     $testStart = microtime(true);
     if (!is_file($script)) {
 
@@ -454,14 +431,13 @@ foreach (array_keys($selected) as $name) {
 
     }
 
-
     $command = array_merge($php, [$script]);
 
     // Rebuild the clean baseline before later tests so their rows cannot leak forward.
     if (!$isFirstTest) {
-        if (!qaBuildBaseline($mysqlBin, $dbHost, $dbPort, $dbUser, $dbPass, $qaDb, $php)) {
+    if (!qaBuildBaseline($mysqlBin, $dbHost, $dbPort, $dbUser, $dbPass, $qaDb, $php)) {
             fwrite(STDERR, "QA DB rebuild failed before {$name}; stopping the run.\n");
-            exit(1);
+        exit(1);
         }
     }
     $isFirstTest = false;
@@ -531,7 +507,6 @@ foreach (array_keys($selected) as $name) {
         @unlink($outLog);
     }
 
-
     if ($exitCode === 0 && str_starts_with(trim((string)($childOut ?? '')), '[SKIP]')) {
         echo "[SKIP] {$name} testi atlandı.\n\n";
         $skipped++;
@@ -557,23 +532,21 @@ foreach (array_keys($selected) as $name) {
 
 }
 
-
 // Emit JUnit XML for CI test reporters when CRM_JUNIT_FILE is set.
 $junitFile = getenv('CRM_JUNIT_FILE');
 if ($junitFile !== false && $junitFile !== '') {
     $doc = new SimpleXMLElement('<?xml version="1.0" encoding="UTF-8"?><testsuites/>');
-$suite = $doc->addChild('testsuite');
-$suite->addAttribute('name', 'proars_regression');
-$suite->addAttribute('tests', (string) count($junitResults));
-$suite->addAttribute('failures', (string) $failed);
-foreach ($junitResults as $jr) {
-    $case = $suite->addChild('testcase');
-    $case->addAttribute('name', $jr['name']);
-
-    if (!$jr['passed']) {
-        $case->addChild('failure')->addAttribute('message', 'exit code non-zero');
+    $suite = $doc->addChild('testsuite');
+    $suite->addAttribute('name', 'proars_regression');
+    $suite->addAttribute('tests', (string) count($junitResults));
+    $suite->addAttribute('failures', (string) $failed);
+    foreach ($junitResults as $jr) {
+        $case = $suite->addChild('testcase');
+        $case->addAttribute('name', $jr['name']);
+        if (!$jr['passed']) {
+            $case->addChild('failure')->addAttribute('message', 'exit code non-zero');
+        }
     }
-}
     @file_put_contents($junitFile, $doc->asXML());
 }
 
