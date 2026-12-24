@@ -285,7 +285,7 @@ if (is_string($ini) && $ini !== '' && is_file($ini)) {
             return false;
         }
         $grantUser = str_replace("'", "''", $dbUser);
-        $sql = 'CREATE DATABASE IF NOT EXISTS `' . $qaDb . '` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci; '
+        $sql = 'CREATE DATABASE `' . $qaDb . '` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci; '
             . 'GRANT ALL PRIVILEGES ON `' . $qaDb . '`.* TO \'' . $grantUser . '\'@\'localhost\'; FLUSH PRIVILEGES;';
         $out = [];
         exec(escapeshellarg($mysqlBin) . ' --defaults-extra-file=' . escapeshellarg($opt) . ' -h ' . $dbHost . ' -P ' . $dbPort . ' -u ' . $adminUser . ' -e ' . escapeshellarg($sql) . '', $out, $rc);
@@ -420,145 +420,129 @@ if (is_string($ini) && $ini !== '' && is_file($ini)) {
     }
 
     function qaBuildBaseline(string $mysqlBin, string $dbHost, string $dbPort, string $dbUser, string $dbPass, string $qaDb, array $php): bool {
-        if (!qaResetDatabase($mysqlBin, $dbHost, $dbPort, $dbUser, $dbPass, $qaDb)) {
-            return false;
-        }
         $opt = qaMysqlCredentialsFile($dbPass);
         if ($opt === false) {
             fwrite(STDERR, "QA DB credentials temp file could not be written.\n");
             return false;
         }
-        $mysqlBase = escapeshellarg($mysqlBin) . ' --defaults-extra-file=' . escapeshellarg($opt) . ' -h ' . $dbHost . ' -P ' . $dbPort . ' -u ' . $dbUser;
-
-        // Run a mysql import from a SQL file, capture all output, and report failures.
-        $runSqlFile = static function (string $label, string $sqlFile) use ($mysqlBin, $opt, $dbHost, $dbPort, $dbUser, $qaDb): bool {
-            $log = tempnam(sys_get_temp_dir(), 'qa_import_');
-            $proc = proc_open(
-                [$mysqlBin, '--defaults-extra-file=' . $opt, '-h', $dbHost, '-P', $dbPort, '-u', $dbUser, $qaDb],
-                [0 => ['file', $sqlFile, 'r'], 1 => ['file', $log, 'w'], 2 => ['file', $log, 'a']],
-                $pipes
-            );
-            if (!is_resource($proc)) {
+        try {
+            // Run a mysql import from a SQL file, capture all output, and report failures.
+            $runSqlFile = static function (string $label, string $sqlFile) use ($mysqlBin, $opt, $dbHost, $dbPort, $dbUser, $qaDb): bool {
+                $log = tempnam(sys_get_temp_dir(), 'qa_import_');
+                $proc = proc_open(
+                    [$mysqlBin, '--defaults-extra-file=' . $opt, '-h', $dbHost, '-P', $dbPort, '-u', $dbUser, $qaDb],
+                    [0 => ['file', $sqlFile, 'r'], 1 => ['file', $log, 'w'], 2 => ['file', $log, 'a']],
+                    $pipes
+                );
+                if (!is_resource($proc)) {
+                    @unlink($log);
+                    fwrite(STDERR, "{$label} import could not start.\n");
+                    return false;
+                }
+                $importRc = proc_close($proc);
+                $importOut = trim((string)@file_get_contents($log));
                 @unlink($log);
-                fwrite(STDERR, "{$label} import could not start.\n");
-                return false;
-            }
-            $importRc = proc_close($proc);
-            $importOut = trim((string)@file_get_contents($log));
-            @unlink($log);
-            if ($importRc !== 0) {
-                fwrite(STDERR, "{$label} import failed (rc={$importRc}): {$importOut}\n");
-                return false;
-            }
-            return true;
-        };
+                if ($importRc !== 0) {
+                    fwrite(STDERR, "{$label} import failed (rc={$importRc}): {$importOut}\n");
+                    return false;
+                }
+                return true;
+            };
 
-        // If a cached baseline dump is available (e.g. from CI cache), import it
-        // instead of rebuilding from schema + migrations.
-        $cachedBaseline = getenv('CRM_BASELINE_DUMP');
-        if (is_string($cachedBaseline) && $cachedBaseline !== '' && is_file($cachedBaseline)) {
-            fwrite(STDERR, "Using cached baseline dump: {$cachedBaseline}\n");
-            if (!$runSqlFile('Cached baseline', $cachedBaseline)) {
-                @unlink($opt);
-                return false;
+            $verify = static function () use ($mysqlBin, $opt, $dbHost, $dbPort, $dbUser, $qaDb): bool {
+                $verifyQuery = "SELECT "
+                    . "(SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='" . $qaDb . "') AS tables_count, "
+                    . "(SELECT COUNT(*) FROM `" . $qaDb . "`.app_modules WHERE is_enabled=1) AS modules_count, "
+                    . "(SELECT COUNT(*) FROM information_schema.columns WHERE table_schema='" . $qaDb . "' AND column_name='deleted_at' AND table_name IN ('customers','orders','tickets','calls')) AS soft_delete_columns";
+                $verifyOut = [];
+                $cmd = escapeshellarg($mysqlBin) . ' --defaults-extra-file=' . escapeshellarg($opt)
+                    . ' -h ' . $dbHost . ' -P ' . $dbPort . ' -u ' . $dbUser
+                    . ' -N -B -e ' . escapeshellarg($verifyQuery);
+                exec($cmd, $verifyOut, $verifyRc);
+                $v = preg_split('/\s+/', trim((string)($verifyOut[0] ?? '')));
+                $ok = $verifyRc === 0
+                    && is_array($v) && count($v) === 3
+                    && (int)$v[0] >= 116
+                    && (int)$v[1] >= 30
+                    && (int)$v[2] === 4;
+                if (!$ok) {
+                    fwrite(STDERR, "QA DB verification failed: " . trim((string)($verifyOut[0] ?? '')) . "\n");
+                }
+                return $ok;
+            };
+
+            // Use a cached baseline dump when available; otherwise rebuild from schema + migrations.
+            $cachedBaseline = getenv('CRM_BASELINE_DUMP');
+            if (is_string($cachedBaseline) && $cachedBaseline !== '' && is_file($cachedBaseline)) {
+                fwrite(STDERR, "Using cached baseline dump: {$cachedBaseline}\n");
+                if (!$runSqlFile('Cached baseline', $cachedBaseline)) {
+                    return false;
+                }
+            } else {
+                // Import schema tables first (DEFINER stripped so proars_app can import).
+                $schemaFile = dirname(__DIR__, 2) . '/crm/sql/proars_crm_schema_fresh.sql';
+                $schemaSql = @file_get_contents($schemaFile);
+                if (!is_string($schemaSql) || $schemaSql === '') {
+                    fwrite(STDERR, "Schema file could not be read: {$schemaFile}\n");
+                    return false;
+                }
+                $schemaSql = preg_replace('/\/\*!\d+\s+DEFINER=[^*]+\*\//i', '', $schemaSql);
+                $schemaSql = preg_replace('/DEFINER\s*=\s*[^ ]+/i', '', $schemaSql);
+                $schemaTmp = tempnam(sys_get_temp_dir(), 'qa_schema_');
+                $written = $schemaTmp !== false && file_put_contents($schemaTmp, $schemaSql) === strlen($schemaSql);
+                if (!$written) {
+                    if ($schemaTmp !== false) {
+                        @unlink($schemaTmp);
+                    }
+                    fwrite(STDERR, "Schema temp file could not be written.\n");
+                    return false;
+                }
+                $schemaOk = $runSqlFile('Schema', $schemaTmp);
+                @unlink($schemaTmp);
+                if (!$schemaOk) {
+                    return false;
+                }
+
+                // Apply remaining schema updates after the base schema.
+                $migEnv = getenv() ?: [];
+                $migEnv['CRM_DB_NAME'] = $qaDb;
+                $migLog = tempnam(sys_get_temp_dir(), 'qa_migrate_');
+                // 026 needs a legacy column; 070 seeds demo POs whose FK customer IDs do not exist yet.
+                $skipMigrations = [
+                    'migrate_026_email_snooze.sql',
+                    'migrate_070_purchase_demo_seed.sql',
+                ];
+                $migCmd = array_merge($php, [dirname(__DIR__, 2) . '/crm/sql/run_migration.php', '--all']);
+                foreach ($skipMigrations as $skipName) {
+                    $migCmd[] = '--skip=' . $skipName;
+                }
+                $migProc = proc_open($migCmd, [0 => ['pipe', 'r'], 1 => ['file', $migLog, 'w'], 2 => ['file', $migLog, 'a']], $migPipes, dirname(__DIR__, 2), $migEnv);
+                $migOut = '';
+                $migRc = 1;
+                if (is_resource($migProc)) {
+                    if (isset($migPipes[0])) {
+                        fclose($migPipes[0]);
+                    }
+                    $migRc = proc_close($migProc);
+                    $migOut = trim((string)@file_get_contents($migLog));
+                }
+                @unlink($migLog);
+                if ($migRc !== 0) {
+                    fwrite(STDERR, "Migration --all failed (rc={$migRc}):\n" . substr($migOut, -4000) . "\n");
+                    return false;
+                }
             }
-            // Skip schema import and migrations; go straight to verification.
+
             // Recreate receive-flow trigger (may not be in cached dump).
             $trigFile = __DIR__ . '/receive_trigger.sql';
             if (is_file($trigFile) && !$runSqlFile('Receive trigger', $trigFile)) {
-                @unlink($opt);
                 return false;
             }
-            @unlink($opt);
-            return true;
-        }
 
-        // 1) Import schema tables first (DEFINER stripped so proars_app can import).
-        $schemaFile = dirname(__DIR__, 2) . '/crm/sql/proars_crm_schema_fresh.sql';
-        $schemaSql = @file_get_contents($schemaFile);
-        if (!is_string($schemaSql) || $schemaSql === '') {
-            fwrite(STDERR, "Schema file could not be read: {$schemaFile}\n");
+            return $verify();
+        } finally {
             @unlink($opt);
-            return false;
         }
-        $schemaSql = preg_replace('/\/\*!\d+\s+DEFINER=[^*]+\*\//i', '', $schemaSql);
-        $schemaSql = preg_replace('/DEFINER\s*=\s*[^ ]+/i', '', $schemaSql);
-        $schemaTmp = tempnam(sys_get_temp_dir(), 'qa_schema_');
-        if ($schemaTmp === false || file_put_contents($schemaTmp, $schemaSql) !== strlen($schemaSql)) {
-            if ($schemaTmp !== false) {
-                @unlink($schemaTmp);
-            }
-            fwrite(STDERR, "Schema temp file could not be written.\n");
-            @unlink($opt);
-            return false;
-        }
-        $schemaOk = $runSqlFile('Schema', $schemaTmp);
-        @unlink($schemaTmp);
-        if (!$schemaOk) {
-            @unlink($opt);
-            return false;
-        }
-
-        // 2) Apply remaining schema updates after the base schema.
-        $migEnv = getenv() ?: [];
-        $migEnv['CRM_DB_NAME'] = $qaDb;
-        $migLog = tempnam(sys_get_temp_dir(), 'qa_migrate_');
-        // 021 operates on hard-coded proars_crm; 026 needs a legacy column;
-        // 070 seeds demo POs whose FK customer IDs do not exist yet.
-        $skipMigrations = [
-            
-            'migrate_026_email_snooze.sql',
-            'migrate_070_purchase_demo_seed.sql',
-        ];
-        $migCmd = array_merge($php, [dirname(__DIR__, 2) . '/crm/sql/run_migration.php', '--all']);
-        foreach ($skipMigrations as $skipName) {
-            $migCmd[] = '--skip=' . $skipName;
-        }
-        $migProc = proc_open($migCmd, [0 => ['pipe', 'r'], 1 => ['file', $migLog, 'w'], 2 => ['file', $migLog, 'a']], $migPipes, dirname(__DIR__, 2), $migEnv);
-        $migOut = '';
-        $migRc = 1;
-        if (is_resource($migProc)) {
-            if (isset($migPipes[0])) fclose($migPipes[0]);
-            $migRc = proc_close($migProc);
-            $migOut = trim((string)@file_get_contents($migLog));
-        }
-        @unlink($migLog);
-        if (!is_string($migOut)) {
-            $migOut = '';
-        }
-        if ($migRc !== 0) {
-            fwrite(STDERR, "Migration --all failed (rc={$migRc}):\n" . substr($migOut, -4000) . "\n");
-            @unlink($opt);
-            return false;
-        }
-
-        // Recreate receive-flow trigger.
-        $trigFile = __DIR__ . '/receive_trigger.sql';
-        if (is_file($trigFile) && !$runSqlFile('Receive trigger', $trigFile)) {
-            @unlink($opt);
-            return false;
-        }
-
-        // Verify the rebuilt database is complete before returning success.
-        $verifyQuery = "SELECT "
-            . "(SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='" . $qaDb . "') AS tables_count, "
-            . "(SELECT COUNT(*) FROM `" . $qaDb . "`.app_modules WHERE is_enabled=1) AS modules_count, "
-            . "(SELECT COUNT(*) FROM information_schema.columns WHERE table_schema='" . $qaDb . "' AND column_name='deleted_at' AND table_name IN ('customers','orders','tickets','calls')) AS soft_delete_columns";
-        $verifyOut = [];
-        exec($mysqlBase . ' -N -B -e ' . escapeshellarg($verifyQuery), $verifyOut, $verifyRc);
-        $v = preg_split('/\s+/', trim((string)($verifyOut[0] ?? '')));
-        $okVerify = $verifyRc === 0
-            && is_array($v) && count($v) === 3
-            && (int)$v[0] >= 116
-            && (int)$v[1] >= 30
-            && (int)$v[2] === 4;
-        if (!$okVerify) {
-            fwrite(STDERR, "QA DB verification failed: " . trim((string)($verifyOut[0] ?? '')) . "\n");
-            @unlink($opt);
-            return false;
-        }
-        @unlink($opt);
-        return true;
     }
     register_shutdown_function(static function () use ($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $dbUser, $dbPass, $qaDb): void {
         qaCleanupDatabase($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $dbUser, (string)$dbPass, $qaDb);
@@ -571,6 +555,10 @@ if (is_string($ini) && $ini !== '' && is_file($ini)) {
         }
     } else {
         fwrite(STDERR, "CRM_DB_ADMIN_PASS not set; assuming existing grants for {$qaDb}.\n");
+        if (!qaResetDatabase($mysqlBin, $dbHost, $dbPort, $dbUser, $dbPass, $qaDb)) {
+            fwrite(STDERR, "QA DB reset failed.\n");
+            exit(1);
+        }
     }
     echo "QA DB: {$qaDb}\n";
     echo "Building QA DB from baseline schema ...\n";
