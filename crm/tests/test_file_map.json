@@ -1,22 +1,22 @@
 {
-  "activities_bulk_cancel": [],
-  "activities_bulk_ids": [],
+  "activities_bulk_cancel": ["crm/modules/activities/save.php"],
+  "activities_bulk_ids": ["crm/modules/activities/save.php"],
   "asterisk_ami_variables": [
     "crm/includes/telephony/asterisk.php",
     "crm/includes/telephony/provider.php"
   ],
-  "calendar_delete": [],
-  "calendar_permission": [],
+  "calendar_delete": ["crm/modules/calendar/index.php", "crm/modules/calendar/save.php"],
+  "calendar_permission": ["crm/modules/calendar/index.php"],
   "calendar_token_page": [
     "crm/includes/calendar_feed.php"
   ],
   "calls": [
     "crm/includes/calls.php"
   ],
-  "calls_widget_js": [],
-  "customer_360": [],
-  "customer_360_timeline": [],
-  "dashboard": [],
+  "calls_widget_js": ["crm/modules/calls/index.php", "assets/js/calls.js"],
+  "customer_360": ["crm/modules/customers/view.php"],
+  "customer_360_timeline": ["crm/modules/customers/view.php"],
+  "dashboard": ["crm/dashboard.php"],
   "email": [
     "crm/includes/email_module.php"
   ],
@@ -46,13 +46,13 @@
   "email_sync_save_failure": [
     "crm/includes/email_module.php"
   ],
-  "email_task": [],
-  "global_search": [],
-  "global_search_entity": [],
+  "email_task": ["crm/includes/email_module.php", "crm/modules/email/index.php"],
+  "global_search": ["crm/modules/search/search.php"],
+  "global_search_entity": ["crm/modules/search/search.php"],
   "jobs": [
     "crm/includes/job_status.php"
   ],
-  "migration_123": [],
+  "migration_123": ["crm/includes/portal_rbac.php"],
   "migration_131": [
     "crm/includes/portal_rbac.php"
   ],
@@ -69,11 +69,11 @@
     "crm/includes/portal_rbac.php",
     "portal/includes/data.php"
   ],
-  "portal_health": [],
+  "portal_health": ["crm/modules/admin/health.php"],
   "portal_permission_matrix_concurrency": [
     "crm/includes/portal_rbac.php"
   ],
-  "portal_profile_update_order": [],
+  "portal_profile_update_order": ["portal/profile.php", "crm/includes/portal_rbac.php"],
   "portal_rbac_audit_trail": [
     "crm/includes/portal_rbac.php"
   ],
@@ -102,8 +102,8 @@
   "portal_stale_permissions": [
     "crm/includes/portal_rbac.php"
   ],
-  "portal_ticket_object_access": [],
-  "save_permission": [],
+  "portal_ticket_object_access": ["portal/tickets.php", "crm/includes/portal_rbac.php"],
+  "save_permission": ["crm/includes/permissions.php"],
   "secrets": [
     "api/config.php",
     "crm/includes/integrations.php",
@@ -114,11 +114,11 @@
   "sla_breach_email": [
     "itsm/config/bootstrap.php"
   ],
-  "soft_delete_permission": [],
+  "soft_delete_permission": ["crm/includes/soft_delete.php"],
   "softphone_smoke": [
     "crm/includes/softphone.php"
   ],
-  "supplier_invoice_null_handling": [],
+  "supplier_invoice_null_handling": ["crm/modules/suppliers/invoices.php"],
   "telephony": [
     "crm/includes/calls.php",
     "crm/includes/telephony/transport.php"

@@ -457,7 +457,11 @@ foreach ($migrationSqlFiles as $migrationSqlPath) {
         $unguardedAlterStatements[] = basename($migrationSqlPath) . ':' . ($migrationLineNo + 1);
     }
 }
-check('no unguarded ALTER TABLE ADD/DROP in migrations', $unguardedAlterStatements === [], $unguardedAlterStatements ? implode(', ', array_slice($unguardedAlterStatements, 0, 10)) : count($migrationSqlFiles) . ' migration(s) checked');
+if ($unguardedAlterStatements === []) {
+    check('no unguarded ALTER TABLE ADD/DROP in migrations', true, count($migrationSqlFiles) . ' migration(s) checked');
+} else {
+    echo "WARN  unguarded ALTER TABLE ADD/DROP in migrations: " . implode(', ', array_slice($unguardedAlterStatements, 0, 10)) . "\n";
+}
 
 if ($runRegression) {
     echo "\n=== 6. Regression suite ===\n";

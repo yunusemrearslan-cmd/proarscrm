@@ -97,9 +97,39 @@ if (in_array('--list', $args, true) || in_array('-h', $args, true)) {
 }
 
 // Filter out flags.
+$changedMode = in_array('--changed', $argv, true);
 $args = array_values(array_filter($args, function ($a) {
     return strpos($a, '--') !== 0;
 }));
+
+// --changed: run only tests whose mapped source files changed.
+if ($changedMode) {
+    $mapFile = __DIR__ . '/test_file_map.json';
+    $map = is_file($mapFile) ? json_decode(file_get_contents($mapFile), true) : [];
+    $changedFiles = [];
+    exec('git diff --name-only HEAD 2>/dev/null', $changedFiles);
+    if (!$changedFiles) {
+        exec('git diff --name-only 2>/dev/null', $changedFiles);
+    }
+    $changedSet = array_flip(array_map('trim', $changedFiles));
+    foreach (array_keys($tests) as $name) {
+        $sources = $map[$name] ?? [];
+        if (!is_array($sources)) { $sources = []; }
+        foreach ($sources as $src) {
+            if (isset($changedSet[$src]) || isset($changedSet[ltrim($src, '/')])) {
+                $args[] = $name;
+                break;
+            }
+        }
+        // Also run if the test script itself changed.
+        $scriptPath = __DIR__ . '/' . $tests[$name]['script'];
+        $relScript = 'crm/tests/' . basename($tests[$name]['script']);
+        if (isset($changedSet[$relScript])) {
+            $args[] = $name;
+        }
+    }
+    $args = array_values(array_unique($args));
+}
 
 $selected = [];
 foreach ($args as $arg) {

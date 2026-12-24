@@ -15,7 +15,6 @@ function Trim-LogFile {
     Set-Content -Path $Path -Value (Get-Content -Path $Path -Tail 500) -Encoding UTF8
 }
 
-
 # Log yardimcilari dosyasini varsa yukler; yoksa hata verir ve cikis yapar.
 function Import-LogHelper {
     param([string]$ScriptRoot)

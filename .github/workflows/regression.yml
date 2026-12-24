@@ -48,7 +48,30 @@ jobs:
       - name: Install Composer dependencies
         run: composer install --no-interaction --prefer-dist
 
+      - name: Cache baseline database dump
+        uses: actions/cache@v4
+        id: baseline-cache
+        with:
+          path: /tmp/proars_baseline.sql
+          key: baseline-${{ hashFiles('crm/sql/**', 'crm/schema/**') }}
+
+      - name: Run smoke tests (core subset)
+        env:
+          CRM_DB_NAME: proars_crm
+          CRM_DB_HOST: 127.0.0.1
+          CRM_DB_PORT: 3307
+          CRM_DB_USER: proars_app
+          CRM_DB_PASS: proars_app
+          CRM_DB_ADMIN_USER: root
+          CRM_DB_ADMIN_PASS: root
+          CRM_TEST_PORT: 8099
+          CRM_BASELINE_DUMP: /tmp/proars_baseline.sql
+        run: |
+          set -o pipefail
+          php crm/tests/run_regression.php dashboard calls email portal jobs 2>&1 | tee /tmp/smoke_run.log
+
       - name: Run regression suite
+        if: success()
         env:
           CRM_DB_NAME: proars_crm
           CRM_DB_HOST: 127.0.0.1
@@ -59,6 +82,7 @@ jobs:
           CRM_DB_ADMIN_PASS: root
           CRM_TEST_PORT: 8099
           CRM_JUNIT_FILE: /tmp/proars_regression_junit.xml
+          CRM_BASELINE_DUMP: /tmp/proars_baseline.sql
         run: |
           set -o pipefail
           php crm/tests/run_regression.php 2>&1 | tee /tmp/final_run.log
