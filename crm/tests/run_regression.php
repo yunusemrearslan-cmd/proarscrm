@@ -248,7 +248,9 @@ if (is_string($ini) && $ini !== '' && is_file($ini)) {
     $php[] = $ini;
 }
 
-// Each run starts from a clean per-run QA database; later tests restore its baseline snapshot.
+// Each run starts from a clean per-run QA database built from schema_fresh.sql + migrations.
+// Agreed baseline target: 117 tables. schema_fresh.sql defines 118 tables, but migrate_098
+// drops the obsolete purchase_orders_test table, so the migrated baseline has 117.
     $dbHost = getenv('CRM_DB_HOST') ?: '127.0.0.1';
     $dbPort = getenv('CRM_DB_PORT') ?: '3307';
     $dbUser = getenv('CRM_DB_USER') ?: 'proars_app';
@@ -272,19 +274,20 @@ if (is_string($ini) && $ini !== '' && is_file($ini)) {
 ");
         exit(1);
     }
-        // Create the per-run database and grant the app user access to it.
+    if ($adminPass === false) {
+        $adminPass = '';
+    }
+    // Create the per-run database and grant the app user access to it.
     function qaProvisionDatabase(string $mysqlBin, string $dbHost, string $dbPort, string $adminUser, string $adminPass, string $dbUser, string $qaDb): bool {
-        $opt = tempnam(sys_get_temp_dir(), 'qa_admin_');
-        $quotedPass = str_replace(['\\', '"'], ['\\\\', '\\"'], $adminPass);
-        if ($opt === false || file_put_contents($opt, "[client]\nuser=" . $adminUser . "\npassword=\"" . $quotedPass . "\"\n") === false) {
+        $opt = qaMysqlCredentialsFile($adminPass);
+        if ($opt === false) {
             fwrite(STDERR, "QA admin credentials temp file could not be written.\n");
             return false;
         }
         $grantUser = str_replace("'", "''", $dbUser);
         $sql = 'CREATE DATABASE `' . $qaDb . '` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci; '
             . 'GRANT ALL PRIVILEGES ON `' . $qaDb . '`.* TO \'' . $grantUser . '\'@\'localhost\'; FLUSH PRIVILEGES;';
-        $out = [];
-        exec(escapeshellarg($mysqlBin) . ' --defaults-extra-file=' . escapeshellarg($opt) . ' -h ' . $dbHost . ' -P ' . $dbPort . ' -u ' . $adminUser . ' -e ' . escapeshellarg($sql) . '', $out, $rc);
+        [$rc, $out] = qaMysqlExec($mysqlBin, $dbHost, $dbPort, $adminUser, $opt, $sql);
         @unlink($opt);
         if ($rc !== 0) {
             fwrite(STDERR, "QA DB provision failed rc={$rc}: " . implode(' ', $out) . "\n");
@@ -305,6 +308,22 @@ if (is_string($ini) && $ini !== '' && is_file($ini)) {
         return $opt;
     }
 
+    function qaMysqlExec(string $mysqlBin, string $dbHost, string $dbPort, string $user, string $opt, string $sql, string $extraArgs = ''): array {
+        $out = [];
+        exec(
+            escapeshellarg($mysqlBin)
+            . ' --defaults-extra-file=' . escapeshellarg($opt)
+            . ' -h ' . escapeshellarg($dbHost)
+            . ' -P ' . escapeshellarg($dbPort)
+            . ' -u ' . escapeshellarg($user)
+            . $extraArgs
+            . ' -e ' . escapeshellarg($sql),
+            $out,
+            $rc
+        );
+        return [$rc, $out];
+    }
+
     function qaResetDatabase(string $mysqlBin, string $dbHost, string $dbPort, string $dbUser, string $dbPass, string $qaDb): bool {
         $opt = qaMysqlCredentialsFile($dbPass);
         if ($opt === false) {
@@ -314,8 +333,7 @@ if (is_string($ini) && $ini !== '' && is_file($ini)) {
         // If DROP fails, the database still exists and CREATE fails too, so the
         // non-zero exit code detects the failed DROP.
         $sql = 'DROP DATABASE IF EXISTS `' . $qaDb . '`; CREATE DATABASE `' . $qaDb . '` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci';
-        $out = [];
-        exec(escapeshellarg($mysqlBin) . ' --defaults-extra-file=' . escapeshellarg($opt) . ' -h ' . $dbHost . ' -P ' . $dbPort . ' -u ' . $dbUser . ' -e ' . escapeshellarg($sql), $out, $rc);
+        [$rc, $out] = qaMysqlExec($mysqlBin, $dbHost, $dbPort, $dbUser, $opt, $sql);
         @unlink($opt);
         if ($rc !== 0) {
             fwrite(STDERR, "QA DB reset failed rc={$rc}: " . implode(' ', $out) . "\n");
@@ -329,16 +347,16 @@ if (is_string($ini) && $ini !== '' && is_file($ini)) {
         if ($qaDb === '') {
             return;
         }
-        $grantUser = str_replace("'", "''", $dbUser);
-        $adminBaseArgs = ' -h ' . $dbHost . ' -P ' . $dbPort . ' -u ' . $adminUser;
         $dropSql = 'DROP DATABASE IF EXISTS `' . $qaDb . '`;';
-        $revokeSql = 'REVOKE ALL PRIVILEGES ON `' . $qaDb . '`.* FROM \'' . $grantUser . '\'@\'localhost\'; FLUSH PRIVILEGES;';
-        if ($adminPass !== false && $adminPass !== '') {
+        if ($adminPass !== '') {
             $opt = qaMysqlCredentialsFile($adminPass);
             if ($opt !== false) {
-                $out = [];
-                exec(escapeshellarg($mysqlBin) . ' --defaults-extra-file=' . escapeshellarg($opt) . $adminBaseArgs . ' -e ' . escapeshellarg($revokeSql), $out, $revokeRc);
-                exec(escapeshellarg($mysqlBin) . ' --defaults-extra-file=' . escapeshellarg($opt) . $adminBaseArgs . ' -e ' . escapeshellarg($dropSql), $out, $dropRc);
+                [$dropRc] = qaMysqlExec($mysqlBin, $dbHost, $dbPort, $adminUser, $opt, $dropSql);
+                if ($dropRc === 0) {
+                    $grantUser = str_replace("'", "''", $dbUser);
+                    $revokeSql = 'REVOKE ALL PRIVILEGES ON `' . $qaDb . '`.* FROM \'' . $grantUser . '\'@\'localhost\'; FLUSH PRIVILEGES;';
+                    qaMysqlExec($mysqlBin, $dbHost, $dbPort, $adminUser, $opt, $revokeSql);
+                }
                 @unlink($opt);
                 if ($dropRc === 0) {
                     return;
@@ -347,75 +365,18 @@ if (is_string($ini) && $ini !== '' && is_file($ini)) {
         }
         // Fallback without admin rights: drop the database with app credentials.
         // The database-level grant cannot be revoked by the app user.
-        $opt = qaMysqlCredentialsFile((string)$dbPass);
+        $opt = qaMysqlCredentialsFile($dbPass);
         if ($opt === false) {
             return;
         }
-        $out = [];
-        exec(escapeshellarg($mysqlBin) . ' --defaults-extra-file=' . escapeshellarg($opt) . ' -h ' . $dbHost . ' -P ' . $dbPort . ' -u ' . $dbUser . ' -e ' . escapeshellarg($dropSql), $out, $rc);
+        qaMysqlExec($mysqlBin, $dbHost, $dbPort, $dbUser, $opt, $dropSql);
         @unlink($opt);
-    }
-
-    function qaSnapshotDatabase(string $mysqldumpBin, string $dbHost, string $dbPort, string $dbUser, string $dbPass, string $qaDb, string $snapshotFile): bool {
-        $opt = qaMysqlCredentialsFile($dbPass);
-        if ($opt === false) {
-            fwrite(STDERR, "QA DB credentials temp file could not be written.\n");
-            return false;
-        }
-        $log = tempnam(sys_get_temp_dir(), 'qa_dump_log_');
-        $baseArgs = [$mysqldumpBin, '--defaults-extra-file=' . $opt, '-h', $dbHost, '-P', $dbPort, '-u', $dbUser, '--single-transaction', '--skip-lock-tables', '--skip-comments', '--triggers'];
-        $attempts = [
-            array_merge($baseArgs, ['--column-statistics=0', $qaDb]),
-            array_merge($baseArgs, [$qaDb]),
-        ];
-        foreach ($attempts as $attempt => $cmd) {
-            $proc = proc_open($cmd, [1 => ['file', $snapshotFile, 'w'], 2 => ['file', $log, 'w']], $pipes);
-            if (!is_resource($proc)) {
-                continue;
-            }
-            $rc = proc_close($proc);
-            $dumpOut = trim((string)@file_get_contents($log));
-            if ($rc === 0) {
-                @unlink($log);
-                @unlink($opt);
-                return true;
-            }
-            if ($attempt === 0 && stripos($dumpOut, 'column-statistics') === false) {
-                break;
-            }
-        }
-        $dumpOut = trim((string)@file_get_contents($log));
-        @unlink($log);
-        @unlink($opt);
-        fwrite(STDERR, "QA DB snapshot failed: {$dumpOut}\n");
-        return false;
-    }
-
-    function qaRestoreSnapshot(string $mysqlBin, string $dbHost, string $dbPort, string $dbUser, string $dbPass, string $qaDb, string $snapshotFile): bool {
-        // The snapshot dump already contains DROP TABLE IF EXISTS, so a separate DB reset is redundant.
-        $opt = qaMysqlCredentialsFile($dbPass);
-        if ($opt === false) {
-            fwrite(STDERR, "QA DB credentials temp file could not be written.\n");
-            return false;
-        }
-        $log = tempnam(sys_get_temp_dir(), 'qa_restore_log_');
-        $proc = proc_open(
-            [$mysqlBin, '--defaults-extra-file=' . $opt, '-h', $dbHost, '-P', $dbPort, '-u', $dbUser, $qaDb],
-            [0 => ['file', $snapshotFile, 'r'], 1 => ['file', $log, 'w'], 2 => ['file', $log, 'a']],
-            $pipes
-        );
-        $rc = is_resource($proc) ? proc_close($proc) : 1;
-        $restoreOut = trim((string)@file_get_contents($log));
-        @unlink($log);
-        @unlink($opt);
-        if ($rc !== 0) {
-            fwrite(STDERR, "QA DB snapshot restore failed (rc={$rc}): {$restoreOut}\n");
-            return false;
-        }
-        return true;
     }
 
     function qaBuildBaseline(string $mysqlBin, string $dbHost, string $dbPort, string $dbUser, string $dbPass, string $qaDb, array $php): bool {
+        if (!qaResetDatabase($mysqlBin, $dbHost, $dbPort, $dbUser, $dbPass, $qaDb)) {
+            return false;
+        }
         $opt = qaMysqlCredentialsFile($dbPass);
         if ($opt === false) {
             fwrite(STDERR, "QA DB credentials temp file could not be written.\n");
@@ -450,86 +411,74 @@ if (is_string($ini) && $ini !== '' && is_file($ini)) {
                     . "(SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='" . $qaDb . "') AS tables_count, "
                     . "(SELECT COUNT(*) FROM `" . $qaDb . "`.app_modules WHERE is_enabled=1) AS modules_count, "
                     . "(SELECT COUNT(*) FROM information_schema.columns WHERE table_schema='" . $qaDb . "' AND column_name='deleted_at' AND table_name IN ('customers','orders','tickets','calls')) AS soft_delete_columns";
-                $verifyOut = [];
-                $cmd = escapeshellarg($mysqlBin) . ' --defaults-extra-file=' . escapeshellarg($opt)
-                    . ' -h ' . $dbHost . ' -P ' . $dbPort . ' -u ' . $dbUser
-                    . ' -N -B -e ' . escapeshellarg($verifyQuery);
-                exec($cmd, $verifyOut, $verifyRc);
+                [$verifyRc, $verifyOut] = qaMysqlExec($mysqlBin, $dbHost, $dbPort, $dbUser, $opt, $verifyQuery, ' -N -B');
                 $v = preg_split('/\s+/', trim((string)($verifyOut[0] ?? '')));
+                // Expected after migrations: 117 tables (118 in schema_fresh.sql minus purchase_orders_test dropped by migrate_098).
                 $ok = $verifyRc === 0
                     && is_array($v) && count($v) === 3
-                    && (int)$v[0] >= 116
+                    && (int)$v[0] === 117
                     && (int)$v[1] >= 30
                     && (int)$v[2] === 4;
                 if (!$ok) {
-                    fwrite(STDERR, "QA DB verification failed: " . trim((string)($verifyOut[0] ?? '')) . "\n");
+                    fwrite(STDERR, "QA DB verification failed (expected 117 tables after migrations): " . trim((string)($verifyOut[0] ?? '')) . "\n");
                 }
                 return $ok;
             };
 
-            // Use a cached baseline dump when available; otherwise rebuild from schema + migrations.
-            $cachedBaseline = getenv('CRM_BASELINE_DUMP');
-            if (is_string($cachedBaseline) && $cachedBaseline !== '' && is_file($cachedBaseline)) {
-                fwrite(STDERR, "Using cached baseline dump: {$cachedBaseline}\n");
-                if (!$runSqlFile('Cached baseline', $cachedBaseline)) {
-                    return false;
+            // Import schema tables first (DEFINER stripped so proars_app can import).
+            $schemaFile = dirname(__DIR__, 2) . '/crm/sql/proars_crm_schema_fresh.sql';
+            $schemaSql = @file_get_contents($schemaFile);
+            if (!is_string($schemaSql) || $schemaSql === '') {
+                fwrite(STDERR, "Schema file could not be read: {$schemaFile}\n");
+                return false;
+            }
+            $schemaSql = preg_replace('/\/\*!\d+\s+DEFINER=[^*]+\*\//i', '', $schemaSql);
+            $schemaSql = preg_replace('/DEFINER\s*=\s*[^ ]+/i', '', $schemaSql);
+            $schemaTmp = tempnam(sys_get_temp_dir(), 'qa_schema_');
+            $written = $schemaTmp !== false && file_put_contents($schemaTmp, $schemaSql) === strlen($schemaSql);
+            if (!$written) {
+                if ($schemaTmp !== false) {
+                    @unlink($schemaTmp);
                 }
-            } else {
-                // Import schema tables first (DEFINER stripped so proars_app can import).
-                $schemaFile = dirname(__DIR__, 2) . '/crm/sql/proars_crm_schema_fresh.sql';
-                $schemaSql = @file_get_contents($schemaFile);
-                if (!is_string($schemaSql) || $schemaSql === '') {
-                    fwrite(STDERR, "Schema file could not be read: {$schemaFile}\n");
-                    return false;
-                }
-                $schemaSql = preg_replace('/\/\*!\d+\s+DEFINER=[^*]+\*\//i', '', $schemaSql);
-                $schemaSql = preg_replace('/DEFINER\s*=\s*[^ ]+/i', '', $schemaSql);
-                $schemaTmp = tempnam(sys_get_temp_dir(), 'qa_schema_');
-                $written = $schemaTmp !== false && file_put_contents($schemaTmp, $schemaSql) === strlen($schemaSql);
-                if (!$written) {
-                    if ($schemaTmp !== false) {
-                        @unlink($schemaTmp);
-                    }
-                    fwrite(STDERR, "Schema temp file could not be written.\n");
-                    return false;
-                }
-                $schemaOk = $runSqlFile('Schema', $schemaTmp);
-                @unlink($schemaTmp);
-                if (!$schemaOk) {
-                    return false;
-                }
-
-                // Apply remaining schema updates after the base schema.
-                $migEnv = getenv() ?: [];
-                $migEnv['CRM_DB_NAME'] = $qaDb;
-                $migLog = tempnam(sys_get_temp_dir(), 'qa_migrate_');
-                // 026 needs a legacy column; 070 seeds demo POs whose FK customer IDs do not exist yet.
-                $skipMigrations = [
-                    'migrate_026_email_snooze.sql',
-                    'migrate_070_purchase_demo_seed.sql',
-                ];
-                $migCmd = array_merge($php, [dirname(__DIR__, 2) . '/crm/sql/run_migration.php', '--all']);
-                foreach ($skipMigrations as $skipName) {
-                    $migCmd[] = '--skip=' . $skipName;
-                }
-                $migProc = proc_open($migCmd, [0 => ['pipe', 'r'], 1 => ['file', $migLog, 'w'], 2 => ['file', $migLog, 'a']], $migPipes, dirname(__DIR__, 2), $migEnv);
-                $migOut = '';
-                $migRc = 1;
-                if (is_resource($migProc)) {
-                    if (isset($migPipes[0])) {
-                        fclose($migPipes[0]);
-                    }
-                    $migRc = proc_close($migProc);
-                    $migOut = trim((string)@file_get_contents($migLog));
-                }
-                @unlink($migLog);
-                if ($migRc !== 0) {
-                    fwrite(STDERR, "Migration --all failed (rc={$migRc}):\n" . substr($migOut, -4000) . "\n");
-                    return false;
-                }
+                fwrite(STDERR, "Schema temp file could not be written.\n");
+                return false;
+            }
+            $schemaOk = $runSqlFile('Schema', $schemaTmp);
+            @unlink($schemaTmp);
+            if (!$schemaOk) {
+                return false;
             }
 
-            // Recreate receive-flow trigger (may not be in cached dump).
+            // Apply remaining schema updates after the base schema.
+            $migEnv = getenv() ?: [];
+            $migEnv['CRM_DB_NAME'] = $qaDb;
+            $migLog = tempnam(sys_get_temp_dir(), 'qa_migrate_');
+            // 026 needs a legacy column; 070 seeds demo POs whose FK customer IDs do not exist yet.
+            $skipMigrations = [
+                'migrate_026_email_snooze.sql',
+                'migrate_070_purchase_demo_seed.sql',
+            ];
+            $migCmd = array_merge($php, [dirname(__DIR__, 2) . '/crm/sql/run_migration.php', '--all']);
+            foreach ($skipMigrations as $skipName) {
+                $migCmd[] = '--skip=' . $skipName;
+            }
+            $migProc = proc_open($migCmd, [0 => ['pipe', 'r'], 1 => ['file', $migLog, 'w'], 2 => ['file', $migLog, 'a']], $migPipes, dirname(__DIR__, 2), $migEnv);
+            $migOut = '';
+            $migRc = 1;
+            if (is_resource($migProc)) {
+                if (isset($migPipes[0])) {
+                    fclose($migPipes[0]);
+                }
+                $migRc = proc_close($migProc);
+                $migOut = trim((string)@file_get_contents($migLog));
+            }
+            @unlink($migLog);
+            if ($migRc !== 0) {
+                fwrite(STDERR, "Migration --all failed (rc={$migRc}):\n" . substr($migOut, -4000) . "\n");
+                return false;
+            }
+
+            // Recreate receive-flow trigger.
             $trigFile = __DIR__ . '/receive_trigger.sql';
             if (is_file($trigFile) && !$runSqlFile('Receive trigger', $trigFile)) {
                 return false;
@@ -541,20 +490,17 @@ if (is_string($ini) && $ini !== '' && is_file($ini)) {
         }
     }
     register_shutdown_function(static function () use ($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $dbUser, $dbPass, $qaDb): void {
-        qaCleanupDatabase($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $dbUser, (string)$dbPass, $qaDb);
+        qaCleanupDatabase($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $dbUser, $dbPass, $qaDb);
     });
 
-    if ($adminPass !== false && $adminPass !== '') {
-        if (!qaProvisionDatabase($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $dbUser, $qaDb)) {
-            fwrite(STDERR, "QA DB provision failed.\n");
-            exit(1);
-        }
-    } else {
-        fwrite(STDERR, "CRM_DB_ADMIN_PASS not set; assuming existing grants for {$qaDb}.\n");
-        if (!qaResetDatabase($mysqlBin, $dbHost, $dbPort, $dbUser, $dbPass, $qaDb)) {
-            fwrite(STDERR, "QA DB reset failed.\n");
-            exit(1);
-        }
+    if ($adminPass === '') {
+        fwrite(STDERR, "CRM_DB_ADMIN_PASS is not set (no MYSQL_ROOT_PASS in local.php).\n");
+        fwrite(STDERR, "Each run creates a new QA database. Set CRM_DB_ADMIN_PASS or define MYSQL_ROOT_PASS in local.php.\n");
+        exit(1);
+    }
+    if (!qaProvisionDatabase($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $dbUser, $qaDb)) {
+        fwrite(STDERR, "QA DB provision failed.\n");
+        exit(1);
     }
     echo "QA DB: {$qaDb}\n";
     echo "Building QA DB from baseline schema ...\n";
@@ -563,20 +509,6 @@ if (is_string($ini) && $ini !== '' && is_file($ini)) {
         exit(1);
     }
     echo "QA DB ready.\n\n";
-    $mysqldumpBin = getenv('CRM_MYSQLDUMP_BIN') ?: preg_replace('/mysql(\.exe)?$/i', 'mysqldump$1', $mysqlBin);
-    $snapshotFile = tempnam(sys_get_temp_dir(), 'qa_snapshot_');
-    if ($snapshotFile === false) {
-        fwrite(STDERR, "QA snapshot temp file could not be created.\n");
-        exit(1);
-    }
-    echo "Creating QA DB snapshot...\n";
-    if (!qaSnapshotDatabase($mysqldumpBin, $dbHost, $dbPort, $dbUser, $dbPass, $qaDb, $snapshotFile)) {
-        fwrite(STDERR, "QA DB snapshot failed.\n");
-        exit(1);
-    }
-    register_shutdown_function(static function () use ($snapshotFile): void {
-        @unlink($snapshotFile);
-    });
 
 // Tests must use our own server: an external server may point at another DB.
 $serverHost = '127.0.0.1';
@@ -705,11 +637,10 @@ foreach (array_keys($selected) as $name) {
 
     $command = array_merge($php, [$script]);
 
-    // The first test uses the freshly built per-run database. Restore the
-    // baseline snapshot before later tests so their rows cannot leak forward.
+    // Rebuild the clean baseline before later tests so their rows cannot leak forward.
     if (!$isFirstTest) {
-        if (!qaRestoreSnapshot($mysqlBin, $dbHost, $dbPort, $dbUser, $dbPass, $qaDb, $snapshotFile)) {
-            fwrite(STDERR, "QA DB snapshot restore failed before {$name}; stopping the run.\n");
+        if (!qaBuildBaseline($mysqlBin, $dbHost, $dbPort, $dbUser, $dbPass, $qaDb, $php)) {
+            fwrite(STDERR, "QA DB rebuild failed before {$name}; stopping the run.\n");
             exit(1);
         }
     }
