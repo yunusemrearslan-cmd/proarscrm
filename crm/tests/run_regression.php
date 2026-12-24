@@ -338,7 +338,7 @@ if ($workerId === null && $parallel > 1) {
         $env = getenv() ?: [];
         $env['CRM_WORKER_RESULT_FILE'] = $resultFile;
         $env['CRM_DB_NAME'] = (getenv('CRM_DB_NAME') ?: 'proars_crm_qa') . '_w' . $i;
-        $port = (int)(getenv('CRM_TEST_PORT') ?: 8099) + $i;
+        $port = 8099 + $i;
         $env['CRM_TEST_PORT'] = (string)$port;
         $logFile = sys_get_temp_dir() . '/qa_worker_' . $i . '.log';
         $descriptors = [0 => ['pipe', 'r'], 1 => ['file', $logFile, 'w'], 2 => ['file', $logFile, 'a']];
