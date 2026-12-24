@@ -20,6 +20,12 @@ require_once INCLUDES_PATH . 'email_module.php';
 
 $port = (int)($argv[1] ?? 9145);
 $failUid = 4;
+$probe = @fsockopen('127.0.0.1', $port, $errno, $errstr, 1.0);
+if (!$probe) {
+    echo "[SKIP] Sahte IMAP sunucusu 127.0.0.1:{$port} erişilebilir değil; test atlandı.\n";
+    exit(0);
+}
+fclose($probe);
 $pdo = getDBConnection();
 $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
 
