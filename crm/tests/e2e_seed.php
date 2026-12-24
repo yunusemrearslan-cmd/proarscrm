@@ -18,7 +18,7 @@ $portalHash = password_hash($portalPass, PASSWORD_DEFAULT);
 $stmt = $pdo->prepare("SELECT id FROM customers WHERE email = ? LIMIT 1");
 $stmt->execute([$portalEmail]);
 $cid = (int)$stmt->fetchColumn();
-if ($cid === 0) {
+if (!$cid) {
     $pdo->prepare("INSERT INTO customers (customer_type, first_name, last_name, email, phone, is_active, created_at, updated_at)
         VALUES ('individual', 'E2E', 'Portal', ?, '05320000099', 1, NOW(), NOW())")
         ->execute([$portalEmail]);

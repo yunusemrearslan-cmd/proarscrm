@@ -59,6 +59,31 @@ function qaLeakCount($dbHost, $dbPort, $dbUser, $dbPass, $qaDb) {
     return $count;
 }
 
+function trackHistory(int $passed, int $failed, array $junitResults, string $dbHost, string $dbPort, string $dbUser, string $dbPass, string $qaDb, float $runStartTime): void {
+    $historyFile = 'qa_test_history.json';
+    $history = file_exists($historyFile)
+        ? (json_decode(file_get_contents($historyFile), true) ?: [])
+        : [];
+
+    $failedTestNames = [];
+    foreach ($junitResults as $jr) {
+        if (!$jr['passed']) {
+            $failedTestNames[] = $jr['name'];
+        }
+    }
+
+    $history[] = [
+        'timestamp' => date('Y-m-d H:i:s'),
+        'duration_ms' => round((microtime(true) - $runStartTime) * 1000, 1),
+        'passed' => $passed,
+        'failed' => $failed,
+        'failed_tests' => $failedTestNames,
+        'leak_count' => qaLeakCount($dbHost, $dbPort, $dbUser, $dbPass, $qaDb),
+        'shard' => getenv('CRM_SHARD_INDEX') !== false ? getenv('CRM_SHARD_INDEX') : 'n/a',
+    ];
+    file_put_contents($historyFile, json_encode($history, JSON_PRETTY_PRINT));
+}
+
 if (PHP_SAPI !== 'cli') {
 
     http_response_code(403);
@@ -97,7 +122,7 @@ $tests = [
     'email_retry' => ['label' => 'E-posta kuyruk retry / backoff / stuck recovery', 'script' => 'email_retry_regression.php'],
 
     'calls' => ['label' => 'Çağrı modülü: yetki, CSRF, sahiplik, arama/not/kapanış, kontroller, aktarma, ITSM bağlama', 'script' => 'calls_regression.php'],
-    'softphone_smoke' => ['label' => 'WebRTC softphone duman testi: sayfa/varlık, SIP config parolası, yetki/CSRF, çağrı yaşam döngüsü', 'script' => 'softphone_smoke_regression.php'],
+    'softphone_smoke' => ['label' => 'WebRTC softphone duman testi: sayfa/varlık, SIP config parolası, CSRF, çağrı yaşam döngüsü', 'script' => 'softphone_smoke_regression.php'],
     'soft_delete_permission' => ['label' => 'Soft-delete işleyicileri: yetki, CSRF ve geçerli başarı (calls, customers, quotes, orders, tickets)', 'script' => 'soft_delete_permission_http_regression.php'],
     'save_permission' => ['label' => 'Save isleyicileri: yetki, CSRF ve gecerli basari', 'script' => 'save_permission_http_regression.php'],
 
@@ -750,32 +775,8 @@ echo "
 
 echo "=== ÖZET ===\n";
 
-// Track performance benchmark with per-shard timing data
-$historyFile = 'qa_test_history.json';
-$history = [];
-if (file_exists($historyFile)) {
-    $history = json_decode(file_get_contents($historyFile), true) ?: [];
-}
-// Collect failed test names for flaky test detection
-$failedTestNames = [];
-foreach ($junitResults as $jr) {
-    if (!$jr['passed']) {
-        $failedTestNames[] = $jr['name'];
-    }
-}
-$runDuration = (microtime(true) - $runStartTime) * 1000;
-$leakCount = qaLeakCount($dbHost, $dbPort, $dbUser, $dbPass, $qaDb);
-
-$history[] = [
-    'timestamp' => date('Y-m-d H:i:s'),
-    'duration_ms' => round($runDuration, 1),
-    'passed' => $passed,
-    'failed' => $failed,
-    'failed_tests' => $failedTestNames,
-    'leak_count' => $leakCount,
-    'shard' => getenv('CRM_SHARD_INDEX') !== false ? getenv('CRM_SHARD_INDEX') : 'n/a',
-];
-file_put_contents($historyFile, json_encode($history, JSON_PRETTY_PRINT));
+// Track performance benchmark and flaky test detection.
+trackHistory($passed, $failed, $junitResults, $dbHost, $dbPort, $dbUser, $dbPass, $qaDb, $runStartTime);
 
 echo "Geçen test dosyası: {$passed}
 ";
@@ -783,3 +784,5 @@ echo "Başarısız test dosyası: {$failed}
 ";
 if ($failedNames) { echo "Başarısız: " . implode(", ", $failedNames) . "
 "; }
+
+exit($failed > 0 ? 1 : 0);
