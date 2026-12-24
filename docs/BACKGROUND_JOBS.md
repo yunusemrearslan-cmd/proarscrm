@@ -294,8 +294,8 @@ The script runs `telephony_worker.php --health-check`. When the lock, database, 
 
 Repeat and recovery behavior:
 
-- While the same failure text continues, the desktop warning and `FAIL` log line are written only once. The script logs `Ayni hata suruyor` on later runs.
-- When the failure text changes, a new warning is sent. A new lock or database failure alerts immediately, even while an AMI/ARI outage warning is active.
+- While a failure continues, the desktop warning and `FAIL` log line are written only once. Later checks update only the log and the alert file. The script logs `Ayni hata suruyor` for the same failure and `Hata suruyor` when the failure text changes.
+- The first failure after a healthy check sends a new desktop warning. This also works when a lock or database failure starts.
 - When the check becomes healthy again after a failure, the script sends a `TOPARLANDI` desktop message, removes the alert file, and logs the recovery.
 - The last state is kept in `C:\Users\yunemar\logs\telephony_health_state.json`.
 - Test overrides: `PROARS_TELEPHONY_HEALTH_LOG`, `PROARS_TELEPHONY_HEALTH_ALERT`, `PROARS_TELEPHONY_HEALTH_STATE`, and `PROARS_TELEPHONY_HEALTH_NO_MSG=1` (no desktop message).
