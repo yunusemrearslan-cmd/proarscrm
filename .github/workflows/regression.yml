@@ -61,7 +61,7 @@ jobs:
           CRM_JUNIT_FILE: /tmp/proars_regression_junit.xml
         run: |
           set -o pipefail
-          php crm/tests/run_regression.php all 2>&1 | tee /tmp/final_run.log
+          php crm/tests/run_regression.php 2>&1 | tee /tmp/final_run.log
 
       - name: Publish test results
         if: always()

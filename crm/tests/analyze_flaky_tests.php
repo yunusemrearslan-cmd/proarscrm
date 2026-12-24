@@ -6,7 +6,7 @@
  */
 declare(strict_types=1);
 
-$historyFile = 'qa_test_history.json';
+$historyFile = dirname(__DIR__, 2) . '/qa_test_history.json';
 if (!file_exists($historyFile)) {
     fwrite(STDERR, "qa_test_history.json not found. Run the regression suite first.\n");
     exit(1);
@@ -20,26 +20,17 @@ if (empty($history)) {
 
 $totalRuns = count($history);
 
-echo "=== CI Run Analysis ===
-";
-echo "Total CI runs analyzed: {$totalRuns}
-
-";
-
-echo "\n=== Flaky Test Analysis (from failed_tests) ===\n";
-
-$failureCounts = [];
+// Collect all failed test names across runs.
+$allFailed = [];
 foreach ($history as $entry) {
-    $failedTests = $entry['failed_tests'] ?? [];
-    foreach ($failedTests as $testName) {
-        if (!isset($failureCounts[$testName])) {
-            $failureCounts[$testName] = 0;
-        }
-        $failureCounts[$testName]++;
-    }
+    $allFailed = array_merge($allFailed, $entry['failed_tests'] ?? []);
 }
-
+$failureCounts = array_count_values($allFailed);
 arsort($failureCounts);
+
+echo "=== CI Run Analysis ===\n";
+echo "Total CI runs analyzed: {$totalRuns}\n\n";
+echo "=== Flaky Test Analysis (from failed_tests) ===\n";
 
 if (empty($failureCounts)) {
     echo "No tests have failed across runs.\n";
