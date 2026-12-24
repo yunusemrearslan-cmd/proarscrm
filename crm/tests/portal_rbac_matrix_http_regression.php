@@ -50,6 +50,7 @@ function qa_matrix_cleanup(PDO $pdo): void
     $done = true;
     $createdCustomerIds = is_array($createdCustomerIds) ? $createdCustomerIds : [];
     try {
+        $pdo->exec('SET FOREIGN_KEY_CHECKS = 0');
         if ($createdCustomerIds) {
             $inC = implode(',', array_fill(0, count($createdCustomerIds), '?'));
             $stmt = $pdo->prepare("SELECT id FROM tickets WHERE customer_id IN ($inC)");
@@ -66,6 +67,13 @@ function qa_matrix_cleanup(PDO $pdo): void
         }
     } catch (Throwable $e) {
         fwrite(STDERR, "TEMİZLİK HATASI: {$e->getMessage()}\n");
+    }
+    finally {
+        try {
+            $pdo->exec('SET FOREIGN_KEY_CHECKS = 1');
+        } catch (Throwable $e) {
+            fwrite(STDERR, "FK restore hatası: {$e->getMessage()}\n");
+        }
     }
     qa_http_cleanup($pdo);
 }

@@ -31,6 +31,7 @@ function qa_mail_cleanup(PDO $pdo): void
     global $createdUserIds, $createdAccountIds, $cleanupErrors;
     if (!$createdUserIds && !$createdAccountIds) { return; }
     try {
+        $pdo->exec('SET FOREIGN_KEY_CHECKS = 0');
         $inU = qa_http_in_list($createdUserIds);
         $pdo->prepare("DELETE FROM login_attempts WHERE username IN ($inU)")->execute($createdUserIds);
         $pdo->prepare("DELETE FROM users WHERE id IN ($inU)")->execute($createdUserIds);
@@ -39,11 +40,26 @@ function qa_mail_cleanup(PDO $pdo): void
         $pdo->prepare("DELETE FROM user_module_permissions WHERE user_id IN ($inU)")->execute($createdUserIds);
         $pdo->prepare("DELETE FROM audit_log WHERE user_id IN ($inU)")->execute($createdUserIds);
     } catch (Throwable $e) { $cleanupErrors[] = 'Temizlik uyarısı: ' . $e->getMessage(); }
+    finally {
+        try {
+            $pdo->exec('SET FOREIGN_KEY_CHECKS = 1');
+        } catch (Throwable $e) {
+            $cleanupErrors[] = 'FK restore: ' . $e->getMessage();
+        }
+    }
     try {
+        $pdo->exec('SET FOREIGN_KEY_CHECKS = 0');
         $inA = qa_http_in_list($createdAccountIds);
         $pdo->prepare("DELETE FROM mail_accounts WHERE id IN ($inA)")->execute($createdAccountIds);
         $pdo->prepare("DELETE FROM mail_messages WHERE account_id IN ($inA)")->execute($createdAccountIds);
     } catch (Throwable $e) { $cleanupErrors[] = 'Hesap temizleme uyarısı: ' . $e->getMessage(); }
+    finally {
+        try {
+            $pdo->exec('SET FOREIGN_KEY_CHECKS = 1');
+        } catch (Throwable $e) {
+            $cleanupErrors[] = 'FK restore: ' . $e->getMessage();
+        }
+    }
 }
 
 $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
