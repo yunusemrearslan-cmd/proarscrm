@@ -410,6 +410,22 @@ $startServer = static function () use (&$serverProc, $serverCmd, $serverHost, $s
 };
 register_shutdown_function($stopServer);
 
+// On Windows, clean up leftover php -S processes that may hold the port.
+if (PHP_OS_FAMILY === 'Windows') {
+    $port = $serverPort;
+    exec("tasklist /FI \"IMAGENAME eq php.exe\" /FO CSV /NH 2>/dev/null", $taskOutput);
+    foreach ($taskOutput as $line) {
+        if (stripos($line, 'php.exe') !== false && stripos($line, ' -S ') !== false) {
+            // Extract PID from CSV: "php.exe","1234",...
+            if (preg_match('/"php\.exe","(\d+)"/', $line, $m)) {
+                $pid = (int)$m[1];
+                exec("taskkill /PID {$pid} /F 2>/dev/null");
+            }
+        }
+    }
+    usleep(200000);
+}
+
 if (!$startServer()) {
     fwrite(STDERR, "Could not start built-in PHP server on {$serverHost}:{$serverPort} (port busy or startup failed)\n");
     exit(1);
