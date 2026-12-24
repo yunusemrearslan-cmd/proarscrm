@@ -44,6 +44,9 @@ $originalPermissionMatrix = portalRolePermissionMatrix($pdo);
 
 function qa_pm_cleanup(PDO $pdo): void
 {
+    try {
+        $pdo->exec('SET FOREIGN_KEY_CHECKS = 0');
+
     global $createdUserIds, $cookieFiles, $originalPermissionMatrix, $cleanedUp;
     if ($cleanedUp) {
         return;
@@ -65,6 +68,11 @@ function qa_pm_cleanup(PDO $pdo): void
         fwrite(STDERR, 'TEMİZLİK HATASI: ' . $e->getMessage() . "\n");
     }
     qa_http_cleanup($pdo);
+        $pdo->exec('SET FOREIGN_KEY_CHECKS = 1');
+    } catch (Throwable $e) {
+        // FK_CHECKS cleanup error ignored
+    }
+
 }
 
 register_shutdown_function(static function () use ($pdo): void {

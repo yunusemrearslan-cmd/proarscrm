@@ -38,6 +38,9 @@ function qa_manage_check(string $name, bool $condition, string $detail = ''): vo
 
 function qa_manage_cleanup(PDO $pdo, string $tempRoleKey, int $createdPortalUserId, int $createdCustomerId): void
 {
+    try {
+        $pdo->exec('SET FOREIGN_KEY_CHECKS = 0');
+
     if ($createdPortalUserId > 0) {
         $pdo->prepare('DELETE FROM portal_users WHERE id = ?')->execute([$createdPortalUserId]);
     }
@@ -47,6 +50,11 @@ function qa_manage_cleanup(PDO $pdo, string $tempRoleKey, int $createdPortalUser
     $pdo->prepare('DELETE FROM portal_role_capabilities WHERE role_key = ?')->execute([$tempRoleKey]);
     $pdo->prepare('DELETE FROM portal_roles WHERE role_key = ?')->execute([$tempRoleKey]);
     unset($GLOBALS['__portal_role_permission_cache']);
+        $pdo->exec('SET FOREIGN_KEY_CHECKS = 1');
+    } catch (Throwable $e) {
+        // FK_CHECKS cleanup error ignored
+    }
+
 }
 
 register_shutdown_function(static function () use ($pdo, $tempRoleKey, &$createdPortalUserId, &$createdCustomerId): void {

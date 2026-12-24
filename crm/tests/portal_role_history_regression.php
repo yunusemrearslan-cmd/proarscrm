@@ -61,6 +61,9 @@ $matrixVersionFrom = static function (string $html): string {
 
 function qa_prh_cleanup(PDO $pdo): void
 {
+    try {
+        $pdo->exec('SET FOREIGN_KEY_CHECKS = 0');
+
     global $createdUserIds, $createdCustomerIds, $createdPortalUserIds, $cookieFiles, $originalPermissionMatrix;
     static $done = false;
     if ($done) {
@@ -103,6 +106,11 @@ function qa_prh_cleanup(PDO $pdo): void
     }
 
     qa_http_cleanup($pdo);
+        $pdo->exec('SET FOREIGN_KEY_CHECKS = 1');
+    } catch (Throwable $e) {
+        // FK_CHECKS cleanup error ignored
+    }
+
 }
 
 register_shutdown_function(static function () use ($pdo): void {

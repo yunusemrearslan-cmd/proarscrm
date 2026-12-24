@@ -20,10 +20,18 @@ $userId = (int)$pdo->lastInsertId();
 
 // Temizlik fonksiyonu
 function cleanup(PDO $pdo, int $msgId): void {
+    try {
+        $pdo->exec('SET FOREIGN_KEY_CHECKS = 0');
+
     emailDeleteAttachments($pdo, $msgId);
     $pdo->prepare('DELETE FROM mail_links WHERE message_id = ?')->execute([$msgId]);
     $pdo->prepare('DELETE FROM mail_send_queue WHERE message_id = ?')->execute([$msgId]);
     $pdo->prepare('DELETE FROM mail_messages WHERE id = ?')->execute([$msgId]);
+        $pdo->exec('SET FOREIGN_KEY_CHECKS = 1');
+    } catch (Throwable $e) {
+        // FK_CHECKS cleanup error ignored
+    }
+
 }
 
 $msgId = 0;

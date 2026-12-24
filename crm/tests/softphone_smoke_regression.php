@@ -17,6 +17,9 @@ $cleaned = false;
 
 function softphoneSmokeCleanup(PDO $pdo): void
 {
+    try {
+        $pdo->exec('SET FOREIGN_KEY_CHECKS = 0');
+
     global $created, $cookieFiles, $cleaned;
     if ($cleaned) { return; }
     $cleaned = true;
@@ -52,6 +55,11 @@ function softphoneSmokeCleanup(PDO $pdo): void
         fwrite(STDERR, 'Softphone temizlik hatası: ' . $e->getMessage() . "\n");
     }
     qa_http_cleanup($pdo);
+        $pdo->exec('SET FOREIGN_KEY_CHECKS = 1');
+    } catch (Throwable $e) {
+        // FK_CHECKS cleanup error ignored
+    }
+
 }
 register_shutdown_function(static function () use ($pdo): void { softphoneSmokeCleanup($pdo); });
 

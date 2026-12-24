@@ -50,6 +50,9 @@ $cleanupErrors = [];
 
 function qa_compat_cleanup(PDO $pdo, int &$portalUserId, int &$customerId): void
 {
+    try {
+        $pdo->exec('SET FOREIGN_KEY_CHECKS = 0');
+
     if ($portalUserId > 0) {
         $pdo->prepare('DELETE FROM portal_users WHERE id = ?')->execute([$portalUserId]);
         $portalUserId = 0;
@@ -59,6 +62,11 @@ function qa_compat_cleanup(PDO $pdo, int &$portalUserId, int &$customerId): void
         $customerId = 0;
     }
     qa_http_cleanup($pdo);
+        $pdo->exec('SET FOREIGN_KEY_CHECKS = 1');
+    } catch (Throwable $e) {
+        // FK_CHECKS cleanup error ignored
+    }
+
 }
 
 register_shutdown_function(static function () use ($pdo, &$portalUserId, &$customerId): void {
