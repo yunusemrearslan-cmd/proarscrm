@@ -245,17 +245,9 @@ $releasePort = static function (string $host, int $port): void {
     if (!$fp) { return; }
     fclose($fp);
     if (PHP_OS_FAMILY === 'Windows') {
-        $out = [];
-        exec('netstat -ano', $out);
-        foreach ($out as $line) {
-            if (strpos($line, ':' . $port) !== false && strpos($line, 'LISTENING') !== false) {
-                $parts = preg_split('/\s+/', trim($line));
-                $pid = end($parts);
-                if (is_numeric($pid) && (int)$pid > 0) {
-                    @exec('taskkill /F /PID ' . (int)$pid . ' 2>NUL');
-                }
-            }
-        }
+        $phpPid = getmypid();
+        $psCmd = 'powershell -NoProfile -Command "Get-Process php | Where-Object { $_.Id -ne ' . $phpPid . ' } | Stop-Process -Force"';
+        exec($psCmd, $psOutput);
     }
     else {
         @exec('fuser -k ' . $port . '/tcp 2>/dev/null');
