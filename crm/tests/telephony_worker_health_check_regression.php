@@ -4,9 +4,11 @@
  *
  * Kapsam:
  *  - kilit yok (çalışan worker yok)
+ *  - sağlık kaydı yok, eski (bayat) ve ileri tarihli (saat kayması)
  *  - veritabanı bağlantısı yok
  *  - kilit ve sağlık kaydı uygunken sağlıklı durum
  *  - AMI/ARI erişilemiyor
+ *  - ayarların test öncesi haline geri yüklendiği
  *
  * Test yalnız QA veritabanında çalışır; canlı veriye dokunmaz.
  * Kullanım: CRM_DB_NAME=proars_crm_qa_... php crm/tests/telephony_worker_health_check_regression.php
@@ -17,11 +19,8 @@ if (PHP_SAPI !== 'cli') {
     echo "CLI only\n";
     exit(1);
 }
-$qaDb = (string)(getenv('CRM_DB_NAME') ?: '');
-if (!str_starts_with($qaDb, 'proars_crm_qa_')) {
-    fwrite(STDERR, "Bu test yalnız QA veritabanında çalışır (CRM_DB_NAME=proars_crm_qa_... veya run_regression.php).\n");
-    exit(2);
-}
+require_once __DIR__ . '/qa_db_helper.php';
+qaRequireTelephonyTestDatabase();
 require_once __DIR__ . '/../config/app.php';
 
 $pass = 0; $fail = 0; $failures = [];
@@ -85,14 +84,15 @@ $asteriskSettings = [
 ];
 $savedSettings = [];
 $lockFp = null;
-$writeFreshHealth = static function () use ($healthFile): void {
+$writeFreshHealth = static function (int $updatedTs = 0) use ($healthFile): void {
+    $ts = $updatedTs > 0 ? $updatedTs : time();
     file_put_contents($healthFile, json_encode([
         'status' => 'healthy',
         'pid' => getmypid(),
         'interval_seconds' => 3,
         'issues' => [],
-        'updated_at' => date('c'),
-        'updated_ts' => time(),
+        'updated_at' => date('c', $ts),
+        'updated_ts' => $ts,
     ]));
 };
 
@@ -139,7 +139,45 @@ try {
         && !str_contains($out, 'Uyarı:'),
         'exit=' . var_export($exit, true) . ' out=' . $out);
 
+    // 2b) Sağlık kaydı yokken uyarı verilmeli.
+    if (is_file($healthFile)) { @unlink($healthFile); }
+    [$exit, $out] = whc_run_worker($worker, $args, $outFile);
+    whc_check('Kilit dolu ama sağlık kaydı yokken uyarı verir',
+        $exit === 1
+        && str_contains($out, 'Uyarı: Sağlık kaydı bulunamadı')
+        && !str_contains($out, 'kilit boş')
+        && str_contains($out, 'Sonuç: sorun var'),
+        'exit=' . var_export($exit, true) . ' out=' . $out);
+
+    // 2c) Bayat sağlık kaydı (eski zaman) uyarı vermeli.
+    $writeFreshHealth(time() - 3600);
+    [$exit, $out] = whc_run_worker($worker, $args, $outFile);
+    whc_check('Bayat sağlık kaydı uyarı verir',
+        $exit === 1
+        && str_contains($out, 'Uyarı: Sağlık kaydı güncel değil')
+        && str_contains($out, 'Sonuç: sorun var'),
+        'exit=' . var_export($exit, true) . ' out=' . $out);
+
+    // 2d) İleri tarihli sağlık kaydı (saat kayması) uyarı vermeli.
+    $writeFreshHealth(time() + 3600);
+    [$exit, $out] = whc_run_worker($worker, $args, $outFile);
+    whc_check('İleri tarihli sağlık kaydı saat kayması uyarısı verir',
+        $exit === 1
+        && str_contains($out, 'Uyarı: Sağlık kaydı ileri tarihli')
+        && str_contains($out, 'Sonuç: sorun var'),
+        'exit=' . var_export($exit, true) . ' out=' . $out);
+
+    // 2e) Sağlık kaydı tarihi okunamıyorsa uyarı vermeli.
+    file_put_contents($healthFile, json_encode(['status' => 'healthy', 'pid' => getmypid(), 'interval_seconds' => 3, 'issues' => []]));
+    [$exit, $out] = whc_run_worker($worker, $args, $outFile);
+    whc_check('Sağlık kaydı zamanı yoksa uyarı verir',
+        $exit === 1
+        && str_contains($out, 'Uyarı: Sağlık kaydı güncel değil')
+        && str_contains($out, 'Sonuç: sorun var'),
+        'exit=' . var_export($exit, true) . ' out=' . $out);
+
     // 3) Veritabanı yokken uyarı verilmeli; kilit ve sağlık kaydı uygun kalır.
+    $writeFreshHealth();
     $writeFreshHealth();
     [$exit, $out] = whc_run_worker($worker, $args, $outFile, 'proars_missing_' . $suffix);
     whc_check('Veritabanı yokken sağlık kontrolü uyarı verir ve hata koduyla çıkar',
@@ -166,6 +204,7 @@ try {
         flock($lockFp, LOCK_UN);
         fclose($lockFp);
     }
+    $restoreOk = false;
     try {
         $upd = $pdo->prepare('UPDATE settings SET setting_value = ?, setting_group = ? WHERE setting_key = ?');
         $del = $pdo->prepare('DELETE FROM settings WHERE setting_key = ?');
@@ -176,9 +215,24 @@ try {
                 $del->execute([$key]);
             }
         }
+        $restoreOk = true;
+        $check = $pdo->prepare('SELECT setting_value, setting_group FROM settings WHERE setting_key = ?');
+        foreach ($savedSettings as $key => $row) {
+            $check->execute([$key]);
+            $now = $check->fetch(PDO::FETCH_ASSOC);
+            if (is_array($row)) {
+                if (!is_array($now) || (string)($now['setting_value'] ?? '') !== (string)($row['setting_value'] ?? '')
+                    || (string)($now['setting_group'] ?? '') !== (string)($row['setting_group'] ?? '')) {
+                    $restoreOk = false;
+                }
+            } elseif ($now !== false) {
+                $restoreOk = false;
+            }
+        }
     } catch (Throwable $e) {
         fwrite(STDERR, 'Ayar geri yükleme hatası: ' . $e->getMessage() . "\n");
     }
+    whc_check('Ayarlar test öncesi haline geri yüklendi', $restoreOk);
     foreach ([$lockFile, $healthFile, $outFile] as $file) {
         if (is_file($file)) { @unlink($file); }
     }
