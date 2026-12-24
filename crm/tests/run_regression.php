@@ -278,7 +278,7 @@ $releasePort = static function (string $host, int $port): void {
     if (!$fp) { return; }
     fclose($fp);
     if (PHP_OS_FAMILY === 'Windows') {
-        exec('for /f "tokens=5" %a in (netstat -ano | findstr :' . $port . ' | findstr LISTENING) do taskkill /F /PID %a 2>/dev/null', $psOutput);
+        exec('for /f "tokens=5" %a in (netstat -ano ^| findstr :' . $port . ' ^| findstr LISTENING) do taskkill /F /PID %a 2>/dev/null', $psOutput);
     } else {
         @exec('fuser -k ' . $port . '/tcp 2>/dev/null');
     }
