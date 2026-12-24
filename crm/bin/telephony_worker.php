@@ -32,8 +32,6 @@ foreach (array_slice($argv, 1) as $arg) {
         $interval = max(1, min(60, (int)$m[1]));
     } elseif (preg_match('/^--lock-file=(.+)$/', $arg, $m)) {
         $lockFileArg = trim($m[1]);
-    } elseif (preg_match('/^--recovery-interval=(\d+)$/', $arg, $m)) {
-        $recoveryInterval = max(1, min(3600, (int)$m[1]));
     }
 }
 $log = static function (string $msg): void {
@@ -58,7 +56,6 @@ ftruncate($lockFp, 0);
 fwrite($lockFp, (string)getmypid() . ' ' . date('c'));
 fflush($lockFp);
 
-
 $pdo = getDBConnection();
 $log('Çağrı işçisi başladı. PID: ' . getmypid() . ' Aralık: ' . $interval . ' sn' . ($once ? ' (tek tur)' : ''));
 
@@ -67,15 +64,14 @@ $providerSig = '';
 $lastRecovery = 0;
 $lastProviderError = '';
 $lastProviderErrorAt = 0;
-$providerErrorRepeatSeconds = 60;
-$logProviderError = static function (string $message) use ($log, &$lastProviderError, &$lastProviderErrorAt, $providerErrorRepeatSeconds): void {
+$logProviderError = static function (string $message) use ($log, &$lastProviderError, &$lastProviderErrorAt): void {
     $now = time();
-    if ($message === $lastProviderError && ($now - $lastProviderErrorAt) < $providerErrorRepeatSeconds) {
+    if ($message === $lastProviderError && ($now - $lastProviderErrorAt) < 60) {
         return;
     }
-    $log($message);
     $lastProviderError = $message;
     $lastProviderErrorAt = $now;
+    $log($message);
 };
 
 $closeProvider = static function () use (&$provider, &$providerSig): void {
@@ -86,31 +82,16 @@ $closeProvider = static function () use (&$provider, &$providerSig): void {
     }
 };
 $isConnectionLost = static function (Throwable $e): bool {
-    $code = 0;
-    if ($e instanceof PDOException && isset($e->errorInfo[1])) {
-        $code = (int)$e->errorInfo[1];
-    }
-    if (in_array($code, [2006, 2013, 2014, 1053], true)) {
+    if ($e instanceof PDOException && in_array((int)($e->errorInfo[1] ?? 0), [2006, 2013], true)) {
         return true;
     }
     $message = strtolower($e->getMessage());
-    foreach ([
-        'gone away',
-        'lost connection',
-        'no connection to the server',
-        'error while sending query packet',
-        'broken pipe',
-        'packets out of order',
-    ] as $needle) {
-        if (str_contains($message, $needle)) {
-            return true;
-        }
-    }
-    return false;
+    return str_contains($message, 'gone away')
+        || str_contains($message, 'lost connection')
+        || str_contains($message, 'broken pipe');
 };
-$reconnectDb = static function () use (&$pdo, $log): bool {
+$connectDb = static function () use (&$pdo, $log): bool {
     try {
-        $pdo = null;
         $pdo = getDBConnection(true);
         $log('Veritabanı bağlantısı yenilendi.');
         return true;
@@ -120,38 +101,41 @@ $reconnectDb = static function () use (&$pdo, $log): bool {
         return false;
     }
 };
-$ensureDb = static function () use (&$pdo, $log, $isConnectionLost, $reconnectDb): void {
+$recoverDb = static function (Throwable $e) use ($log, $connectDb): bool {
+    $log('Veritabanı bağlantısı koptu: ' . $e->getMessage());
+    return $connectDb();
+};
+$ensureDb = static function () use (&$pdo, $connectDb, $recoverDb, $isConnectionLost): void {
+    if (!($pdo instanceof PDO)) {
+        $connectDb();
+        return;
+    }
     try {
-        if (!($pdo instanceof PDO)) {
-            $reconnectDb();
-            return;
-        }
         $pdo->query('SELECT 1');
     } catch (Throwable $e) {
         if ($isConnectionLost($e)) {
-            $log('Veritabanı bağlantısı koptu: ' . $e->getMessage());
-            $reconnectDb();
+            $recoverDb($e);
         }
     }
 };
-$runRecovery = static function (TelephonyProvider $recoveryProvider) use (&$pdo, $log, $isConnectionLost, $reconnectDb): void {
-    for ($attempt = 0; $attempt < 2; $attempt++) {
-        try {
-            $recovered = callsRecoverStale($pdo, $recoveryProvider, 60);
-            if ($recovered > 0) {
-                $log('Kurtarma: ' . $recovered . ' yarım kalmış çağrı kapatıldı.');
-            }
-            return;
-        } catch (Throwable $e) {
-            if ($attempt === 0 && $isConnectionLost($e)) {
-                $log('Veritabanı bağlantısı koptu: ' . $e->getMessage());
-                if ($reconnectDb()) {
-                    continue;
-                }
-            }
-            $log('Kurtarma hatası: ' . $e->getMessage());
-            return;
+$retryDb = static function (callable $fn) use (&$pdo, $recoverDb, $isConnectionLost): mixed {
+    try {
+        return $fn($pdo);
+    } catch (Throwable $e) {
+        if (!$isConnectionLost($e) || !$recoverDb($e)) {
+            throw $e;
         }
+        return $fn($pdo);
+    }
+};
+$runRecovery = static function (TelephonyProvider $recoveryProvider) use ($log, $retryDb): void {
+    try {
+        $recovered = $retryDb(static fn(PDO $pdo): int => callsRecoverStale($pdo, $recoveryProvider, 60));
+        if ($recovered > 0) {
+            $log('Kurtarma: ' . $recovered . ' yarım kalmış çağrı kapatıldı.');
+        }
+    } catch (Throwable $e) {
+        $log('Kurtarma hatası: ' . $e->getMessage());
     }
 };
 $settingsSig = static function (array $settings): string {
@@ -211,22 +195,11 @@ try {
             }
             foreach ($events as $event) {
                 try {
-                    $callId = callsProcessProviderEvent($pdo, $event);
+                    $callId = $retryDb(static fn(PDO $pdo): ?int => callsProcessProviderEvent($pdo, $event));
                     if ($callId) {
                         $log('Olay işlendi: ' . ($event['type'] ?? '?') . ' → çağrı #' . $callId);
                     }
                 } catch (Throwable $e) {
-                    if ($isConnectionLost($e) && $reconnectDb()) {
-                        try {
-                            $callId = callsProcessProviderEvent($pdo, $event);
-                            if ($callId) {
-                                $log('Olay işlendi: ' . ($event['type'] ?? '?') . ' → çağrı #' . $callId);
-                            }
-                            continue;
-                        } catch (Throwable $retryError) {
-                            $e = $retryError;
-                        }
-                    }
                     $log('Olay işleme hatası: ' . $e->getMessage());
                 }
             }
@@ -249,9 +222,7 @@ try {
         }
     }
 } finally {
-    if ($provider !== null) {
-        $provider->close();
-    }
+    $closeProvider();
     flock($lockFp, LOCK_UN);
     fclose($lockFp);
 }
