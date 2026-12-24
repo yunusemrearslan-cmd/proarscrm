@@ -153,17 +153,19 @@ function qaBuildBaseline(string $mysqlBin, string $dbHost, string $dbPort, strin
             $verifyQuery = "SELECT "
                 . "(SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='" . $qaDb . "') AS tables_count, "
                 . "(SELECT COUNT(*) FROM `" . $qaDb . "`.app_modules WHERE is_enabled=1) AS modules_count, "
-                . "(SELECT COUNT(*) FROM information_schema.columns WHERE table_schema='" . $qaDb . "' AND column_name='deleted_at' AND table_name IN ('customers','orders','tickets','calls')) AS soft_delete_columns";
+                . "(SELECT COUNT(*) FROM information_schema.columns WHERE table_schema='" . $qaDb . "' AND column_name='deleted_at' AND table_name IN ('customers','orders','tickets','calls')) AS soft_delete_columns, "
+                . "(SELECT COUNT(*) FROM information_schema.columns WHERE table_schema='" . $qaDb . "' AND table_name='portal_users' AND column_name='totp_secret') AS portal_totp_columns";
             [$verifyRc, $verifyOut] = qaMysqlExec($mysqlBin, $dbHost, $dbPort, $dbUser, $opt, $verifyQuery, ' -N -B');
             $v = preg_split('/\s+/', trim((string)($verifyOut[0] ?? '')));
             // Expected after migrations: 116 tables (67 in schema_fresh.sql + 49 created by migrations).
             $ok = $verifyRc === 0
-                && is_array($v) && count($v) === 3
+                && is_array($v) && count($v) === 4
                 && (int)$v[0] === 116
                 && (int)$v[1] >= 30
-                && (int)$v[2] === 4;
+                && (int)$v[2] === 4
+                && (int)$v[3] === 1;
             if (!$ok) {
-                fwrite(STDERR, "QA DB verification failed (expected 116 tables after migrations): " . trim((string)($verifyOut[0] ?? '')) . "\n");
+                fwrite(STDERR, "QA DB verification failed (expected 116 tables and portal_users.totp_secret after migrations): " . trim((string)($verifyOut[0] ?? '')) . "\n");
             }
             return $ok;
         };
