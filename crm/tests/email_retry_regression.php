@@ -223,9 +223,7 @@ try {
             $pdo->prepare("DELETE FROM mail_messages WHERE id = ?")->execute([$mid]);
         }
         // Remove the seeded QA fixtures so they do not leak between runs.
-        $pdo->exec('SET FOREIGN_KEY_CHECKS = 0');
         qa_cleanup_qa_rows($pdo);
-        $pdo->exec('SET FOREIGN_KEY_CHECKS = 1');
     } catch (Throwable $e) {
         fwrite(STDERR, "Cleanup error: " . $e->getMessage() . "\n");
     }
