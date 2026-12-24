@@ -18,10 +18,6 @@ jobs:
   regression:
     runs-on: ubuntu-latest
     timeout-minutes: 60
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [0, 1, 2, 3]
     services:
       mysql:
         image: mysql:8.0
@@ -51,7 +47,7 @@ jobs:
       - name: Install Composer dependencies
         run: composer install --no-interaction --prefer-dist
 
-      - name: Run regression suite (shard ${{ matrix.shard }})
+      - name: Run regression suite
         env:
           CRM_DB_NAME: proars_crm
           CRM_DB_HOST: 127.0.0.1
@@ -62,8 +58,6 @@ jobs:
           CRM_DB_ADMIN_PASS: root
           CRM_TEST_PORT: 8099
           CRM_JUNIT_FILE: /tmp/proars_regression_junit.xml
-          CRM_SHARD_INDEX: ${{ matrix.shard }}
-          CRM_SHARD_TOTAL: 4
         run: |
           set -o pipefail
           php crm/tests/run_regression.php all 2>&1 | tee /tmp/final_run.log
@@ -79,7 +73,7 @@ jobs:
         if: always()
         uses: dorny/test-reporter@v1
         with:
-          name: Regression tests (shard ${{ matrix.shard }})
+          name: Regression tests
           path: /tmp/proars_regression_junit.xml
           reporter: java-junit
 
@@ -87,6 +81,6 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: regression-results-${{ matrix.shard }}-${{ github.sha }}
+          name: regression-results-${{ github.sha }}
           path: /tmp/final_run.log
           retention-days: 30

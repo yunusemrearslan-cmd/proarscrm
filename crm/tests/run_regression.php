@@ -187,22 +187,6 @@ foreach ($args as $arg) {
 
         $selected = array_fill_keys(array_keys($tests), true);
 
-        // Fixed-split sharding: divide sorted test names into contiguous chunks.
-        $shardIndex = getenv('CRM_SHARD_INDEX');
-        $shardTotal = getenv('CRM_SHARD_TOTAL');
-        if ($shardIndex !== false && $shardTotal !== false) {
-            $shardIndex = (int)$shardIndex;
-            $shardTotal = (int)$shardTotal;
-            if ($shardTotal > 1) {
-                $names = array_keys($selected);
-                sort($names);
-                $chunkSize = (int)ceil(count($names) / $shardTotal);
-                $start = $shardIndex * $chunkSize;
-                $chunk = array_slice($names, $start, $chunkSize);
-                $selected = array_fill_keys($chunk, true);
-            }
-        }
-
         break;
 
     }
