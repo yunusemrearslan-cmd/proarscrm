@@ -195,7 +195,7 @@ echo "QA DB ready.\n\n";
 
 // Tests must use our own server: an external server may point at another DB.
 $serverHost = '127.0.0.1';
-$defaultPort = 8099;
+$defaultPort = 8099 + (getmypid() % 100);
 $serverPort = (int)(getenv('CRM_TEST_PORT') ?: $defaultPort);
 $baseUrl = 'http://' . $serverHost . ':' . $serverPort . '/crm/';
 putenv('CRM_TEST_PORT=' . $serverPort);
@@ -206,7 +206,7 @@ HTTP tabanı: {$baseUrl}
 
 // Start our own built-in PHP server on the QA database.
 $projectRoot = dirname(__DIR__, 2);
-$serverLog = sys_get_temp_dir() . '/proars_regression_server.log';
+$serverLog = sys_get_temp_dir() . '/proars_regression_server_' . getmypid() . '.log';
 $serverCmd = $php;
 $serverCmd[] = '-S';
 $serverCmd[] = $serverHost . ':' . $serverPort;
@@ -228,8 +228,7 @@ $releasePort = static function (string $host, int $port): void {
     if (!$fp) { return; }
     fclose($fp);
     if (PHP_OS_FAMILY === 'Windows') {
-        $phpPid = getmypid();
-        $psCmd = 'powershell -NoProfile -Command "Get-Process php | Where-Object { $_.Id -ne ' . $phpPid . ' } | Stop-Process -Force"';
+        $psCmd = 'powershell -NoProfile -Command "Get-NetTCPConnection -LocalPort ' . $port . ' -State Listen -ErrorAction SilentlyContinue | ForEach-Object { Stop-Process -Id $_.OwningProcess -Force -ErrorAction SilentlyContinue }"';
         exec($psCmd, $psOutput);
     }
     else {
@@ -270,7 +269,7 @@ if (!$startServer()) {
 }
 
 // Start the fake IMAP server for the sync-save-failure test on demand.
-$fakeImapPort = 9000 + (getmypid() % 500);
+$fakeImapPort = 9000 + (getmypid() % 1000);
 $fakeImapProc = null;
 $fakeImapReady = false;
 $ensureFakeImap = static function () use (&$fakeImapProc, &$fakeImapReady, $fakeImapPort): bool {
@@ -370,7 +369,7 @@ foreach (array_keys($selected) as $name) {
         exit(1);
     }
 
-    $outLog = sys_get_temp_dir() . '/qa_test_' . $name . '.log';
+    $outLog = sys_get_temp_dir() . '/qa_test_' . $name . '_' . getmypid() . '.log';
     $descriptors = [0 => ['pipe', 'r'], 1 => ['file', $outLog, 'w'], 2 => ['file', $outLog, 'a']];
     $testEnv = getenv() ?: [];
     $testEnv['CRM_DB_NAME'] = $qaDb;
