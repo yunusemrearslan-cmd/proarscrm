@@ -2,7 +2,7 @@
 /**
  * Proars CRM - WebRTC / SIP Telefon JSON API.
  *
- * Eylemler: config, search, call_start, call_answer, call_hold, call_transfer, call_end.
+ * Eylemler: config, search, call_start, call_answer, call_ping, call_hold, call_transfer, call_end.
  * Yetki: crm.softphone (manage). CSRF: çağrı modülü jetonu.
  */
 require_once __DIR__ . '/../../config/app.php';
@@ -32,8 +32,10 @@ if ($action === 'search') {
 }
 
 if ($action === 'config') {
+    // SIP parolası yalnız oturum sahibine, no-store API yanıtında döner;
+    // sayfa HTML'ine yazılmaz (index.php softphonePublicConfig kullanır).
     $config = softphoneUserConfig($pdo, $userId);
-    softphoneApiOut(['ok' => true, 'config' => softphonePublicConfig($config)]);
+    softphoneApiOut(['ok' => true, 'config' => $config]);
 }
 
 if ($action === 'call_start') {
