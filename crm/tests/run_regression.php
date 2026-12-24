@@ -40,6 +40,25 @@
 
 declare(strict_types=1);
 
+$runStartTime = microtime(true);
+
+function qaLeakCount($dbHost, $dbPort, $dbUser, $dbPass, $qaDb) {
+    $count = 0;
+    try {
+        $pdo = new PDO("mysql:host=$dbHost;port=$dbPort;dbname=$qaDb", $dbUser, $dbPass);
+        $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
+        $stmt = $pdo->query("SELECT COUNT(*) FROM users WHERE username = 'qa_admin'");
+        $count += $stmt->fetchColumn();
+        $stmt = $pdo->query("SELECT COUNT(*) FROM customers WHERE email = 'qa1@example.invalid'");
+        $count += $stmt->fetchColumn();
+        $stmt = $pdo->query("SELECT COUNT(*) FROM quotes WHERE quote_no = 'QA-QUOTE-1'");
+        $count += $stmt->fetchColumn();
+    } catch (Exception $e) {
+        return -1;
+    }
+    return $count;
+}
+
 if (PHP_SAPI !== 'cli') {
 
     http_response_code(403);
@@ -217,6 +236,22 @@ foreach ($args as $arg) {
 
         $selected = array_fill_keys(array_keys($tests), true);
 
+        // Deterministic sharding: hash the test name so adding/removing tests
+        // does not reshuffle which shard runs which test.
+        $shardIndex = getenv('CRM_SHARD_INDEX');
+        $shardTotal = getenv('CRM_SHARD_TOTAL');
+        if ($shardIndex !== false && $shardTotal !== false) {
+            $shardIndex = (int)$shardIndex;
+            $shardTotal = (int)$shardTotal;
+            if ($shardTotal > 1) {
+                foreach (array_keys($selected) as $name) {
+                    if (crc32($name) % $shardTotal !== $shardIndex) {
+                        unset($selected[$name]);
+                    }
+                }
+            }
+        }
+
         break;
 
     }
@@ -288,22 +323,6 @@ if ($workerId !== null) {
     $baseDbSuffix = '_w' . $workerId;
 } else {
     $baseDbSuffix = '';
-}
-
-// Deterministic sharding: hash the test name so adding/removing tests
-// does not reshuffle which shard runs which test.
-$shardIndex = getenv('CRM_SHARD_INDEX');
-$shardTotal = getenv('CRM_SHARD_TOTAL');
-if ($shardIndex !== false && $shardTotal !== false) {
-    $shardIndex = (int)$shardIndex;
-    $shardTotal = (int)$shardTotal;
-    if ($shardTotal > 1) {
-        foreach (array_keys($selected) as $name) {
-            if (crc32($name) % $shardTotal !== $shardIndex) {
-                unset($selected[$name]);
-            }
-        }
-    }
 }
 
 // Coordinator mode: spawn parallel workers and collect results.
@@ -730,6 +749,33 @@ echo "
 ";
 
 echo "=== ÖZET ===\n";
+
+// Track performance benchmark with per-shard timing data
+$historyFile = 'qa_test_history.json';
+$history = [];
+if (file_exists($historyFile)) {
+    $history = json_decode(file_get_contents($historyFile), true) ?: [];
+}
+// Collect failed test names for flaky test detection
+$failedTestNames = [];
+foreach ($junitResults as $jr) {
+    if (!$jr['passed']) {
+        $failedTestNames[] = $jr['name'];
+    }
+}
+$runDuration = (microtime(true) - $runStartTime) * 1000;
+$leakCount = qaLeakCount($dbHost, $dbPort, $dbUser, $dbPass, $qaDb);
+
+$history[] = [
+    'timestamp' => date('Y-m-d H:i:s'),
+    'duration_ms' => round($runDuration, 1),
+    'passed' => $passed,
+    'failed' => $failed,
+    'failed_tests' => $failedTestNames,
+    'leak_count' => $leakCount,
+    'shard' => getenv('CRM_SHARD_INDEX') !== false ? getenv('CRM_SHARD_INDEX') : 'n/a',
+];
+file_put_contents($historyFile, json_encode($history, JSON_PRETTY_PRINT));
 
 echo "Geçen test dosyası: {$passed}
 ";
