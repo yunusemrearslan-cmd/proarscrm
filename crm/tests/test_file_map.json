@@ -1,0 +1,139 @@
+{
+  "activities_bulk_cancel": [],
+  "activities_bulk_ids": [],
+  "asterisk_ami_variables": [
+    "crm/includes/telephony/asterisk.php",
+    "crm/includes/telephony/provider.php"
+  ],
+  "calendar_delete": [],
+  "calendar_permission": [],
+  "calendar_token_page": [
+    "crm/includes/calendar_feed.php"
+  ],
+  "calls": [
+    "crm/includes/calls.php"
+  ],
+  "calls_widget_js": [],
+  "customer_360": [],
+  "customer_360_timeline": [],
+  "dashboard": [],
+  "email": [
+    "crm/includes/email_module.php"
+  ],
+  "email_attachment_cleanup": [
+    "crm/includes/email_module.php"
+  ],
+  "email_mime_charset": [
+    "crm/includes/email_module.php"
+  ],
+  "email_outbox": [
+    "crm/includes/job_status.php"
+  ],
+  "email_page_load_guard": [
+    "crm/includes/email_module.php",
+    "crm/includes/email_phase2.php"
+  ],
+  "email_retry": [
+    "crm/includes/email_module.php",
+    "crm/includes/email_phase2.php"
+  ],
+  "email_scope": [
+    "crm/includes/email_module.php"
+  ],
+  "email_sync": [
+    "crm/includes/email_module.php"
+  ],
+  "email_sync_save_failure": [
+    "crm/includes/email_module.php"
+  ],
+  "email_task": [],
+  "global_search": [],
+  "global_search_entity": [],
+  "jobs": [
+    "crm/includes/job_status.php"
+  ],
+  "migration_123": [],
+  "migration_131": [
+    "crm/includes/portal_rbac.php"
+  ],
+  "permission_matrix_rollback": [
+    "crm/includes/portal_rbac.php"
+  ],
+  "portal": [
+    "crm/includes/portal_rbac.php"
+  ],
+  "portal_active_session_changes": [
+    "crm/includes/portal_rbac.php"
+  ],
+  "portal_cross_customer_id": [
+    "crm/includes/portal_rbac.php",
+    "portal/includes/data.php"
+  ],
+  "portal_health": [],
+  "portal_permission_matrix_concurrency": [
+    "crm/includes/portal_rbac.php"
+  ],
+  "portal_profile_update_order": [],
+  "portal_rbac_audit_trail": [
+    "crm/includes/portal_rbac.php"
+  ],
+  "portal_rbac_catalog": [
+    "crm/includes/portal_rbac.php",
+    "portal/includes/data.php"
+  ],
+  "portal_rbac_compat": [
+    "crm/includes/portal_rbac.php"
+  ],
+  "portal_rbac_matrix": [
+    "crm/includes/portal_rbac.php"
+  ],
+  "portal_rbac_revert": [
+    "crm/includes/portal_rbac.php"
+  ],
+  "portal_roles": [
+    "crm/includes/portal_rbac.php"
+  ],
+  "portal_seed": [
+    "crm/includes/portal_rbac.php"
+  ],
+  "portal_seed_defaults": [
+    "includes/portal_rbac.php"
+  ],
+  "portal_stale_permissions": [
+    "crm/includes/portal_rbac.php"
+  ],
+  "portal_ticket_object_access": [],
+  "save_permission": [],
+  "secrets": [
+    "api/config.php",
+    "crm/includes/integrations.php",
+    "crm/includes/secret_rotation.php",
+    "crm/includes/totp.php",
+    "sql/migrate_114_encrypt_plaintext_secrets.php"
+  ],
+  "sla_breach_email": [
+    "itsm/config/bootstrap.php"
+  ],
+  "soft_delete_permission": [],
+  "softphone_smoke": [
+    "crm/includes/softphone.php"
+  ],
+  "supplier_invoice_null_handling": [],
+  "telephony": [
+    "crm/includes/calls.php",
+    "crm/includes/telephony/transport.php"
+  ],
+  "telephony_trunk": [
+    "crm/includes/calls.php",
+    "crm/includes/telephony/asterisk.php",
+    "crm/includes/telephony/provider.php",
+    "crm/includes/telephony/transport.php"
+  ],
+  "telephony_trunk_check": [],
+  "telephony_worker_connection_log": [
+    "crm/includes/calls.php"
+  ],
+  "telephony_worker_lock": [
+    "crm/includes/calls.php"
+  ]
+}

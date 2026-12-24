@@ -178,9 +178,10 @@ $args = $filteredArgs;
 
 // Parse arguments.
 // Handle --list / -h before filtering.
+$changedMode = in_array('--changed', $args, true);
 $showList = in_array('--list', $args, true) || in_array('-h', $args, true);
 $args = array_values(array_filter($args, function ($a) {
-    return $a !== '--list' && $a !== '-h' && strpos($a, '--') !== 0;
+    return $a !== '--list' && $a !== '-h' && $a !== '--changed' && strpos($a, '--') !== 0;
 }));
 
 if ($showList) {
@@ -218,10 +219,59 @@ foreach ($args as $arg) {
 
 }
 
-if (!$selected) {
+if (!$selected && !$changedMode) {
 
     $selected = array_fill_keys(array_keys($tests), true);
 
+}
+
+// --changed mode: run only tests affected by git-changed files.
+if ($changedMode) {
+    $mapFile = __DIR__ . '/test_file_map.json';
+    $fileMap = is_file($mapFile) ? json_decode((string)file_get_contents($mapFile), true) : [];
+    if (!is_array($fileMap)) { $fileMap = []; }
+
+    $reverseMap = [];
+    foreach ($fileMap as $testName => $files) {
+        foreach ($files as $f) {
+            $reverseMap[$f][] = $testName;
+        }
+    }
+
+    $changedFiles = [];
+    exec('git diff --name-only HEAD 2>/dev/null', $changedFiles);
+    if (empty($changedFiles)) {
+        exec('git diff --name-only --cached 2>/dev/null', $changedFiles);
+    }
+    if (empty($changedFiles)) {
+        exec('git diff --name-only HEAD~1 2>/dev/null', $changedFiles);
+    }
+
+    $affected = [];
+    foreach ($changedFiles as $cf) {
+        $cf = trim($cf);
+        if ($cf === '') { continue; }
+        if (isset($reverseMap[$cf])) {
+            foreach ($reverseMap[$cf] as $t) {
+                $affected[$t] = true;
+            }
+        }
+    }
+    // Fallback: if no mapping found, run all tests.
+    if (empty($affected) && !empty($changedFiles)) {
+        $affected = array_fill_keys(array_keys($tests), true);
+    }
+    if (empty($affected)) {
+        echo "No affected tests found for changed files.
+";
+        exit(0);
+    }
+    $selected = $affected;
+    echo "Changed files: " . implode(', ', $changedFiles) . "
+";
+    echo "Affected tests: " . implode(', ', array_keys($selected)) . "
+
+";
 }
 
 // Deterministic sharding: hash the test name so adding/removing tests
