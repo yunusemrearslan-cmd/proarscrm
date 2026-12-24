@@ -239,6 +239,18 @@ $serverLog = sys_get_temp_dir() . '/proars_regression_server_' . getmypid() . '.
 $serverEnv = getenv() ?: [];
 $serverEnv['CRM_DB_NAME'] = $qaDb;
 $serverProc = null;
+// Release the port if a stale server from a previous run is still listening.
+$releasePort = static function (string $host, int $port): void {
+    $fp = @fsockopen($host, $port, $errno, $errstr, 0.2);
+    if (!$fp) { return; }
+    fclose($fp);
+    if (PHP_OS_FAMILY === 'Windows') {
+        exec('for /f "tokens=5" %a in (netstat -ano | findstr :' . $port . ' | findstr LISTENING) do taskkill /F /PID %a 2>/dev/null', $psOutput);
+    } else {
+        @exec('fuser -k ' . $port . '/tcp 2>/dev/null');
+    }
+};
+$releasePort($serverHost, $serverPort);
 $startServer = static function (int $port) use (&$serverProc, $serverHost, $projectRoot, $serverLog, $serverEnv, $php): bool {
     $serverCmd = $php;
     $serverCmd[] = '-S';
@@ -253,33 +265,19 @@ $startServer = static function (int $port) use (&$serverProc, $serverHost, $proj
         return false;
     }
     if (isset($pipes[0]) && is_resource($pipes[0])) { fclose($pipes[0]); }
-    for ($i = 0; $i < 5; $i++) {
-        $fp = @fsockopen($serverHost, $port, $errno, $errstr, 0.2);
-        if ($fp) { fclose($fp); return true; }
-        usleep(100000);
-    }
+    $fp = @fsockopen($serverHost, $port, $errno, $errstr, 0.2);
+    if ($fp) { fclose($fp); return true; }
+    usleep(200000);
+    $fp = @fsockopen($serverHost, $port, $errno, $errstr, 0.2);
+    if ($fp) { fclose($fp); return true; }
     proc_terminate($serverProc);
     proc_close($serverProc);
     $serverProc = null;
     return false;
 };
-// Skip a busy port so a stale server is never mistaken for the new one.
-$started = false;
-for ($attempt = 0; $attempt < 10; $attempt++) {
-    $probe = @fsockopen($serverHost, $serverPort, $errno, $errstr, 0.1);
-    if ($probe) {
-        fclose($probe);
-        $serverPort++;
-        continue;
-    }
-    if ($startServer($serverPort)) {
-        $started = true;
-        break;
-    }
-    $serverPort++;
-}
-if (!$started) {
-    fwrite(STDERR, "Could not start built-in PHP server (ports busy or startup failed)\n");
+if (!$startServer($serverPort)) {
+    fwrite(STDERR, "Could not start built-in PHP server on {$serverHost}:{$serverPort} (port busy or startup failed)
+");
     exit(1);
 }
 $baseUrl = 'http://' . $serverHost . ':' . $serverPort . '/crm/';
