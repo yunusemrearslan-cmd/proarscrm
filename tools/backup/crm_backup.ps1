@@ -66,7 +66,10 @@ function Copy-Offsite($zipPath, $dir) {
         return
     }
     if ($dir -match '^[Cc]:') {
-        Write-Log 'WARN' "Ikinci konum C: uzerinde: $dir. Disk arizasina karsi koruma saglamaz."
+        Write-Log 'FAIL' "Ikinci konum C: uzerinde: $dir. Kopya atanamadi."
+        Write-Log 'INFO' "Yerel arsiv korundu: $zipPath"
+        Trim-LogFile $logFile
+        exit 1
     }
     try {
         New-Item -ItemType Directory -Path $dir -Force -ErrorAction Stop | Out-Null
