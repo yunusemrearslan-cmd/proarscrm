@@ -123,6 +123,19 @@ if (!$selected) {
 
 }
 
+// Verify every registered test script exists before any setup or test runs.
+$missingScripts = [];
+foreach ($tests as $name => $test) {
+    $scriptRel = 'crm/tests/' . $test['script'];
+    if (!is_file(dirname(__DIR__, 2) . '/' . $scriptRel)) {
+        $missingScripts[] = "{$name}: {$scriptRel}";
+    }
+}
+if ($missingScripts) {
+    fwrite(STDERR, "Test betiği bulunamadı; suite başlatılmadı:\n  - " . implode("\n  - ", $missingScripts) . "\n");
+    exit(2);
+}
+
 // Use a dedicated per-run QA database so parallel runs cannot reset each other.
 $baseDb = getenv('CRM_DB_NAME') ?: 'proars_crm_qa';
 $qaDb = $baseDb . '_' . getmypid();
@@ -226,8 +239,7 @@ $startServer = static function (int $port) use (&$serverProc, $serverHost, $proj
     $serverProc = null;
     return false;
 };
-// Pick a free port instead of killing stale processes. This avoids OS-specific
-// port-release logic and works the same on Windows, Linux and macOS.
+// Skip a busy port so a stale server is never mistaken for the new one. No process is killed.
 $started = false;
 for ($attempt = 0; $attempt < 10; $attempt++) {
     $probe = @fsockopen($serverHost, $serverPort, $errno, $errstr, 0.1);
@@ -247,7 +259,6 @@ if (!$started) {
     exit(1);
 }
 $baseUrl = 'http://' . $serverHost . ':' . $serverPort . '/crm/';
-putenv('CRM_TEST_PORT=' . $serverPort);
 echo "=== Proars CRM Regresyon Testleri ===\n";
 echo "PHP: " . PHP_BINARY . "\nHTTP tabanı: {$baseUrl}\n";
 
