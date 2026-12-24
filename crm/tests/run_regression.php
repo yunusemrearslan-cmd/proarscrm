@@ -146,6 +146,22 @@ if (!$selected) {
     $selected = array_fill_keys(array_keys($tests), true);
 }
 
+
+// Deterministic sharding: hash the test name so adding/removing tests
+// does not reshuffle which shard runs which test.
+$shardIndex = getenv('CRM_SHARD_INDEX');
+$shardTotal = getenv('CRM_SHARD_TOTAL');
+if ($shardIndex !== false && $shardTotal !== false) {
+    $shardIndex = (int)$shardIndex;
+    $shardTotal = (int)$shardTotal;
+    if ($shardTotal > 1) {
+        foreach (array_keys($selected) as $name) {
+            if (crc32($name) % $shardTotal !== $shardIndex) {
+                unset($selected[$name]);
+            }
+        }
+    }
+}
 // Verify every registered test script exists before any setup or test runs.
 $missingScripts = [];
 foreach ($tests as $name => $test) {
