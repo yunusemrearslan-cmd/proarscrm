@@ -215,6 +215,26 @@ $adminPass = $adminPass ?? '';
 
 require_once __DIR__ . '/qa_db_helper.php';
 
+function qaLeakCount(string $dbHost, string $dbPort, string $dbUser, string $dbPass, string $qaDb): int
+{
+    try {
+        $dsn = "mysql:host=" . $dbHost . ";port=" . $dbPort . ";dbname=" . $qaDb . ";charset=utf8mb4";
+        $pdo = new PDO($dsn, $dbUser, $dbPass, [
+            PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
+            PDO::ATTR_TIMEOUT => 5,
+        ]);
+        $sql = "SELECT "
+            . "(SELECT COUNT(*) FROM users WHERE username = 'qa_admin') + "
+            . "(SELECT COUNT(*) FROM customers WHERE email = 'qa1@example.invalid') + "
+            . "(SELECT COUNT(*) FROM quotes WHERE quote_no = 'QA-QUOTE-1')";
+        return (int)$pdo->query($sql)->fetchColumn();
+    } catch (Throwable $e) {
+        fwrite(STDERR, "QA leak check DB error: " . $e->getMessage() . "
+");
+        return -1;
+    }
+}
+
 if ($adminPass === '') {
     fwrite(STDERR, "CRM_DB_ADMIN_PASS is not set (no MYSQL_ROOT_PASS in local.php).
 ");
@@ -500,7 +520,7 @@ $history = is_file($historyFile) ? (json_decode(file_get_contents($historyFile),
 if (!is_array($history)) { $history = []; }
 $totalDuration = 0;
 foreach ($junitResults as $jr) { $totalDuration += (int) ($jr['duration'] ?? 0); }
-$history[] = ['failed_tests' => $failedNames, 'duration_ms' => $totalDuration, 'passed' => $passed, 'failed' => $failed, 'timestamp' => date('c')];
+$history[] = ['failed_tests' => $failedNames, 'duration_ms' => $totalDuration, 'passed' => $passed, 'failed' => $failed, 'timestamp' => date('c'), 'leak_count' => qaLeakCount($dbHost, $dbPort, $dbUser, (string)$dbPass, $qaDb)];
 @file_put_contents($historyFile, json_encode($history, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE), LOCK_EX);
 
 exit($failed > 0 ? 1 : 0);
