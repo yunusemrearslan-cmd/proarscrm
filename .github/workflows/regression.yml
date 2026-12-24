@@ -95,5 +95,5 @@ jobs:
           path: |
             /tmp/final_run.log
             /tmp/proars_regression_junit.xml
-            qa_test_history.json
+            /tmp/qa_test_history.json
           retention-days: 30
