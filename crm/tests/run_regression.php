@@ -3,7 +3,6 @@
 /**
  * Proars CRM - Regresyon test koşucusu
 
- *
 
  * Kullanım:
 
@@ -25,7 +24,6 @@
 
  *   php crm/tests/run_regression.php --list
 
- *
  * Her test kendi geçici QA kullanıcı/verisini oluşturur ve sonunda
  * temizler; çıkış kodu 0 ise tümü geçti.
 
@@ -219,8 +217,9 @@ $serverPort = (int)(getenv('CRM_TEST_PORT') ?: $defaultPort);
 $baseUrl = 'http://' . $serverHost . ':' . $serverPort . '/crm/';
 putenv('CRM_TEST_PORT=' . $serverPort);
 echo "=== Proars CRM Regresyon Testleri ===\n";
-echo "PHP: " . PHP_BINARY . "\n";
-echo "HTTP tabanı: {$baseUrl}\n";
+echo "PHP: " . PHP_BINARY . "
+HTTP tabanı: {$baseUrl}
+";
 
 // Start our own built-in PHP server on the QA database.
 $projectRoot = dirname(__DIR__, 2);
