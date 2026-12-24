@@ -278,22 +278,6 @@ if ($changedMode) {
 ";
 }
 
-// Deterministic sharding: hash the test name so adding/removing tests
-// does not reshuffle which shard runs which test.
-$shardIndex = getenv('CRM_SHARD_INDEX');
-$shardTotal = getenv('CRM_SHARD_TOTAL');
-if ($shardIndex !== false && $shardTotal !== false) {
-    $shardIndex = (int)$shardIndex;
-    $shardTotal = (int)$shardTotal;
-    if ($shardTotal > 1) {
-        foreach (array_keys($selected) as $name) {
-            if (crc32($name) % $shardTotal !== $shardIndex) {
-                unset($selected[$name]);
-            }
-        }
-    }
-}
-
 // Worker mode: override selected tests.
 if ($workerId !== null) {
     if ($workerTests !== null) {
