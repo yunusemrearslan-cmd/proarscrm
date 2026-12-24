@@ -164,11 +164,13 @@ $adminPass = $adminPass ?? '';
 require_once __DIR__ . '/qa_db_helper.php';
 
 // Register cleanup on shutdown so the per-run database and fake IMAP server are dropped even on fatal errors.
-register_shutdown_function(static function () use ($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $dbUser, $dbPass, $qaDb, &$fakeImapProc): void {
+register_shutdown_function(static function () use ($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $dbUser, $dbPass, $qaDb, &$fakeImapProc, &$serverProc): void {
     qaCleanupDatabase($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $dbUser, $dbPass, $qaDb);
-    if (is_resource($fakeImapProc ?? null)) {
-        @proc_terminate($fakeImapProc);
-        @proc_close($fakeImapProc);
+    foreach ([$serverProc, $fakeImapProc] as $proc) {
+        if (is_resource($proc)) {
+            @proc_terminate($proc);
+            @proc_close($proc);
+        }
     }
 });
 if ($adminPass === '') {
@@ -193,10 +195,7 @@ echo "QA DB ready.\n\n";
 
 // Tests must use our own server: an external server may point at another DB.
 $serverHost = '127.0.0.1';
-$defaultPort = 8099 + (getmypid() % 100);
-$serverPort = (int)(getenv('CRM_TEST_PORT') ?: $defaultPort);
-$baseUrl = 'http://' . $serverHost . ':' . $serverPort . '/crm/';
-putenv('CRM_TEST_PORT=' . $serverPort);
+$serverPort = (int)(getenv('CRM_TEST_PORT') ?: (8099 + (getmypid() % 500)));
 echo "=== Proars CRM Regresyon Testleri ===\n";
 echo "PHP: " . PHP_BINARY . "
 HTTP tabanı: {$baseUrl}
@@ -213,20 +212,6 @@ $serverCmd[] = $projectRoot;
 $serverEnv = getenv() ?: [];
 $serverEnv['CRM_DB_NAME'] = $qaDb;
 $serverProc = null;
-// Release the port if a stale server from a previous run is still listening.
-$releasePort = static function (string $host, int $port): void {
-    $fp = @fsockopen($host, $port, $errno, $errstr, 0.2);
-    if (!$fp) { return; }
-    fclose($fp);
-    if (PHP_OS_FAMILY === 'Windows') {
-        // Use tasklist to find the PID listening on the port, then taskkill.
-        exec('for /f "tokens=5" %a in (netstat -ano | findstr :' . $port . ' | findstr LISTENING) do taskkill /F /PID %a 2>/dev/null', $psOutput);
-    }
-    else {
-        @exec('fuser -k ' . $port . '/tcp 2>/dev/null');
-    }
-};
-$releasePort($serverHost, $serverPort);
 $startServer = static function () use (&$serverProc, $serverCmd, $serverHost, $serverPort, $projectRoot, $serverLog, $serverEnv): bool {
     $descriptors = [0 => ['pipe', 'r'], 1 => ['file', $serverLog, 'w'], 2 => ['file', $serverLog, 'w']];
     $pipes = [];
