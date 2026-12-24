@@ -202,7 +202,6 @@ function qaBuildBaseline(string $mysqlBin, string $dbHost, string $dbPort, strin
             'migrate_026_email_snooze.sql',
             'migrate_070_purchase_demo_seed.sql',
             'migrate_local_001_missing_tables.sql',
-            'migrate_2fa_users.sql',
         ];
         $migCmd = array_merge($php, [dirname(__DIR__, 2) . '/crm/sql/run_migration.php', '--all']);
         foreach ($skipMigrations as $skipName) {
