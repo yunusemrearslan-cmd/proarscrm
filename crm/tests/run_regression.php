@@ -300,6 +300,36 @@ $stopServer = static function () use (&$serverProc): void {
     }
     $serverProc = null;
 };
+// Release the port if a stale server from a previous run is still listening.
+$releasePort = static function (string $host, int $port): void {
+    $fp = @fsockopen($host, $port, $errno, $errstr, 0.2);
+    if (!$fp) { return; }
+    fclose($fp);
+    // Try to find and kill the process on this port (Windows).
+    if (PHP_OS_FAMILY === 'Windows') {
+        $out = [];
+        exec('netstat -ano', $out);
+        foreach ($out as $line) {
+            if (strpos($line, ':' . $port) !== false && strpos($line, 'LISTENING') !== false) {
+                $parts = preg_split('/\s+/', trim($line));
+                $pid = end($parts);
+                if (is_numeric($pid) && (int)$pid > 0) {
+                    @exec('taskkill /F /PID ' . (int)$pid . ' 2>NUL');
+                }
+            }
+        }
+    }
+    // Wait briefly for the port to be released.
+    for ($i = 0; $i < 10; $i++) {
+        $fp = @fsockopen($host, $port, $errno, $errstr, 0.1);
+        if (!$fp) { return; }
+        fclose($fp);
+        usleep(100000);
+    }
+};
+
+$releasePort($serverHost, $serverPort);
+
 $startServer = static function () use (&$serverProc, $serverCmd, $serverHost, $serverPort, $projectRoot, $serverLog, $serverEnv): bool {
     $descriptors = [0 => ['pipe', 'r'], 1 => ['file', $serverLog, 'w'], 2 => ['file', $serverLog, 'w']];
     $pipes = [];
@@ -309,7 +339,7 @@ $startServer = static function () use (&$serverProc, $serverCmd, $serverHost, $s
         return false;
     }
     if (isset($pipes[0]) && is_resource($pipes[0])) { fclose($pipes[0]); }
-    for ($i = 0; $i < 10; $i++) {
+    for ($i = 0; $i < 5; $i++) {
         $fp = @fsockopen($serverHost, $serverPort, $errno, $errstr, 0.2);
         if ($fp) { fclose($fp); return true; }
         usleep(100000);
@@ -351,7 +381,6 @@ $ensureFakeImap = static function () use (&$fakeImapProc, &$fakeImapReady, $fake
     if ($envPython !== false && $envPython !== '') { $pythonCandidates[] = [$envPython]; }
     if (PHP_OS_FAMILY === 'Windows') {
         $pythonCandidates[] = ['python'];
-        $pythonCandidates[] = ['python3'];
         $pythonCandidates[] = ['py', '-3'];
     } else {
         $pythonCandidates[] = ['python3'];
@@ -546,14 +575,6 @@ if (is_resource($fakeImapProc ?? null)) {
     proc_close($fakeImapProc);
 }
 
-$sorted = $junitResults;
-usort($sorted, static function ($a, $b) { return ($b['duration'] ?? 0) <=> ($a['duration'] ?? 0); });
-foreach ($sorted as $jr) {
-    printf("%-40s %8.1f ms %s
-", $jr['name'], $jr['duration'] ?? 0, $jr['passed'] ? 'OK' : 'FAIL');
-}
-echo "
-";
 
 echo "=== ÖZET ===\n";
 
