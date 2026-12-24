@@ -39,7 +39,7 @@ scratchpad_tmp/
 Thumbs.db
 
 # Database and file backups
-backup/
+/backup/
 
 # Uploads directory - 34 MB of product images, contracts, signatures
 uploads/
