@@ -92,6 +92,7 @@ $tests = [
 
     'asterisk_ami_variables' => ['label' => 'Asterisk AMI Originate çoklu kanal değişkeni gönderimi', 'script' => 'asterisk_ami_variables_regression.php'],
     'telephony_trunk' => ['label' => 'SIP Trunk originate: trunk kanalı, dış hat öneki ve dahili modu uyumluluğu', 'script' => 'telephony_trunk_regression.php'],
+    'telephony_trunk_check' => ['label' => 'Trunk kontrol betiği: sahte AMI/ARI ile JSON ve metin raporu, şifre maskeleme', 'script' => 'telephony_trunk_check_regression.php'],
 
     'supplier_invoice_null_handling' => ['label' => 'Tedarikçi faturası null değer işleme regresyon testi', 'script' => 'supplier_invoice_null_handling_regression.php'],
 
@@ -493,6 +494,27 @@ if (is_string($ini) && $ini !== '' && is_file($ini)) {
         qaCleanupDatabase($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $dbUser, $dbPass, $qaDb);
     });
 
+    function qaLeakCount(string $dbHost, string $dbPort, string $dbUser, string $dbPass, string $qaDb): int
+    {
+        try {
+            $dsn = "mysql:host=" . $dbHost . ";port=" . $dbPort . ";dbname=" . $qaDb . ";charset=utf8mb4";
+            $opts = [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION, PDO::ATTR_TIMEOUT => 5];
+            if (defined('PDO::MYSQL_ATTR_INIT_COMMAND')) {
+                $opts[PDO::MYSQL_ATTR_INIT_COMMAND] = "SET NAMES utf8mb4";
+            }
+            $pdo = new PDO($dsn, $dbUser, $dbPass, $opts);
+            $sql = "SELECT "
+                . "(SELECT COUNT(*) FROM users WHERE username = 'qa_admin') + "
+                . "(SELECT COUNT(*) FROM customers WHERE email = 'qa1@example.invalid') + "
+                . "(SELECT COUNT(*) FROM quotes WHERE quote_no = 'QA-QUOTE-1')";
+            return (int)$pdo->query($sql)->fetchColumn();
+        } catch (Throwable $e) {
+            fwrite(STDERR, "QA leak check DB error: " . $e->getMessage() . "
+");
+            return -1;
+        }
+    }
+
     if ($adminPass === '') {
         fwrite(STDERR, "CRM_DB_ADMIN_PASS is not set (no MYSQL_ROOT_PASS in local.php).\n");
         fwrite(STDERR, "Each run creates a new QA database. Set CRM_DB_ADMIN_PASS or define MYSQL_ROOT_PASS in local.php.\n");
@@ -687,6 +709,20 @@ foreach (array_keys($selected) as $name) {
 "; }
         }
         @unlink($outLog);
+    }
+
+    // Fail the test if it left QA seed rows behind (cleanup mistake).
+    $leakCount = qaLeakCount($dbHost, $dbPort, $dbUser, $dbPass, $qaDb);
+    if ($leakCount < 0) {
+        echo "[LEAK-CHECK-ERROR] " . $name . " could not verify cleanup (DB error).
+
+";
+        $exitCode = 1;
+    } elseif ($leakCount > 0) {
+        echo "[LEAK] " . $name . " left " . $leakCount . " QA row(s) behind.
+
+";
+        $exitCode = 1;
     }
 
 
