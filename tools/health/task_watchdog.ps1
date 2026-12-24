@@ -10,7 +10,9 @@ $alertFile = 'C:\Users\yunemar\logs\task_watchdog_alert.txt'
 $watch = @(
     @{ name = 'Proars CRM Gunluk Yedek';                    maxHours = 30 },
     @{ name = 'Proars CRM Saglik Kontrolu';                 maxHours = 192 },
-    @{ name = 'Proars CRM Haftalik Geri Yukleme Testi';     maxHours = 192 }
+    @{ name = 'Proars CRM Haftalik Geri Yukleme Testi';     maxHours = 192 },
+    # Santral saglik gorevi PBX kesintisinde 1 dondurur; sonucu degil, calisma zamanini denetle.
+    @{ name = 'Proars CRM Santral Saglik Kontrolu';         maxHours = 1; ignoreResult = $true }
 )
 
 $logHelper = Join-Path (Split-Path -Parent $PSScriptRoot) 'common\log.ps1'
@@ -30,7 +32,7 @@ foreach ($w in $watch) {
         $problems += "$($w.name): hic calismadi"
         continue
     }
-    if ($code -ne 0) {
+    if (-not $w.ignoreResult -and $code -ne 0) {
         $problems += "$($w.name): sonuc $code ($last)"
     }
     $ageH = [math]::Round(((Get-Date) - $last).TotalHours, 1)

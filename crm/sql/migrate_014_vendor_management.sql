@@ -233,10 +233,10 @@ CREATE INDEX idx_outstanding_pos ON purchase_orders(status, order_date);
 -- idx_payment_history: invoices(order_id, status, issue_date)
 -- invoices_ibfk_1 (order_id → orders.id) bu indexin ilk kolonuna dayanır, bu
 -- yüzden DROP + CREATE yapılmaz (ERROR 1553). MariaDB 10.4
--- "CREATE INDEX IF NOT EXISTS" destekler: tek ifade, yeniden çalıştırılabilir,
+-- "CREATE INDEX" destekler: tek ifade, yeniden çalıştırılabilir,
 -- FK'ye dokunmaz. (Bu dosyanın ilk sürümündeki information_schema +
 -- PREPARE/EXECUTE koruması gereksizdi.)
-CREATE INDEX IF NOT EXISTS idx_payment_history ON invoices(order_id, status, issue_date);
+CREATE INDEX idx_payment_history ON invoices(order_id, status, issue_date);
 
 
 -- ------------------------------------------------------------

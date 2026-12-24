@@ -2,17 +2,17 @@
 -- Proars CRM - Lokal kurulum için eksik tablo/sütun tamamlama
 -- Gerekçe: sql/proars_crm.sql yalnızca ilk 7 tabloyu içerir (2026-05-19).
 -- Kod ise aşağıdaki ek tabloları/sütunları kullanır. Bu dosya
--- "IF NOT EXISTS / ADD COLUMN IF NOT EXISTS" mantığıyla güvenle
+-- "IF NOT EXISTS / ADD COLUMN" mantığıyla güvenle
 -- tekrar çalıştırılabilir (MariaDB 10.4 uyumlu değildir; bu yüzden
 -- sütun eklemelerde hata alırsanız ilgili satırı atlayın).
 -- Çalıştırma sırası: 1) proars_crm.sql  2) bu dosya  3) update_db.php
 -- ============================================================
 
 -- ---------- QUOTES: sonradan eklenen sütunlar ----------
-ALTER TABLE `quotes` ADD COLUMN IF NOT EXISTS `frontpage_id` INT UNSIGNED NULL DEFAULT NULL;
-ALTER TABLE `quotes` ADD COLUMN IF NOT EXISTS `content` VARCHAR(255) NULL DEFAULT NULL;
-ALTER TABLE `quotes` ADD COLUMN IF NOT EXISTS `total_discount` DECIMAL(14,2) NOT NULL DEFAULT 0.00;
-ALTER TABLE `quotes` ADD COLUMN IF NOT EXISTS `reminder_sent_at` DATETIME NULL DEFAULT NULL;
+ALTER TABLE `quotes` ADD COLUMN `frontpage_id` INT UNSIGNED NULL DEFAULT NULL;
+ALTER TABLE `quotes` ADD COLUMN `content` VARCHAR(255) NULL DEFAULT NULL;
+ALTER TABLE `quotes` ADD COLUMN `total_discount` DECIMAL(14,2) NOT NULL DEFAULT 0.00;
+ALTER TABLE `quotes` ADD COLUMN `reminder_sent_at` DATETIME NULL DEFAULT NULL;
 
 -- status alanı: kod tablosu dinamik (örn. sözlü_onay_alındı) olduğu için
 -- ENUM yerine VARCHAR yapılır. Mevcut ENUM değerleri korunur.
@@ -20,11 +20,11 @@ ALTER TABLE `quotes` ADD COLUMN IF NOT EXISTS `reminder_sent_at` DATETIME NULL D
 -- ALTER TABLE `quotes` MODIFY COLUMN `status` VARCHAR(50) NOT NULL DEFAULT 'pending';
 
 -- ---------- PRODUCTS: maliyet fiyatı ----------
-ALTER TABLE `products` ADD COLUMN IF NOT EXISTS `cost_price` DECIMAL(12,2) NOT NULL DEFAULT 0.00;
+ALTER TABLE `products` ADD COLUMN `cost_price` DECIMAL(12,2) NOT NULL DEFAULT 0.00;
 
 -- ---------- QUOTE_ITEMS: iskontolu kaydetme (save.php + kâr JOIN'i kullanır) ----------
-ALTER TABLE `quote_items` ADD COLUMN IF NOT EXISTS `discount_rate` DECIMAL(5,2) NOT NULL DEFAULT 0.00;
-ALTER TABLE `quote_items` ADD COLUMN IF NOT EXISTS `discount_amount` DECIMAL(14,2) NOT NULL DEFAULT 0.00;
+ALTER TABLE `quote_items` ADD COLUMN `discount_rate` DECIMAL(5,2) NOT NULL DEFAULT 0.00;
+ALTER TABLE `quote_items` ADD COLUMN `discount_amount` DECIMAL(14,2) NOT NULL DEFAULT 0.00;
 
 -- ---------- Teklif durumları (dinamik) ----------
 CREATE TABLE IF NOT EXISTS `quote_statuses` (

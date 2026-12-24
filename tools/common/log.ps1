@@ -14,3 +14,14 @@ function Trim-LogFile {
     if (-not (Test-Path -LiteralPath $Path)) { return }
     Set-Content -Path $Path -Value (Get-Content -Path $Path -Tail 500) -Encoding UTF8
 }
+
+# Log yardimcilari dosyasini varsa yukler; yoksa hata verir ve cikis yapar.
+function Import-LogHelper {
+    param([string]$ScriptRoot)
+    $logHelper = Join-Path (Split-Path -Parent $ScriptRoot) 'common\log.ps1'
+    if (-not (Test-Path $logHelper)) {
+        Write-Error "Ortak log yardimcisi bulunamadi: $logHelper"
+        exit 1
+    }
+    . $logHelper
+}

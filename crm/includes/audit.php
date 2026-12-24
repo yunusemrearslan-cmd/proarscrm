@@ -20,6 +20,23 @@ if (!function_exists('auditClientIp')) {
     }
 
     /**
+     * CLI/cron gibi HTTP bağlamı olmayan çağrıları denetimde işaretle.
+     */
+    function auditClientUserAgent(): ?string
+    {
+        $ua = isset($_SERVER['HTTP_USER_AGENT']) ? mb_substr((string)$_SERVER['HTTP_USER_AGENT'], 0, 255) : null;
+
+        if (PHP_SAPI === 'cli') {
+            return 'CLI';
+        }
+        if (($ua === null || $ua === '') && auditClientIp() === null) {
+            return 'Sistem';
+        }
+
+        return $ua;
+    }
+
+    /**
      * Denetim kaydı yazar.
      *
      * @param array|string|null $newValues Yeni değerler (dizi ise JSON'a çevrilir)
@@ -61,7 +78,7 @@ if (!function_exists('auditClientIp')) {
                 $encode($newValues),
                 $encode($oldValues),
                 auditClientIp(),
-                isset($_SERVER['HTTP_USER_AGENT']) ? mb_substr((string)$_SERVER['HTTP_USER_AGENT'], 0, 255) : null,
+                auditClientUserAgent(),
             ]);
         } catch (Throwable $e) {
             // Denetim kaydı işlemi engellemez

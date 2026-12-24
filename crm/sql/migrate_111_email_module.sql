@@ -10,14 +10,14 @@
 -- -----------------------------------------------------------
 
 ALTER TABLE mail_accounts
-    ADD COLUMN IF NOT EXISTS user_id INT(10) UNSIGNED NULL DEFAULT NULL AFTER id,
-    ADD COLUMN IF NOT EXISTS smtp_host VARCHAR(190) NULL DEFAULT NULL AFTER folder,
-    ADD COLUMN IF NOT EXISTS smtp_port SMALLINT(5) UNSIGNED NULL DEFAULT NULL AFTER smtp_host,
-    ADD COLUMN IF NOT EXISTS smtp_encryption ENUM('ssl','tls','none') NULL DEFAULT NULL AFTER smtp_port,
-    ADD COLUMN IF NOT EXISTS smtp_username VARCHAR(190) NULL DEFAULT NULL AFTER smtp_encryption,
-    ADD COLUMN IF NOT EXISTS smtp_password VARCHAR(255) NULL DEFAULT NULL AFTER smtp_username,
-    ADD COLUMN IF NOT EXISTS smtp_from_email VARCHAR(190) NULL DEFAULT NULL AFTER smtp_password,
-    ADD COLUMN IF NOT EXISTS is_default TINYINT(1) NOT NULL DEFAULT 0 AFTER smtp_from_email;
+    ADD COLUMN user_id INT(10) UNSIGNED NULL DEFAULT NULL AFTER id,
+    ADD COLUMN smtp_host VARCHAR(190) NULL DEFAULT NULL AFTER folder,
+    ADD COLUMN smtp_port SMALLINT(5) UNSIGNED NULL DEFAULT NULL AFTER smtp_host,
+    ADD COLUMN smtp_encryption ENUM('ssl','tls','none') NULL DEFAULT NULL AFTER smtp_port,
+    ADD COLUMN smtp_username VARCHAR(190) NULL DEFAULT NULL AFTER smtp_encryption,
+    ADD COLUMN smtp_password VARCHAR(255) NULL DEFAULT NULL AFTER smtp_username,
+    ADD COLUMN smtp_from_email VARCHAR(190) NULL DEFAULT NULL AFTER smtp_password,
+    ADD COLUMN is_default TINYINT(1) NOT NULL DEFAULT 0 AFTER smtp_from_email;
 
 CREATE TABLE IF NOT EXISTS `mail_messages` (
     `id` BIGINT(20) UNSIGNED NOT NULL AUTO_INCREMENT,

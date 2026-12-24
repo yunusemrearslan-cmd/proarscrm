@@ -47,6 +47,10 @@ if (!function_exists('telephonyTrunkCheckRedact')) {
                 $text = str_replace($secret, '[gizli]', $text);
             }
         }
+        // URL icindeki kullanici/sifre bilgisini maskele (or. http://kullanici:sifre@host).
+        $text = preg_replace('#([a-z][a-z0-9+.\-]*://)([^/\s@]+)@#i', '$1[gizli]@', $text) ?? $text;
+        // Anahtar=deger bicimindeki gizli alanlari maskele.
+        $text = preg_replace('/\b(password|passwd|secret|token|authorization)(\s*[=:]\s*)(?:"[^"]*"|\'[^\']*\'|\S+)/i', '$1$2[gizli]', $text) ?? $text;
         return $text;
     }
 }
@@ -214,9 +218,27 @@ $amiUser = trim((string)($settings['ami_user'] ?? ''));
 $ariUrl = rtrim(trim((string)($settings['ari_url'] ?? '')), '/');
 $ariUser = trim((string)($settings['ari_user'] ?? ''));
 $provider = (string)($settings['provider'] ?? 'mock');
+$wsUrl = trim((string)($settings['ws_url'] ?? ''));
 $amiSecret = telephonySecret('ami_secret');
 $ariSecret = telephonySecret('ari_secret');
-$secrets = [$amiSecret, $ariSecret];
+$urlSecrets = [];
+foreach ([$ariUrl, $wsUrl] as $urlWithCreds) {
+    $parts = parse_url($urlWithCreds);
+    if (is_array($parts)) {
+        foreach (['user', 'pass'] as $credKey) {
+            if (!empty($parts[$credKey])) {
+                $rawCred = (string)$parts[$credKey];
+                $urlSecrets[] = $rawCred;
+                $urlSecrets[] = rawurldecode($rawCred);
+                $urlSecrets[] = urldecode($rawCred);
+            }
+        }
+    }
+}
+$secrets = array_values(array_unique(array_filter(
+    array_merge([$amiSecret, $ariSecret], $urlSecrets),
+    static fn($value): bool => (string)$value !== ''
+)));
 $report = [
     'time' => date('c'),
     'provider' => $provider,
@@ -359,6 +381,9 @@ if ($trunk !== '') {
                     'state' => (string)($data['state'] ?? ''),
                     'channel_ids' => is_array($data['channel_ids'] ?? null) ? array_values($data['channel_ids']) : [],
                 ];
+            } elseif (!empty($res['ok']) && !is_array($res['data'])) {
+                $report['ari']['ok'] = false;
+                $report['ari']['error'] = 'ARI yanıtı okunamadı (geçersiz JSON).';
             }
         }
     } catch (Throwable $e) {
