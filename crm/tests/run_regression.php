@@ -507,7 +507,7 @@ if ($failedNames) { echo "Başarısız: " . implode(", ", $failedNames) . "
 "; }
 
 // Persist run summary to qa_test_history.json for flaky-test monitoring.
-$historyFile = dirname(__DIR__, 2) . '/qa_test_history.json';
+$historyFile = getenv("CRM_TEST_HISTORY_FILE") ?: (sys_get_temp_dir() . "/qa_test_history.json");
 $history = is_file($historyFile) ? (json_decode(file_get_contents($historyFile), true) ?: []) : [];
 if (!is_array($history)) { $history = []; }
 $totalDuration = 0;
