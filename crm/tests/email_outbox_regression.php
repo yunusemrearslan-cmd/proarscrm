@@ -60,7 +60,7 @@ try {
     }
 
     // 2. bin/run_job.php mail_outbox → status dosyası yazılır
-    $runCmd = 'CRM_JOB_STATUS_DIR=' . escapeshellarg($tempDir) . ' ' . PHP_BINARY . ' "' . __DIR__ . '/../../bin/run_job.php" mail_outbox';
+    $runCmd = PHP_BINARY . ' "' . __DIR__ . '/../../bin/run_job.php" mail_outbox';
     $runOutput = [];
     $runExit = 0;
     exec($runCmd, $runOutput, $runExit);
