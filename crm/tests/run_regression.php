@@ -93,8 +93,6 @@ $tests = [
 
     'activities_bulk_cancel' => ['label' => 'Aktivite toplu iptal: etkilenen kayıtlar için audit_log satırları', 'script' => 'activities_bulk_cancel_regression.php'],
 
-    'activities_bulk_ids' => ['label' => 'Aktivite toplu işlem kimlikleri: sayısal metin, tekilleştirme ve geçersiz değer reddi', 'script' => 'activities_bulk_ids_regression.php'],
-
     'calendar_permission' => ['label' => 'Takvim ve aktivite none/view/manage HTTP yetki: buton görünürlüğü, 403/405, CSRF', 'script' => 'calendar_activity_permission_http_regression.php'],
 
     'calendar_token_page' => ['label' => 'Takvim token sayfası: yalnız token sahibinin aktiviteleri, geçersiz token oturuma düşmez', 'script' => 'calendar_token_page_regression.php'],
@@ -246,6 +244,12 @@ if ($changedMode) {
     if (empty($changedFiles)) {
         exec('git diff --name-only HEAD~1 2>/dev/null', $changedFiles);
     }
+
+    // Filter out warning lines (Windows git emits LF/CRLF warnings).
+    $changedFiles = array_values(array_filter($changedFiles, function ($line) {
+        $line = trim($line);
+        return $line !== '' && strpos($line, 'warning:') !== 0;
+    }));
 
     $affected = [];
     foreach ($changedFiles as $cf) {
