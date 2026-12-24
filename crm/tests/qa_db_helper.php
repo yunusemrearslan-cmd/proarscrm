@@ -147,14 +147,14 @@ function qaBuildBaseline(string $mysqlBin, string $dbHost, string $dbPort, strin
                 . "(SELECT COUNT(*) FROM information_schema.columns WHERE table_schema='" . $qaDb . "' AND column_name='deleted_at' AND table_name IN ('customers','orders','tickets','calls')) AS soft_delete_columns";
             [$verifyRc, $verifyOut] = qaMysqlExec($mysqlBin, $dbHost, $dbPort, $dbUser, $opt, $verifyQuery, ' -N -B');
             $v = preg_split('/\s+/', trim((string)($verifyOut[0] ?? '')));
-            // Expected after migrations: 117 tables (118 in schema_fresh.sql minus purchase_orders_test dropped by migrate_098).
+            // Expected after migrations: 116 tables (67 in schema_fresh.sql + 49 created by migrations).
             $ok = $verifyRc === 0
                 && is_array($v) && count($v) === 3
-                && (int)$v[0] === 117
+                && (int)$v[0] === 116
                 && (int)$v[1] >= 30
                 && (int)$v[2] === 4;
             if (!$ok) {
-                fwrite(STDERR, "QA DB verification failed (expected 117 tables after migrations): " . trim((string)($verifyOut[0] ?? '')) . "\n");
+                fwrite(STDERR, "QA DB verification failed (expected 116 tables after migrations): " . trim((string)($verifyOut[0] ?? '')) . "\n");
             }
             return $ok;
         };
