@@ -169,6 +169,14 @@ $adminPass = $adminPass ?? '';
 
 require_once __DIR__ . '/qa_db_helper.php';
 
+if ($adminPass === '') {
+    fwrite(STDERR, "CRM_DB_ADMIN_PASS is not set (no MYSQL_ROOT_PASS in local.php).
+");
+    fwrite(STDERR, "Each run creates a new QA database. Set CRM_DB_ADMIN_PASS or define MYSQL_ROOT_PASS in local.php.
+");
+    exit(1);
+}
+
 // Register cleanup on shutdown so the per-run database and fake IMAP server are dropped even on fatal errors.
 register_shutdown_function(static function () use ($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $dbUser, $dbPass, $qaDb, &$fakeImapProc, &$serverProc): void {
     qaCleanupDatabase($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $dbUser, $dbPass, $qaDb);
@@ -179,13 +187,6 @@ register_shutdown_function(static function () use ($mysqlBin, $dbHost, $dbPort, 
         }
     }
 });
-if ($adminPass === '') {
-    fwrite(STDERR, "CRM_DB_ADMIN_PASS is not set (no MYSQL_ROOT_PASS in local.php).
-");
-    fwrite(STDERR, "Each run creates a new QA database. Set CRM_DB_ADMIN_PASS or define MYSQL_ROOT_PASS in local.php.
-");
-    exit(1);
-}
 if (!qaProvisionDatabase($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $dbUser, $qaDb)) {
     fwrite(STDERR, "QA DB provision failed.
 ");
@@ -319,14 +320,13 @@ $failed = 0;
 $failedNames = [];
 $junitResults = [];
 
-$recordFailure = static function (string $name, string $message) use (&$failed, &$failedNames, &$junitResults, &$testStart): void {
+$recordFailure = static function (string $name, string $message) use (&$failed, &$failedNames, &$junitResults): void {
     echo "[FAIL] {$message}
 
 ";
     $failed++;
     $failedNames[] = $name;
-    $start = $testStart ?? microtime(true);
-    $junitResults[] = ['name' => $name, 'passed' => false, 'duration' => round((microtime(true) - $start) * 1000, 1)];
+    $junitResults[] = ['name' => $name, 'passed' => false, 'duration' => 0];
 };
 $cwd = dirname(__DIR__, 2);
 foreach (array_keys($selected) as $name) {
@@ -464,7 +464,6 @@ $totalDuration = 0;
 foreach ($junitResults as $jr) { $totalDuration += (int) ($jr['duration'] ?? 0); }
 $history[] = [
     'failed_tests' => $failedNames,
-    'shard' => (int) (getenv('CRM_SHARD') ?: 1),
     'duration_ms' => $totalDuration,
     'passed' => $passed,
     'failed' => $failed,
