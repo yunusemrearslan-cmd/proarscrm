@@ -8,11 +8,10 @@ function qaProvisionDatabase(string $mysqlBin, string $dbHost, string $dbPort, s
         return false;
     }
     $grantUser = str_replace("'", "''", $dbUser);
+    $appPass = getenv('CRM_DB_PASS') ?: 'proars_app';
     $sql = 'CREATE DATABASE `' . $qaDb . '` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci; '
-        . "CREATE USER IF NOT EXISTS '" . $grantUser . "'@'127.0.0.1' IDENTIFIED BY 'proars_app'; "
-        . "CREATE USER IF NOT EXISTS '" . $grantUser . "'@'localhost' IDENTIFIED BY 'proars_app'; "
-        . "GRANT ALL PRIVILEGES ON `" . $qaDb . "`.* TO '" . $grantUser . "'@'127.0.0.1'; "
-        . "GRANT ALL PRIVILEGES ON `" . $qaDb . "`.* TO '" . $grantUser . "'@'localhost'; FLUSH PRIVILEGES;";
+        . "CREATE USER IF NOT EXISTS '" . $grantUser . "'@'%' IDENTIFIED BY '" . $appPass . "'; "
+        . "GRANT ALL PRIVILEGES ON `" . $qaDb . "`.* TO '" . $grantUser . "'@'%'; FLUSH PRIVILEGES;";
     [$rc, $out] = qaMysqlExec($mysqlBin, $dbHost, $dbPort, $adminUser, $opt, $sql);
     @unlink($opt);
     if ($rc !== 0) {
@@ -202,6 +201,8 @@ function qaBuildBaseline(string $mysqlBin, string $dbHost, string $dbPort, strin
         $skipMigrations = [
             'migrate_026_email_snooze.sql',
             'migrate_070_purchase_demo_seed.sql',
+            'migrate_local_001_missing_tables.sql',
+            'migrate_2fa_users.sql',
         ];
         $migCmd = array_merge($php, [dirname(__DIR__, 2) . '/crm/sql/run_migration.php', '--all']);
         foreach ($skipMigrations as $skipName) {
