@@ -33,7 +33,6 @@ jobs:
           --health-interval=10s
           --health-timeout=5s
           --health-retries=5
-        command: --log-bin-trust-function-creators=1
 
     steps:
       - name: Check out code
