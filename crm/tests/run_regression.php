@@ -159,7 +159,7 @@ $tests = [
 
 $args = array_slice($argv, 1);
 
-// Parse parallel execution options.
+// Parse arguments.
 // Handle --list / -h before filtering.
 $showList = in_array('--list', $args, true) || in_array('-h', $args, true);
 $args = array_values(array_filter($args, function ($a) {
@@ -577,8 +577,6 @@ echo "
 ";
 
 echo "=== ÖZET ===\n";
-
-// Track performance benchmark and flaky test detection.
 
 echo "Geçen test dosyası: {$passed}
 ";
