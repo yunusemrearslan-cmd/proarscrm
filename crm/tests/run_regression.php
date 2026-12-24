@@ -78,6 +78,7 @@ $tests = [
     'email_retry' => ['label' => 'E-posta kuyruk retry / backoff / stuck recovery', 'script' => 'email_retry_regression.php'],
 
     'calls' => ['label' => 'Çağrı modülü: yetki, CSRF, sahiplik, arama/not/kapanış, kontroller, aktarma, ITSM bağlama', 'script' => 'calls_regression.php'],
+    'softphone_smoke' => ['label' => 'WebRTC softphone duman testi: sayfa/varlık, SIP config parolası, yetki/CSRF, çağrı yaşam döngüsü', 'script' => 'softphone_smoke_regression.php'],
     'soft_delete_permission' => ['label' => 'Soft-delete işleyicileri: yetki, CSRF ve geçerli başarı (calls, customers, quotes, orders, tickets)', 'script' => 'soft_delete_permission_http_regression.php'],
     'save_permission' => ['label' => 'Save isleyicileri: yetki, CSRF ve gecerli basari', 'script' => 'save_permission_http_regression.php'],
 
@@ -177,8 +178,6 @@ if (in_array('--list', $args, true) || in_array('-h', $args, true)) {
 
 
 $selected = [];
-$runStartTime = microtime(true);
-
 $packages = ['email' => ['email', 'email_task', 'email_attachment_cleanup']];
 
 
@@ -515,22 +514,6 @@ if (is_string($ini) && $ini !== '' && is_file($ini)) {
 $serverHost = '127.0.0.1';
 $serverPort = (int)(getenv('CRM_TEST_PORT') ?: 8099);
 
-// Kill any leftover PHP server processes on the test port range (Windows).
-if (PHP_OS_FAMILY === 'Windows') {
-    exec('tasklist /FO CSV', $tasks);
-    foreach ($tasks as $task) {
-        $task = str_replace('"', '', $task);
-        $parts = explode(',', $task);
-        if (count($parts) >= 2) {
-            $pid = trim($parts[0]);
-            $image = trim($parts[1]);
-            if (stripos($image, 'php') !== false && (int)$pid !== getmypid()) {
-                exec("taskkill /F /PID {$pid} 2>/dev/null");
-            }
-        }
-    }
-    usleep(200000);
-}
 $baseUrl = 'http://' . $serverHost . ':' . $serverPort . '/crm/';
 putenv('CRM_TEST_PORT=' . $serverPort);
 putenv('CRM_TEST_BASE_URL=' . $baseUrl);
@@ -625,7 +608,7 @@ foreach (array_keys($selected) as $name) {
         $failed++;
 
         $failedNames[] = $name;
-        $junitResults[] = ['name' => $name, 'passed' => false, 'time' => 0.0];
+        $junitResults[] = ['name' => $name, 'passed' => false];
 
         continue;
 
@@ -656,7 +639,7 @@ foreach (array_keys($selected) as $name) {
         $failed++;
 
         $failedNames[] = $name;
-        $junitResults[] = ['name' => $name, 'passed' => false, 'time' => 0.0];
+        $junitResults[] = ['name' => $name, 'passed' => false];
 
         continue;
 
@@ -712,7 +695,7 @@ foreach (array_keys($selected) as $name) {
         echo "[OK] {$name} testi geçti.\n\n";
 
         $passed++;
-        $junitResults[] = ['name' => $name, 'passed' => true, 'time' => 0.0];
+        $junitResults[] = ['name' => $name, 'passed' => true];
     } else {
 
         echo "[FAIL] {$name} testi başarısız (çıkış kodu: {$exitCode}).\n\n";
@@ -720,7 +703,7 @@ foreach (array_keys($selected) as $name) {
         $failed++;
 
         $failedNames[] = $name;
-        $junitResults[] = ['name' => $name, 'passed' => false, 'time' => 0.0];
+        $junitResults[] = ['name' => $name, 'passed' => false];
     }
 
 }
@@ -737,7 +720,7 @@ $suite->addAttribute('failures', (string) $failed);
 foreach ($junitResults as $jr) {
     $case = $suite->addChild('testcase');
     $case->addAttribute('name', $jr['name']);
-    $case->addAttribute('time', (string) $jr['time']);
+
     if (!$jr['passed']) {
         $case->addChild('failure')->addAttribute('message', 'exit code non-zero');
     }
