@@ -76,5 +76,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: regression-results-${{ github.sha }}
-          path: /tmp/final_run.log
+          path: |
+            /tmp/final_run.log
+            /tmp/proars_regression_junit.xml
           retention-days: 30

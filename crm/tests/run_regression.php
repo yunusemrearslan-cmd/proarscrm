@@ -85,23 +85,19 @@ $tests = [
 ];
 $args = array_slice($argv, 1);
 
-// Parse arguments.
-// Handle --list / -h before filtering.
-$showList = in_array('--list', $args, true) || in_array('-h', $args, true);
-$args = array_values(array_filter($args, function ($a) {
-    return $a !== '--list' && $a !== '-h' && strpos($a, '--') !== 0;
-}));
-if ($showList) {
-
+// Handle --list / -h early.
+if (in_array('--list', $args, true) || in_array('-h', $args, true)) {
     foreach ($tests as $name => $test) {
-
-        echo "{$name}: {$test['label']}\n";
-
+        echo "{$name}: {$test['label']}
+";
     }
-
     exit(0);
-
 }
+
+// Filter out flags.
+$args = array_values(array_filter($args, function ($a) {
+    return strpos($a, '--') !== 0;
+}));
 
 $selected = [];
 foreach ($args as $arg) {
@@ -143,25 +139,23 @@ $mysqlBin = getenv('CRM_MYSQL_BIN') ?: ((PHP_OS_FAMILY === 'Windows')
     ? 'C:/Program Files/MySQL/MySQL Server 8.0/bin/mysql.exe'
     : 'mysql');
 // Resolve DB passwords from env, or fall back to local.php.
-$dbPass = getenv('CRM_DB_PASS');
+$dbPass = getenv('CRM_DB_PASS') ?: null;
 $adminUser = getenv('CRM_DB_ADMIN_USER') ?: 'root';
-$adminPass = getenv('CRM_DB_ADMIN_PASS');
-if ($dbPass === false || $adminPass === false) {
+$adminPass = getenv('CRM_DB_ADMIN_PASS') ?: null;
+if ($dbPass === null || $adminPass === null) {
     $localFile = dirname(__DIR__, 2) . '/crm/config/local.php';
     if (is_file($localFile)) {
         require_once $localFile;
-        if ($dbPass === false && defined('DB_PASS')) { $dbPass = DB_PASS; }
-        if ($adminPass === false && defined('MYSQL_ROOT_PASS')) { $adminPass = MYSQL_ROOT_PASS; }
+        if ($dbPass === null && defined('DB_PASS')) { $dbPass = DB_PASS; }
+        if ($adminPass === null && defined('MYSQL_ROOT_PASS')) { $adminPass = MYSQL_ROOT_PASS; }
     }
 }
-if ($dbPass === false || $dbPass === '') {
+if ($dbPass === null || $dbPass === '') {
     fwrite(STDERR, "CRM_DB_PASS not set and not found in local.php.
 ");
     exit(1);
 }
-if ($adminPass === false) {
-    $adminPass = '';
-}
+$adminPass = $adminPass ?? '';
 
 require_once __DIR__ . '/qa_db_helper.php';
 
@@ -262,7 +256,6 @@ $startServer = static function () use (&$serverProc, $serverCmd, $serverHost, $s
     $serverProc = null;
     return false;
 };
-register_shutdown_function($stopServer);
 if (!$startServer()) {
     fwrite(STDERR, "Could not start built-in PHP server on {$serverHost}:{$serverPort} (port busy or startup failed)\n");
     exit(1);
