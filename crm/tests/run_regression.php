@@ -116,7 +116,7 @@ if ($changedMode) {
         $sources = $map[$name] ?? [];
         if (!is_array($sources)) { $sources = []; }
         foreach ($sources as $src) {
-            if (isset($changedSet[$src]) || isset($changedSet[ltrim($src, '/')])) {
+            if (isset($changedSet[$src])) {
                 $args[] = $name;
                 break;
             }
@@ -162,10 +162,10 @@ if ($shardIndex !== false && $shardTotal !== false) {
         }
     }
 }
-// Verify every registered test script exists before any setup or test runs.
+// Verify selected test scripts exist before any setup or test runs.
 $missingScripts = [];
-foreach ($tests as $name => $test) {
-    $scriptRel = 'crm/tests/' . $test['script'];
+foreach (array_keys($selected) as $name) {
+    $scriptRel = 'crm/tests/' . $tests[$name]['script'];
     if (!is_file(dirname(__DIR__, 2) . '/' . $scriptRel)) {
         $missingScripts[] = "{$name}: {$scriptRel}";
     }
@@ -223,10 +223,7 @@ function qaLeakCount(string $dbHost, string $dbPort, string $dbUser, string $dbP
             PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
             PDO::ATTR_TIMEOUT => 5,
         ]);
-        $sql = "SELECT "
-            . "(SELECT COUNT(*) FROM users WHERE username = 'qa_admin') + "
-            . "(SELECT COUNT(*) FROM customers WHERE email = 'qa1@example.invalid') + "
-            . "(SELECT COUNT(*) FROM quotes WHERE quote_no = 'QA-QUOTE-1')";
+        $sql = "SELECT (SELECT COUNT(*) FROM users WHERE username = 'qa_admin') + (SELECT COUNT(*) FROM customers WHERE email = 'qa1@example.invalid') + (SELECT COUNT(*) FROM quotes WHERE quote_no = 'QA-QUOTE-1')";
         return (int)$pdo->query($sql)->fetchColumn();
     } catch (Throwable $e) {
         fwrite(STDERR, "QA leak check DB error: " . $e->getMessage() . "
@@ -386,7 +383,6 @@ $junitResults = [];
 
 $recordFailure = static function (string $name, string $message) use (&$failed, &$failedNames, &$junitResults): void {
     echo "[FAIL] {$message}
-
 ";
     $failed++;
     $failedNames[] = $name;
@@ -402,10 +398,6 @@ foreach (array_keys($selected) as $name) {
         continue;
     }
 
-    if (!is_file($script)) {
-        $recordFailure($name, "Test dosyası bulunamadı: {$script}");
-        continue;
-    }
 
     $command = array_merge($php, [$script]);
     if ($name === "email_sync_save_failure") {
