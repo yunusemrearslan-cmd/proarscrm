@@ -37,7 +37,6 @@
  */
 
 
-
 declare(strict_types=1);
 
 $runStartTime = microtime(true);
@@ -95,7 +94,6 @@ if (PHP_SAPI !== 'cli') {
     exit(1);
 
 }
-
 
 
 $tests = [
@@ -203,18 +201,17 @@ $tests = [
 ];
 
 
-
 $args = array_slice($argv, 1);
 
 // Parse parallel execution options.
-// Simple argument parsing: only test names and --list/-h flags.
+// Handle --list / -h before filtering.
+$showList = in_array('--list', $args, true) || in_array('-h', $args, true);
 $args = array_values(array_filter($args, function ($a) {
     return $a !== '--list' && $a !== '-h' && strpos($a, '--') !== 0;
 }));
 
 
-
-if (in_array('--list', $args, true) || in_array('-h', $args, true)) {
+if ($showList) {
 
     foreach ($tests as $name => $test) {
 
@@ -227,12 +224,7 @@ if (in_array('--list', $args, true) || in_array('-h', $args, true)) {
 }
 
 
-
 $selected = [];
-// No package groups; tests are selected by name.
-
-
-
 foreach ($args as $arg) {
 
     if ($arg === 'all') {
@@ -259,8 +251,6 @@ foreach ($args as $arg) {
 
     }
 
-    // Package groups removed; select tests by name.
-
     if (!isset($tests[$arg])) {
 
         fwrite(STDERR, "Bilinmeyen test: {$arg}\nGeçerli testler: " . implode(', ', array_keys($tests)) . "\n");
@@ -274,22 +264,15 @@ foreach ($args as $arg) {
 }
 
 
-
 if (!$selected) {
 
     $selected = array_fill_keys(array_keys($tests), true);
 
 }
 
-$baseDbSuffix = '';
-
-
 // Use a dedicated per-run QA database so parallel runs cannot reset each other.
 $baseDb = getenv('CRM_DB_NAME') ?: 'proars_crm_qa';
 $baseDb = preg_replace('/[^A-Za-z0-9_]/', '_', $baseDb);
-if (isset($baseDbSuffix) && $baseDbSuffix !== '') {
-    $baseDb .= $baseDbSuffix;
-}
 if ($baseDb === '') {
     $baseDb = 'proars_crm_qa';
 }
@@ -428,56 +411,68 @@ if (!$startServer()) {
     exit(1);
 }
 
-// Start the fake IMAP server for the sync-save-failure test if it is selected.
+// Start the fake IMAP server for the sync-save-failure test on demand.
 $fakeImapPort = 9145;
 $fakeImapProc = null;
 $fakeImapReady = false;
-if (isset($selected['email_sync_save_failure'])) {
+$ensureFakeImap = static function () use (&$fakeImapProc, &$fakeImapReady, $fakeImapPort): bool {
     $probe = @fsockopen('127.0.0.1', $fakeImapPort, $errno, $errstr, 0.3);
     if ($probe) {
         fclose($probe);
         $fakeImapReady = true;
-    } else {
-        $pythonCandidates = [];
-        $envPython = getenv('CRM_PYTHON_BIN');
-        if ($envPython !== false && $envPython !== '') { $pythonCandidates[] = [$envPython]; }
-        if (PHP_OS_FAMILY === 'Windows') {
-            $pythonCandidates[] = ['python'];
-            $pythonCandidates[] = ['python3'];
-            $pythonCandidates[] = ['py', '-3'];
-        } else {
-            $pythonCandidates[] = ['python3'];
-            $pythonCandidates[] = ['python'];
+        return true;
+    }
+    if ($fakeImapReady) {
+        // Previous fixture process is gone; clean it up and start again.
+        $fakeImapReady = false;
+        if (is_resource($fakeImapProc)) {
+            @proc_terminate($fakeImapProc);
+            @proc_close($fakeImapProc);
         }
-        $imapScript = __DIR__ . '/fake_imap_server.py';
-        $imapLog = sys_get_temp_dir() . '/fake_imap.log';
-        foreach ($pythonCandidates as $pyCmd) {
-            $fakeImapCmd = array_merge($pyCmd, [$imapScript, (string)$fakeImapPort]);
-            $proc = @proc_open($fakeImapCmd, [0 => ['pipe', 'r'], 1 => ['file', $imapLog, 'w'], 2 => ['file', $imapLog, 'a']], $imapPipes);
-            if (!is_resource($proc)) { continue; }
-            if (isset($imapPipes[0]) && is_resource($imapPipes[0])) { fclose($imapPipes[0]); }
-            $deadline = microtime(true) + 5.0;
-            while (microtime(true) < $deadline) {
-                $probe = @fsockopen('127.0.0.1', $fakeImapPort, $errno, $errstr, 0.2);
-                if ($probe) {
-                    fclose($probe);
-                    $fakeImapReady = true;
-                    break;
-                }
-                usleep(100000);
-            }
-            if ($fakeImapReady) {
-                $fakeImapProc = $proc;
+        $fakeImapProc = null;
+    }
+    $pythonCandidates = [];
+    $envPython = getenv('CRM_PYTHON_BIN');
+    if ($envPython !== false && $envPython !== '') { $pythonCandidates[] = [$envPython]; }
+    if (PHP_OS_FAMILY === 'Windows') {
+        $pythonCandidates[] = ['python'];
+        $pythonCandidates[] = ['python3'];
+        $pythonCandidates[] = ['py', '-3'];
+    } else {
+        $pythonCandidates[] = ['python3'];
+        $pythonCandidates[] = ['python'];
+    }
+    $imapScript = __DIR__ . '/fake_imap_server.py';
+    $imapLog = sys_get_temp_dir() . '/fake_imap.log';
+    foreach ($pythonCandidates as $pyCmd) {
+        $fakeImapCmd = array_merge($pyCmd, [$imapScript, (string)$fakeImapPort]);
+        $proc = @proc_open($fakeImapCmd, [0 => ['pipe', 'r'], 1 => ['file', $imapLog, 'w'], 2 => ['file', $imapLog, 'a']], $imapPipes);
+        if (!is_resource($proc)) { continue; }
+        if (isset($imapPipes[0]) && is_resource($imapPipes[0])) { fclose($imapPipes[0]); }
+        $deadline = microtime(true) + 5.0;
+        while (microtime(true) < $deadline) {
+            $probe = @fsockopen('127.0.0.1', $fakeImapPort, $errno, $errstr, 0.2);
+            if ($probe) {
+                fclose($probe);
+                $fakeImapReady = true;
                 break;
             }
-            @proc_terminate($proc);
-            @proc_close($proc);
+            usleep(100000);
         }
+        if ($fakeImapReady) {
+            $fakeImapProc = $proc;
+            return true;
+        }
+        @proc_terminate($proc);
+        @proc_close($proc);
     }
+    return false;
+};
+if (isset($selected['email_sync_save_failure'])) {
+    $ensureFakeImap();
 }
 
 echo 'Çalışacak testler: ' . implode(', ', array_keys($selected)) . "\n\n";
-
 
 
 $passed = 0;
@@ -503,14 +498,12 @@ foreach (array_keys($selected) as $name) {
 
     echo "--- [{$name}] {$test['label']} ---\n";
 
-    if ($name === 'email_sync_save_failure' && !$fakeImapReady) {
+    if ($name === 'email_sync_save_failure' && !$ensureFakeImap()) {
         echo "[SKIP] Sahte IMAP sunucusu 127.0.0.1:{$fakeImapPort} başlatılamadı; test atlandı.\n\n";
         $skipped++;
         $skippedNames[] = $name;
         continue;
     }
-
-
 
 
     $testStart = microtime(true);
@@ -526,7 +519,6 @@ foreach (array_keys($selected) as $name) {
         continue;
 
     }
-
 
 
     $command = array_merge($php, [$script]);
@@ -603,6 +595,12 @@ foreach (array_keys($selected) as $name) {
     }
 
 
+    if ($exitCode === 0 && str_starts_with(trim((string)($childOut ?? '')), '[SKIP]')) {
+        echo "[SKIP] {$name} testi atlandı.\n\n";
+        $skipped++;
+        $skippedNames[] = $name;
+        continue;
+    }
 
     if ($exitCode === 0) {
 
@@ -621,7 +619,6 @@ foreach (array_keys($selected) as $name) {
     }
 
 }
-
 
 
 // Emit JUnit XML for CI test reporters when CRM_JUNIT_FILE is set.

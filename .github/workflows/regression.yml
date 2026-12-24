@@ -117,13 +117,6 @@ jobs:
           php-version: '8.3'
           coverage: none
 
-      - name: Cache Composer dependencies
-        uses: actions/cache@v4
-        with:
-          path: vendor
-          key: composer-${{ hashFiles('**/composer.lock') }}
-          restore-keys: composer-
-
       - name: Install Composer dependencies
         run: composer install --no-interaction --prefer-dist
 
@@ -142,7 +135,6 @@ jobs:
           CRM_DB_PASS: proars_app
           CRM_DB_ADMIN_USER: root
           CRM_DB_ADMIN_PASS: root
-          CRM_TEST_BASE_URL: http://127.0.0.1:8080/crm/
           CRM_BASELINE_DUMP: /tmp/baseline_dump.sql
           CRM_TEST_PORT: 8099
           CRM_JUNIT_FILE: /tmp/proars_regression_junit.xml
