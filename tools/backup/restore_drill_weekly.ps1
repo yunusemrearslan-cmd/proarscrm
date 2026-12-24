@@ -13,9 +13,7 @@ $tarExe   = "$env:SystemRoot\System32\tar.exe"
 $credFile = if ($env:PROARS_APP_CNF) { $env:PROARS_APP_CNF } else { 'C:\Users\yunemar\.proars\crm-app.cnf' }
 $work     = Join-Path $env:TEMP ('restore_drill_' + (Get-Date -Format 'yyyyMMdd-HHmmss'))
 
-$logHelper = Join-Path (Split-Path -Parent $PSScriptRoot) 'common\log.ps1'
-if (-not (Test-Path $logHelper)) { Write-Error "Ortak log yardimcisi bulunamadi: $logHelper"; exit 1 }
-. $logHelper
+Import-LogHelper $PSScriptRoot
 
 function Write-Drill($status, $message) { Write-LogEntry $logFile $status $message }
 

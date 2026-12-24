@@ -106,7 +106,7 @@ CREATE TABLE IF NOT EXISTS `user_telephony` (
 
 -- Aktivite bağlantısı: call_id + ticket bağlantı tipi
 ALTER TABLE `activities`
-    ADD COLUMN IF NOT EXISTS `call_id` INT UNSIGNED NULL DEFAULT NULL AFTER `linked_id`;
+    ADD COLUMN `call_id` INT UNSIGNED NULL DEFAULT NULL AFTER `linked_id`;
 
 SET @activities_linked_type_col_exists := (
     SELECT COUNT(*)

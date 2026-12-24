@@ -13,6 +13,8 @@ if (PHP_SAPI !== 'cli') {
     echo "CLI only\n";
     exit(1);
 }
+require_once __DIR__ . '/qa_db_helper.php';
+qaRequireTelephonyTestDatabase();
 require_once __DIR__ . '/../config/app.php';
 $pdo = getDBConnection();
 
@@ -35,10 +37,10 @@ function tc_check(string $name, bool $condition, string $detail = ''): void
 $suffix = bin2hex(random_bytes(4));
 $trunk = 'qa-trunk-' . $suffix;
 $amiUser = 'qa_ami_' . $suffix;
-$amiSecret = 'QaAmiSecret!' . $suffix;
+$amiSecret = 'Qa@mi:S/e!cr#et%&?' . $suffix;
 $ariUser = 'qa_ari_' . $suffix;
-$ariSecret = 'QaAriSecret!' . $suffix;
-$trunkSecret = 'QaTrunkSecret!' . $suffix;
+$ariSecret = 'Qa@ri:S/e!cr#et%&?' . $suffix;
+$trunkSecret = 'Qa@Trunk:S/e!cr#et%&?' . $suffix;
 $script = dirname(__DIR__) . '/bin/telephony_trunk_check.php';
 $fakeServer = __DIR__ . '/telephony_trunk_check_fake_server.php';
 $readyAmi = sys_get_temp_dir() . '/qa_sp_ami_ready_' . $suffix;
@@ -93,15 +95,16 @@ $stopProcess = static function (&$proc, array &$pipes): void {
 $cleanup = static function () use (
     &$amiProc, &$ariProc, &$amiPipes, &$ariPipes, &$savedSettings, $pdo,
     $readyAmi, $readyAri, $outAmi, $outAri, $stopProcess
-): void {
+): bool {
     static $done = false;
-    if ($done) { return; }
+    if ($done) { return true; }
     $done = true;
     $stopProcess($amiProc, $amiPipes);
     $stopProcess($ariProc, $ariPipes);
     foreach ([$readyAmi, $readyAri, $outAmi, $outAri] as $file) {
         if (is_file($file)) { @unlink($file); }
     }
+    $restoreOk = true;
     try {
         $upd = $pdo->prepare('UPDATE settings SET setting_value = ?, setting_group = ? WHERE setting_key = ?');
         $del = $pdo->prepare('DELETE FROM settings WHERE setting_key = ?');
@@ -112,9 +115,24 @@ $cleanup = static function () use (
                 $del->execute([$key]);
             }
         }
+        $check = $pdo->prepare('SELECT setting_value, setting_group FROM settings WHERE setting_key = ?');
+        foreach ($savedSettings as $key => $row) {
+            $check->execute([$key]);
+            $now = $check->fetch(PDO::FETCH_ASSOC);
+            if (is_array($row)) {
+                if (!is_array($now) || (string)($now['setting_value'] ?? '') !== (string)($row['setting_value'] ?? '')
+                    || (string)($now['setting_group'] ?? '') !== (string)($row['setting_group'] ?? '')) {
+                    $restoreOk = false;
+                }
+            } elseif ($now !== false) {
+                $restoreOk = false;
+            }
+        }
     } catch (Throwable $e) {
+        $restoreOk = false;
         fwrite(STDERR, 'Ayar geri yükleme hatası: ' . $e->getMessage() . "\n");
     }
+    return $restoreOk;
 };
 register_shutdown_function($cleanup);
 
@@ -162,6 +180,7 @@ $runCheck = static function (array $args) use ($script): array {
     return ['exit' => $exit, 'output' => $output];
 };
 
+$cleanupOk = null;
 try {
     tc_check('Trunk kontrol betiği ve sahte sunucu dosyası bulunur', is_file($script) && is_file($fakeServer));
 
@@ -306,8 +325,9 @@ try {
 } catch (Throwable $e) {
     tc_check('Test istisnası', false, $e->getMessage());
 } finally {
-    $cleanup();
+    $cleanupOk = $cleanup();
 }
+tc_check('Ayarlar test öncesi haline geri yüklendi', $cleanupOk === true);
 
 echo "\nSonuç: {$pass} geçti, {$fail} başarısız.\n";
 if ($fail > 0) {

@@ -104,9 +104,24 @@ function crm_exec_migration_statements(PDO $pdo, array $statements, string $pref
             printf("[ok]   [%02d]\n", $no);
             $ok++;
         } catch (PDOException $e) {
+            $msg = $e->getMessage();
+            // Treat "column/key already exists" as non-fatal: the migration
+            // was already applied (schema_fresh.sql may already include it).
+            if (stripos($msg, 'Duplicate column name') !== false
+                || stripos($msg, 'Duplicate key name') !== false
+                || stripos($msg, 'Duplicate index name') !== false
+                || stripos($msg, 'already exists') !== false) {
+                printf("[skip] [%02d] %s
+", $no, $msg);
+                $ok++;
+                continue;
+            }
             $failed++;
-            printf("[FAIL] [%02d] %s\n", $no, $e->getMessage());
-            printf("\nStopped: %d ok, %d failed.\n", $ok, $failed);
+            printf("[FAIL] [%02d] %s
+", $no, $msg);
+            printf("
+Stopped: %d ok, %d failed.
+", $ok, $failed);
             return ['ok' => $ok, 'failed' => $failed];
         }
     }

@@ -274,6 +274,45 @@ Expected: State `Ready` or `Running`, LogonType `S4U`, lock file shows one PID, 
 - On crash, it restarts after 1 minute (up to 999 times).
 - Log output goes to `crm/logs/telephony_worker.log`.
 
+### Health Check (`--health-check`)
+
+Run the CLI health check to inspect the running worker, database and PBX connection:
+
+```powershell
+C:\xampp\php\php.exe C:\xampp\htdocs\crm\crm\bin\telephony_worker.php --health-check
+```
+
+The command prints `Uyarı: ...` lines for a free lock (worker not running), a missing or stale health record, an unreachable database, or failed AMI/ARI access. It exits `0` when healthy and `1` when any issue exists.
+
+The worker writes its heartbeat to `crm/logs/telephony_worker_health.json` (PID, interval, database/telephony status, issues, `updated_at`). Use `--health-file=PATH` and `--lock-file=PATH` for test isolation.
+
+### Scheduled Health Check
+
+`tools/health/install_telephony_health_task.ps1` registers the `Proars CRM Santral Saglik Kontrolu` task. It runs `tools/health/telephony_health_check.ps1` every 15 minutes as SYSTEM.
+
+The script runs `telephony_worker.php --health-check`. When the lock, database, or AMI/ARI check fails, it logs to `C:\Users\yunemar\logs\telephony_health.log`, always writes the detailed warning to `C:\Users\yunemar\logs\telephony_health_alert.txt`, and also sends a desktop warning with `msg.exe`. The alert file is removed when the check is healthy.
+
+Repeat and recovery behavior:
+
+- While the same failure text continues, the desktop warning and `FAIL` log line are written only once. The script logs `Ayni hata suruyor` on later runs.
+- When the failure text changes, a new warning is sent. A new lock or database failure alerts immediately, even while an AMI/ARI outage warning is active.
+- When the check becomes healthy again after a failure, the script sends a `TOPARLANDI` desktop message, removes the alert file, and logs the recovery.
+- The last state is kept in `C:\Users\yunemar\logs\telephony_health_state.json`.
+- Test overrides: `PROARS_TELEPHONY_HEALTH_LOG`, `PROARS_TELEPHONY_HEALTH_ALERT`, `PROARS_TELEPHONY_HEALTH_STATE`, and `PROARS_TELEPHONY_HEALTH_NO_MSG=1` (no desktop message).
+
+The daily task watchdog (`task_watchdog.ps1`) also checks that the `Proars CRM Santral Saglik Kontrolu` task exists and ran within the last hour. It ignores the task exit code, because a PBX outage makes the task exit `1` by design.
+
+### Read-Only Preflight (`telephony_preflight.php`)
+
+`crm/bin/telephony_preflight.php` is a read-only CLI check for live PBX access. It reads the saved telephony settings and measures DNS, TCP/TLS, AMI login (only `Login` with `Events: off`), one ARI `GET` request, and WebSocket TCP/TLS reachability. It does not change any setting.
+
+```powershell
+C:\xampp\php\php.exe C:\xampp\htdocs\crm\crm\bin\telephony_preflight.php
+C:\xampp\php\php.exe C:\xampp\htdocs\crm\crm\bin\telephony_preflight.php --json --timeout=3
+```
+
+Exit code is `0` when all checks pass and `1` when any check fails. Secrets and URL user information are masked in the report.
+
 ### Trunk Check Script (`telephony_trunk_check.php`)
 
 `crm/bin/telephony_trunk_check.php` is a CLI-only check for the Asterisk trunk. It reads the saved telephony settings, logs in to AMI over TCP, queries PJSIP endpoint/registration/contact data, and asks ARI for the PJSIP endpoint. Use it after the AMI/ARI access and telephony settings are ready.
@@ -347,4 +386,4 @@ The text report starts with `Proars CRM - Trunk Kontrol Raporu`. It shows the tr
 
 AMI checks run these actions: `PJSIPShowEndpoints`, `PJSIPShowEndpoint`, `PJSIPShowRegistrationsOutbound`, and `PJSIPShowContacts`. ARI checks `GET /ari/endpoints/PJSIP/<trunk>` with Basic auth. Fields that look like secrets (`secret`, `password`, `token`, `authorization`) are not copied into the report.
 
-Regression check: `php crm/tests/run_regression.php telephony_trunk_check` uses a fake AMI TCP server and a fake ARI HTTP server.
+Regression checks: `php crm/tests/run_regression.php telephony_trunk_check` uses a fake AMI TCP server and a fake ARI HTTP server. `telephony_trunk_check_failure` covers AMI/ARI authentication failures, timeouts, broken JSON, and secret masking. `telephony_health_contract` covers the health output contract, alert repeat reduction, and recovery notice. `telephony_worker_db_reconnect` kills the worker database connection and checks one reconnect and one log line.

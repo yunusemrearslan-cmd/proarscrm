@@ -6,32 +6,32 @@
 
 -- 1) tickets: tür (olay / hizmet talebi), etki-aciliyet, departman, ilişkiler, SLA işaretleri
 ALTER TABLE `tickets`
-    ADD COLUMN IF NOT EXISTS `ticket_type` ENUM('incident','service_request') NOT NULL DEFAULT 'incident' AFTER `channel`;
+    ADD COLUMN `ticket_type` ENUM('incident','service_request') NOT NULL DEFAULT 'incident' AFTER `channel`;
 ALTER TABLE `tickets`
-    ADD COLUMN IF NOT EXISTS `department` VARCHAR(100) DEFAULT NULL AFTER `category_id`;
+    ADD COLUMN `department` VARCHAR(100) DEFAULT NULL AFTER `category_id`;
 ALTER TABLE `tickets`
-    ADD COLUMN IF NOT EXISTS `impact` TINYINT UNSIGNED NOT NULL DEFAULT 2 AFTER `priority`;
+    ADD COLUMN `impact` TINYINT UNSIGNED NOT NULL DEFAULT 2 AFTER `priority`;
 ALTER TABLE `tickets`
-    ADD COLUMN IF NOT EXISTS `urgency` TINYINT UNSIGNED NOT NULL DEFAULT 2 AFTER `impact`;
+    ADD COLUMN `urgency` TINYINT UNSIGNED NOT NULL DEFAULT 2 AFTER `impact`;
 ALTER TABLE `tickets`
-    ADD COLUMN IF NOT EXISTS `priority_source` ENUM('manual','matrix') NOT NULL DEFAULT 'matrix' AFTER `urgency`;
+    ADD COLUMN `priority_source` ENUM('manual','matrix') NOT NULL DEFAULT 'matrix' AFTER `urgency`;
 ALTER TABLE `tickets`
-    ADD COLUMN IF NOT EXISTS `problem_id` INT(10) UNSIGNED DEFAULT NULL AFTER `assigned_user_id`;
+    ADD COLUMN `problem_id` INT(10) UNSIGNED DEFAULT NULL AFTER `assigned_user_id`;
 ALTER TABLE `tickets`
-    ADD COLUMN IF NOT EXISTS `change_id` INT(10) UNSIGNED DEFAULT NULL AFTER `problem_id`;
+    ADD COLUMN `change_id` INT(10) UNSIGNED DEFAULT NULL AFTER `problem_id`;
 ALTER TABLE `tickets`
-    ADD COLUMN IF NOT EXISTS `cmdb_item_id` INT(10) UNSIGNED DEFAULT NULL AFTER `change_id`;
+    ADD COLUMN `cmdb_item_id` INT(10) UNSIGNED DEFAULT NULL AFTER `change_id`;
 ALTER TABLE `tickets`
-    ADD COLUMN IF NOT EXISTS `sla_response_breached` TINYINT(1) NOT NULL DEFAULT 0 AFTER `sla_breached`;
+    ADD COLUMN `sla_response_breached` TINYINT(1) NOT NULL DEFAULT 0 AFTER `sla_breached`;
 ALTER TABLE `tickets`
-    ADD COLUMN IF NOT EXISTS `sla_breached_at` DATETIME DEFAULT NULL AFTER `sla_response_breached`;
+    ADD COLUMN `sla_breached_at` DATETIME DEFAULT NULL AFTER `sla_response_breached`;
 ALTER TABLE `tickets`
-    ADD COLUMN IF NOT EXISTS `sla_warned_at` DATETIME DEFAULT NULL AFTER `sla_breached_at`;
+    ADD COLUMN `sla_warned_at` DATETIME DEFAULT NULL AFTER `sla_breached_at`;
 ALTER TABLE `tickets`
-    ADD INDEX IF NOT EXISTS `idx_t_type` (`ticket_type`),
-    ADD INDEX IF NOT EXISTS `idx_t_problem` (`problem_id`),
-    ADD INDEX IF NOT EXISTS `idx_t_change` (`change_id`),
-    ADD INDEX IF NOT EXISTS `idx_t_cmdb` (`cmdb_item_id`);
+    ADD INDEX `idx_t_type` (`ticket_type`),
+    ADD INDEX `idx_t_problem` (`problem_id`),
+    ADD INDEX `idx_t_change` (`change_id`),
+    ADD INDEX `idx_t_cmdb` (`cmdb_item_id`);
 
 -- ticket_events: yeni olay tipleri
 ALTER TABLE `ticket_events`

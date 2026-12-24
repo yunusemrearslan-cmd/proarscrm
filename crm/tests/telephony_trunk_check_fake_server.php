@@ -3,8 +3,11 @@
  * Proars CRM - telephony_trunk_check.php regresyon testi için sahte AMI/ARI sunucusu.
  *
  * Kullanım:
- *   php telephony_trunk_check_fake_server.php ami <port> <out_file> <ready_file> <trunk> [ami_secret]
- *   php telephony_trunk_check_fake_server.php ari <port> <out_file> <ready_file>
+ *   php telephony_trunk_check_fake_server.php ami <port> <out_file> <ready_file> <trunk> [ami_secret] [ok|authfail|actionfail|slow]
+ *   php telephony_trunk_check_fake_server.php ari <port> <out_file> <ready_file> [trunk] [ok|authfail|badjson|slow]
+ *
+ * Hata modlari: authfail kimlik dogrulama hatasi (gizli bilgiyi yanitta yansitir), actionfail AMI
+ * eylem hatasi, badjson bozuk JSON yaniti, slow yanit geciktirme (zaman asimi testi).
  */
 declare(strict_types=1);
 if (PHP_SAPI !== 'cli') {
@@ -13,15 +16,22 @@ if (PHP_SAPI !== 'cli') {
     exit(1);
 }
 
-$mode = (string)($argv[1] ?? '');
+$kind = (string)($argv[1] ?? '');
 $port = (int)($argv[2] ?? 0);
 $outFile = (string)($argv[3] ?? '');
 $readyFile = (string)($argv[4] ?? '');
-$trunk = trim((string)($argv[5] ?? 'qa-trunk'));
-$amiSecret = (string)($argv[6] ?? '');
+if ($kind === 'ami') {
+    $trunk = trim((string)($argv[5] ?? 'qa-trunk'));
+    $amiSecret = (string)($argv[6] ?? '');
+    $failMode = (string)($argv[7] ?? 'ok');
+} else {
+    $trunk = trim((string)($argv[5] ?? 'qa-trunk'));
+    $amiSecret = '';
+    $failMode = (string)($argv[6] ?? 'ok');
+}
 
-if (!in_array($mode, ['ami', 'ari'], true) || $port <= 0 || $port > 65535 || $outFile === '' || $readyFile === '') {
-    fwrite(STDERR, "Usage: telephony_trunk_check_fake_server.php <ami|ari> <port> <out_file> <ready_file> [trunk] [ami_secret]\n");
+if (!in_array($kind, ['ami', 'ari'], true) || $port <= 0 || $port > 65535 || $outFile === '' || $readyFile === '') {
+    fwrite(STDERR, "Usage: telephony_trunk_check_fake_server.php <ami|ari> <port> <out_file> <ready_file> [trunk] [mode]\n");
     exit(1);
 }
 
@@ -76,13 +86,19 @@ function fakeAmiReadBlock($conn): ?string
     return $lines ? implode("\n", $lines) : null;
 }
 
-if ($mode === 'ami') {
+if ($kind === 'ami') {
     while (true) {
         $conn = @stream_socket_accept($server, 10);
         if (!$conn) {
             break;
         }
         stream_set_timeout($conn, 5);
+        if ($failMode === 'slow') {
+            // Yanit vermeden baglantiyi acik tut; istemci zaman asimina ugramali.
+            sleep(8);
+            @fclose($conn);
+            continue;
+        }
         fwrite($conn, "Asterisk Call Manager/1.0\r\n");
         while (($block = fakeAmiReadBlock($conn)) !== null) {
             if (trim($block) === '') {
@@ -93,9 +109,24 @@ if ($mode === 'ami') {
             $action = strtolower(trim((string)($f['action'] ?? '')));
             $actionId = trim((string)($f['actionid'] ?? ''));
             if ($action === 'login') {
+                if ($failMode === 'authfail') {
+                    fwrite($conn, fakeAmiBlock([
+                        'Response' => 'Error',
+                        'Message' => 'Authentication failed for ' . ($f['username'] ?? '') . ' secret ' . ($f['secret'] ?? ''),
+                    ]));
+                    continue;
+                }
                 fwrite($conn, fakeAmiBlock([
                     'Response' => 'Success',
                     'Message' => 'Authentication accepted',
+                ]));
+                continue;
+            }
+            if ($failMode === 'actionfail') {
+                fwrite($conn, fakeAmiBlock([
+                    'Response' => 'Error',
+                    'ActionID' => $actionId,
+                    'Message' => 'Action failed: ' . $action,
                 ]));
                 continue;
             }
@@ -237,7 +268,21 @@ while (true) {
         $method = $m[1];
         $path = $m[2];
     }
-    if ($method === 'GET' && preg_match('#^/ari/endpoints/PJSIP/([^?\s]+)$#', $path, $m)) {
+    if ($failMode === 'slow') {
+        sleep(8);
+    }
+    $authInfo = '';
+    if (preg_match('/^Authorization:\s*Basic\s+(\S+)/mi', $request, $am)) {
+        $decoded = base64_decode($am[1], true);
+        if (is_string($decoded)) { $authInfo = $decoded; }
+    }
+    if ($failMode === 'authfail') {
+        $body = json_encode(['message' => 'Authentication failed for ' . $authInfo], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        $statusLine = 'HTTP/1.1 401 Unauthorized';
+    } elseif ($failMode === 'badjson') {
+        $body = '{"technology":"PJSIP", broken';
+        $statusLine = 'HTTP/1.1 200 OK';
+    } elseif ($method === 'GET' && preg_match('#^/ari/endpoints/PJSIP/([^?\s]+)$#', $path, $m)) {
         $resource = rawurldecode($m[1]);
         $body = json_encode([
             'technology' => 'PJSIP',

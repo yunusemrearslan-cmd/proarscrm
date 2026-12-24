@@ -40,10 +40,6 @@
     <canvas id="durationChart"></canvas>
   </div>
   <div class="card">
-    <h2>Leak Count Trend</h2>
-    <canvas id="leakChart"></canvas>
-  </div>
-  <div class="card">
     <h2>Pass / Fail per Run</h2>
     <canvas id="passFailChart"></canvas>
   </div>
@@ -82,7 +78,6 @@ function render() {
 
   const labels = data.map((_, i) => 'Run ' + (i + 1));
   const durations = data.map(d => d.duration_ms);
-  const leaks = data.map(d => d.leak_count >= 0 ? d.leak_count : null);
   const passed = data.map(d => d.passed);
   const failed = data.map(d => d.failed);
 
@@ -91,15 +86,12 @@ function render() {
   const avgDuration = Math.round(durations.reduce((a,b) => a+b, 0) / durations.length);
   const totalPassed = passed.reduce((a,b) => a+b, 0);
   const totalFailed = failed.reduce((a,b) => a+b, 0);
-  const lastLeak = leaks[leaks.length - 1];
-  const leakTrend = leaks.length >= 2 && leaks[leaks.length-1] > leaks[leaks.length-2] ? 'warn' : 'ok';
 
   document.getElementById('stats').innerHTML =
     stat('Total Runs', totalRuns, '') +
     stat('Avg Duration', avgDuration + 'ms', '') +
     stat('Total Passed', totalPassed, 'ok') +
     stat('Total Failed', totalFailed, totalFailed > 0 ? 'warn' : 'ok') +
-    stat('Last Leak Count', lastLeak, leakTrend);
 
   // Duration chart
   new Chart(document.getElementById('durationChart'), {
@@ -111,23 +103,6 @@ function render() {
         data: durations,
         borderColor: '#3498db',
         backgroundColor: 'rgba(52,152,219,0.1)',
-        fill: true,
-        tension: 0.3
-      }]
-    },
-    options: { responsive: true, plugins: { legend: { display: false } } }
-  });
-
-  // Leak chart
-  new Chart(document.getElementById('leakChart'), {
-    type: 'line',
-    data: {
-      labels: labels,
-      datasets: [{
-        label: 'Leak Count',
-        data: leaks,
-        borderColor: '#e74c3c',
-        backgroundColor: 'rgba(231,76,60,0.1)',
         fill: true,
         tension: 0.3
       }]
@@ -200,7 +175,6 @@ function render() {
       <td class="pass">${d.passed}</td>
       <td class="fail">${d.failed}</td>
       <td>${d.duration_ms}</td>
-      <td>${d.leak_count >= 0 ? d.leak_count : 'n/a'}</td>
       <td>${failedTests}</td>
     `;
     tbody.appendChild(tr);

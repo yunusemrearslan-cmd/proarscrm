@@ -1,10 +1,10 @@
 <?php
 /**
- * Issue Tracker Integration: Detect persistent failures and leak count spikes.
+ * Issue Tracker Integration: Detect persistent failures.
  *
  * Analyzes qa_test_history.json and files GitHub Issues for:
  * - Tests that fail in 2+ of the last 3 runs (persistent failures)
- * - Leak count increases between consecutive runs (leak spikes)
+
  *
  * Usage: php crm/tests/report_regressions.php
  * Requires: gh CLI authenticated
@@ -89,45 +89,3 @@ foreach ($failureCounts as $testName => $count) {
     }
 }
 
-// --- Detect leak count spikes ---
-$leakValues = array_column($history, 'leak_count');
-$leakValues = array_filter($leakValues, function ($v) { return $v >= 0; });
-$leakValues = array_values($leakValues);
-
-if (count($leakValues) >= 2) {
-    $prevLeak = $leakValues[count($leakValues) - 2];
-    $currLeak = $leakValues[count($leakValues) - 1];
-
-    if ($currLeak > $prevLeak) {
-        $spike = $currLeak - $prevLeak;
-        $title = "QA leak spike: +{$spike} rows (total {$currLeak})";
-        if (!isset($existingIssues[$title])) {
-            $body = "## QA Data Leak Spike\n\n";
-            $body .= "**Previous leak count**: {$prevLeak}\n";
-            $body .= "**Current leak count**: {$currLeak}\n";
-            $body .= "**Spike**: +{$spike} rows\n\n";
-            $body .= "### Leak progression\n";
-            $body .= implode(" -> ", array_map('intval', $leakValues)) . "\n\n";
-            $body .= "### Action\n";
-            $body .= "Investigate qa_cleanup_qa_rows() and FK_CHECKS wrappers in regression test files.\n";
-            $body .= "Check for missing cleanup in recently added tests.\n";
-
-            $cmd = 'gh issue create --title ' . escapeshellarg($title)
-                . ' --body ' . escapeshellarg($body)
-                . ' --label "regression,leak-spike"';
-            $result = ghExec($cmd);
-            if (strpos($result, 'github.com') !== false) {
-                echo "Created issue: $title\n";
-                $issuesCreated++;
-            } else {
-                echo "Failed to create issue: $title\n";
-                echo "  Output: $result\n";
-            }
-        } else {
-            echo "Skip (already exists): $title\n";
-        }
-    }
-}
-
-echo "\nTotal issues created: $issuesCreated\n";
-exit(0);

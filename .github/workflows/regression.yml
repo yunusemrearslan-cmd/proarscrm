@@ -34,6 +34,7 @@ jobs:
           --health-interval=10s
           --health-timeout=5s
           --health-retries=5
+        command: mysqld --skip-log-bin
 
     steps:
       - name: Check out code
@@ -61,14 +62,7 @@ jobs:
           CRM_JUNIT_FILE: /tmp/proars_regression_junit.xml
         run: |
           set -o pipefail
-          php crm/tests/run_regression.php all 2>&1 | tee /tmp/final_run.log
-
-      - name: Ensure JUnit XML exists
-        if: always()
-        run: |
-          if [ ! -f /tmp/proars_regression_junit.xml ]; then
-            printf '%s\n' '<?xml version="1.0" encoding="UTF-8"?><testsuites><testsuite name="proars_regression" tests="0" failures="0"></testsuite></testsuites>' > /tmp/proars_regression_junit.xml
-          fi
+          php crm/tests/run_regression.php 2>&1 | tee /tmp/final_run.log
 
       - name: Publish test results
         if: always()
@@ -83,5 +77,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: regression-results-${{ github.sha }}
-          path: /tmp/final_run.log
+          path: |
+            /tmp/final_run.log
+            /tmp/proars_regression_junit.xml
           retention-days: 30

@@ -9,9 +9,9 @@
 SET NAMES utf8mb4;
 
 ALTER TABLE `invoices`
-    ADD COLUMN IF NOT EXISTS `released_by` INT UNSIGNED NULL AFTER `paid_at`,
-    ADD COLUMN IF NOT EXISTS `released_at` DATETIME NULL AFTER `released_by`,
-    ADD COLUMN IF NOT EXISTS `release_reason` VARCHAR(255) NULL AFTER `released_at`;
+    ADD COLUMN `released_by` INT UNSIGNED NULL AFTER `paid_at`,
+    ADD COLUMN `released_at` DATETIME NULL AFTER `released_by`,
+    ADD COLUMN `release_reason` VARCHAR(255) NULL AFTER `released_at`;
 
 CREATE TABLE IF NOT EXISTS `invoice_payment_releases` (
     `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,

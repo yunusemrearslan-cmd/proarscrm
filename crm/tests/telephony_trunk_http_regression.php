@@ -13,6 +13,8 @@ if (PHP_SAPI !== 'cli') {
     echo "CLI only\n";
     exit(1);
 }
+require_once __DIR__ . '/qa_db_helper.php';
+qaRequireTelephonyTestDatabase();
 require_once __DIR__ . '/qa_bootstrap.php';
 
 $baseUrl = rtrim((string)(getenv('CRM_TEST_BASE_URL') ?: 'http://localhost:8080/crm/'), '/') . '/';
@@ -27,10 +29,11 @@ $mockProc = null;
 $mockPipes = [];
 $mockOut = sys_get_temp_dir() . '/qa_trunk_ami_' . $suffix . '.txt';
 
-$cleanup = static function () use ($pdo, &$telephonySnapshot, &$createdUsers, &$createdUsernames, &$createdCalls, &$mockProc, &$mockPipes, $mockOut): void {
+$cleanup = static function () use ($pdo, &$telephonySnapshot, &$createdUsers, &$createdUsernames, &$createdCalls, &$mockProc, &$mockPipes, $mockOut): bool {
     static $done = false;
-    if ($done) { return; }
+    if ($done) { return true; }
     $done = true;
+    $restoreOk = true;
     try {
         if (is_resource($mockProc)) {
             foreach ($mockPipes as $p) { if (is_resource($p)) { fclose($p); } }
@@ -64,11 +67,21 @@ $cleanup = static function () use ($pdo, &$telephonySnapshot, &$createdUsers, &$
         foreach ($telephonySnapshot as $row) {
             $ins->execute([$row['setting_key'], $row['setting_value'], $row['setting_group'], $row['updated_at']]);
         }
+        $after = $pdo->query("SELECT setting_key, setting_value, setting_group FROM settings WHERE setting_group = 'telephony' ORDER BY setting_key")->fetchAll(PDO::FETCH_ASSOC);
+        $before = $telephonySnapshot;
+        usort($before, static fn(array $a, array $b): int => strcmp((string)$a['setting_key'], (string)$b['setting_key']));
+        $beforeMap = [];
+        foreach ($before as $row) { $beforeMap[(string)$row['setting_key']] = (string)$row['setting_value'] . '|' . (string)$row['setting_group']; }
+        $afterMap = [];
+        foreach ($after as $row) { $afterMap[(string)$row['setting_key']] = (string)$row['setting_value'] . '|' . (string)$row['setting_group']; }
+        $restoreOk = $beforeMap === $afterMap;
     } catch (Throwable $e) {
+        $restoreOk = false;
         fwrite(STDERR, 'Temizlik hatasi: ' . $e->getMessage() . "\n");
     } finally {
         qa_http_cleanup($pdo);
     }
+    return $restoreOk;
 };
 register_shutdown_function($cleanup);
 
@@ -222,7 +235,8 @@ try {
     echo "[FAIL] İstisna: {$e->getMessage()}\n";
 }
 
-$cleanup();
+$cleanupOk = $cleanup();
+qa_http_check('Telephony ayarlari test oncesi haline geri yuklendi', $cleanupOk);
 echo "\nSonuç: {$results['pass']} geçti, {$results['fail']} başarısız.\n";
 if ($results['fail'] > 0) {
     foreach ($results['failures'] as $f) { echo " - {$f}\n"; }
