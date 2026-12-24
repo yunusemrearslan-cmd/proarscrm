@@ -196,23 +196,18 @@ echo "QA DB ready.\n\n";
 // Tests must use our own server: an external server may point at another DB.
 $serverHost = '127.0.0.1';
 $serverPort = (int)(getenv('CRM_TEST_PORT') ?: (8099 + (getmypid() % 500)));
-echo "=== Proars CRM Regresyon Testleri ===\n";
-echo "PHP: " . PHP_BINARY . "
-HTTP tabanı: {$baseUrl}
-";
-
 // Start our own built-in PHP server on the QA database.
 $projectRoot = dirname(__DIR__, 2);
 $serverLog = sys_get_temp_dir() . '/proars_regression_server_' . getmypid() . '.log';
-$serverCmd = $php;
-$serverCmd[] = '-S';
-$serverCmd[] = $serverHost . ':' . $serverPort;
-$serverCmd[] = '-t';
-$serverCmd[] = $projectRoot;
 $serverEnv = getenv() ?: [];
 $serverEnv['CRM_DB_NAME'] = $qaDb;
 $serverProc = null;
-$startServer = static function () use (&$serverProc, $serverCmd, $serverHost, $serverPort, $projectRoot, $serverLog, $serverEnv): bool {
+$startServer = static function (int $port) use (&$serverProc, $serverHost, $projectRoot, $serverLog, $serverEnv, $php): bool {
+    $serverCmd = $php;
+    $serverCmd[] = '-S';
+    $serverCmd[] = $serverHost . ':' . $port;
+    $serverCmd[] = '-t';
+    $serverCmd[] = $projectRoot;
     $descriptors = [0 => ['pipe', 'r'], 1 => ['file', $serverLog, 'w'], 2 => ['file', $serverLog, 'w']];
     $pipes = [];
     $serverProc = proc_open($serverCmd, $descriptors, $pipes, $projectRoot, $serverEnv);
@@ -222,7 +217,7 @@ $startServer = static function () use (&$serverProc, $serverCmd, $serverHost, $s
     }
     if (isset($pipes[0]) && is_resource($pipes[0])) { fclose($pipes[0]); }
     for ($i = 0; $i < 5; $i++) {
-        $fp = @fsockopen($serverHost, $serverPort, $errno, $errstr, 0.2);
+        $fp = @fsockopen($serverHost, $port, $errno, $errstr, 0.2);
         if ($fp) { fclose($fp); return true; }
         usleep(100000);
     }
@@ -231,10 +226,30 @@ $startServer = static function () use (&$serverProc, $serverCmd, $serverHost, $s
     $serverProc = null;
     return false;
 };
-if (!$startServer()) {
-    fwrite(STDERR, "Could not start built-in PHP server on {$serverHost}:{$serverPort} (port busy or startup failed)\n");
+// Pick a free port instead of killing stale processes. This avoids OS-specific
+// port-release logic and works the same on Windows, Linux and macOS.
+$started = false;
+for ($attempt = 0; $attempt < 10; $attempt++) {
+    $probe = @fsockopen($serverHost, $serverPort, $errno, $errstr, 0.1);
+    if ($probe) {
+        fclose($probe);
+        $serverPort++;
+        continue;
+    }
+    if ($startServer($serverPort)) {
+        $started = true;
+        break;
+    }
+    $serverPort++;
+}
+if (!$started) {
+    fwrite(STDERR, "Could not start built-in PHP server (ports busy or startup failed)\n");
     exit(1);
 }
+$baseUrl = 'http://' . $serverHost . ':' . $serverPort . '/crm/';
+putenv('CRM_TEST_PORT=' . $serverPort);
+echo "=== Proars CRM Regresyon Testleri ===\n";
+echo "PHP: " . PHP_BINARY . "\nHTTP tabanı: {$baseUrl}\n";
 
 // Start the fake IMAP server for the sync-save-failure test on demand.
 $fakeImapPort = 9000 + (getmypid() % 1000);
