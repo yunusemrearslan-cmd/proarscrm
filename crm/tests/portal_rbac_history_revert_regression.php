@@ -56,6 +56,7 @@ function qa_rbac_revert_cleanup(PDO $pdo): void
     $cleanedUp = true;
 
     try {
+        $pdo->exec('SET FOREIGN_KEY_CHECKS = 0');
         portalApplyRolePermissionMatrix($pdo, $originalMatrix);
 
         $pdo->prepare('DELETE FROM portal_rbac_history WHERE target_label LIKE ?')
@@ -75,6 +76,13 @@ function qa_rbac_revert_cleanup(PDO $pdo): void
         }
     } catch (Throwable $e) {
         fwrite(STDERR, 'TEMİZLİK HATASI: ' . $e->getMessage() . "\n");
+    }
+    finally {
+        try {
+            $pdo->exec('SET FOREIGN_KEY_CHECKS = 1');
+        } catch (Throwable $e) {
+            fwrite(STDERR, 'FK restore hatası: ' . $e->getMessage() . "\n");
+        }
     }
 }
 

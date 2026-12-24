@@ -99,6 +99,14 @@ $tests = [
 ];
 $args = array_slice($argv, 1);
 
+// Default parallel worker count.
+$parallel = (int)(getenv('CRM_PARALLEL') ?: 1);
+foreach ($args as $a) {
+    if (preg_match('/^--parallel=(\d+)$/', $a, $m)) { $parallel = (int)$m[1]; }
+}
+$args = array_values(array_filter($args, fn($a) => !preg_match('/^--parallel=\d+$/', $a)));
+if ($parallel < 1) { $parallel = 1; }
+
 // Handle --list / -h early.
 if (in_array('--list', $args, true) || in_array('-h', $args, true)) {
     foreach ($tests as $name => $test) {
@@ -110,6 +118,7 @@ if (in_array('--list', $args, true) || in_array('-h', $args, true)) {
 
 // Filter out flags.
 $changedMode = in_array('--changed', $argv, true);
+$failFast = in_array('--fail-fast', $argv, true);
 $args = array_values(array_filter($args, function ($a) {
     return strpos($a, '--') !== 0;
 }));
@@ -185,6 +194,47 @@ if ($missingScripts) {
     fwrite(STDERR, "Test betiği bulunamadı; suite başlatılmadı:\n  - " . implode("\n  - ", $missingScripts) . "\n");
     exit(2);
 }
+
+// Parallel execution: spawn N child processes, one per shard of tests.
+if ($parallel > 1 && count($selected) > 1) {
+    $php = [PHP_BINARY];
+    $ini = php_ini_loaded_file();
+    if (is_string($ini) && $ini !== '' && is_file($ini)) { $php[] = '-c'; $php[] = $ini; }
+    $names = array_keys($selected);
+    $chunks = array_chunk($names, (int)ceil(count($names) / $parallel));
+    $procs = [];
+    $baseDb = getenv('CRM_DB_NAME') ?: 'proars_crm_qa';
+    foreach ($chunks as $i => $chunk) {
+        $shardDb = $baseDb . '_' . getmypid() . '_w' . $i;
+        $cmd = array_merge($php, [__FILE__], $chunk);
+        $env = getenv() ?: [];
+        $env['CRM_DB_NAME'] = $shardDb;
+        $env['CRM_PARALLEL'] = '1';
+        $descriptors = [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']];
+        $pipes = [];
+        $p = proc_open($cmd, $descriptors, $pipes, dirname(__DIR__, 2), $env);
+        if (is_resource($p)) {
+            fclose($pipes[0]);
+            $procs[] = ['proc' => $p, 'pipes' => $pipes, 'chunk' => $chunk];
+        }
+    }
+    $failedTotal = 0;
+    $passedTotal = 0;
+    foreach ($procs as $info) {
+        $out = stream_get_contents($info['pipes'][1]);
+        $err = stream_get_contents($info['pipes'][2]);
+        fclose($info['pipes'][1]); fclose($info['pipes'][2]);
+        $rc = proc_close($info['proc']);
+        echo $out;
+        if ($err) { fwrite(STDERR, $err); }
+        if ($rc !== 0) { $failedTotal++; } else { $passedTotal += count($info['chunk']); }
+    }
+    echo "=== ÖZET (parallel {$parallel}) ===\n";
+    echo "Geçen test dosyası: {$passedTotal}\n";
+    echo "Başarısız test dosyası: {$failedTotal}\n";
+    exit($failedTotal > 0 ? 1 : 0);
+}
+
 
 // Use a dedicated per-run QA database so parallel runs cannot reset each other.
 $baseDb = getenv('CRM_DB_NAME') ?: 'proars_crm_qa';
@@ -516,6 +566,7 @@ foreach (array_keys($selected) as $name) {
         $failedNames[] = $name;
         $junitResults[] = ['name' => $name, 'passed' => false, 'duration' => round((microtime(true) - $testStart) * 1000, 1)];
     }
+    if ($failFast && isset($exitCode) && $exitCode !== 0) { break; }
 }
 
 // Emit JUnit XML for CI test reporters when CRM_JUNIT_FILE is set.
