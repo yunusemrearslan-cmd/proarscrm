@@ -9,7 +9,8 @@ function qaProvisionDatabase(string $mysqlBin, string $dbHost, string $dbPort, s
     }
     $grantUser = str_replace("'", "''", $dbUser);
     $sql = 'CREATE DATABASE `' . $qaDb . '` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci; '
-        . 'GRANT ALL PRIVILEGES ON `' . $qaDb . '`.* TO \'' . $grantUser . '\'@\'%\'; FLUSH PRIVILEGES;';
+        . "GRANT ALL PRIVILEGES ON `" . $qaDb . "`.* TO '" . $grantUser . "'@'127.0.0.1'; "
+        . "GRANT ALL PRIVILEGES ON `" . $qaDb . "`.* TO '" . $grantUser . "'@'localhost'; FLUSH PRIVILEGES;";
     [$rc, $out] = qaMysqlExec($mysqlBin, $dbHost, $dbPort, $adminUser, $opt, $sql);
     @unlink($opt);
     if ($rc !== 0) {
