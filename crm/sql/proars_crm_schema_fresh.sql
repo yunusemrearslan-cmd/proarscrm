@@ -759,7 +759,7 @@ DROP TABLE IF EXISTS `mail_accounts`;
 /*!40101 SET character_set_client = utf8mb4 */;
 CREATE TABLE `mail_accounts` (
   `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
-  `name` varchar(100) NOT NULL,
+  `name` varchar(100) NOT NULL DEFAULT '',
   `host` varchar(190) NOT NULL,
   `port` smallint(5) unsigned NOT NULL DEFAULT 993,
   `encryption` enum('ssl','tls','none') NOT NULL DEFAULT 'ssl',

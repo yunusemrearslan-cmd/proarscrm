@@ -8,7 +8,7 @@
 
 CREATE TABLE IF NOT EXISTS `mail_accounts` (
     `id`               INT UNSIGNED NOT NULL AUTO_INCREMENT,
-    `name`             VARCHAR(100) NOT NULL,
+    `name`             VARCHAR(100) NOT NULL DEFAULT '',
     `host`             VARCHAR(190) NOT NULL,
     `port`             SMALLINT UNSIGNED NOT NULL DEFAULT 993,
     `encryption`       ENUM('ssl','tls','none') NOT NULL DEFAULT 'ssl',
