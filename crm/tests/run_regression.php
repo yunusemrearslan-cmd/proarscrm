@@ -34,31 +34,6 @@
 
 declare(strict_types=1);
 
-$runStartTime = microtime(true);
-
-function trackHistory(int $passed, int $failed, array $junitResults, float $runStartTime): void {
-    $historyFile = 'qa_test_history.json';
-    $history = file_exists($historyFile)
-        ? (json_decode(file_get_contents($historyFile), true) ?: [])
-        : [];
-    $failedTestNames = [];
-    foreach ($junitResults as $jr) {
-        if (!$jr['passed']) {
-            $failedTestNames[] = $jr['name'];
-        }
-    }
-    $history[] = [
-        'timestamp' => date('Y-m-d H:i:s'),
-        'duration_ms' => round((microtime(true) - $runStartTime) * 1000, 1),
-        'passed' => $passed,
-        'failed' => $failed,
-        'failed_tests' => $failedTestNames,
-        'shard' => getenv('CRM_SHARD_INDEX') !== false ? getenv('CRM_SHARD_INDEX') : 'n/a',
-    ];
-    file_put_contents($historyFile, json_encode($history, JSON_PRETTY_PRINT));
-}
-
-
 if (PHP_SAPI !== 'cli') {
 
     http_response_code(403);
@@ -176,29 +151,6 @@ $tests = [
 ];
 
 $args = array_slice($argv, 1);
-
-// Parse parallel execution options.
-$parallel = (int)(getenv('CRM_PARALLEL') ?: 1);
-if ($parallel < 1) { $parallel = 1; }
-$workerId = null;
-$workerTests = null;
-$filteredArgs = [];
-foreach ($args as $arg) {
-    if (preg_match('/^--parallel=(\d+)$/', $arg, $m)) {
-        $parallel = max(1, (int)$m[1]);
-        continue;
-    }
-    if (preg_match('/^--worker=(\d+)$/', $arg, $m)) {
-        $workerId = (int)$m[1];
-        continue;
-    }
-    if (preg_match('/^--tests=(.+)$/', $arg, $m)) {
-        $workerTests = explode(',', $m[1]);
-        continue;
-    }
-    $filteredArgs[] = $arg;
-}
-$args = $filteredArgs;
 
 // Parse arguments.
 // Handle --list / -h before filtering.
@@ -443,6 +395,10 @@ $failedNames = [];
 
 $junitResults = [];
 
+$skipped = 0;
+
+$skippedNames = [];
+
 $cwd = dirname(__DIR__, 2);
 $isFirstTest = true;
 
@@ -617,7 +573,8 @@ echo "Başarısız test dosyası: {$failed}
 ";
 if ($failedNames) { echo "Başarısız: " . implode(", ", $failedNames) . "
 "; }
-
-trackHistory($passed, $failed, $junitResults, $runStartTime);
+if ($skipped > 0) { echo "Atlanan test dosyası: {$skipped}
+"; echo "Atlanan: " . implode(", ", $skippedNames) . "
+"; }
 
 exit($failed > 0 ? 1 : 0);
