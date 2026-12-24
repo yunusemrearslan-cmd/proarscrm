@@ -38,7 +38,7 @@ jobs:
           --health-interval=10s
           --health-timeout=5s
           --health-retries=5
-        command: mysqld --skip-log-bin
+        command: mysqld --skip-log-bin --sql-mode=""
 
     steps:
       - name: Check out code
