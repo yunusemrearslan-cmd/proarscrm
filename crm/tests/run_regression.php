@@ -460,19 +460,16 @@ foreach (array_keys($selected) as $name) {
 // Emit JUnit XML for CI test reporters when CRM_JUNIT_FILE is set.
 $junitFile = getenv('CRM_JUNIT_FILE');
 if ($junitFile !== false && $junitFile !== '') {
-    $doc = new SimpleXMLElement('<?xml version="1.0" encoding="UTF-8"?><testsuites/>');
-    $suite = $doc->addChild('testsuite');
-    $suite->addAttribute('name', 'proars_regression');
-    $suite->addAttribute('tests', (string) count($junitResults));
-    $suite->addAttribute('failures', (string) $failed);
+    $xml = '<?xml version="1.0" encoding="UTF-8"?><testsuites><testsuite name="proars_regression" tests="' . count($junitResults) . '" failures="' . $failed . '">';
     foreach ($junitResults as $jr) {
-        $case = $suite->addChild('testcase');
-        $case->addAttribute('name', $jr['name']);
+        $xml .= '<testcase name="' . htmlspecialchars($jr['name'], ENT_XML1) . '">';
         if (!$jr['passed']) {
-            $case->addChild('failure')->addAttribute('message', 'exit code non-zero');
+            $xml .= '<failure message="exit code non-zero"/>';
         }
+        $xml .= '</testcase>';
     }
-    @file_put_contents($junitFile, $doc->asXML());
+    $xml .= '</testsuite></testsuites>';
+    @file_put_contents($junitFile, $xml);
 }
 
 echo "=== ÖZET ===\n";
@@ -485,20 +482,11 @@ if ($failedNames) { echo "Başarısız: " . implode(", ", $failedNames) . "
 
 // Persist run summary to qa_test_history.json for flaky-test monitoring.
 $historyFile = dirname(__DIR__, 2) . '/qa_test_history.json';
-$history = [];
-if (is_file($historyFile)) {
-    $decoded = json_decode(file_get_contents($historyFile), true);
-    if (is_array($decoded)) { $history = $decoded; }
-}
+$history = is_file($historyFile) ? (json_decode(file_get_contents($historyFile), true) ?: []) : [];
+if (!is_array($history)) { $history = []; }
 $totalDuration = 0;
 foreach ($junitResults as $jr) { $totalDuration += (int) ($jr['duration'] ?? 0); }
-$history[] = [
-    'failed_tests' => $failedNames,
-    'duration_ms' => $totalDuration,
-    'passed' => $passed,
-    'failed' => $failed,
-    'timestamp' => date('c'),
-];
-@file_put_contents($historyFile, json_encode($history, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE));
+$history[] = ['failed_tests' => $failedNames, 'duration_ms' => $totalDuration, 'passed' => $passed, 'failed' => $failed, 'timestamp' => date('c')];
+@file_put_contents($historyFile, json_encode($history, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE), LOCK_EX);
 
 exit($failed > 0 ? 1 : 0);
