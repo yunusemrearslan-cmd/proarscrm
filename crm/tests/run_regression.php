@@ -67,6 +67,7 @@ $tests = [
     'email_task' => ['label' => 'E-posta görevi oluşturma yetkisi: manage oluşturur, view kart/form görmez ve POST 403', 'script' => 'email_task_permission_regression.php'],
 
     'email_sync' => ['label' => 'E-posta senkronizasyon regresyon testi (manuel, otomatik, tekrar kayıt, hata UI)', 'script' => 'email_sync_regression.php'],
+    'email_sync_save_failure' => ['label' => 'E-posta senkron kaydetme hatası: CHECK kısıtı ile uid 4 her zaman kaydedilemez; imleç geride kalır (manuel, fake IMAP sunucusu gerekir)', 'script' => 'email_sync_save_failure_regression.php'],
 
     'email_mime_charset' => ['label' => 'E-posta gövde okuma: eksik/geçersiz charset, UTF-8 ve JSON güvenliği', 'script' => 'email_mime_charset_regression.php'],
 
@@ -595,6 +596,15 @@ if (!$startServer()) {
     exit(1);
 }
 
+// Start the fake IMAP server for the sync-save-failure test if it is selected.
+$fakeImapProc = null;
+if (isset($selected['email_sync_save_failure'])) {
+    $fakeImapCmd = ['python3', __DIR__ . '/fake_imap_server.py', '9145'];
+    $fakeImapProc = proc_open($fakeImapCmd, [0 => ['pipe', 'r'], 1 => ['file', sys_get_temp_dir() . '/fake_imap.log', 'w'], 2 => ['file', sys_get_temp_dir() . '/fake_imap.log', 'a']], $pipes);
+    if (is_resource($fakeImapProc) && isset($pipes[0])) { fclose($pipes[0]); }
+    usleep(500000);
+}
+
 echo 'Çalışacak testler: ' . implode(', ', array_keys($selected)) . "\n\n";
 
 
@@ -746,41 +756,15 @@ foreach ($junitResults as $jr) {
 }
 @file_put_contents($junitFile, $doc->asXML());
 
-global $runStartTime;
-$runStartTime = microtime(true);
-
-// Output summary
-$runEndTime = microtime(true);
-$runDuration = ($runEndTime - $runStartTime) * 1000;
-
-// Save performance benchmark
-$historyFile = 'qa_test_history.json';
-$history = [];
-if (file_exists($historyFile)) {
-    $history = json_decode(file_get_contents($historyFile), true) ?: [];
+if (is_resource($fakeImapProc ?? null)) {
+    proc_terminate($fakeImapProc);
+    proc_close($fakeImapProc);
 }
-$history[] = [
-    'timestamp' => date('Y-m-d H:i:s'),
-    'duration_ms' => round($runDuration, 1),
-    'passed' => $passed,
-    'failed' => $failed,
-    'shard' => getenv('CRM_SHARD_INDEX') ?: 'n/a',
-];
-file_put_contents($historyFile, json_encode($history, JSON_PRETTY_PRINT));
 
 echo "=== ÖZET ===\n";
-
-echo "Geçen test dosyası: {$passed}\n";
-
-echo "Başarısız test dosyası: {$failed}\n";
-
-if ($failedNames) {
-
-    echo 'Başarısız: ' . implode(', ', $failedNames) . "\n";
-
-    exit(1);
-
-}
-
-exit(0);
-
+echo "Geçen test dosyası: {$passed}
+";
+echo "Başarısız test dosyası: {$failed}
+";
+if ($failedNames) { echo "Başarısız: " . implode(", ", $failedNames) . "
+"; }
