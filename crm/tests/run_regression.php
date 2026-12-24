@@ -2,31 +2,18 @@
 
 /**
  * Proars CRM - Regresyon test koşucusu
-
-
  * Kullanım:
-
  *   php crm/tests/run_regression.php              # tüm testler
-
  *   php crm/tests/run_regression.php email        # e-posta güvenlik + görev yetkisi HTTP paketi
-
  *   php crm/tests/run_regression.php email_task   # yalnız e-posta görevi oluşturma yetkisi HTTP testi
-
  *   php crm/tests/run_regression.php secrets      # yalnız parola şifreleme/anahtar rotasyonu
-
  *   php crm/tests/run_regression.php jobs         # yalnız zamanlanmış iş sağlığı
-
  *   php crm/tests/run_regression.php portal       # yalnız müşteri portalı RBAC HTTP
-
  *   php crm/tests/run_regression.php portal_roles # yalnız portal rol seçimi ve rol geçmişi
-
  *   php crm/tests/run_regression.php calendar_delete # takvimden aktivite silme yetkisi/CSRF
-
  *   php crm/tests/run_regression.php --list
-
  * Her test kendi geçici QA kullanıcı/verisini oluşturur ve sonunda
  * temizler; çıkış kodu 0 ise tümü geçti.
-
  */
 
 declare(strict_types=1);
@@ -119,13 +106,6 @@ if ($showList) {
 $selected = [];
 foreach ($args as $arg) {
 
-    if ($arg === 'all') {
-
-        $selected = array_fill_keys(array_keys($tests), true);
-        break;
-
-    }
-
     if (!isset($tests[$arg])) {
 
         fwrite(STDERR, "Bilinmeyen test: {$arg}\nGeçerli testler: " . implode(', ', array_keys($tests)) . "\n");
@@ -185,9 +165,13 @@ if ($adminPass === false) {
 
 require_once __DIR__ . '/qa_db_helper.php';
 
-// Register cleanup on shutdown so the per-run database is dropped even on fatal errors.
-register_shutdown_function(static function () use ($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $dbUser, $dbPass, $qaDb): void {
+// Register cleanup on shutdown so the per-run database and fake IMAP server are dropped even on fatal errors.
+register_shutdown_function(static function () use ($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $dbUser, $dbPass, $qaDb, &$fakeImapProc): void {
     qaCleanupDatabase($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $dbUser, $dbPass, $qaDb);
+    if (is_resource($fakeImapProc ?? null)) {
+        @proc_terminate($fakeImapProc);
+        @proc_close($fakeImapProc);
+    }
 });
 if ($adminPass === '') {
     fwrite(STDERR, "CRM_DB_ADMIN_PASS is not set (no MYSQL_ROOT_PASS in local.php).
@@ -286,7 +270,7 @@ if (!$startServer()) {
 }
 
 // Start the fake IMAP server for the sync-save-failure test on demand.
-$fakeImapPort = 9145;
+$fakeImapPort = 9000 + (getmypid() % 500);
 $fakeImapProc = null;
 $fakeImapReady = false;
 $ensureFakeImap = static function () use (&$fakeImapProc, &$fakeImapReady, $fakeImapPort): bool {
@@ -315,7 +299,7 @@ $ensureFakeImap = static function () use (&$fakeImapProc, &$fakeImapReady, $fake
         $pythonCandidates[] = ['python'];
     }
     $imapScript = __DIR__ . '/fake_imap_server.py';
-    $imapLog = sys_get_temp_dir() . '/fake_imap.log';
+    $imapLog = sys_get_temp_dir() . '/fake_imap_' . getmypid() . '.log';
     foreach ($pythonCandidates as $pyCmd) {
         $fakeImapCmd = array_merge($pyCmd, [$imapScript, (string)$fakeImapPort]);
         $proc = @proc_open($fakeImapCmd, [0 => ['pipe', 'r'], 1 => ['file', $imapLog, 'w'], 2 => ['file', $imapLog, 'a']], $imapPipes);
@@ -348,6 +332,15 @@ $passed = 0;
 $failed = 0;
 $failedNames = [];
 $junitResults = [];
+
+$recordFailure = static function (string $name, string $message) use (&$failed, &$failedNames, &$junitResults, &$testStart): void {
+    echo "[FAIL] {$message}
+
+";
+    $failed++;
+    $failedNames[] = $name;
+    $junitResults[] = ['name' => $name, 'passed' => false, 'duration' => round((microtime(true) - $testStart) * 1000, 1)];
+};
 $cwd = dirname(__DIR__, 2);
 foreach (array_keys($selected) as $name) {
 
@@ -361,16 +354,14 @@ foreach (array_keys($selected) as $name) {
 
     $testStart = microtime(true);
     if (!is_file($script)) {
-
-        echo "[FAIL] Test dosyası bulunamadı: {$script}\n\n";
-        $failed++;
-        $failedNames[] = $name;
-        $junitResults[] = ['name' => $name, 'passed' => false, 'duration' => round((microtime(true) - $testStart) * 1000, 1)];
+        $recordFailure($name, "Test dosyası bulunamadı: {$script}");
         continue;
-
     }
 
     $command = array_merge($php, [$script]);
+    if ($name === "email_sync_save_failure") {
+        $command[] = (string)$fakeImapPort;
+    }
 
     // Rebuild the clean baseline before each test so rows cannot leak forward.
     if (!qaBuildBaseline($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $dbUser, $dbPass, $qaDb, $php)) {
@@ -386,13 +377,8 @@ foreach (array_keys($selected) as $name) {
     $testEnv['CRM_TEST_BASE_URL'] = $baseUrl;
     $proc = proc_open($command, $descriptors, $pipes, $cwd, $testEnv);
     if (!is_resource($proc)) {
-
-        echo "[FAIL] Test başlatılamadı: {$name}\n\n";
-        $failed++;
-        $failedNames[] = $name;
-        $junitResults[] = ['name' => $name, 'passed' => false, 'duration' => round((microtime(true) - $testStart) * 1000, 1)];
+        $recordFailure($name, "Test başlatılamadı: {$name}");
         continue;
-
     }
 
     if (isset($pipes[0]) && is_resource($pipes[0])) {
@@ -475,11 +461,6 @@ if ($junitFile !== false && $junitFile !== '') {
         }
     }
     @file_put_contents($junitFile, $doc->asXML());
-}
-
-if (is_resource($fakeImapProc ?? null)) {
-    proc_terminate($fakeImapProc);
-    proc_close($fakeImapProc);
 }
 
 echo "=== ÖZET ===\n";
