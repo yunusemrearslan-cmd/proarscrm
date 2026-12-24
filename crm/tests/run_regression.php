@@ -746,9 +746,10 @@ foreach (array_keys($selected) as $name) {
 
 
 
-// Emit JUnit XML for CI test reporters (SimpleXML handles escaping).
-$junitFile = getenv('CRM_JUNIT_FILE') ?: '/tmp/proars_regression_junit.xml';
-$doc = new SimpleXMLElement('<?xml version="1.0" encoding="UTF-8"?><testsuites/>');
+// Emit JUnit XML for CI test reporters when CRM_JUNIT_FILE is set.
+$junitFile = getenv('CRM_JUNIT_FILE');
+if ($junitFile !== false && $junitFile !== '') {
+    $doc = new SimpleXMLElement('<?xml version="1.0" encoding="UTF-8"?><testsuites/>');
 $suite = $doc->addChild('testsuite');
 $suite->addAttribute('name', 'proars_regression');
 $suite->addAttribute('tests', (string) count($junitResults));
@@ -761,7 +762,8 @@ foreach ($junitResults as $jr) {
         $case->addChild('failure')->addAttribute('message', 'exit code non-zero');
     }
 }
-@file_put_contents($junitFile, $doc->asXML());
+    @file_put_contents($junitFile, $doc->asXML());
+}
 
 if (is_resource($fakeImapProc ?? null)) {
     proc_terminate($fakeImapProc);
