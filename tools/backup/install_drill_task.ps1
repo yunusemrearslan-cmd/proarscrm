@@ -6,6 +6,12 @@ param([switch]$RunOnce, [string]$At = '03:30', [string]$Day = 'Monday')
 
 $task    = 'Proars CRM Haftalik Geri Yukleme Testi'
 $script  = Join-Path $PSScriptRoot 'restore_drill_weekly.ps1'
+
+if (-not (Test-Path -LiteralPath $script)) {
+    Write-Error "Betik bulunamadi: $script"
+    exit 1
+}
+
 $action  = New-ScheduledTaskAction -Execute 'powershell.exe' `
            -Argument "-NoProfile -ExecutionPolicy Bypass -File `"$script`""
 $trigger = New-ScheduledTaskTrigger -Weekly -DaysOfWeek $Day -At $At
@@ -13,19 +19,13 @@ $principal = New-ScheduledTaskPrincipal -UserId 'SYSTEM' -LogonType ServiceAccou
 $settings  = New-ScheduledTaskSettingsSet -StartWhenAvailable `
              -ExecutionTimeLimit (New-TimeSpan -Hours 2) -MultipleInstances IgnoreNew
 
-if (-not (Test-Path -LiteralPath $script)) {
-    Write-Error "Betik bulunamadi: $script"
-    exit 1
-}
-
 Register-ScheduledTask -TaskName $task -Action $action -Trigger $trigger `
     -Principal $principal -Settings $settings `
     -Description 'Proars CRM haftalik yedek geri yukleme tatbikati' -Force | Out-Null
 
 Write-Output "Gorev kuruldu: $task"
-$t = Get-ScheduledTask -TaskName $task
-Write-Output ('  kullanici: ' + $t.Principal.UserId + ' / ' + $t.Principal.LogonType)
-Write-Output ('  komut: ' + $t.Actions[0].Execute + ' ' + $t.Actions[0].Arguments)
+Write-Output ('  kullanici: ' + $principal.UserId + ' / ' + $principal.LogonType)
+Write-Output ('  komut: ' + $action.Execute + ' ' + $action.Arguments)
 
 if ($RunOnce) {
     Write-Output 'Ilk calisma baslatiliyor...'

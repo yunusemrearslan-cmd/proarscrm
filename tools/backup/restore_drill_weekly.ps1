@@ -33,8 +33,6 @@ function Invoke-Sql([string]$sql) {
     return $text
 }
 
-$bt = [char]96
-
 $problems = @()
 $failed = $false
 $detail = ''
@@ -73,8 +71,8 @@ try {
         $inLive = [int](Invoke-Sql "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='$live' AND table_name='$t'")
         $inRest = [int](Invoke-Sql "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='$dumpDb' AND table_name='$t'")
         if ($inLive -ne $inRest) { $problems += "$t tablo $inRest/$inLive"; continue }
-        $a = [int](Invoke-Sql "SELECT COUNT(*) FROM $bt$live$bt.$bt$t$bt")
-        $b = [int](Invoke-Sql "SELECT COUNT(*) FROM $bt$dumpDb$bt.$bt$t$bt")
+        $a = [int](Invoke-Sql "SELECT COUNT(*) FROM $live.$t")
+        $b = [int](Invoke-Sql "SELECT COUNT(*) FROM $dumpDb.$t")
         if ($b -ne $a) { $problems += "$t satir $b/$a" }
     }
 
