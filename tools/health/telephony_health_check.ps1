@@ -1,7 +1,8 @@
 # Proars CRM - santral iscisi saglik kontrolu
 # telephony_worker.php --health-check calistirir; kilit, veritabani veya AMI/ARI hatasi varsa uyarir.
-# Ayni hata surerken masaustu uyarisi yalniz ilk seferde gonderilir. Sorun duzelince
-# "TOPARLANDI" bildirimi gonderilir ve uyari dosyasi silinir.
+# Sorun surerken masaustu uyarisi yalniz ilk hatada gonderilir; sonraki denemeler log ve
+# uyari dosyasini gunceller. Sorun duzelince "TOPARLANDI" bildirimi gonderilir, uyari dosyasi
+# silinir ve sonraki hata yeniden masaustu uyarisi gonderir.
 # Sonuc: 0 = saglikli, 1 = sorun var. Log: C:\Users\yunemar\logs\telephony_health.log
 # Uyari dosyasi (basarisizlikta her zaman yazilir): C:\Users\yunemar\logs\telephony_health_alert.txt
 # Durum dosyasi: C:\Users\yunemar\logs\telephony_health_state.json
@@ -118,12 +119,16 @@ $detail = 'Santral saglik kontrolu basarisiz: ' + ($problems -join '; ')
 $cleanDetail = ($detail -replace '\s+', ' ').Trim()
 Set-Content -LiteralPath $alertFile -Value "$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss') $cleanDetail" -Encoding UTF8
 
-$sameFailure = $state.failing -and ($state.signature -eq $cleanDetail)
-if ($sameFailure) {
-    Write-Health 'INFO' "Ayni hata suruyor; masaustu uyarisi tekrar gonderilmedi: $cleanDetail"
+if ($state.failing) {
+    if ($state.signature -eq $cleanDetail) {
+        Write-Health 'INFO' "Ayni hata suruyor; masaustu uyarisi tekrar gonderilmedi: $cleanDetail"
+    } else {
+        Write-Health 'INFO' "Hata suruyor; masaustu uyarisi tekrar gonderilmedi: $cleanDetail"
+        $state.signature = $cleanDetail
+    }
 } else {
     Write-Health 'FAIL' $cleanDetail
-    if (-not $state.failing) { $state.since = (Get-Date).ToString('o') }
+    $state.since = (Get-Date).ToString('o')
     $state.failing = $true
     $state.signature = $cleanDetail
     $state.last_alert = (Get-Date).ToString('o')
