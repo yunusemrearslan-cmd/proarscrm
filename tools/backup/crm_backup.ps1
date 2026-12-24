@@ -25,12 +25,7 @@ $sql      = Join-Path $stage "$stamp`_$dbName.sql"
 $viewsSql = Join-Path $stage 'views.sql'
 $zip      = Join-Path $root "$stamp.zip"
 
-$logHelper = Join-Path (Split-Path -Parent $PSScriptRoot) 'common\log.ps1'
-if (-not (Test-Path $logHelper)) {
-    Write-Error "Ortak log yardimcisi bulunamadi: $logHelper"
-    exit 1
-}
-. $logHelper
+Import-LogHelper $PSScriptRoot
 
 function Write-Log($status, $message) { Write-LogEntry $logFile $status $message }
 
