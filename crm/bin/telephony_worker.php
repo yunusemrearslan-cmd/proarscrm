@@ -83,6 +83,13 @@ $readWorkerHealth = static function () use ($healthPath): ?array {
     $data = json_decode((string)@file_get_contents($healthPath), true);
     return is_array($data) ? $data : null;
 };
+$readLockPid = static function () use ($lockPath): ?int {
+    $rawOwner = @file_get_contents($lockPath);
+    if (is_string($rawOwner) && preg_match('/^\s*(\d+)\b/', $rawOwner, $m)) {
+        return (int)$m[1];
+    }
+    return null;
+};
 
 if ($healthCheck) {
     $issues = [];
@@ -99,10 +106,7 @@ if ($healthCheck) {
         $issues[] = 'Çağrı işçisi çalışmıyor (kilit boş).';
     } else {
         $lockRunning = true;
-        $rawOwner = @file_get_contents($lockPath);
-        if (is_string($rawOwner) && preg_match('/^\s*(\d+)\b/', $rawOwner, $m)) {
-            $lockPid = (int)$m[1];
-        }
+        $lockPid = $readLockPid();
         fclose($checkFp);
         if ($healthRecord === null) {
             $issues[] = 'Sağlık kaydı bulunamadı (' . $healthPath . ').';
@@ -143,19 +147,24 @@ if ($healthCheck) {
     if ($checkProviderName === 'asterisk' && ($checkSettings['enabled'] ?? '1') !== '1') {
         $teleLine = 'devre dışı (kontrol atlandı)';
     } elseif ($checkProviderName === 'asterisk') {
+        $teleError = null;
         try {
             $checkProvider = telephonyProvider($checkSettings);
-            $checkResult = $checkProvider->testConnection();
-            $checkProvider->close();
+            try {
+                $checkResult = $checkProvider->testConnection();
+            } finally {
+                $checkProvider->close();
+            }
             if (!empty($checkResult['ok'])) {
                 $teleLine = 'asterisk — bağlı';
             } else {
-                $teleError = $sanitizeHealthText((string)($checkResult['message'] ?? '')) ?: 'AMI/ARI bağlantısı kurulamadı.';
-                $teleLine = 'asterisk — hata — ' . $teleError;
-                $issues[] = 'AMI/ARI erişimi başarısız: ' . $teleError;
+                $teleError = $sanitizeHealthText((string)($checkResult['message'] ?? ''));
             }
         } catch (Throwable $e) {
-            $teleError = $sanitizeHealthText($e->getMessage()) ?: 'AMI/ARI bağlantısı kurulamadı.';
+            $teleError = $sanitizeHealthText($e->getMessage());
+        }
+        if ($teleError !== null) {
+            $teleError = $teleError !== '' ? $teleError : 'AMI/ARI bağlantısı kurulamadı.';
             $teleLine = 'asterisk — hata — ' . $teleError;
             $issues[] = 'AMI/ARI erişimi başarısız: ' . $teleError;
         }
@@ -183,11 +192,8 @@ if ($lockFp === false) {
     exit(1);
 }
 if (!flock($lockFp, LOCK_EX | LOCK_NB)) {
-    $owner = '';
-    $rawOwner = @file_get_contents($lockPath);
-    if (is_string($rawOwner) && preg_match('/^\s*(\d+)\b/', $rawOwner, $m)) {
-        $owner = ' PID: ' . $m[1];
-    }
+    $ownerPid = $readLockPid();
+    $owner = $ownerPid !== null ? ' PID: ' . $ownerPid : '';
     $log('Uyarı: Başka bir çağrı işçisi zaten çalışıyor. Bu örnek sonlandırılıyor.' . $owner);
     fclose($lockFp);
     exit(0);

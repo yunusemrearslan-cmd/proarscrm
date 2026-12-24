@@ -53,13 +53,20 @@ jobs:
       - name: Install Composer dependencies
         run: composer install --no-interaction --prefer-dist
 
-      - name: Cache baseline database dump
+            - name: Cache baseline database dump
         uses: actions/cache@v4
         id: baseline-cache
         with:
           path: /tmp/proars_baseline.sql
           key: baseline-${{ hashFiles('crm/sql/**', 'crm/schema/**') }}
 
+      - name: Restore test history from cache
+        uses: actions/cache@v4
+        with:
+          path: /tmp/qa_test_history.json
+          key: test-history-${{ github.sha }}
+          restore-keys: |
+            test-history-
 
       - name: Run regression suite (shard ${{ matrix.shard }})
         env:
@@ -97,3 +104,52 @@ jobs:
             /tmp/proars_regression_junit.xml
             /tmp/qa_test_history.json
           retention-days: 30
+
+  report-regressions:
+    needs: regression
+    runs-on: ubuntu-latest
+    if: always()
+    steps:
+      - name: Check out code
+        uses: actions/checkout@v4
+
+      - name: Set up PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          coverage: none
+
+      - name: Download all shard artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: regression-results-*-${{ github.sha }}
+          path: /tmp/shard-artifacts
+          merge-multiple: true
+
+      - name: Merge test history from all shards
+        run: |
+          php -r '
+            $files = glob("/tmp/shard-artifacts/qa_test_history.json");
+            $merged = [];
+            $seen = [];
+            foreach ($files as $f) {
+              $data = json_decode(file_get_contents($f), true);
+              if (!is_array($data)) continue;
+              foreach ($data as $entry) {
+                $key = ($entry["timestamp"] ?? "") . "|" . ($entry["shard"] ?? "");
+                if (isset($seen[$key])) continue;
+                $seen[$key] = true;
+                $merged[] = $entry;
+              }
+            }
+            usort($merged, function($a, $b) {
+              return strcmp($a["timestamp"] ?? "", $b["timestamp"] ?? "");
+            });
+            file_put_contents("qa_test_history.json", json_encode($merged, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE));
+            echo "Merged " . count($merged) . " history entries.\n";
+          '
+
+      - name: Run regression report
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: php crm/tests/report_regressions.php

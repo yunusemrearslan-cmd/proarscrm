@@ -31,6 +31,7 @@ function callsCleanup(PDO $pdo): void {
     if ($done) { return; }
     $done = true;
     try {
+        $pdo->exec('SET FOREIGN_KEY_CHECKS = 0');
         foreach ($created['calls'] as $cid) {
             $pdo->prepare('DELETE FROM call_notes WHERE call_id = ?')->execute([$cid]);
             $pdo->prepare('DELETE FROM call_events WHERE call_id = ?')->execute([$cid]);
@@ -63,6 +64,13 @@ function callsCleanup(PDO $pdo): void {
         }
         foreach ($created['usernames'] as $un) { $pdo->prepare('DELETE FROM login_attempts WHERE username = ?')->execute([$un]); }
     } catch (Throwable $e) { fwrite(STDERR, 'Temizlik hatası: ' . $e->getMessage() . "\n"); }
+    finally {
+        try {
+            $pdo->exec('SET FOREIGN_KEY_CHECKS = 1');
+        } catch (Throwable $e) {
+            fwrite(STDERR, 'FK restore hatası: ' . $e->getMessage() . "\n");
+        }
+    }
     qa_http_cleanup($pdo);
 }
 register_shutdown_function(static function () use ($pdo): void { callsCleanup($pdo); });
