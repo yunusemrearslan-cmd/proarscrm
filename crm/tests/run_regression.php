@@ -162,6 +162,34 @@ $tests = [
 
 $args = array_slice($argv, 1);
 
+// Parse parallel execution options.
+$parallel = (int)(getenv('CRM_PARALLEL') ?: 1);
+if ($parallel < 1) { $parallel = 1; }
+$workerId = null;
+$workerTests = null;
+$quick = false;
+$filteredArgs = [];
+foreach ($args as $arg) {
+    if (preg_match('/^--parallel=(\d+)$/', $arg, $m)) {
+        $parallel = max(1, (int)$m[1]);
+        continue;
+    }
+    if (preg_match('/^--worker=(\d+)$/', $arg, $m)) {
+        $workerId = (int)$m[1];
+        continue;
+    }
+    if (preg_match('/^--tests=(.+)$/', $arg, $m)) {
+        $workerTests = explode(',', $m[1]);
+        continue;
+    }
+    if ($arg === '--quick') {
+        $quick = true;
+        continue;
+    }
+    $filteredArgs[] = $arg;
+}
+$args = $filteredArgs;
+
 
 
 if (in_array('--list', $args, true) || in_array('-h', $args, true)) {
@@ -229,6 +257,39 @@ if (!$selected) {
 
 }
 
+// Quick mode: run only core tests for fast iteration.
+if ($quick) {
+    $coreTests = ['secrets', 'email', 'portal', 'jobs', 'calendar_delete'];
+    $selected = [];
+    foreach ($coreTests as $t) {
+        if (isset($tests[$t])) {
+            $selected[$t] = true;
+        }
+    }
+    if (!$selected) {
+        $selected = array_fill_keys(array_slice(array_keys($tests), 0, 5), true);
+    }
+}
+
+// Worker mode: override selected tests and adjust DB name/port.
+if ($workerId !== null) {
+    if ($workerTests !== null) {
+        $selected = [];
+        foreach ($workerTests as $t) {
+            if (isset($tests[$t])) {
+                $selected[$t] = true;
+            }
+        }
+    }
+    if (!$selected) {
+        $selected = array_fill_keys(array_keys($tests), true);
+    }
+    // Each worker gets its own database and port.
+    $baseDbSuffix = '_w' . $workerId;
+} else {
+    $baseDbSuffix = '';
+}
+
 // Deterministic sharding: hash the test name so adding/removing tests
 // does not reshuffle which shard runs which test.
 $shardIndex = getenv('CRM_SHARD_INDEX');
@@ -245,17 +306,110 @@ if ($shardIndex !== false && $shardTotal !== false) {
     }
 }
 
-// Compute test selection hash for cache key optimization
-$selectedKeys = array_keys($selected);
-sort($selectedKeys);
-$selectionHash = sha1(implode(",", $selectedKeys));
-putenv("CRM_TEST_SELECTION_HASH=" . $selectionHash);
+// Coordinator mode: spawn parallel workers and collect results.
+if ($workerId === null && $parallel > 1) {
+    $testNames = array_keys($selected);
+    $chunks = array_chunk($testNames, (int)ceil(count($testNames) / $parallel));
+    $workers = [];
+    $resultFiles = [];
+    foreach ($chunks as $i => $chunk) {
+        if (empty($chunk)) {
+            continue;
+        }
+        $resultFile = sys_get_temp_dir() . '/qa_worker_' . $i . '_' . getmypid() . '.json';
+        $resultFiles[$i] = $resultFile;
+        @unlink($resultFile);
+        $cmd = array_merge([PHP_BINARY], $workerArgs ?? []);
+        // Rebuild command with worker flags.
+        $cmd = [PHP_BINARY];
+        $ini = php_ini_loaded_file();
+        if (is_string($ini) && $ini !== '' && is_file($ini)) {
+            $cmd[] = '-c';
+            $cmd[] = $ini;
+        }
+        $cmd[] = __FILE__;
+        $cmd[] = '--worker=' . $i;
+        $cmd[] = '--tests=' . implode(',', $chunk);
+        $cmd[] = '--parallel=' . $parallel;
+        // Pass through original test selection args.
+        foreach ($filteredArgs ?? [] as $a) {
+            $cmd[] = $a;
+        }
+        $env = getenv() ?: [];
+        $env['CRM_WORKER_RESULT_FILE'] = $resultFile;
+        $descriptors = [0 => ['pipe', 'r'], 1 => ['file', sys_get_temp_dir() . '/qa_worker_' . $i . '.log', 'w'], 2 => ['file', sys_get_temp_dir() . '/qa_worker_' . $i . '.log', 'a']];
+        $pipes = [];
+        $proc = proc_open($cmd, $descriptors, $pipes, dirname(__DIR__, 2), $env);
+        if (is_resource($proc)) {
+            if (isset($pipes[0]) && is_resource($pipes[0])) {
+                fclose($pipes[0]);
+            }
+            $workers[$i] = $proc;
+        }
+    }
 
+    // Wait for all workers.
+    foreach ($workers as $i => $proc) {
+        proc_close($proc);
+    }
 
+    // Collect results.
+    $totalPassed = 0;
+    $totalFailed = 0;
+    $allFailedNames = [];
+    $allJunit = [];
+    foreach ($resultFiles as $i => $rf) {
+        if (is_file($rf)) {
+            $data = json_decode((string)file_get_contents($rf), true);
+            if (is_array($data)) {
+                $totalPassed += $data['passed'] ?? 0;
+                $totalFailed += $data['failed'] ?? 0;
+                $allFailedNames = array_merge($allFailedNames, $data['failedNames'] ?? []);
+                foreach ($data['junit'] ?? [] as $jr) {
+                    $allJunit[] = $jr;
+                }
+            }
+            @unlink($rf);
+        }
+    }
+
+    // Emit JUnit XML.
+    $junitFile = getenv('CRM_JUNIT_FILE');
+    if ($junitFile !== false && $junitFile !== '') {
+        $doc = new SimpleXMLElement('<?xml version="1.0" encoding="UTF-8"?><testsuites/>');
+        $suite = $doc->addChild('testsuite');
+        $suite->addAttribute('name', 'proars_regression');
+        $suite->addAttribute('tests', (string)count($allJunit));
+        $suite->addAttribute('failures', (string)$totalFailed);
+        foreach ($allJunit as $jr) {
+            $case = $suite->addChild('testcase');
+            $case->addAttribute('name', $jr['name']);
+            if (!($jr['passed'] ?? false)) {
+                $case->addChild('failure')->addAttribute('message', 'exit code non-zero');
+            }
+        }
+        @file_put_contents($junitFile, $doc->asXML());
+    }
+
+    echo "=== OZET ===
+";
+    echo "Gecen test dosyasi: {$totalPassed}
+";
+    echo "Basarisiz test dosyasi: {$totalFailed}
+";
+    if ($allFailedNames) {
+        echo "Basarisiz: " . implode(", ", $allFailedNames) . "
+";
+    }
+    exit($totalFailed > 0 ? 1 : 0);
+}
 
 // Use a dedicated per-run QA database so parallel runs cannot reset each other.
 $baseDb = getenv('CRM_DB_NAME') ?: 'proars_crm_qa';
 $baseDb = preg_replace('/[^A-Za-z0-9_]/', '_', $baseDb);
+if (isset($baseDbSuffix) && $baseDbSuffix !== '') {
+    $baseDb .= $baseDbSuffix;
+}
 if ($baseDb === '') {
     $baseDb = 'proars_crm_qa';
 }
@@ -300,221 +454,8 @@ if (is_string($ini) && $ini !== '' && is_file($ini)) {
     if ($adminPass === false) {
         $adminPass = '';
     }
-    // Create the per-run database and grant the app user access to it.
-    function qaProvisionDatabase(string $mysqlBin, string $dbHost, string $dbPort, string $adminUser, string $adminPass, string $dbUser, string $qaDb): bool {
-        $opt = qaMysqlCredentialsFile($adminPass);
-        if ($opt === false) {
-            fwrite(STDERR, "QA admin credentials temp file could not be written.\n");
-            return false;
-        }
-        $grantUser = str_replace("'", "''", $dbUser);
-        $sql = 'CREATE DATABASE `' . $qaDb . '` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci; '
-            . 'GRANT ALL PRIVILEGES ON `' . $qaDb . '`.* TO \'' . $grantUser . '\'@\'localhost\'; FLUSH PRIVILEGES;';
-        [$rc, $out] = qaMysqlExec($mysqlBin, $dbHost, $dbPort, $adminUser, $opt, $sql);
-        @unlink($opt);
-        if ($rc !== 0) {
-            fwrite(STDERR, "QA DB provision failed rc={$rc}: " . implode(' ', $out) . "\n");
-            return false;
-        }
-        return true;
-    }
 
-    function qaMysqlCredentialsFile(string $password): string|false {
-        $opt = tempnam(sys_get_temp_dir(), 'qa_mysql_');
-        $quoted = str_replace(['\\', '"'], ['\\\\', '\\"'], $password);
-        if ($opt === false || file_put_contents($opt, "[client]\npassword=\"" . $quoted . "\"\n") === false) {
-            if ($opt !== false) {
-                @unlink($opt);
-            }
-            return false;
-        }
-        return $opt;
-    }
-
-    function qaMysqlExec(string $mysqlBin, string $dbHost, string $dbPort, string $user, string $opt, string $sql, string $extraArgs = ''): array {
-        $out = [];
-        exec(
-            escapeshellarg($mysqlBin)
-            . ' --defaults-extra-file=' . escapeshellarg($opt)
-            . ' -h ' . escapeshellarg($dbHost)
-            . ' -P ' . escapeshellarg($dbPort)
-            . ' -u ' . escapeshellarg($user)
-            . $extraArgs
-            . ' -e ' . escapeshellarg($sql),
-            $out,
-            $rc
-        );
-        return [$rc, $out];
-    }
-
-    function qaResetDatabase(string $mysqlBin, string $dbHost, string $dbPort, string $dbUser, string $dbPass, string $qaDb): bool {
-        $opt = qaMysqlCredentialsFile($dbPass);
-        if ($opt === false) {
-            fwrite(STDERR, "QA DB credentials temp file could not be written.\n");
-            return false;
-        }
-        // If DROP fails, the database still exists and CREATE fails too, so the
-        // non-zero exit code detects the failed DROP.
-        $sql = 'DROP DATABASE IF EXISTS `' . $qaDb . '`; CREATE DATABASE `' . $qaDb . '` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci';
-        [$rc, $out] = qaMysqlExec($mysqlBin, $dbHost, $dbPort, $dbUser, $opt, $sql);
-        @unlink($opt);
-        if ($rc !== 0) {
-            fwrite(STDERR, "QA DB reset failed rc={$rc}: " . implode(' ', $out) . "\n");
-            return false;
-        }
-        return true;
-    }
-
-    function qaCleanupDatabase(string $mysqlBin, string $dbHost, string $dbPort, string $adminUser, string $adminPass, string $dbUser, string $dbPass, string $qaDb): void
-    {
-        if ($qaDb === '') {
-            return;
-        }
-        $dropSql = 'DROP DATABASE IF EXISTS `' . $qaDb . '`;';
-        if ($adminPass !== '') {
-            $opt = qaMysqlCredentialsFile($adminPass);
-            if ($opt !== false) {
-                [$dropRc] = qaMysqlExec($mysqlBin, $dbHost, $dbPort, $adminUser, $opt, $dropSql);
-                if ($dropRc === 0) {
-                    $grantUser = str_replace("'", "''", $dbUser);
-                    $revokeSql = 'REVOKE ALL PRIVILEGES ON `' . $qaDb . '`.* FROM \'' . $grantUser . '\'@\'localhost\'; FLUSH PRIVILEGES;';
-                    qaMysqlExec($mysqlBin, $dbHost, $dbPort, $adminUser, $opt, $revokeSql);
-                }
-                @unlink($opt);
-                if ($dropRc === 0) {
-                    return;
-                }
-            }
-        }
-        // Fallback without admin rights: drop the database with app credentials.
-        // The database-level grant cannot be revoked by the app user.
-        $opt = qaMysqlCredentialsFile($dbPass);
-        if ($opt === false) {
-            return;
-        }
-        qaMysqlExec($mysqlBin, $dbHost, $dbPort, $dbUser, $opt, $dropSql);
-        @unlink($opt);
-    }
-
-    function qaBuildBaseline(string $mysqlBin, string $dbHost, string $dbPort, string $dbUser, string $dbPass, string $qaDb, array $php): bool {
-        if (!qaResetDatabase($mysqlBin, $dbHost, $dbPort, $dbUser, $dbPass, $qaDb)) {
-            return false;
-        }
-        $opt = qaMysqlCredentialsFile($dbPass);
-        if ($opt === false) {
-            fwrite(STDERR, "QA DB credentials temp file could not be written.\n");
-            return false;
-        }
-        try {
-            // Run a mysql import from a SQL file, capture all output, and report failures.
-            $runSqlFile = static function (string $label, string $sqlFile) use ($mysqlBin, $opt, $dbHost, $dbPort, $dbUser, $qaDb): bool {
-                $log = tempnam(sys_get_temp_dir(), 'qa_import_');
-                $proc = proc_open(
-                    [$mysqlBin, '--defaults-extra-file=' . $opt, '-h', $dbHost, '-P', $dbPort, '-u', $dbUser, $qaDb],
-                    [0 => ['file', $sqlFile, 'r'], 1 => ['file', $log, 'w'], 2 => ['file', $log, 'a']],
-                    $pipes
-                );
-                if (!is_resource($proc)) {
-                    @unlink($log);
-                    fwrite(STDERR, "{$label} import could not start.\n");
-                    return false;
-                }
-                $importRc = proc_close($proc);
-                $importOut = trim((string)@file_get_contents($log));
-                @unlink($log);
-                if ($importRc !== 0) {
-                    fwrite(STDERR, "{$label} import failed (rc={$importRc}): {$importOut}\n");
-                    return false;
-                }
-                return true;
-            };
-
-            $verify = static function () use ($mysqlBin, $opt, $dbHost, $dbPort, $dbUser, $qaDb): bool {
-                $verifyQuery = "SELECT "
-                    . "(SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='" . $qaDb . "') AS tables_count, "
-                    . "(SELECT COUNT(*) FROM `" . $qaDb . "`.app_modules WHERE is_enabled=1) AS modules_count, "
-                    . "(SELECT COUNT(*) FROM information_schema.columns WHERE table_schema='" . $qaDb . "' AND column_name='deleted_at' AND table_name IN ('customers','orders','tickets','calls')) AS soft_delete_columns";
-                [$verifyRc, $verifyOut] = qaMysqlExec($mysqlBin, $dbHost, $dbPort, $dbUser, $opt, $verifyQuery, ' -N -B');
-                $v = preg_split('/\s+/', trim((string)($verifyOut[0] ?? '')));
-                // Expected after migrations: 117 tables (118 in schema_fresh.sql minus purchase_orders_test dropped by migrate_098).
-                $ok = $verifyRc === 0
-                    && is_array($v) && count($v) === 3
-                    && (int)$v[0] === 117
-                    && (int)$v[1] >= 30
-                    && (int)$v[2] === 4;
-                if (!$ok) {
-                    fwrite(STDERR, "QA DB verification failed (expected 117 tables after migrations): " . trim((string)($verifyOut[0] ?? '')) . "\n");
-                }
-                return $ok;
-            };
-
-            // Import schema tables first (DEFINER stripped so proars_app can import).
-            $schemaFile = dirname(__DIR__, 2) . '/crm/sql/proars_crm_schema_fresh.sql';
-            $schemaSql = @file_get_contents($schemaFile);
-            if (!is_string($schemaSql) || $schemaSql === '') {
-                fwrite(STDERR, "Schema file could not be read: {$schemaFile}\n");
-                return false;
-            }
-            $schemaSql = preg_replace('/\/\*!\d+\s+DEFINER=[^*]+\*\//i', '', $schemaSql);
-            $schemaSql = preg_replace('/DEFINER\s*=\s*[^ ]+/i', '', $schemaSql);
-            $schemaTmp = tempnam(sys_get_temp_dir(), 'qa_schema_');
-            $written = $schemaTmp !== false && file_put_contents($schemaTmp, $schemaSql) === strlen($schemaSql);
-            if (!$written) {
-                if ($schemaTmp !== false) {
-                    @unlink($schemaTmp);
-                }
-                fwrite(STDERR, "Schema temp file could not be written.\n");
-                return false;
-            }
-            $schemaOk = $runSqlFile('Schema', $schemaTmp);
-            @unlink($schemaTmp);
-            if (!$schemaOk) {
-                return false;
-            }
-
-            // Apply remaining schema updates after the base schema.
-            $migEnv = getenv() ?: [];
-            $migEnv['CRM_DB_NAME'] = $qaDb;
-            $migLog = tempnam(sys_get_temp_dir(), 'qa_migrate_');
-            // 026 needs a legacy column; 070 seeds demo POs whose FK customer IDs do not exist yet.
-            $skipMigrations = [
-                'migrate_026_email_snooze.sql',
-                'migrate_070_purchase_demo_seed.sql',
-            ];
-            $migCmd = array_merge($php, [dirname(__DIR__, 2) . '/crm/sql/run_migration.php', '--all']);
-            foreach ($skipMigrations as $skipName) {
-                $migCmd[] = '--skip=' . $skipName;
-            }
-            $migProc = proc_open($migCmd, [0 => ['pipe', 'r'], 1 => ['file', $migLog, 'w'], 2 => ['file', $migLog, 'a']], $migPipes, dirname(__DIR__, 2), $migEnv);
-            $migOut = '';
-            $migRc = 1;
-            if (is_resource($migProc)) {
-                if (isset($migPipes[0])) {
-                    fclose($migPipes[0]);
-                }
-                $migRc = proc_close($migProc);
-                $migOut = trim((string)@file_get_contents($migLog));
-            }
-            @unlink($migLog);
-            if ($migRc !== 0) {
-                fwrite(STDERR, "Migration --all failed (rc={$migRc}):\n" . substr($migOut, -4000) . "\n");
-                return false;
-            }
-
-            // Recreate receive-flow trigger.
-            $trigFile = __DIR__ . '/receive_trigger.sql';
-            if (is_file($trigFile) && !$runSqlFile('Receive trigger', $trigFile)) {
-                return false;
-            }
-
-            return $verify();
-        } finally {
-            @unlink($opt);
-        }
-    }
-    register_shutdown_function(static function () use ($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $dbUser, $dbPass, $qaDb): void {
-        qaCleanupDatabase($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $dbUser, $dbPass, $qaDb);
-    });
+require_once __DIR__ . '/qa_db_helper.php';
 
     if ($adminPass === '') {
         fwrite(STDERR, "CRM_DB_ADMIN_PASS is not set (no MYSQL_ROOT_PASS in local.php).\n");
@@ -535,7 +476,11 @@ if (is_string($ini) && $ini !== '' && is_file($ini)) {
 
 // Tests must use our own server: an external server may point at another DB.
 $serverHost = '127.0.0.1';
-$serverPort = (int)(getenv('CRM_TEST_PORT') ?: 8099);
+$defaultPort = 8099;
+if ($workerId !== null) {
+    $defaultPort = 8099 + $workerId;
+}
+$serverPort = (int)(getenv('CRM_TEST_PORT') ?: $defaultPort);
 
 $baseUrl = 'http://' . $serverHost . ':' . $serverPort . '/crm/';
 putenv('CRM_TEST_PORT=' . $serverPort);
@@ -624,6 +569,8 @@ foreach (array_keys($selected) as $name) {
 
 
 
+
+    $testStart = microtime(true);
     if (!is_file($script)) {
 
         echo "[FAIL] Test dosyası bulunamadı: {$script}\n\n";
@@ -631,7 +578,7 @@ foreach (array_keys($selected) as $name) {
         $failed++;
 
         $failedNames[] = $name;
-        $junitResults[] = ['name' => $name, 'passed' => false];
+        $junitResults[] = ['name' => $name, 'passed' => false, 'duration' => round((microtime(true) - $testStart) * 1000, 1)];
 
         continue;
 
@@ -662,7 +609,7 @@ foreach (array_keys($selected) as $name) {
         $failed++;
 
         $failedNames[] = $name;
-        $junitResults[] = ['name' => $name, 'passed' => false];
+        $junitResults[] = ['name' => $name, 'passed' => false, 'duration' => round((microtime(true) - $testStart) * 1000, 1)];
 
         continue;
 
@@ -719,7 +666,7 @@ foreach (array_keys($selected) as $name) {
         echo "[OK] {$name} testi geçti.\n\n";
 
         $passed++;
-        $junitResults[] = ['name' => $name, 'passed' => true];
+        $junitResults[] = ['name' => $name, 'passed' => true, 'duration' => round((microtime(true) - $testStart) * 1000, 1)];
     } else {
 
         echo "[FAIL] {$name} testi başarısız (çıkış kodu: {$exitCode}).\n\n";
@@ -727,7 +674,7 @@ foreach (array_keys($selected) as $name) {
         $failed++;
 
         $failedNames[] = $name;
-        $junitResults[] = ['name' => $name, 'passed' => false];
+        $junitResults[] = ['name' => $name, 'passed' => false, 'duration' => round((microtime(true) - $testStart) * 1000, 1)];
     }
 
 }
@@ -753,35 +700,36 @@ foreach ($junitResults as $jr) {
     @file_put_contents($junitFile, $doc->asXML());
 }
 
+// Worker mode: write results to file for coordinator collection.
+if ($workerId !== null) {
+    $resultFile = getenv('CRM_WORKER_RESULT_FILE');
+    if ($resultFile !== false && $resultFile !== '') {
+        $workerData = [
+            'passed' => $passed,
+            'failed' => $failed,
+            'failedNames' => $failedNames,
+            'junit' => $junitResults,
+        ];
+        @file_put_contents($resultFile, json_encode($workerData));
+    }
+}
+
 if (is_resource($fakeImapProc ?? null)) {
     proc_terminate($fakeImapProc);
     proc_close($fakeImapProc);
 }
 
-echo "=== ÖZET ===\n";
+echo "=== SURE TABLOSU ===\n";
+$sorted = $junitResults;
+usort($sorted, static function ($a, $b) { return ($b['duration'] ?? 0) <=> ($a['duration'] ?? 0); });
+foreach ($sorted as $jr) {
+    printf("%-40s %8.1f ms %s
+", $jr['name'], $jr['duration'] ?? 0, $jr['passed'] ? 'OK' : 'FAIL');
+}
+echo "
+";
 
-// Track performance benchmark with per-shard timing data
-$historyFile = 'qa_test_history.json';
-$history = [];
-if (file_exists($historyFile)) {
-    $history = json_decode(file_get_contents($historyFile), true) ?: [];
-}
-// Collect failed test names for flaky test detection
-$failedTestNames = [];
-foreach ($junitResults as $jr) {
-    if (!$jr['passed']) {
-        $failedTestNames[] = $jr["name"];
-    }
-}
-$history[] = [
-    'timestamp' => date('Y-m-d H:i:s'),
-    'duration_ms' => round($runDuration, 1),
-    'passed' => $passed,
-    'failed' => $failed,
-    'failed_tests' => $failedTestNames,
-    'shard' => getenv('CRM_SHARD_INDEX') ?: 'n/a',
-];
-file_put_contents($historyFile, json_encode($history, JSON_PRETTY_PRINT));
+echo "=== ÖZET ===\n";
 
 echo "Geçen test dosyası: {$passed}
 ";
