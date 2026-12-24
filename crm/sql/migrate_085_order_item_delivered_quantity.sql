@@ -15,4 +15,4 @@ SET oi.delivered_quantity = oi.quantity
 WHERE o.status = 'delivered'
   AND oi.delivered_quantity = 0.00;
 
-CREATE INDEX IF NOT EXISTS `idx_order_items_delivered` ON `order_items` (`order_id`, `delivered_quantity`);
+CREATE INDEX `idx_order_items_delivered` ON `order_items` (`order_id`, `delivered_quantity`);

@@ -23,4 +23,4 @@ SET t.labor_hours = (
 WHERE t.labor_hours = 0;
 
 -- Index for billing queries
-CREATE INDEX IF NOT EXISTS idx_ticket_labor ON tickets(labor_hours, labor_rate, billable);
+CREATE INDEX idx_ticket_labor ON tickets(labor_hours, labor_rate, billable);

@@ -10,4 +10,4 @@ ALTER TABLE activities
     ADD COLUMN duration_minutes INT(11) NOT NULL DEFAULT 0 AFTER rate;
 
 -- 2️⃣ Index for quick lookup
-CREATE INDEX IF NOT EXISTS idx_activity_duration ON activities (duration_minutes);
+CREATE INDEX idx_activity_duration ON activities (duration_minutes);

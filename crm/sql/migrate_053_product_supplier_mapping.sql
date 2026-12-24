@@ -13,7 +13,7 @@ ALTER TABLE products ADD COLUMN lead_time_days INT UNSIGNED DEFAULT 0 AFTER pref
 ALTER TABLE products ADD COLUMN last_purchase_price DECIMAL(12,2) DEFAULT 0.00 AFTER lead_time_days;
 
 -- Index for vendor lookups
-CREATE INDEX IF NOT EXISTS idx_products_preferred_vendor ON products(preferred_vendor_name);
+CREATE INDEX idx_products_preferred_vendor ON products(preferred_vendor_name);
 
 -- Update last_purchase_price from purchase_order_items when a PO is received
 -- This trigger fires after PO items are inserted/received

@@ -7,4 +7,4 @@ ALTER TABLE purchase_orders
     ADD COLUMN `received_at` DATETIME NULL DEFAULT NULL AFTER `updated_at`;
 
 -- Index for fast lookup by receipt timestamp
-CREATE INDEX IF NOT EXISTS idx_purchase_orders_received_at ON purchase_orders(received_at);
+CREATE INDEX idx_purchase_orders_received_at ON purchase_orders(received_at);

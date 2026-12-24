@@ -11,4 +11,4 @@
 ALTER TABLE products ADD COLUMN reserved_quantity INT UNSIGNED NOT NULL DEFAULT 0 AFTER stock_quantity;
 
 -- Index for efficient queries on reserved stock
-CREATE INDEX IF NOT EXISTS idx_product_reserved ON products(reserved_quantity);
+CREATE INDEX idx_product_reserved ON products(reserved_quantity);

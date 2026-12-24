@@ -7,7 +7,7 @@ ALTER TABLE purchase_orders
     ADD COLUMN goods_receipt_no VARCHAR(64) NULL AFTER notes;
 
 -- Add index for faster look‑ups on the receipt number
-CREATE INDEX IF NOT EXISTS idx_purchase_orders_grn ON purchase_orders(goods_receipt_no);
+CREATE INDEX idx_purchase_orders_grn ON purchase_orders(goods_receipt_no);
 
 -- The stock‑audit trigger tr_purchase_orders_after_update already exists
 -- (migrate_016). No new trigger is needed here; the column is simply
