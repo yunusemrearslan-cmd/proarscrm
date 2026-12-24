@@ -273,3 +273,78 @@ Expected: State `Ready` or `Running`, LogonType `S4U`, lock file shows one PID, 
 - Only one instance runs at a time (`IgnoreNew`).
 - On crash, it restarts after 1 minute (up to 999 times).
 - Log output goes to `crm/logs/telephony_worker.log`.
+
+### Trunk Check Script (`telephony_trunk_check.php`)
+
+`crm/bin/telephony_trunk_check.php` is a CLI-only check for the Asterisk trunk. It reads the saved telephony settings, logs in to AMI over TCP, queries PJSIP endpoint/registration/contact data, and asks ARI for the PJSIP endpoint. Use it after the AMI/ARI access and telephony settings are ready.
+
+Prerequisites in the CRM telephony settings:
+
+- `provider` = `asterisk`
+- `ami_host`, `ami_port`, `ami_user`, `ami_secret`
+- `ari_url`, `ari_user`, `ari_secret`
+- `trunk_name` (or pass `--trunk=...`)
+
+Secrets are decrypted only for the connection. The script does not print them to the report. If a secret appears in a returned field, it is replaced with `[gizli]`.
+
+#### Usage
+
+```powershell
+# Use trunk_name from the CRM settings
+C:\xampp\php\php.exe C:\xampp\htdocs\crm\crm\bin\telephony_trunk_check.php
+
+# Override the trunk endpoint name
+C:\xampp\php\php.exe C:\xampp\htdocs\crm\crm\bin\telephony_trunk_check.php --trunk=proars-trunk
+
+# Machine-readable report
+C:\xampp\php\php.exe C:\xampp\htdocs\crm\crm\bin\telephony_trunk_check.php --json
+
+# Show usage
+C:\xampp\php\php.exe C:\xampp\htdocs\crm\crm\bin\telephony_trunk_check.php --help
+```
+
+From the repository root the path is `crm/bin/telephony_trunk_check.php`.
+
+| Option | Description |
+|---|---|
+| `--trunk=ENDPOINT` | Overrides `trunk_name` from the telephony settings. The value is cleaned with `telephonyTrunkName()`. |
+| `--json` | Prints the report as JSON instead of the text report. |
+| `--help`, `-h` | Prints usage and exits with code 0. |
+
+Exit code is `0` when AMI is connected, the PJSIP endpoint is found, and the ARI request succeeds. Otherwise it is `1`. Warnings can still appear when the endpoint is found but the trunk is not registered or has no contact yet.
+
+#### Text report
+
+The text report starts with `Proars CRM - Trunk Kontrol Raporu`. It shows the trunk name, AMI host and connection state, whether the PJSIP endpoint, outbound registration and contact were found, the ARI URL and HTTP result, and a final `Sonuç: tamam` or `Sonuç: eksik / hata` line. Registration and contact sections list any discovered names when the trunk itself is not found.
+
+#### JSON report fields
+
+| Field | Type | Description |
+|---|---|---|
+| `time` | string | Report time in ISO 8601 format. |
+| `provider` | string | Telephony provider from settings (`asterisk` is required for a real check). |
+| `trunk` | string | Cleaned trunk endpoint name used for the check. |
+| `ami.host`, `ami.port` | string, int | AMI address used for the connection. |
+| `ami.connected` | bool | `true` when AMI login succeeded. |
+| `ami.error` | string or null | AMI connection or login error. |
+| `ari.url` | string | ARI base URL. |
+| `ari.ok` | bool | `true` when ARI returned HTTP 2xx. |
+| `ari.code` | int | ARI HTTP status code, or `0` on a connection error. |
+| `ari.error` | string or null | ARI request error. |
+| `ari.endpoint.technology` | string | ARI endpoint technology, usually `PJSIP`. |
+| `ari.endpoint.resource` | string | ARI endpoint resource (the trunk name). |
+| `ari.endpoint.state` | string | ARI endpoint state, for example `online`. |
+| `ari.endpoint.channel_ids` | array | Active channel IDs reported by ARI. |
+| `pjsip_endpoint.found` | bool | `true` when the trunk endpoint was found. |
+| `pjsip_endpoint.fields` | object | Safe endpoint fields, such as `objectname`, `devicestate`, `state`, `activechannels`, `aor`, `contacts`, `transport`, `context`, `allow`, `disallow`. |
+| `pjsip_registration.found` | bool | `true` when an outbound registration matches the trunk. |
+| `pjsip_registration.fields` | object | Safe registration fields, such as `objectname`, `endpoint`, `status`, `serveruri`, `expiration`, `nextreg`, `transport`. |
+| `pjsip_registration.discovered` | array | Names of outbound registrations seen, including non-matching ones. |
+| `pjsip_contact.found` | bool | `true` when a contact matches the trunk. |
+| `pjsip_contact.fields` | array | Safe contact rows, such as `objectname`, `endpointname`, `uri`, `useragent`, `status`, `qualify`, `roundtripusec`, `viaaddr`, `viaport`. |
+| `pjsip_contact.discovered` | array | Names of contacts seen, including non-matching ones. |
+| `errors` | array | General check errors, for example wrong provider or an AMI action failure. |
+
+AMI checks run these actions: `PJSIPShowEndpoints`, `PJSIPShowEndpoint`, `PJSIPShowRegistrationsOutbound`, and `PJSIPShowContacts`. ARI checks `GET /ari/endpoints/PJSIP/<trunk>` with Basic auth. Fields that look like secrets (`secret`, `password`, `token`, `authorization`) are not copied into the report.
+
+Regression check: `php crm/tests/run_regression.php telephony_trunk_check` uses a fake AMI TCP server and a fake ARI HTTP server.
