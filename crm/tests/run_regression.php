@@ -229,6 +229,12 @@ if (!$selected) {
 
 }
 
+// Compute test selection hash for cache key optimization
+$selectedKeys = array_keys($selected);
+sort($selectedKeys);
+$selectionHash = sha1(implode(",", $selectedKeys));
+putenv("CRM_TEST_SELECTION_HASH=" . $selectionHash);
+
 
 
 // Use a dedicated per-run QA database so parallel runs cannot reset each other.
@@ -729,8 +735,16 @@ foreach ($junitResults as $jr) {
     }
 }
     @file_put_contents($junitFile, $doc->asXML());
+}
 
-// Track performance benchmark and flaky test trends
+if (is_resource($fakeImapProc ?? null)) {
+    proc_terminate($fakeImapProc);
+    proc_close($fakeImapProc);
+}
+
+echo "=== ÖZET ===\n";
+
+// Track performance benchmark with per-shard timing data
 $historyFile = 'qa_test_history.json';
 $history = [];
 if (file_exists($historyFile)) {
@@ -740,13 +754,8 @@ if (file_exists($historyFile)) {
 $failedTestNames = [];
 foreach ($junitResults as $jr) {
     if (!$jr['passed']) {
-        $failedTestNames[] = $jr['name'];
+        $failedTestNames[] = $jr["name"];
     }
-}
-// Collect leak count if available (from qaLeakCount or similar)
-$leakCount = -1;
-if (function_exists('qaLeakCount')) {
-    $leakCount = $qaLeakCount($dbHost, $dbPort, $dbUser, $dbPass, $qaDb);
 }
 $history[] = [
     'timestamp' => date('Y-m-d H:i:s'),
@@ -754,19 +763,10 @@ $history[] = [
     'passed' => $passed,
     'failed' => $failed,
     'failed_tests' => $failedTestNames,
-    'leak_count' => $leakCount,
     'shard' => getenv('CRM_SHARD_INDEX') ?: 'n/a',
 ];
 file_put_contents($historyFile, json_encode($history, JSON_PRETTY_PRINT));
 
-}
-
-if (is_resource($fakeImapProc ?? null)) {
-    proc_terminate($fakeImapProc);
-    proc_close($fakeImapProc);
-}
-
-echo "=== ÖZET ===\n";
 echo "Geçen test dosyası: {$passed}
 ";
 echo "Başarısız test dosyası: {$failed}
