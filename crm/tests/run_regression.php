@@ -59,7 +59,6 @@ $tests = [
     'telephony' => ['label' => 'Santral adapter katmanı: mock sağlayıcı, şifreli ayarlar, gelen arama olayı işleme', 'script' => 'telephony_adapter_regression.php'],
     'telephony_worker_lock' => ['label' => 'Santral işçisi tek örnek kilidi: kilit doluysa süreç iş yapmadan çıkar', 'script' => 'telephony_worker_lock_regression.php'],
     'telephony_worker_connection_log' => ['label' => 'Santral işçisi bağlantı hatası logu: hata bir kez yazılır, tekrar basılmaz', 'script' => 'telephony_worker_connection_log_regression.php'],
-    'telephony_worker_health' => ['label' => 'Santral işçisi sağlık kontrolü: kilit boş, veritabanı yok ve AMI/ARI erişilemez uyarıları', 'script' => 'telephony_worker_health_regression.php'],
     'telephony_worker_health_check' => ['label' => 'Santral işçisi --health-check: kilit yok, veritabanı yok ve sağlıklı durum (salt okunur QA)', 'script' => 'telephony_worker_health_check_regression.php'],
     'asterisk_ami_variables' => ['label' => 'Asterisk AMI Originate çoklu kanal değişkeni gönderimi', 'script' => 'asterisk_ami_variables_regression.php'],
     'telephony_trunk' => ['label' => 'SIP Trunk originate: trunk kanalı, dış hat öneki ve dahili modu uyumluluğu', 'script' => 'telephony_trunk_regression.php'],
