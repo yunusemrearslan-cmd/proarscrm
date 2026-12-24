@@ -42,8 +42,10 @@ kaybolmalı.
 
 ## Takip
 
-`tools/health/task_watchdog.ps1` her gün 08:00'de `offsite.txt` dosyasını okur.
-Yol boşsa veya sabit `C:` diskindeyse `FAIL` yazar ve masaüstü uyarısı verir.
+`tools/health/check_offsite_path.ps1` `offsite.txt` dosyasını ayrı bir görevi okur
+(gün 09:00'de `Proars CRM Ikinci Yedek Konum Kontrolu` görevi ile).
+Yol boşsa veya sabit `C:` diskindeyse yalnız bir uyarı yazar ve
+`task_watchdog.ps1` bu konuda `FAIL` vermez.
 Yol gerçek bir harici disk veya ağ paylaşımına döndüğünde bu uyarı kendiliğinden durur.
 
 Bu dosya, risk kapandığında silinmeli veya "KAPANDI" olarak güncellenmelidir.
