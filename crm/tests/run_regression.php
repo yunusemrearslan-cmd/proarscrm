@@ -213,31 +213,17 @@ $serverCmd[] = $projectRoot;
 $serverEnv = getenv() ?: [];
 $serverEnv['CRM_DB_NAME'] = $qaDb;
 $serverProc = null;
-$stopServer = static function () use (&$serverProc): void {
-    if (is_resource($serverProc)) {
-        proc_terminate($serverProc);
-        proc_close($serverProc);
-    }
-    $serverProc = null;
-};
 // Release the port if a stale server from a previous run is still listening.
 $releasePort = static function (string $host, int $port): void {
     $fp = @fsockopen($host, $port, $errno, $errstr, 0.2);
     if (!$fp) { return; }
     fclose($fp);
     if (PHP_OS_FAMILY === 'Windows') {
-        $psCmd = 'powershell -NoProfile -Command "Get-NetTCPConnection -LocalPort ' . $port . ' -State Listen -ErrorAction SilentlyContinue | ForEach-Object { Stop-Process -Id $_.OwningProcess -Force -ErrorAction SilentlyContinue }"';
-        exec($psCmd, $psOutput);
+        // Use tasklist to find the PID listening on the port, then taskkill.
+        exec('for /f "tokens=5" %a in (netstat -ano | findstr :' . $port . ' | findstr LISTENING) do taskkill /F /PID %a 2>/dev/null', $psOutput);
     }
     else {
         @exec('fuser -k ' . $port . '/tcp 2>/dev/null');
-    }
-    // Wait briefly for the port to be released.
-    for ($i = 0; $i < 5; $i++) {
-        $fp = @fsockopen($host, $port, $errno, $errstr, 0.1);
-        if (!$fp) { return; }
-        fclose($fp);
-        usleep(100000);
     }
 };
 $releasePort($serverHost, $serverPort);
