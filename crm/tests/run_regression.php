@@ -34,6 +34,8 @@
 
 declare(strict_types=1);
 
+$runStartTime = microtime(true);
+
 if (PHP_SAPI !== 'cli') {
 
     http_response_code(403);
@@ -44,6 +46,29 @@ if (PHP_SAPI !== 'cli') {
 
     exit(1);
 
+}
+
+
+function trackHistory(int $passed, int $failed, array $junitResults, float $runStartTime): void {
+    $historyFile = 'qa_test_history.json';
+    $history = file_exists($historyFile)
+        ? (json_decode(file_get_contents($historyFile), true) ?: [])
+        : [];
+    $failedTestNames = [];
+    foreach ($junitResults as $jr) {
+        if (!$jr['passed']) {
+            $failedTestNames[] = $jr['name'];
+        }
+    }
+    $history[] = [
+        'timestamp' => date('Y-m-d H:i:s'),
+        'duration_ms' => round((microtime(true) - $runStartTime) * 1000, 1),
+        'passed' => $passed,
+        'failed' => $failed,
+        'failed_tests' => $failedTestNames,
+        'shard' => getenv('CRM_SHARD_INDEX') !== false ? getenv('CRM_SHARD_INDEX') : 'n/a',
+    ];
+    file_put_contents($historyFile, json_encode($history, JSON_PRETTY_PRINT));
 }
 
 $tests = [
@@ -201,7 +226,12 @@ if (!$selected) {
 }
 // Use a dedicated per-run QA database so parallel runs cannot reset each other.
 $baseDb = getenv('CRM_DB_NAME') ?: 'proars_crm_qa';
-$qaDb = $baseDb . '_' . getmypid() . '_' . bin2hex(random_bytes(3));
+$baseDb = preg_replace('/[^A-Za-z0-9_]/', '_', $baseDb);
+if ($baseDb === '') {
+    $baseDb = 'proars_crm_qa';
+}
+$runSuffix = '_' . getmypid() . '_' . bin2hex(random_bytes(3));
+$qaDb = substr($baseDb, 0, 64 - strlen($runSuffix)) . $runSuffix;
 putenv('CRM_DB_NAME=' . $qaDb);
 
 // Resolve PHP binary + ini for server and test execution.
@@ -395,10 +425,6 @@ $failedNames = [];
 
 $junitResults = [];
 
-$skipped = 0;
-
-$skippedNames = [];
-
 $cwd = dirname(__DIR__, 2);
 $isFirstTest = true;
 
@@ -412,8 +438,6 @@ foreach (array_keys($selected) as $name) {
 
     if ($name === 'email_sync_save_failure' && !$ensureFakeImap()) {
         echo "[SKIP] Sahte IMAP sunucusu 127.0.0.1:{$fakeImapPort} başlatılamadı; test atlandı.\n\n";
-        $skipped++;
-        $skippedNames[] = $name;
         continue;
     }
 
@@ -509,8 +533,6 @@ foreach (array_keys($selected) as $name) {
 
     if ($exitCode === 0 && str_starts_with(trim((string)($childOut ?? '')), '[SKIP]')) {
         echo "[SKIP] {$name} testi atlandı.\n\n";
-        $skipped++;
-        $skippedNames[] = $name;
         continue;
     }
 
@@ -573,8 +595,7 @@ echo "Başarısız test dosyası: {$failed}
 ";
 if ($failedNames) { echo "Başarısız: " . implode(", ", $failedNames) . "
 "; }
-if ($skipped > 0) { echo "Atlanan test dosyası: {$skipped}
-"; echo "Atlanan: " . implode(", ", $skippedNames) . "
-"; }
+
+trackHistory($passed, $failed, $junitResults, $runStartTime);
 
 exit($failed > 0 ? 1 : 0);
