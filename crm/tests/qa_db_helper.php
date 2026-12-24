@@ -227,17 +227,14 @@ function qaBuildBaseline(string $mysqlBin, string $dbHost, string $dbPort, strin
             $migOut = trim((string)@file_get_contents($migLog));
         }
         @unlink($migLog);
-        # Accept non-zero proc exit if migration output shows no FAIL.
-        $hasFail = (stripos($migOut, "[FAIL]") !== false);
-        if ($migRc !== 0 && $hasFail) {
-            fwrite(STDERR, "Migration --all failed (rc={$migRc}):
+        # The migration runner may return non-zero even when all migrations succeed.
+        # Only fail if the output contains actual [FAIL] or ERROR messages.
+        $hasFail = (stripos($migOut, '[FAIL]') !== false || stripos($migOut, 'ERROR') !== false);
+        if ($hasFail) {
+            fwrite(STDERR, "Migration --all failed:
 " . substr($migOut, -4000) . "
 ");
             return false;
-        }
-        if ($migRc !== 0) {
-            fwrite(STDERR, "Migration exit code non-zero but no failures detected; continuing.
-");
         }
 
         // Recreate receive-flow trigger.
