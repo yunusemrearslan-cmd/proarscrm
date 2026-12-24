@@ -30,13 +30,6 @@ jobs:
           php-version: '8.3'
           coverage: none
 
-      - name: Cache PHP extensions
-        uses: actions/cache@v4
-        with:
-          path: /usr/share/php
-          key: php-8.3-${{ hashFiles('**/composer.json') }}
-          restore-keys: php-8.3-
-
       - name: Run focused CI checks
         run: php scripts/ci_check.php
 

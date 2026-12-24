@@ -15,76 +15,7 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  build-baseline:
-    runs-on: ubuntu-latest
-    timeout-minutes: 60
-    services:
-      mysql:
-        image: mysql:8.0
-        env:
-          MYSQL_ROOT_PASSWORD: root
-          MYSQL_DATABASE: proars_crm
-          MYSQL_USER: proars_app
-          MYSQL_PASSWORD: proars_app
-        ports:
-          - 3307:3306
-        options: >-
-          --health-cmd="mysqladmin ping"
-          --health-interval=10s
-          --health-timeout=5s
-          --health-retries=5
-
-    steps:
-      - name: Check out code
-        uses: actions/checkout@v4
-
-      - name: Set up PHP
-        uses: shivammathur/setup-php@v2
-        with:
-          php-version: '8.3'
-          coverage: none
-
-      - name: Set up baseline database cache key
-        id: baseline-cache-key
-        run: |
-          SCHEMA_HASH=$(sha256sum crm/sql/proars_crm_schema_fresh.sql | cut -d' ' -f1)
-          MIGRATION_HASH=$(find crm/sql/migrate_*.sql -type f -exec sha256sum {} \; | sort | sha256sum | cut -d' ' -f1)
-          echo "key=baseline-db-${SCHEMA_HASH}-${MIGRATION_HASH}" >> $GITHUB_OUTPUT
-
-      - name: Cache baseline database dump
-        id: baseline-cache
-        uses: actions/cache@v4
-        with:
-          path: /tmp/baseline_dump.sql
-          key: ${{ steps.baseline-cache-key.outputs.key }}
-
-      - name: Build baseline database (cache miss)
-        if: steps.baseline-cache.outputs.cache-hit != 'true'
-        env:
-          CRM_DB_NAME: proars_crm
-          CRM_DB_HOST: 127.0.0.1
-          CRM_DB_PORT: 3307
-          CRM_DB_USER: proars_app
-          CRM_DB_PASS: proars_app
-          CRM_DB_ADMIN_USER: root
-          CRM_DB_ADMIN_PASS: root
-        run: |
-          mysql -h 127.0.0.1 -P 3307 -u root -proot proars_crm < crm/sql/proars_crm_schema_fresh.sql
-          php crm/sql/run_migration.php --all \
-            --skip=migrate_021_fix_object_definers.sql \
-            --skip=migrate_026_email_snooze.sql \
-            --skip=migrate_070_purchase_demo_seed.sql
-          mysqldump -h 127.0.0.1 -P 3307 -u root -proot proars_crm > /tmp/baseline_dump.sql
-
-      - name: Upload baseline dump
-        uses: actions/upload-artifact@v4
-        with:
-          name: baseline-dump
-          path: /tmp/baseline_dump.sql
-          retention-days: 1
-
   regression:
-    needs: build-baseline
     runs-on: ubuntu-latest
     timeout-minutes: 60
     strategy:
@@ -120,12 +51,6 @@ jobs:
       - name: Install Composer dependencies
         run: composer install --no-interaction --prefer-dist
 
-      - name: Download baseline dump
-        uses: actions/download-artifact@v4
-        with:
-          name: baseline-dump
-          path: /tmp
-
       - name: Run regression suite (shard ${{ matrix.shard }})
         env:
           CRM_DB_NAME: proars_crm
@@ -135,7 +60,6 @@ jobs:
           CRM_DB_PASS: proars_app
           CRM_DB_ADMIN_USER: root
           CRM_DB_ADMIN_PASS: root
-          CRM_BASELINE_DUMP: /tmp/baseline_dump.sql
           CRM_TEST_PORT: 8099
           CRM_JUNIT_FILE: /tmp/proars_regression_junit.xml
           CRM_SHARD_INDEX: ${{ matrix.shard }}

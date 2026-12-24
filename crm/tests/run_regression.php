@@ -39,50 +39,6 @@
 
 declare(strict_types=1);
 
-$runStartTime = microtime(true);
-
-function qaLeakCount($dbHost, $dbPort, $dbUser, $dbPass, $qaDb) {
-    $count = 0;
-    try {
-        $pdo = new PDO("mysql:host=$dbHost;port=$dbPort;dbname=$qaDb", $dbUser, $dbPass);
-        $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
-        $stmt = $pdo->query("SELECT COUNT(*) FROM users WHERE username = 'qa_admin'");
-        $count += $stmt->fetchColumn();
-        $stmt = $pdo->query("SELECT COUNT(*) FROM customers WHERE email = 'qa1@example.invalid'");
-        $count += $stmt->fetchColumn();
-        $stmt = $pdo->query("SELECT COUNT(*) FROM quotes WHERE quote_no = 'QA-QUOTE-1'");
-        $count += $stmt->fetchColumn();
-    } catch (Exception $e) {
-        return -1;
-    }
-    return $count;
-}
-
-function trackHistory(int $passed, int $failed, array $junitResults, string $dbHost, string $dbPort, string $dbUser, string $dbPass, string $qaDb, float $runStartTime): void {
-    $historyFile = 'qa_test_history.json';
-    $history = file_exists($historyFile)
-        ? (json_decode(file_get_contents($historyFile), true) ?: [])
-        : [];
-
-    $failedTestNames = [];
-    foreach ($junitResults as $jr) {
-        if (!$jr['passed']) {
-            $failedTestNames[] = $jr['name'];
-        }
-    }
-
-    $history[] = [
-        'timestamp' => date('Y-m-d H:i:s'),
-        'duration_ms' => round((microtime(true) - $runStartTime) * 1000, 1),
-        'passed' => $passed,
-        'failed' => $failed,
-        'failed_tests' => $failedTestNames,
-        'leak_count' => qaLeakCount($dbHost, $dbPort, $dbUser, $dbPass, $qaDb),
-        'shard' => getenv('CRM_SHARD_INDEX') !== false ? getenv('CRM_SHARD_INDEX') : 'n/a',
-    ];
-    file_put_contents($historyFile, json_encode($history, JSON_PRETTY_PRINT));
-}
-
 if (PHP_SAPI !== 'cli') {
 
     http_response_code(403);
@@ -289,8 +245,6 @@ if (is_string($ini) && $ini !== '' && is_file($ini)) {
 }
 
 // Each run starts from a clean per-run QA database built from schema_fresh.sql + migrations.
-// Agreed baseline target: 117 tables. schema_fresh.sql defines 118 tables, but migrate_098
-// drops the obsolete purchase_orders_test table, so the migrated baseline has 117.
     $dbHost = getenv('CRM_DB_HOST') ?: '127.0.0.1';
     $dbPort = getenv('CRM_DB_PORT') ?: '3307';
     $dbUser = getenv('CRM_DB_USER') ?: 'proars_app';
@@ -344,7 +298,6 @@ $serverPort = (int)(getenv('CRM_TEST_PORT') ?: $defaultPort);
 
 $baseUrl = 'http://' . $serverHost . ':' . $serverPort . '/crm/';
 putenv('CRM_TEST_PORT=' . $serverPort);
-putenv('CRM_TEST_BASE_URL=' . $baseUrl);
 echo "=== Proars CRM Regresyon Testleri ===\n";
 
 echo "PHP: " . PHP_BINARY . "\n";
@@ -389,22 +342,6 @@ $startServer = static function () use (&$serverProc, $serverCmd, $serverHost, $s
     return false;
 };
 register_shutdown_function($stopServer);
-
-// On Windows, clean up leftover php -S processes that may hold the port.
-if (PHP_OS_FAMILY === 'Windows') {
-    $port = $serverPort;
-    exec("tasklist /FI \"IMAGENAME eq php.exe\" /FO CSV /NH 2>/dev/null", $taskOutput);
-    foreach ($taskOutput as $line) {
-        if (stripos($line, 'php.exe') !== false && stripos($line, ' -S ') !== false) {
-            // Extract PID from CSV: "php.exe","1234",...
-            if (preg_match('/"php\.exe","(\d+)"/', $line, $m)) {
-                $pid = (int)$m[1];
-                exec("taskkill /PID {$pid} /F 2>/dev/null");
-            }
-        }
-    }
-    usleep(200000);
-}
 
 if (!$startServer()) {
     fwrite(STDERR, "Could not start built-in PHP server on {$serverHost}:{$serverPort} (port busy or startup failed)\n");
@@ -658,7 +595,6 @@ echo "
 echo "=== ÖZET ===\n";
 
 // Track performance benchmark and flaky test detection.
-trackHistory($passed, $failed, $junitResults, $dbHost, $dbPort, $dbUser, $dbPass, $qaDb, $runStartTime);
 
 echo "Geçen test dosyası: {$passed}
 ";
