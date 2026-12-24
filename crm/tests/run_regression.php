@@ -98,6 +98,7 @@ if (in_array('--list', $args, true) || in_array('-h', $args, true)) {
 
 // Filter out flags.
 $changedMode = in_array('--changed', $argv, true);
+$failFast = in_array('--fail-fast', $argv, true);
 $args = array_values(array_filter($args, function ($a) {
     return strpos($a, '--') !== 0;
 }));
@@ -143,9 +144,6 @@ foreach ($args as $arg) {
 }
 
 if (!$selected) {
-    $selected = array_fill_keys(array_keys($tests), true);
-}
-
 
 // Deterministic sharding: hash the test name so adding/removing tests
 // does not reshuffle which shard runs which test.
@@ -162,6 +160,11 @@ if ($shardIndex !== false && $shardTotal !== false) {
         }
     }
 }
+
+    $selected = array_fill_keys(array_keys($tests), true);
+}
+
+
 // Verify selected test scripts exist before any setup or test runs.
 $missingScripts = [];
 foreach (array_keys($selected) as $name) {
@@ -272,18 +275,6 @@ $serverLog = sys_get_temp_dir() . '/proars_regression_server_' . getmypid() . '.
 $serverEnv = getenv() ?: [];
 $serverEnv['CRM_DB_NAME'] = $qaDb;
 $serverProc = null;
-// Release the port if a stale server from a previous run is still listening.
-$releasePort = static function (string $host, int $port): void {
-    $fp = @fsockopen($host, $port, $errno, $errstr, 0.2);
-    if (!$fp) { return; }
-    fclose($fp);
-    if (PHP_OS_FAMILY === 'Windows') {
-        exec('for /f "tokens=5" %a in (netstat -ano ^| findstr :' . $port . ' ^| findstr LISTENING) do taskkill /F /PID %a 2>/dev/null', $psOutput);
-    } else {
-        @exec('fuser -k ' . $port . '/tcp 2>/dev/null');
-    }
-};
-$releasePort($serverHost, $serverPort);
 $startServer = static function (int $port) use (&$serverProc, $serverHost, $projectRoot, $serverLog, $serverEnv, $php): bool {
     $serverCmd = $php;
     $serverCmd[] = '-S';
@@ -308,11 +299,15 @@ $startServer = static function (int $port) use (&$serverProc, $serverHost, $proj
     $serverProc = null;
     return false;
 };
-if (!$startServer($serverPort)) {
-    fwrite(STDERR, "Could not start built-in PHP server on {$serverHost}:{$serverPort} (port busy or startup failed)
-");
-    exit(1);
+$started = false;
+for ($attempt = 0; $attempt < 10; $attempt++) {
+    $probe = @fsockopen($serverHost, $serverPort, $errno, $errstr, 0.1);
+    if ($probe) { fclose($probe); $serverPort++; continue; }
+    if ($startServer($serverPort)) { $started = true; break; }
+    $serverPort++;
 }
+if (!$started) { fwrite(STDERR, "Could not start built-in PHP server (ports busy or startup failed)
+"); exit(1); }
 $baseUrl = 'http://' . $serverHost . ':' . $serverPort . '/crm/';
 echo "=== Proars CRM Regresyon Testleri ===\n";
 echo "PHP: " . PHP_BINARY . "\nHTTP tabanı: {$baseUrl}\n";
@@ -481,6 +476,7 @@ foreach (array_keys($selected) as $name) {
         $failedNames[] = $name;
         $junitResults[] = ['name' => $name, 'passed' => false, 'duration' => round((microtime(true) - $testStart) * 1000, 1)];
     }
+    if ($failFast && $exitCode !== 0) { break; }
 }
 
 // Emit JUnit XML for CI test reporters when CRM_JUNIT_FILE is set.
