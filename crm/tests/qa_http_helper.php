@@ -3,55 +3,6 @@
  * Proars CRM - HTTP regresyon testleri için ortak yardımcılar.
  */
 
-function qa_http_precleanup(PDO $pdo): void {
-    try {
-        $pdo->exec('SET FOREIGN_KEY_CHECKS = 0');
-        $stmt = $pdo->query("SELECT id, username FROM users WHERE username LIKE 'qa_%' OR username LIKE 'qa-%'");
-        $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
-        if ($rows) {
-            $ids = array_map('intval', array_column($rows, 'id'));
-            $usernames = array_column($rows, 'username');
-            $in = qa_http_in_list($ids);
-            $userTables = [
-                ['activities', 'user_id'],
-                ['mail_links', 'created_by'],
-                ['mail_messages', 'user_id'],
-                ['mail_accounts', 'user_id'],
-                ['user_module_permissions', 'user_id'],
-                ['time_entries', 'user_id'],
-                ['sales_targets', 'user_id'],
-                ['ticket_escalations', 'recipient_user_id'],
-                ['quotes', 'user_id'],
-            ];
-            foreach ($userTables as [$table, $column]) {
-                qa_http_execute($pdo, "DELETE FROM {$table} WHERE {$column} IN ($in)", $ids);
-            }
-            qa_http_execute($pdo, "DELETE FROM users WHERE id IN ($in)", $ids);
-            if ($usernames) {
-                $uin = qa_http_in_list($usernames);
-                qa_http_execute($pdo, "DELETE FROM login_attempts WHERE username IN ($uin)", $usernames);
-            }
-        }
-        // Remove orphaned call outcomes with empty/null code.
-        $pdo->exec("DELETE FROM call_outcomes WHERE code = '' OR code IS NULL");
-        $pdo->exec("DELETE FROM mail_messages WHERE user_id IS NOT NULL AND user_id NOT IN (SELECT id FROM users)");
-        $pdo->exec("DELETE FROM mail_accounts WHERE user_id IS NOT NULL AND user_id NOT IN (SELECT id FROM users)");
-        $pdo->exec("DELETE FROM mail_links WHERE created_by IS NOT NULL AND created_by NOT IN (SELECT id FROM users)");
-        $pdo->exec("DELETE FROM mail_links WHERE message_id IS NOT NULL AND message_id NOT IN (SELECT id FROM mail_messages)");
-        $pdo->exec("DELETE FROM activities WHERE user_id IS NOT NULL AND user_id NOT IN (SELECT id FROM users)");
-        $pdo->exec("DELETE FROM audit_log WHERE user_id IS NOT NULL AND user_id NOT IN (SELECT id FROM users)");
-        $pdo->exec("DELETE FROM login_attempts WHERE ip_address IN ('127.0.0.1','::1','0.0.0.0')");
-    } catch (Throwable $e) {
-        // Ignore cleanup errors.
-    } finally {
-        try {
-            $pdo->exec('SET FOREIGN_KEY_CHECKS = 1');
-        } catch (Throwable $e) {
-            // Ignore cleanup errors.
-        }
-    }
-}
-
 function qa_http_check(string $name, bool $condition, string $detail = ''): void
 {
     global $results;
