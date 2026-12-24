@@ -1,5 +1,6 @@
 {
   "activities_bulk_cancel": [],
+  "activities_bulk_ids": [],
   "asterisk_ami_variables": [
     "crm/includes/telephony/asterisk.php",
     "crm/includes/telephony/provider.php"
@@ -128,9 +129,34 @@
     "crm/includes/telephony/provider.php",
     "crm/includes/telephony/transport.php"
   ],
-  "telephony_trunk_check": [],
+  "telephony_health_contract": [
+    "crm/bin/telephony_worker.php",
+    "tools/health/telephony_health_check.ps1"
+  ],
+  "telephony_preflight": [
+    "crm/bin/telephony_preflight.php",
+    "crm/includes/telephony/provider.php",
+    "crm/includes/telephony/transport.php"
+  ],
+  "telephony_trunk_check": [
+    "crm/bin/telephony_trunk_check.php"
+  ],
+  "telephony_trunk_check_failure": [
+    "crm/bin/telephony_trunk_check.php",
+    "crm/tests/telephony_trunk_check_fake_server.php"
+  ],
   "telephony_worker_connection_log": [
     "crm/includes/calls.php"
+  ],
+  "telephony_worker_db_reconnect": [
+    "crm/bin/telephony_worker.php",
+    "crm/config/database.php",
+    "crm/includes/calls.php"
+  ],
+  "telephony_worker_health_check": [
+    "crm/bin/telephony_worker.php",
+    "crm/includes/calls.php",
+    "crm/includes/telephony/provider.php"
   ],
   "telephony_worker_lock": [
     "crm/includes/calls.php"

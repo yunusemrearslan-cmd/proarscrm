@@ -12,6 +12,8 @@ if (PHP_SAPI !== 'cli') {
     echo "CLI only\n";
     exit(1);
 }
+require_once __DIR__ . '/qa_db_helper.php';
+qaRequireTelephonyTestDatabase();
 require_once __DIR__ . '/../config/app.php';
 require_once INCLUDES_PATH . 'calls.php';
 
@@ -110,6 +112,7 @@ try {
         }
         proc_close($proc);
     }
+    $restoreOk = false;
     try {
         $upd = $pdo->prepare('UPDATE settings SET setting_value = ?, setting_group = ? WHERE setting_key = ?');
         $del = $pdo->prepare('DELETE FROM settings WHERE setting_key = ?');
@@ -120,9 +123,24 @@ try {
                 $del->execute([$key]);
             }
         }
+        $restoreOk = true;
+        $check = $pdo->prepare('SELECT setting_value, setting_group FROM settings WHERE setting_key = ?');
+        foreach ($savedSettings as $key => $row) {
+            $check->execute([$key]);
+            $now = $check->fetch(PDO::FETCH_ASSOC);
+            if (is_array($row)) {
+                if (!is_array($now) || (string)($now['setting_value'] ?? '') !== (string)($row['setting_value'] ?? '')
+                    || (string)($now['setting_group'] ?? '') !== (string)($row['setting_group'] ?? '')) {
+                    $restoreOk = false;
+                }
+            } elseif ($now !== false) {
+                $restoreOk = false;
+            }
+        }
     } catch (Throwable $e) {
         fwrite(STDERR, 'Ayar geri yükleme hatası: ' . $e->getMessage() . "\n");
     }
+    wc_check('Ayarlar test öncesi haline geri yüklendi', $restoreOk);
     if (is_file($lockFile)) { @unlink($lockFile); }
     if (is_file($outFile)) { @unlink($outFile); }
 }

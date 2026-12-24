@@ -1,5 +1,14 @@
 <?php
 
+// Santral testleri yalniz QA veritabaninda calisir; canli veriye dokunmaz.
+function qaRequireTelephonyTestDatabase(): void {
+    $qaDb = (string)(getenv('CRM_DB_NAME') ?: '');
+    if (!str_starts_with($qaDb, 'proars_crm_qa_')) {
+        fwrite(STDERR, "Bu test yalnız QA veritabanında çalışır (CRM_DB_NAME=proars_crm_qa_... veya run_regression.php).\n");
+        exit(2);
+    }
+}
+
 // Create the per-run database and grant the app user access to it.
 function qaProvisionDatabase(string $mysqlBin, string $dbHost, string $dbPort, string $adminUser, string $adminPass, string $dbUser, string $qaDb): bool {
     $opt = qaMysqlCredentialsFile($adminPass);
@@ -8,8 +17,10 @@ function qaProvisionDatabase(string $mysqlBin, string $dbHost, string $dbPort, s
         return false;
     }
     $grantUser = str_replace("'", "''", $dbUser);
+    $appPass = getenv('CRM_DB_PASS') ?: 'proars_app';
     $sql = 'CREATE DATABASE `' . $qaDb . '` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci; '
-        . 'GRANT ALL PRIVILEGES ON `' . $qaDb . '`.* TO \'' . $grantUser . '\'@\'localhost\'; FLUSH PRIVILEGES;';
+        . "CREATE USER IF NOT EXISTS '" . $grantUser . "'@'%' IDENTIFIED BY '" . $appPass . "'; "
+        . "GRANT ALL PRIVILEGES ON `" . $qaDb . "`.* TO '" . $grantUser . "'@'%'; FLUSH PRIVILEGES;";
     [$rc, $out] = qaMysqlExec($mysqlBin, $dbHost, $dbPort, $adminUser, $opt, $sql);
     @unlink($opt);
     if ($rc !== 0) {
@@ -32,23 +43,37 @@ function qaMysqlCredentialsFile(string $password): string|false {
 }
 
 function qaMysqlExec(string $mysqlBin, string $dbHost, string $dbPort, string $user, string $opt, string $sql, string $extraArgs = ''): array {
-    $out = [];
-    exec(
-        escapeshellarg($mysqlBin)
+    $cmd = escapeshellarg($mysqlBin)
         . ' --defaults-extra-file=' . escapeshellarg($opt)
         . ' -h ' . escapeshellarg($dbHost)
         . ' -P ' . escapeshellarg($dbPort)
         . ' -u ' . escapeshellarg($user)
-        . $extraArgs
-        . ' -e ' . escapeshellarg($sql),
-        $out,
-        $rc
+        . $extraArgs;
+    $descriptors = [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']];
+    $pipes = [];
+    $proc = proc_open($cmd, $descriptors, $pipes, null, null);
+    if (!is_resource($proc)) {
+        return [1, ['proc_open failed']];
+    }
+    fwrite($pipes[0], $sql . ";
+");
+    fclose($pipes[0]);
+    $stdout = stream_get_contents($pipes[1]);
+    $stderr = stream_get_contents($pipes[2]);
+    fclose($pipes[1]);
+    fclose($pipes[2]);
+    $rc = proc_close($proc);
+    $out = array_merge(
+        array_filter(explode("
+", trim($stdout))),
+        array_filter(explode("
+", trim($stderr)))
     );
     return [$rc, $out];
 }
 
-function qaResetDatabase(string $mysqlBin, string $dbHost, string $dbPort, string $dbUser, string $dbPass, string $qaDb): bool {
-    $opt = qaMysqlCredentialsFile($dbPass);
+function qaResetDatabase(string $mysqlBin, string $dbHost, string $dbPort, string $adminUser, string $adminPass, string $dbUser, string $dbPass, string $qaDb): bool {
+    $opt = qaMysqlCredentialsFile($adminPass);
     if ($opt === false) {
         fwrite(STDERR, "QA DB credentials temp file could not be written.\n");
         return false;
@@ -56,7 +81,7 @@ function qaResetDatabase(string $mysqlBin, string $dbHost, string $dbPort, strin
     // If DROP fails, the database still exists and CREATE fails too, so the
     // non-zero exit code detects the failed DROP.
     $sql = 'DROP DATABASE IF EXISTS `' . $qaDb . '`; CREATE DATABASE `' . $qaDb . '` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci';
-    [$rc, $out] = qaMysqlExec($mysqlBin, $dbHost, $dbPort, $dbUser, $opt, $sql);
+    [$rc, $out] = qaMysqlExec($mysqlBin, $dbHost, $dbPort, $adminUser, $opt, $sql);
     @unlink($opt);
     if ($rc !== 0) {
         fwrite(STDERR, "QA DB reset failed rc={$rc}: " . implode(' ', $out) . "\n");
@@ -91,8 +116,8 @@ function qaCleanupDatabase(string $mysqlBin, string $dbHost, string $dbPort, str
     @unlink($opt);
 }
 
-function qaBuildBaseline(string $mysqlBin, string $dbHost, string $dbPort, string $dbUser, string $dbPass, string $qaDb, array $php): bool {
-    if (!qaResetDatabase($mysqlBin, $dbHost, $dbPort, $dbUser, $dbPass, $qaDb)) {
+function qaBuildBaseline(string $mysqlBin, string $dbHost, string $dbPort, string $adminUser, string $adminPass, string $dbUser, string $dbPass, string $qaDb, array $php): bool {
+    if (!qaResetDatabase($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $dbUser, $dbPass, $qaDb)) {
         return false;
     }
     $opt = qaMysqlCredentialsFile($dbPass);
@@ -131,17 +156,27 @@ function qaBuildBaseline(string $mysqlBin, string $dbHost, string $dbPort, strin
                 . "(SELECT COUNT(*) FROM information_schema.columns WHERE table_schema='" . $qaDb . "' AND column_name='deleted_at' AND table_name IN ('customers','orders','tickets','calls')) AS soft_delete_columns";
             [$verifyRc, $verifyOut] = qaMysqlExec($mysqlBin, $dbHost, $dbPort, $dbUser, $opt, $verifyQuery, ' -N -B');
             $v = preg_split('/\s+/', trim((string)($verifyOut[0] ?? '')));
-            // Expected after migrations: 117 tables (118 in schema_fresh.sql minus purchase_orders_test dropped by migrate_098).
+            // Expected after migrations: 116 tables (67 in schema_fresh.sql + 49 created by migrations).
             $ok = $verifyRc === 0
                 && is_array($v) && count($v) === 3
-                && (int)$v[0] === 117
+                && (int)$v[0] === 116
                 && (int)$v[1] >= 30
                 && (int)$v[2] === 4;
             if (!$ok) {
-                fwrite(STDERR, "QA DB verification failed (expected 117 tables after migrations): " . trim((string)($verifyOut[0] ?? '')) . "\n");
+                fwrite(STDERR, "QA DB verification failed (expected 116 tables after migrations): " . trim((string)($verifyOut[0] ?? '')) . "\n");
             }
             return $ok;
         };
+
+        // Use a cached baseline dump when available; otherwise rebuild from schema + migrations.
+        $cachedBaseline = getenv('CRM_BASELINE_DUMP');
+        if (is_string($cachedBaseline) && $cachedBaseline !== '' && is_file($cachedBaseline)) {
+            fwrite(STDERR, "Using cached baseline dump: {$cachedBaseline}\n");
+            if (!$runSqlFile('Cached baseline', $cachedBaseline)) {
+                return false;
+            }
+            return $verify();
+        }
 
         // Import schema tables first (DEFINER stripped so proars_app can import).
         $schemaFile = dirname(__DIR__, 2) . '/crm/sql/proars_crm_schema_fresh.sql';
@@ -175,6 +210,7 @@ function qaBuildBaseline(string $mysqlBin, string $dbHost, string $dbPort, strin
         $skipMigrations = [
             'migrate_026_email_snooze.sql',
             'migrate_070_purchase_demo_seed.sql',
+            'migrate_local_001_missing_tables.sql',
         ];
         $migCmd = array_merge($php, [dirname(__DIR__, 2) . '/crm/sql/run_migration.php', '--all']);
         foreach ($skipMigrations as $skipName) {
