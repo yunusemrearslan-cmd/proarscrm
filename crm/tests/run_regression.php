@@ -151,35 +151,11 @@ $tests = [
 
 $args = array_slice($argv, 1);
 
-// Parse parallel execution options.
-$parallel = (int)(getenv('CRM_PARALLEL') ?: 1);
-if ($parallel < 1) { $parallel = 1; }
-$workerId = null;
-$workerTests = null;
-$filteredArgs = [];
-foreach ($args as $arg) {
-    if (preg_match('/^--parallel=(\d+)$/', $arg, $m)) {
-        $parallel = max(1, (int)$m[1]);
-        continue;
-    }
-    if (preg_match('/^--worker=(\d+)$/', $arg, $m)) {
-        $workerId = (int)$m[1];
-        continue;
-    }
-    if (preg_match('/^--tests=(.+)$/', $arg, $m)) {
-        $workerTests = explode(',', $m[1]);
-        continue;
-    }
-    $filteredArgs[] = $arg;
-}
-$args = $filteredArgs;
-
 // Parse arguments.
 // Handle --list / -h before filtering.
-$changedMode = in_array('--changed', $args, true);
 $showList = in_array('--list', $args, true) || in_array('-h', $args, true);
 $args = array_values(array_filter($args, function ($a) {
-    return $a !== '--list' && $a !== '-h' && $a !== '--changed' && strpos($a, '--') !== 0;
+    return $a !== '--list' && $a !== '-h' && strpos($a, '--') !== 0;
 }));
 
 if ($showList) {
@@ -217,219 +193,15 @@ foreach ($args as $arg) {
 
 }
 
-if (!$selected && !$changedMode) {
+if (!$selected) {
 
     $selected = array_fill_keys(array_keys($tests), true);
 
 }
 
-// --changed mode: run only tests affected by git-changed files.
-if ($changedMode) {
-    $mapFile = __DIR__ . '/test_file_map.json';
-    $fileMap = is_file($mapFile) ? json_decode((string)file_get_contents($mapFile), true) : [];
-    if (!is_array($fileMap)) { $fileMap = []; }
-
-    $reverseMap = [];
-    foreach ($fileMap as $testName => $files) {
-        foreach ($files as $f) {
-            $reverseMap[$f][] = $testName;
-        }
-    }
-
-    $changedFiles = [];
-    exec('git diff --name-only HEAD 2>NUL', $changedFiles);
-    if (empty($changedFiles)) {
-        exec('git diff --name-only --cached 2>NUL', $changedFiles);
-    }
-    if (empty($changedFiles)) {
-        exec('git diff --name-only HEAD~1 2>NUL', $changedFiles);
-    }
-
-    // Filter out warning lines (Windows git emits LF/CRLF warnings).
-    $changedFiles = array_values(array_filter($changedFiles, function ($line) {
-        $line = trim($line);
-        return $line !== '' && strpos($line, 'warning:') !== 0;
-    }));
-
-    $affected = [];
-    foreach ($changedFiles as $cf) {
-        $cf = trim($cf);
-        if ($cf === '') { continue; }
-        if (isset($reverseMap[$cf])) {
-            foreach ($reverseMap[$cf] as $t) {
-                $affected[$t] = true;
-            }
-        }
-    }
-    // Fallback: if no mapping found, run all tests.
-    if (empty($affected) && !empty($changedFiles)) {
-        $affected = array_fill_keys(array_keys($tests), true);
-    }
-    if (empty($affected)) {
-        echo "No affected tests found for changed files.
-";
-        exit(0);
-    }
-    $selected = $affected;
-    echo "Changed files: " . implode(', ', $changedFiles) . "
-";
-    echo "Affected tests: " . implode(', ', array_keys($selected)) . "
-
-";
-}
-
-// Worker mode: override selected tests.
-if ($workerId !== null) {
-    if ($workerTests !== null) {
-        $selected = [];
-        foreach ($workerTests as $t) {
-            if (isset($tests[$t])) {
-                $selected[$t] = true;
-            }
-        }
-    }
-    if (!$selected) {
-        $selected = array_fill_keys(array_keys($tests), true);
-    }
-}
-
-// Coordinator mode: spawn parallel workers and collect results.
-if ($workerId === null && $parallel > 1) {
-    $testNames = array_keys($selected);
-    $chunks = array_chunk($testNames, (int)ceil(count($testNames) / $parallel));
-    $workers = [];
-    $resultFiles = [];
-    $failedWorkers = [];
-    $phpIni = php_ini_loaded_file();
-    foreach ($chunks as $i => $chunk) {
-        if (empty($chunk)) {
-            continue;
-        }
-        $resultFile = sys_get_temp_dir() . '/qa_worker_' . $i . '_' . getmypid() . '.json';
-        $resultFiles[$i] = $resultFile;
-        @unlink($resultFile);
-        $cmd = [PHP_BINARY];
-        if (is_string($phpIni) && $phpIni !== '' && is_file($phpIni)) {
-            $cmd[] = '-c';
-            $cmd[] = $phpIni;
-        }
-        $cmd[] = __FILE__;
-        $cmd[] = '--worker=' . $i;
-        $cmd[] = '--tests=' . implode(',', $chunk);
-        $cmd[] = '--parallel=' . $parallel;
-        foreach ($filteredArgs as $a) {
-            $cmd[] = $a;
-        }
-        $env = getenv() ?: [];
-        $env['CRM_WORKER_RESULT_FILE'] = $resultFile;
-        $env['CRM_DB_NAME'] = (getenv('CRM_DB_NAME') ?: 'proars_crm_qa') . '_w' . $i;
-        $port = 8099 + $i;
-        $env['CRM_TEST_PORT'] = (string)$port;
-        $logFile = sys_get_temp_dir() . '/qa_worker_' . $i . '.log';
-        $descriptors = [0 => ['pipe', 'r'], 1 => ['file', $logFile, 'w'], 2 => ['file', $logFile, 'a']];
-        $pipes = [];
-        $proc = proc_open($cmd, $descriptors, $pipes, dirname(__DIR__, 2), $env);
-        if (!is_resource($proc)) {
-            echo "[FAIL] Worker {$i} failed to start. Check {$logFile}
-";
-            $failedWorkers[] = $i;
-            foreach ($chunk as $t) { $allFailedNames[] = $t; }
-            $totalFailed += count($chunk);
-            continue;
-        }
-        if (isset($pipes[0]) && is_resource($pipes[0])) { fclose($pipes[0]); }
-        $workers[$i] = $proc;
-    }
-
-    foreach ($workers as $i => $proc) {
-        proc_close($proc);
-    }
-
-    $totalPassed = 0;
-    $totalFailed = 0;
-    $allFailedNames = [];
-    $allJunit = [];
-    foreach ($resultFiles as $i => $rf) {
-        if (!is_file($rf)) {
-            echo "[FAIL] Worker {$i} produced no result file (crashed?). Check " . sys_get_temp_dir() . "/qa_worker_{$i}.log
-";
-            $failedWorkers[] = $i;
-            foreach ($chunks[$i] ?? [] as $t) { $allFailedNames[] = $t; }
-            $totalFailed += count($chunks[$i] ?? []);
-            continue;
-        }
-        $raw = (string)file_get_contents($rf);
-        $data = json_decode($raw, true);
-        if (!is_array($data)) {
-            echo "[FAIL] Worker {$i} produced invalid JSON. Check " . sys_get_temp_dir() . "/qa_worker_{$i}.log
-";
-            $failedWorkers[] = $i;
-            foreach ($chunks[$i] ?? [] as $t) { $allFailedNames[] = $t; }
-            $totalFailed += count($chunks[$i] ?? []);
-            @unlink($rf);
-            continue;
-        }
-        $totalPassed += $data['passed'] ?? 0;
-        $totalFailed += $data['failed'] ?? 0;
-        $allFailedNames = array_merge($allFailedNames, $data['failedNames'] ?? []);
-        foreach ($data['junit'] ?? [] as $jr) {
-            $allJunit[] = $jr;
-        }
-        @unlink($rf);
-    }
-
-    if (!empty($failedWorkers)) {
-        echo "Failed workers: " . implode(', ', $failedWorkers) . "
-";
-    }
-
-    $junitFile = getenv('CRM_JUNIT_FILE');
-    if ($junitFile !== false && $junitFile !== '') {
-        $doc = new SimpleXMLElement('<?xml version="1.0" encoding="UTF-8"?><testsuites/>');
-        $suite = $doc->addChild('testsuite');
-        $suite->addAttribute('name', 'proars_regression');
-        $suite->addAttribute('tests', (string)count($allJunit));
-        $suite->addAttribute('failures', (string)$totalFailed);
-        foreach ($allJunit as $jr) {
-            $case = $suite->addChild('testcase');
-            $case->addAttribute('name', $jr['name']);
-            if (!($jr['passed'] ?? false)) {
-                $case->addChild('failure')->addAttribute('message', 'exit code non-zero');
-            }
-        }
-        @file_put_contents($junitFile, $doc->asXML());
-    }
-
-    echo "=== SURE TABLOSU ===
-";
-    $sorted = $allJunit;
-    usort($sorted, static function ($a, $b) { return ($b['duration'] ?? 0) <=> ($a['duration'] ?? 0); });
-    foreach ($sorted as $jr) {
-        printf("%-40s %8.1f ms %s
-", $jr['name'], $jr['duration'] ?? 0, ($jr['passed'] ?? false) ? 'OK' : 'FAIL');
-    }
-    echo "
-";
-
-    echo "=== OZET ===
-";
-    echo "Gecen test dosyasi: {$totalPassed}
-";
-    echo "Basarisiz test dosyasi: {$totalFailed}
-";
-    if ($allFailedNames) { echo "Basarisiz: " . implode(", ", $allFailedNames) . "
-"; }
-    exit($totalFailed > 0 ? 1 : 0);
-}
-
 // Use a dedicated per-run QA database so parallel runs cannot reset each other.
 $baseDb = getenv('CRM_DB_NAME') ?: 'proars_crm_qa';
-$baseDb = preg_replace('/[^A-Za-z0-9_]/', '_', $baseDb);
-if ($baseDb === '') {
-    $baseDb = 'proars_crm_qa';
-}
-$runSuffix = '_' . getmypid() . '_' . bin2hex(random_bytes(3));
-$qaDb = substr($baseDb, 0, 64 - strlen($runSuffix)) . $runSuffix;
+$qaDb = $baseDb . '_' . getmypid();
 putenv('CRM_DB_NAME=' . $qaDb);
 
 // Resolve PHP binary + ini for server and test execution.
@@ -624,7 +396,6 @@ $failedNames = [];
 $junitResults = [];
 
 $cwd = dirname(__DIR__, 2);
-$isFirstTest = true;
 
 foreach (array_keys($selected) as $name) {
 
@@ -655,14 +426,12 @@ foreach (array_keys($selected) as $name) {
 
     $command = array_merge($php, [$script]);
 
-    // Rebuild the clean baseline before later tests so their rows cannot leak forward.
-    if (!$isFirstTest) {
+    // Rebuild the clean baseline before each test so rows cannot leak forward.
     if (!qaBuildBaseline($mysqlBin, $dbHost, $dbPort, $dbUser, $dbPass, $qaDb, $php)) {
-            fwrite(STDERR, "QA DB rebuild failed before {$name}; stopping the run.\n");
+        fwrite(STDERR, "QA DB rebuild failed before {$name}; stopping the run.
+");
         exit(1);
-        }
     }
-    $isFirstTest = false;
 
     $outLog = sys_get_temp_dir() . '/qa_test_' . $name . '.log';
     $descriptors = [0 => ['pipe', 'r'], 1 => ['file', $outLog, 'w'], 2 => ['file', $outLog, 'a']];
@@ -775,7 +544,6 @@ if (is_resource($fakeImapProc ?? null)) {
     proc_close($fakeImapProc);
 }
 
-echo "=== SURE TABLOSU ===\n";
 $sorted = $junitResults;
 usort($sorted, static function ($a, $b) { return ($b['duration'] ?? 0) <=> ($a['duration'] ?? 0); });
 foreach ($sorted as $jr) {
@@ -793,19 +561,5 @@ echo "Başarısız test dosyası: {$failed}
 ";
 if ($failedNames) { echo "Başarısız: " . implode(", ", $failedNames) . "
 "; }
-
-// Worker mode: write results to file for coordinator collection.
-if ($workerId !== null) {
-    $resultFile = getenv('CRM_WORKER_RESULT_FILE');
-    if ($resultFile !== false && $resultFile !== '') {
-        $workerData = [
-            'passed' => $passed,
-            'failed' => $failed,
-            'failedNames' => $failedNames,
-            'junit' => $junitResults,
-        ];
-        @file_put_contents($resultFile, json_encode($workerData));
-    }
-}
 
 exit($failed > 0 ? 1 : 0);
