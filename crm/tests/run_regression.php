@@ -87,8 +87,6 @@ $tests = [
 ];
 $args = array_slice($argv, 1);
 
-$failFast = in_array('--fail-fast', $args, true);
-
 // Handle --list / -h early.
 if (in_array('--list', $args, true) || in_array('-h', $args, true)) {
     foreach ($tests as $name => $test) {
@@ -236,28 +234,6 @@ $startServer = static function (int $port) use (&$serverProc, $serverHost, $proj
     return false;
 };
 // Skip a busy port so a stale server is never mistaken for the new one.
-$started = false;
-for ($attempt = 0; $attempt < 10; $attempt++) {
-    $probe = @fsockopen($serverHost, $serverPort, $errno, $errstr, 0.1);
-    if ($probe) {
-        fclose($probe);
-        $serverPort++;
-        continue;
-    }
-    if ($startServer($serverPort)) {
-        $started = true;
-        break;
-    }
-    $serverPort++;
-}
-if (!$started) {
-    fwrite(STDERR, "Could not start built-in PHP server (ports busy or startup failed)\n");
-    exit(1);
-}
-$baseUrl = 'http://' . $serverHost . ':' . $serverPort . '/crm/';
-echo "=== Proars CRM Regresyon Testleri ===\n";
-echo "PHP: " . PHP_BINARY . "\nHTTP tabanı: {$baseUrl}\n";
-// Skip a busy port so a stale server is never mistaken for the new one. No process is killed.
 $started = false;
 for ($attempt = 0; $attempt < 10; $attempt++) {
     $probe = @fsockopen($serverHost, $serverPort, $errno, $errstr, 0.1);
@@ -448,9 +424,6 @@ foreach (array_keys($selected) as $name) {
         $failed++;
         $failedNames[] = $name;
         $junitResults[] = ['name' => $name, 'passed' => false, 'duration' => round((microtime(true) - $testStart) * 1000, 1)];
-    }
-    if ($failFast && $exitCode !== 0 && $exitCode !== null) {
-        break;
     }
 }
 
