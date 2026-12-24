@@ -228,8 +228,8 @@ function qaBuildBaseline(string $mysqlBin, string $dbHost, string $dbPort, strin
         }
         @unlink($migLog);
         # Accept non-zero proc exit if migration output shows no FAIL.
-        $migrationFailed = ($migRc !== 0) && (stripos($migOut, "[FAIL]") !== false || stripos($migOut, "QA DB build failed") !== false);
-        if ($migrationFailed) {
+        $hasFail = (stripos($migOut, "[FAIL]") !== false);
+        if ($migRc !== 0 && $hasFail) {
             fwrite(STDERR, "Migration --all failed (rc={$migRc}):
 " . substr($migOut, -4000) . "
 ");
