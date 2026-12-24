@@ -237,12 +237,12 @@ if ($changedMode) {
     }
 
     $changedFiles = [];
-    exec('git diff --name-only HEAD 2>/dev/null', $changedFiles);
+    exec('git diff --name-only HEAD 2>NUL', $changedFiles);
     if (empty($changedFiles)) {
-        exec('git diff --name-only --cached 2>/dev/null', $changedFiles);
+        exec('git diff --name-only --cached 2>NUL', $changedFiles);
     }
     if (empty($changedFiles)) {
-        exec('git diff --name-only HEAD~1 2>/dev/null', $changedFiles);
+        exec('git diff --name-only HEAD~1 2>NUL', $changedFiles);
     }
 
     // Filter out warning lines (Windows git emits LF/CRLF warnings).

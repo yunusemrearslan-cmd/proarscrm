@@ -1,6 +1,5 @@
 {
   "activities_bulk_cancel": [],
-  "activities_bulk_ids": [],
   "asterisk_ami_variables": [
     "crm/includes/telephony/asterisk.php",
     "crm/includes/telephony/provider.php"
