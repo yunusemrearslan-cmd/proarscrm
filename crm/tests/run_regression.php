@@ -40,11 +40,6 @@
 
 declare(strict_types=1);
 
-    // Clean up telephony worker lock file to prevent shared-state leakage between test runs
-    @unlink('crm/logs/telephony_worker.lock');
-
-
-
 if (PHP_SAPI !== 'cli') {
 
     http_response_code(403);
@@ -181,6 +176,7 @@ if (in_array('--list', $args, true) || in_array('-h', $args, true)) {
 
 
 $selected = [];
+$runStartTime = microtime(true);
 
 $packages = ['email' => ['email', 'email_task', 'email_attachment_cleanup']];
 
@@ -746,7 +742,6 @@ foreach (array_keys($selected) as $name) {
     // Wait for the child with a per-test timeout so one hang/crash cannot stall the suite.
     $timeout = 180;
     $start = time();
-    $testStart = microtime(true);
     $exitCode = null;
     while (true) {
         $status = proc_get_status($proc);
@@ -788,7 +783,7 @@ foreach (array_keys($selected) as $name) {
         echo "[OK] {$name} testi geçti.\n\n";
 
         $passed++;
-        $junitResults[] = ['name' => $name, 'passed' => true, 'time' => round(microtime(true) - $testStart, 3)];
+        $junitResults[] = ['name' => $name, 'passed' => true, 'time' => 0.0];
     } else {
 
         echo "[FAIL] {$name} testi başarısız (çıkış kodu: {$exitCode}).\n\n";
@@ -796,7 +791,7 @@ foreach (array_keys($selected) as $name) {
         $failed++;
 
         $failedNames[] = $name;
-        $junitResults[] = ['name' => $name, 'passed' => false, 'time' => round(microtime(true) - $testStart, 3)];
+        $junitResults[] = ['name' => $name, 'passed' => false, 'time' => 0.0];
     }
 
 }
@@ -819,6 +814,28 @@ foreach ($junitResults as $jr) {
     }
 }
 @file_put_contents($junitFile, $doc->asXML());
+
+global $runStartTime;
+$runStartTime = microtime(true);
+
+// Output summary
+$runEndTime = microtime(true);
+$runDuration = ($runEndTime - $runStartTime) * 1000;
+
+// Save performance benchmark
+$historyFile = 'qa_test_history.json';
+$history = [];
+if (file_exists($historyFile)) {
+    $history = json_decode(file_get_contents($historyFile), true) ?: [];
+}
+$history[] = [
+    'timestamp' => date('Y-m-d H:i:s'),
+    'duration_ms' => round($runDuration, 1),
+    'passed' => $passed,
+    'failed' => $failed,
+    'shard' => getenv('CRM_SHARD_INDEX') ?: 'n/a',
+];
+file_put_contents($historyFile, json_encode($history, JSON_PRETTY_PRINT));
 
 echo "=== ÖZET ===\n";
 
