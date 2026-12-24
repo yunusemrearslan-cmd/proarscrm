@@ -453,4 +453,23 @@ echo "Başarısız test dosyası: {$failed}
 if ($failedNames) { echo "Başarısız: " . implode(", ", $failedNames) . "
 "; }
 
+// Persist run summary to qa_test_history.json for flaky-test monitoring.
+$historyFile = dirname(__DIR__, 2) . '/qa_test_history.json';
+$history = [];
+if (is_file($historyFile)) {
+    $decoded = json_decode(file_get_contents($historyFile), true);
+    if (is_array($decoded)) { $history = $decoded; }
+}
+$totalDuration = 0;
+foreach ($junitResults as $jr) { $totalDuration += (int) ($jr['duration'] ?? 0); }
+$history[] = [
+    'failed_tests' => $failedNames,
+    'shard' => (int) (getenv('CRM_SHARD') ?: 1),
+    'duration_ms' => $totalDuration,
+    'passed' => $passed,
+    'failed' => $failed,
+    'timestamp' => date('c'),
+];
+@file_put_contents($historyFile, json_encode($history, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE));
+
 exit($failed > 0 ? 1 : 0);
