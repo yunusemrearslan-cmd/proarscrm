@@ -206,6 +206,22 @@ if (!$selected) {
 
 }
 
+// Deterministic sharding: hash the test name so adding/removing tests
+// does not reshuffle which shard runs which test.
+$shardIndex = getenv('CRM_SHARD_INDEX');
+$shardTotal = getenv('CRM_SHARD_TOTAL');
+if ($shardIndex !== false && $shardTotal !== false) {
+    $shardIndex = (int)$shardIndex;
+    $shardTotal = (int)$shardTotal;
+    if ($shardTotal > 1) {
+        foreach (array_keys($selected) as $name) {
+            if (crc32($name) % $shardTotal !== $shardIndex) {
+                unset($selected[$name]);
+            }
+        }
+    }
+}
+
 // Use a dedicated per-run QA database so parallel runs cannot reset each other.
 $baseDb = getenv('CRM_DB_NAME') ?: 'proars_crm_qa';
 $baseDb = preg_replace('/[^A-Za-z0-9_]/', '_', $baseDb);
