@@ -278,6 +278,7 @@ $serverPort = (int)(getenv('CRM_TEST_PORT') ?: $defaultPort);
 
 $baseUrl = 'http://' . $serverHost . ':' . $serverPort . '/crm/';
 putenv('CRM_TEST_PORT=' . $serverPort);
+putenv('CRM_TEST_BASE_URL=' . $baseUrl);
 echo "=== Proars CRM Regresyon Testleri ===\n";
 
 echo "PHP: " . PHP_BINARY . "\n";
@@ -452,7 +453,10 @@ foreach (array_keys($selected) as $name) {
     $outLog = sys_get_temp_dir() . '/qa_test_' . $name . '.log';
     $descriptors = [0 => ['pipe', 'r'], 1 => ['file', $outLog, 'w'], 2 => ['file', $outLog, 'a']];
 
-    $proc = proc_open($command, $descriptors, $pipes, $cwd);
+    $testEnv = getenv() ?: [];
+    $testEnv['CRM_DB_NAME'] = $qaDb;
+    $testEnv['CRM_TEST_BASE_URL'] = $baseUrl;
+    $proc = proc_open($command, $descriptors, $pipes, $cwd, $testEnv);
 
     if (!is_resource($proc)) {
 

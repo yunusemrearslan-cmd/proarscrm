@@ -96,6 +96,45 @@ $check('customers update: yetkisiz yonlendirme index',
 $st = $pdo->prepare('SELECT * FROM customers WHERE id=?'); $st->execute([$custId]);
 $check('customers update: yetkisiz DB no-op', $st->fetch(PDO::FETCH_ASSOC) === $custBeforeAttack);
 
+// ---- customers/save.php yetkili kişiler (contacts): view-only degistiremez, manage kaydeder ----
+$contactRows = static function (int $cid) use ($pdo): array {
+    $st = $pdo->prepare('SELECT name_surname, title, email, phone, is_primary FROM customer_contacts WHERE customer_id = ? ORDER BY id ASC');
+    $st->execute([$cid]);
+    return $st->fetchAll(PDO::FETCH_ASSOC);
+};
+$contactsPayload = static fn (string $name, string $uid): array => [
+    'contacts' => [
+        'name_surname' => [$name],
+        'title' => ['Mudur'],
+        'email' => ["qa_contact_{$uid}@example.invalid"],
+        'phone' => ['5551112233'],
+        'uid' => [$uid],
+    ],
+    'primary_contact_uid' => $uid,
+];
+
+$custContactPayload = $custUpdatePayload + $contactsPayload('Yetkisiz Kisi', 'contact-no');
+$tok = $hNo->csrf($hNo->request('GET', $custForm . '?id=' . $custId)['body']);
+$res = $hNo->request('POST', $custSave, $custContactPayload + ['csrf_token' => $tok]);
+$checkRedirect('customers contacts: yetkisiz', $res);
+$check('customers contacts: yetkisiz kisi eklemez', $contactRows($custId) === []);
+
+$custContactPayload = $custUpdatePayload + $contactsPayload('Yetkili Kisi', 'contact-ok');
+$tok = $hOk->csrf($hOk->request('GET', $custForm . '?id=' . $custId)['body']);
+$res = $hOk->request('POST', $custSave, $custContactPayload + ['csrf_token' => $tok]);
+$checkRedirect('customers contacts: yetkili', $res);
+$savedContacts = $contactRows($custId);
+$check('customers contacts: yetkili kaydeder',
+    count($savedContacts) === 1
+    && $savedContacts[0]['name_surname'] === 'Yetkili Kisi'
+    && (int)$savedContacts[0]['is_primary'] === 1);
+
+$custAttackPayload = $custUpdatePayload + $contactsPayload('Saldiri Kisi', 'contact-attack');
+$tok = $hNo->csrf($hNo->request('GET', $custForm . '?id=' . $custId)['body']);
+$res = $hNo->request('POST', $custSave, $custAttackPayload + ['csrf_token' => $tok]);
+$checkRedirect('customers contacts: yetkisiz degisiklik', $res);
+$check('customers contacts: yetkisiz mevcut kisileri korur', $contactRows($custId) === $savedContacts);
+
 // ---- products/save.php ----
 $prodCode="QA-SV-{$suffix}";
 $prodPayload=['id'=>0,'stock_code'=>$prodCode,'name'=>"QA Save Product {$suffix}",'description'=>'test','unit_price'=>'10.00','cost_price'=>'5.00','currency'=>'TRY','vat_rate_id'=>'','stock_quantity'=>'1'];
@@ -189,10 +228,21 @@ if ($prodId>0) {
     $pdo->prepare('DELETE FROM stock_movements WHERE product_id=?')->execute([$prodId]);
     $pdo->prepare('DELETE FROM products WHERE id=?')->execute([$prodId]);
 }
-if ($custId>0) { $pdo->prepare('DELETE FROM customers WHERE id=?')->execute([$custId]); }
+if ($custId>0) {
+    $pdo->prepare('DELETE FROM customer_contacts WHERE customer_id=?')->execute([$custId]);
+    $pdo->prepare('DELETE FROM customers WHERE id=?')->execute([$custId]);
+}
 foreach ([$allowed,$denied] as $u) {
     $pdo->prepare('DELETE FROM user_module_permissions WHERE user_id=?')->execute([$u['id']]);
     $pdo->prepare('DELETE FROM users WHERE id=?')->execute([$u['id']]);
+}
+if ($custId > 0) {
+    $st = $pdo->prepare('SELECT COUNT(*) FROM customers WHERE id=?');
+    $st->execute([$custId]);
+    $check('cleanup: test musterisi silindi', (int)$st->fetchColumn() === 0);
+    $st = $pdo->prepare('SELECT COUNT(*) FROM customer_contacts WHERE customer_id=?');
+    $st->execute([$custId]);
+    $check('cleanup: test yetkili kisileri silindi', (int)$st->fetchColumn() === 0);
 }
 echo "\n=== SONUC ===\n"; echo "Gecen: {$results['pass']}\n"; echo "Basarisiz: {$results['fail']}\n";
 if ($results['fail']>0) { foreach ($results['failures'] as $f) echo " - {$f}\n"; exit(1); }
