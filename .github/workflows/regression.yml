@@ -53,7 +53,6 @@ jobs:
       - name: Install Composer dependencies
         run: composer install --no-interaction --prefer-dist
 
-
       - name: Cache baseline database dump
         uses: actions/cache@v4
         id: baseline-cache
