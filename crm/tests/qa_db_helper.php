@@ -73,7 +73,7 @@ function qaResetDatabase(string $mysqlBin, string $dbHost, string $dbPort, strin
     // If DROP fails, the database still exists and CREATE fails too, so the
     // non-zero exit code detects the failed DROP.
     $sql = 'DROP DATABASE IF EXISTS `' . $qaDb . '`; CREATE DATABASE `' . $qaDb . '` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci';
-    [$rc, $out] = qaMysqlExec($mysqlBin, $dbHost, $dbPort, $dbUser, $opt, $sql);
+    [$rc, $out] = qaMysqlExec($mysqlBin, $dbHost, $dbPort, $adminUser, $opt, $sql);
     @unlink($opt);
     if ($rc !== 0) {
         fwrite(STDERR, "QA DB reset failed rc={$rc}: " . implode(' ', $out) . "\n");
@@ -109,7 +109,7 @@ function qaCleanupDatabase(string $mysqlBin, string $dbHost, string $dbPort, str
 }
 
 function qaBuildBaseline(string $mysqlBin, string $dbHost, string $dbPort, string $adminUser, string $adminPass, string $dbUser, string $dbPass, string $qaDb, array $php): bool {
-    if (!qaResetDatabase($mysqlBin, $dbHost, $dbPort, $dbUser, $dbPass, $qaDb)) {
+    if (!qaResetDatabase($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $dbUser, $dbPass, $qaDb)) {
         return false;
     }
     $opt = qaMysqlCredentialsFile($dbPass);
