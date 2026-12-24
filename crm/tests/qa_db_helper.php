@@ -9,7 +9,7 @@ function qaProvisionDatabase(string $mysqlBin, string $dbHost, string $dbPort, s
     }
     $grantUser = str_replace("'", "''", $dbUser);
     $sql = 'CREATE DATABASE `' . $qaDb . '` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci; '
-        . 'GRANT ALL PRIVILEGES ON `' . $qaDb . '`.* TO \'' . $grantUser . '\'@\'localhost\'; FLUSH PRIVILEGES;';
+        . 'GRANT ALL PRIVILEGES ON `' . $qaDb . '`.* TO \'' . $grantUser . '\'@\'%\'; FLUSH PRIVILEGES;';
     [$rc, $out] = qaMysqlExec($mysqlBin, $dbHost, $dbPort, $adminUser, $opt, $sql);
     @unlink($opt);
     if ($rc !== 0) {
@@ -142,6 +142,16 @@ function qaBuildBaseline(string $mysqlBin, string $dbHost, string $dbPort, strin
             }
             return $ok;
         };
+
+        // Use a cached baseline dump when available; otherwise rebuild from schema + migrations.
+        $cachedBaseline = getenv('CRM_BASELINE_DUMP');
+        if (is_string($cachedBaseline) && $cachedBaseline !== '' && is_file($cachedBaseline)) {
+            fwrite(STDERR, "Using cached baseline dump: {$cachedBaseline}\n");
+            if (!$runSqlFile('Cached baseline', $cachedBaseline)) {
+                return false;
+            }
+            return $verify();
+        }
 
         // Import schema tables first (DEFINER stripped so proars_app can import).
         $schemaFile = dirname(__DIR__, 2) . '/crm/sql/proars_crm_schema_fresh.sql';
