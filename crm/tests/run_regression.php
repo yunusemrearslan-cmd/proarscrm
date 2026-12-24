@@ -315,6 +315,7 @@ if ($workerId === null && $parallel > 1) {
     $chunks = array_chunk($testNames, (int)ceil(count($testNames) / $parallel));
     $workers = [];
     $resultFiles = [];
+    $failedWorkers = [];
     $phpIni = php_ini_loaded_file();
     foreach ($chunks as $i => $chunk) {
         if (empty($chunk)) {
@@ -344,10 +345,14 @@ if ($workerId === null && $parallel > 1) {
         $descriptors = [0 => ['pipe', 'r'], 1 => ['file', $logFile, 'w'], 2 => ['file', $logFile, 'a']];
         $pipes = [];
         $proc = proc_open($cmd, $descriptors, $pipes, dirname(__DIR__, 2), $env);
-        if (is_resource($proc)) {
-            if (isset($pipes[0]) && is_resource($pipes[0])) { fclose($pipes[0]); }
-            $workers[$i] = $proc;
+        if (!is_resource($proc)) {
+            echo "[FAIL] Worker {$i} failed to start. Check {$logFile}
+";
+            $failedWorkers[] = $i;
+            continue;
         }
+        if (isset($pipes[0]) && is_resource($pipes[0])) { fclose($pipes[0]); }
+        $workers[$i] = $proc;
     }
 
     foreach ($workers as $i => $proc) {
@@ -359,18 +364,34 @@ if ($workerId === null && $parallel > 1) {
     $allFailedNames = [];
     $allJunit = [];
     foreach ($resultFiles as $i => $rf) {
-        if (is_file($rf)) {
-            $data = json_decode((string)file_get_contents($rf), true);
-            if (is_array($data)) {
-                $totalPassed += $data['passed'] ?? 0;
-                $totalFailed += $data['failed'] ?? 0;
-                $allFailedNames = array_merge($allFailedNames, $data['failedNames'] ?? []);
-                foreach ($data['junit'] ?? [] as $jr) {
-                    $allJunit[] = $jr;
-                }
-            }
-            @unlink($rf);
+        if (!is_file($rf)) {
+            echo "[FAIL] Worker {$i} produced no result file (crashed?). Check " . sys_get_temp_dir() . "/qa_worker_{$i}.log
+";
+            $failedWorkers[] = $i;
+            continue;
         }
+        $raw = (string)file_get_contents($rf);
+        $data = json_decode($raw, true);
+        if (!is_array($data)) {
+            echo "[FAIL] Worker {$i} produced invalid JSON. Check " . sys_get_temp_dir() . "/qa_worker_{$i}.log
+";
+            $failedWorkers[] = $i;
+            @unlink($rf);
+            continue;
+        }
+        $totalPassed += $data['passed'] ?? 0;
+        $totalFailed += $data['failed'] ?? 0;
+        $allFailedNames = array_merge($allFailedNames, $data['failedNames'] ?? []);
+        foreach ($data['junit'] ?? [] as $jr) {
+            $allJunit[] = $jr;
+        }
+        @unlink($rf);
+    }
+
+    if (!empty($failedWorkers)) {
+        echo "Failed workers: " . implode(', ', $failedWorkers) . "
+";
+        $totalFailed += count($failedWorkers);
     }
 
     $junitFile = getenv('CRM_JUNIT_FILE');
