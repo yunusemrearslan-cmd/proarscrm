@@ -14,7 +14,10 @@ $credFile = if ($env:PROARS_APP_CNF) { $env:PROARS_APP_CNF } else { 'C:\Users\yu
 $alertFile = 'C:\Users\yunemar\logs\crm_health_alert.txt'
 
 $logHelper = Join-Path (Split-Path -Parent $PSScriptRoot) 'common\log.ps1'
-if (-not (Test-Path $logHelper)) { Write-Error "Ortak log yardimcisi bulunamadi: $logHelper"; exit 1 }
+if (-not (Test-Path $logHelper)) {
+    Write-Error "Ortak log yardimcisi bulunamadi: $logHelper"
+    exit 1
+}
 . $logHelper
 
 function Write-Health($status, $message) { Write-LogEntry $logFile $status $message }
