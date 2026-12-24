@@ -1602,6 +1602,8 @@ function emailSyncImapFolder(PDO $pdo, ImapMailbox $client, array $account, int 
     $maxUid = $lastUid;
     $failedCount = 0;
     $firstFailedUid = 0;
+    $saveAttempts = [];
+    $maxSaveAttempts = 3;
     $fromEmail = trim((string)($account['smtp_from_email'] ?? '')) ?: (string)($account['username'] ?? '');
 
     while ($newCount < $maxMessages && microtime(true) < ($deadline - 3)) {
@@ -1724,17 +1726,23 @@ function emailSyncImapFolder(PDO $pdo, ImapMailbox $client, array $account, int 
             if ($saved) {
                 $newCount++;
             } else {
-                // Mail atlanmaz: imleç bu UID'nin gerisinde kalır, sonraki koşuda yeniden denenir.
                 $failedCount++;
-                $firstFailedUid = $firstFailedUid === 0 ? $uid : min($firstFailedUid, $uid);
-                error_log('[email/sync] mesaj kaydedilemedi, sonraki koşuda yeniden denenecek uid=' . $uid . ': ' . ($saveErr ? $saveErr->getMessage() : 'bilinmeyen hata'));
+                $saveAttempts[$uid] = ($saveAttempts[$uid] ?? 0) + 1;
+                if ($saveAttempts[$uid] >= $maxSaveAttempts) {
+                    // Bu UID çok denemede başarısız: atla, imleci ilerlet.
+                    error_log('[email/sync] uid=' . $uid . ' ' . $maxSaveAttempts . ' denemede başarısız, atlandı');
+                } else {
+                    // Mail atlanmaz: imleç bu UID'nin gerisinde kalır, sonraki koşuda yeniden denenir.
+                    $firstFailedUid = $firstFailedUid === 0 ? $uid : min($firstFailedUid, $uid);
+                    error_log('[email/sync] mesaj kaydedilemedi, sonraki koşuda yeniden denenecek uid=' . $uid . ': ' . ($saveErr ? $saveErr->getMessage() : 'bilinmeyen hata'));
+                }
             }
             $maxUid = max($maxUid, $uid);
         }
         if (count($batch) < 25) break;
     }
 
-    if ($firstFailedUid > 0 && $maxUid >= $firstFailedUid) {
+    if ($firstFailedUid > 0) {
         // İmleci kaydedilemeyen mailin bir öncesine çek: sonraki koşu oradan devam eder.
         $maxUid = $firstFailedUid - 1;
     }
