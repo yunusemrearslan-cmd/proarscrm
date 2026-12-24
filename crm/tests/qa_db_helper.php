@@ -35,23 +35,37 @@ function qaMysqlCredentialsFile(string $password): string|false {
 }
 
 function qaMysqlExec(string $mysqlBin, string $dbHost, string $dbPort, string $user, string $opt, string $sql, string $extraArgs = ''): array {
-    $out = [];
-    exec(
-        escapeshellarg($mysqlBin)
+    $cmd = escapeshellarg($mysqlBin)
         . ' --defaults-extra-file=' . escapeshellarg($opt)
         . ' -h ' . escapeshellarg($dbHost)
         . ' -P ' . escapeshellarg($dbPort)
         . ' -u ' . escapeshellarg($user)
-        . $extraArgs
-        . ' -e ' . escapeshellarg($sql),
-        $out,
-        $rc
+        . $extraArgs;
+    $descriptors = [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']];
+    $pipes = [];
+    $proc = proc_open($cmd, $descriptors, $pipes, null, null);
+    if (!is_resource($proc)) {
+        return [1, ['proc_open failed']];
+    }
+    fwrite($pipes[0], $sql . ";
+");
+    fclose($pipes[0]);
+    $stdout = stream_get_contents($pipes[1]);
+    $stderr = stream_get_contents($pipes[2]);
+    fclose($pipes[1]);
+    fclose($pipes[2]);
+    $rc = proc_close($proc);
+    $out = array_merge(
+        array_filter(explode("
+", trim($stdout))),
+        array_filter(explode("
+", trim($stderr)))
     );
     return [$rc, $out];
 }
 
-function qaResetDatabase(string $mysqlBin, string $dbHost, string $dbPort, string $dbUser, string $dbPass, string $qaDb): bool {
-    $opt = qaMysqlCredentialsFile($dbPass);
+function qaResetDatabase(string $mysqlBin, string $dbHost, string $dbPort, string $adminUser, string $adminPass, string $dbUser, string $dbPass, string $qaDb): bool {
+    $opt = qaMysqlCredentialsFile($adminPass);
     if ($opt === false) {
         fwrite(STDERR, "QA DB credentials temp file could not be written.\n");
         return false;
@@ -94,7 +108,7 @@ function qaCleanupDatabase(string $mysqlBin, string $dbHost, string $dbPort, str
     @unlink($opt);
 }
 
-function qaBuildBaseline(string $mysqlBin, string $dbHost, string $dbPort, string $dbUser, string $dbPass, string $qaDb, array $php): bool {
+function qaBuildBaseline(string $mysqlBin, string $dbHost, string $dbPort, string $adminUser, string $adminPass, string $dbUser, string $dbPass, string $qaDb, array $php): bool {
     if (!qaResetDatabase($mysqlBin, $dbHost, $dbPort, $dbUser, $dbPass, $qaDb)) {
         return false;
     }
