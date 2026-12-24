@@ -559,18 +559,6 @@ $stopServer = static function () use (&$serverProc): void {
     $serverProc = null;
 };
 $startServer = static function () use (&$serverProc, $serverCmd, $serverHost, $serverPort, $projectRoot, $serverLog, $serverEnv): bool {
-    // Wait for a stopped server to release the port.
-    // On Windows, TIME_WAIT state can hold ports longer.
-    $probe = false;
-    for ($i = 0; $i < 10; $i++) {
-        $probe = @fsockopen($serverHost, $serverPort, $errno, $errstr, 0.2);
-        if (!$probe) { break; }
-        fclose($probe);
-        usleep(100000);
-    }
-    if ($probe) {
-        return false;
-    }
     $descriptors = [0 => ['pipe', 'r'], 1 => ['file', $serverLog, 'w'], 2 => ['file', $serverLog, 'w']];
     $pipes = [];
     $serverProc = proc_open($serverCmd, $descriptors, $pipes, $projectRoot, $serverEnv);
