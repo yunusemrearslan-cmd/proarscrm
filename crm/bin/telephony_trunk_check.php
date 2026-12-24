@@ -218,9 +218,27 @@ $amiUser = trim((string)($settings['ami_user'] ?? ''));
 $ariUrl = rtrim(trim((string)($settings['ari_url'] ?? '')), '/');
 $ariUser = trim((string)($settings['ari_user'] ?? ''));
 $provider = (string)($settings['provider'] ?? 'mock');
+$wsUrl = trim((string)($settings['ws_url'] ?? ''));
 $amiSecret = telephonySecret('ami_secret');
 $ariSecret = telephonySecret('ari_secret');
-$secrets = [$amiSecret, $ariSecret];
+$urlSecrets = [];
+foreach ([$ariUrl, $wsUrl] as $urlWithCreds) {
+    $parts = parse_url($urlWithCreds);
+    if (is_array($parts)) {
+        foreach (['user', 'pass'] as $credKey) {
+            if (!empty($parts[$credKey])) {
+                $rawCred = (string)$parts[$credKey];
+                $urlSecrets[] = $rawCred;
+                $urlSecrets[] = rawurldecode($rawCred);
+                $urlSecrets[] = urldecode($rawCred);
+            }
+        }
+    }
+}
+$secrets = array_values(array_unique(array_filter(
+    array_merge([$amiSecret, $ariSecret], $urlSecrets),
+    static fn($value): bool => (string)$value !== ''
+)));
 $report = [
     'time' => date('c'),
     'provider' => $provider,
