@@ -18,12 +18,10 @@
 
 declare(strict_types=1);
 if (PHP_SAPI !== 'cli') {
-
     http_response_code(403);
     header('Content-Type: text/plain; charset=UTF-8');
     echo "This script can only run from the command line.\n";
     exit(1);
-
 }
 
 $tests = [
@@ -105,22 +103,17 @@ $args = array_values(array_filter($args, function ($a) {
 
 $selected = [];
 foreach ($args as $arg) {
-
     if (!isset($tests[$arg])) {
-
         fwrite(STDERR, "Bilinmeyen test: {$arg}\nGeçerli testler: " . implode(', ', array_keys($tests)) . "\n");
         exit(2);
 
     }
 
     $selected[$arg] = true;
-
 }
 
 if (!$selected) {
-
     $selected = array_fill_keys(array_keys($tests), true);
-
 }
 
 // Verify every registered test script exists before any setup or test runs.
@@ -337,7 +330,6 @@ $recordFailure = static function (string $name, string $message) use (&$failed, 
 };
 $cwd = dirname(__DIR__, 2);
 foreach (array_keys($selected) as $name) {
-
     $test = $tests[$name];
     $script = $cwd . '/crm/tests/' . $test['script'];
     echo "--- [{$name}] {$test['label']} ---\n";
@@ -376,7 +368,6 @@ foreach (array_keys($selected) as $name) {
     }
 
     if (isset($pipes[0]) && is_resource($pipes[0])) {
-
         fclose($pipes[0]);
 
     }
@@ -425,18 +416,15 @@ foreach (array_keys($selected) as $name) {
     }
 
     if ($exitCode === 0) {
-
         echo "[OK] {$name} testi geçti.\n\n";
         $passed++;
         $junitResults[] = ['name' => $name, 'passed' => true, 'duration' => round((microtime(true) - $testStart) * 1000, 1)];
     } else {
-
         echo "[FAIL] {$name} testi başarısız (çıkış kodu: {$exitCode}).\n\n";
         $failed++;
         $failedNames[] = $name;
         $junitResults[] = ['name' => $name, 'passed' => false, 'duration' => round((microtime(true) - $testStart) * 1000, 1)];
     }
-
 }
 
 // Emit JUnit XML for CI test reporters when CRM_JUNIT_FILE is set.
