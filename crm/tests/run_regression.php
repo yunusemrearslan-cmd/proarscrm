@@ -27,12 +27,8 @@
  *   php crm/tests/run_regression.php --list
 
  *
-
- * E-posta HTTP testleri CRM_TEST_BASE_URL adresini kullanır
-
- * (varsayılan: http://localhost:8080/crm/). Her test kendi geçici QA
-
- * kullanıcı/verisini oluşturur ve sonunda temizler; çıkış kodu 0 ise tümü geçti.
+ * Her test kendi geçici QA kullanıcı/verisini oluşturur ve sonunda
+ * temizler; çıkış kodu 0 ise tümü geçti.
 
  */
 

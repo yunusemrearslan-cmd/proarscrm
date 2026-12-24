@@ -75,11 +75,6 @@ function qaCleanupDatabase(string $mysqlBin, string $dbHost, string $dbPort, str
         $opt = qaMysqlCredentialsFile($adminPass);
         if ($opt !== false) {
             [$dropRc] = qaMysqlExec($mysqlBin, $dbHost, $dbPort, $adminUser, $opt, $dropSql);
-            if ($dropRc === 0) {
-                $grantUser = str_replace("'", "''", $dbUser);
-                $revokeSql = 'REVOKE ALL PRIVILEGES ON `' . $qaDb . '`.* FROM \'' . $grantUser . '\'@\'localhost\'; FLUSH PRIVILEGES;';
-                qaMysqlExec($mysqlBin, $dbHost, $dbPort, $adminUser, $opt, $revokeSql);
-            }
             @unlink($opt);
             if ($dropRc === 0) {
                 return;
