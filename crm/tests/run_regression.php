@@ -320,7 +320,7 @@ $releasePort = static function (string $host, int $port): void {
         }
     }
     // Wait briefly for the port to be released.
-    for ($i = 0; $i < 10; $i++) {
+    for ($i = 0; $i < 5; $i++) {
         $fp = @fsockopen($host, $port, $errno, $errstr, 0.1);
         if (!$fp) { return; }
         fclose($fp);
@@ -381,7 +381,6 @@ $ensureFakeImap = static function () use (&$fakeImapProc, &$fakeImapReady, $fake
     if ($envPython !== false && $envPython !== '') { $pythonCandidates[] = [$envPython]; }
     if (PHP_OS_FAMILY === 'Windows') {
         $pythonCandidates[] = ['python'];
-        $pythonCandidates[] = ['py', '-3'];
     } else {
         $pythonCandidates[] = ['python3'];
         $pythonCandidates[] = ['python'];
