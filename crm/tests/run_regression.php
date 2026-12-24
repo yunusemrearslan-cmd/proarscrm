@@ -332,7 +332,8 @@ $recordFailure = static function (string $name, string $message) use (&$failed, 
 ";
     $failed++;
     $failedNames[] = $name;
-    $junitResults[] = ['name' => $name, 'passed' => false, 'duration' => round((microtime(true) - $testStart) * 1000, 1)];
+    $start = $testStart ?? microtime(true);
+    $junitResults[] = ['name' => $name, 'passed' => false, 'duration' => round((microtime(true) - $start) * 1000, 1)];
 };
 $cwd = dirname(__DIR__, 2);
 foreach (array_keys($selected) as $name) {
@@ -345,7 +346,6 @@ foreach (array_keys($selected) as $name) {
         continue;
     }
 
-    $testStart = microtime(true);
     if (!is_file($script)) {
         $recordFailure($name, "Test dosyası bulunamadı: {$script}");
         continue;
@@ -363,6 +363,7 @@ foreach (array_keys($selected) as $name) {
         exit(1);
     }
 
+    $testStart = microtime(true);
     $outLog = sys_get_temp_dir() . '/qa_test_' . $name . '_' . getmypid() . '.log';
     $descriptors = [0 => ['pipe', 'r'], 1 => ['file', $outLog, 'w'], 2 => ['file', $outLog, 'a']];
     $testEnv = getenv() ?: [];
