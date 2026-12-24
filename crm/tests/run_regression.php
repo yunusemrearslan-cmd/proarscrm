@@ -349,6 +349,8 @@ if ($workerId === null && $parallel > 1) {
             echo "[FAIL] Worker {$i} failed to start. Check {$logFile}
 ";
             $failedWorkers[] = $i;
+            foreach ($chunk as $t) { $allFailedNames[] = $t; }
+            $totalFailed += count($chunk);
             continue;
         }
         if (isset($pipes[0]) && is_resource($pipes[0])) { fclose($pipes[0]); }
@@ -368,6 +370,8 @@ if ($workerId === null && $parallel > 1) {
             echo "[FAIL] Worker {$i} produced no result file (crashed?). Check " . sys_get_temp_dir() . "/qa_worker_{$i}.log
 ";
             $failedWorkers[] = $i;
+            foreach ($chunks[$i] ?? [] as $t) { $allFailedNames[] = $t; }
+            $totalFailed += count($chunks[$i] ?? []);
             continue;
         }
         $raw = (string)file_get_contents($rf);
@@ -376,6 +380,8 @@ if ($workerId === null && $parallel > 1) {
             echo "[FAIL] Worker {$i} produced invalid JSON. Check " . sys_get_temp_dir() . "/qa_worker_{$i}.log
 ";
             $failedWorkers[] = $i;
+            foreach ($chunks[$i] ?? [] as $t) { $allFailedNames[] = $t; }
+            $totalFailed += count($chunks[$i] ?? []);
             @unlink($rf);
             continue;
         }
@@ -391,7 +397,6 @@ if ($workerId === null && $parallel > 1) {
     if (!empty($failedWorkers)) {
         echo "Failed workers: " . implode(', ', $failedWorkers) . "
 ";
-        $totalFailed += count($failedWorkers);
     }
 
     $junitFile = getenv('CRM_JUNIT_FILE');
