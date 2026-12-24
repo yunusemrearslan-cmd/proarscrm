@@ -98,7 +98,8 @@ function getDBConnection(bool $fresh = false): PDO {
         } catch (PDOException $e) {
             // Prodüksiyonda ayrıntı gösterilmez; loglanır.
             error_log('Veritabanı bağlantı hatası: ' . $e->getMessage());
-            if ($fresh) {
+            // Worker health-check DB hatasini kendi yakalar; diger cagrilar ayni kalir.
+            if ($fresh || getenv('CRM_DB_THROW_ON_ERROR') === '1') {
                 throw $e;
             }
             die('<div style="text-align:center;margin-top:50px;">Veritabanına bağlanılamadı. Yapı kontrol edin.</div>');

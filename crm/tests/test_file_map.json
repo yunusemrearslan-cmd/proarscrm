@@ -1,5 +1,6 @@
 {
   "activities_bulk_cancel": [],
+  "activities_bulk_ids": [],
   "asterisk_ami_variables": [
     "crm/includes/telephony/asterisk.php",
     "crm/includes/telephony/provider.php"
@@ -131,6 +132,11 @@
   "telephony_trunk_check": [],
   "telephony_worker_connection_log": [
     "crm/includes/calls.php"
+  ],
+  "telephony_worker_health_check": [
+    "crm/bin/telephony_worker.php",
+    "crm/includes/calls.php",
+    "crm/includes/telephony/provider.php"
   ],
   "telephony_worker_lock": [
     "crm/includes/calls.php"

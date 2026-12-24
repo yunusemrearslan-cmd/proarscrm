@@ -274,6 +274,24 @@ Expected: State `Ready` or `Running`, LogonType `S4U`, lock file shows one PID, 
 - On crash, it restarts after 1 minute (up to 999 times).
 - Log output goes to `crm/logs/telephony_worker.log`.
 
+### Health Check (`--health-check`)
+
+Run the CLI health check to inspect the running worker, database and PBX connection:
+
+```powershell
+C:\xampp\php\php.exe C:\xampp\htdocs\crm\crm\bin\telephony_worker.php --health-check
+```
+
+The command prints `Uyarı: ...` lines for a free lock (worker not running), a missing or stale health record, an unreachable database, or failed AMI/ARI access. It exits `0` when healthy and `1` when any issue exists.
+
+The worker writes its heartbeat to `crm/logs/telephony_worker_health.json` (PID, interval, database/telephony status, issues, `updated_at`). Use `--health-file=PATH` and `--lock-file=PATH` for test isolation.
+
+### Scheduled Health Check
+
+`tools/health/install_telephony_health_task.ps1` registers the `Proars CRM Santral Saglik Kontrolu` task. It runs `tools/health/telephony_health_check.ps1` every 15 minutes as SYSTEM.
+
+The script runs `telephony_worker.php --health-check`. When the lock, database, or AMI/ARI check fails, it logs to `C:\Users\yunemar\logs\telephony_health.log`, always writes the detailed warning to `C:\Users\yunemar\logs\telephony_health_alert.txt`, and also sends a desktop warning with `msg.exe`. The alert file is removed when the check is healthy.
+
 ### Trunk Check Script (`telephony_trunk_check.php`)
 
 `crm/bin/telephony_trunk_check.php` is a CLI-only check for the Asterisk trunk. It reads the saved telephony settings, logs in to AMI over TCP, queries PJSIP endpoint/registration/contact data, and asks ARI for the PJSIP endpoint. Use it after the AMI/ARI access and telephony settings are ready.

@@ -10,6 +10,8 @@
  *   php crm/bin/telephony_worker.php --once     (tek tur)
  *   php crm/bin/telephony_worker.php --interval=3
  *   --lock-file=PATH  kilit dosyasını değiştirir (test yalıtımı)
+ *   --health-file=PATH sağlık durum dosyasını değiştirir (test yalıtımı)
+ *   --health-check     çalışan işçinin kilit, veritabanı ve AMI/ARI durumunu kontrol eder
  *   --offline         santral ağına çıkmadan mock sağlayıcıyla çalışır
  */
 if (PHP_SAPI !== 'cli') {
@@ -18,12 +20,15 @@ if (PHP_SAPI !== 'cli') {
     echo "This script can only run from the command line.\n";
     exit(1);
 }
+putenv('CRM_DB_THROW_ON_ERROR=1');
 require_once __DIR__ . '/../config/app.php';
 require_once INCLUDES_PATH . 'calls.php';
 
 $once = in_array('--once', $argv, true);
 $offline = in_array('--offline', $argv, true);
+$healthCheck = in_array('--health-check', $argv, true);
 $lockFileArg = '';
+$healthFileArg = '';
 $interval = 3;
 $recoveryInterval = 30;
 foreach (array_slice($argv, 1) as $arg) {
@@ -32,6 +37,8 @@ foreach (array_slice($argv, 1) as $arg) {
         $interval = max(1, min(60, (int)$m[1]));
     } elseif (preg_match('/^--lock-file=(.+)$/', $arg, $m)) {
         $lockFileArg = trim($m[1]);
+    } elseif (preg_match('/^--health-file=(.+)$/', $arg, $m)) {
+        $healthFileArg = trim($m[1]);
     }
 }
 $log = static function (string $msg): void {
@@ -47,33 +54,184 @@ $lockDir = dirname($lockPath);
 if (!is_dir($lockDir)) {
     @mkdir($lockDir, 0775, true);
 }
+$healthPath = $healthFileArg !== '' ? $healthFileArg : $logDir . DIRECTORY_SEPARATOR . 'telephony_worker_health.json';
+$healthDir = dirname($healthPath);
+if (!is_dir($healthDir)) {
+    @mkdir($healthDir, 0775, true);
+}
+$sanitizeHealthText = static function (string $text): string {
+    $text = preg_replace('/\b(password|passwd|secret|token)\s*[=:]\s*\S+/i', '$1=[gizli]', $text) ?? $text;
+    return mb_substr(trim($text), 0, 500, 'UTF-8');
+};
+$writeWorkerHealth = static function (array $state) use ($healthPath): bool {
+    $state['updated_at'] = date('c');
+    $state['updated_ts'] = time();
+    $json = json_encode($state, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE | JSON_PRETTY_PRINT);
+    if ($json === false) {
+        return false;
+    }
+    $tmp = $healthPath . '.tmp.' . getmypid();
+    if (@file_put_contents($tmp, $json, LOCK_EX) === false) {
+        return false;
+    }
+    return @rename($tmp, $healthPath);
+};
+$readWorkerHealth = static function () use ($healthPath): ?array {
+    if (!is_file($healthPath)) {
+        return null;
+    }
+    $data = json_decode((string)@file_get_contents($healthPath), true);
+    return is_array($data) ? $data : null;
+};
+
+if ($healthCheck) {
+    $issues = [];
+    $healthRecord = $readWorkerHealth();
+    $lockRunning = false;
+    $lockPid = null;
+    $healthAge = null;
+    $checkFp = @fopen($lockPath, 'c');
+    if ($checkFp === false) {
+        $issues[] = 'Kilit dosyası açılamadı: ' . $lockPath;
+    } elseif (flock($checkFp, LOCK_EX | LOCK_NB)) {
+        flock($checkFp, LOCK_UN);
+        fclose($checkFp);
+        $issues[] = 'Çağrı işçisi çalışmıyor (kilit boş).';
+    } else {
+        $lockRunning = true;
+        $rawOwner = @file_get_contents($lockPath);
+        if (is_string($rawOwner) && preg_match('/^\s*(\d+)\b/', $rawOwner, $m)) {
+            $lockPid = (int)$m[1];
+        }
+        fclose($checkFp);
+        if ($healthRecord === null) {
+            $issues[] = 'Sağlık kaydı bulunamadı (' . $healthPath . ').';
+        } else {
+            $lockPid ??= !empty($healthRecord['pid']) ? (int)$healthRecord['pid'] : null;
+            $updatedTs = (int)($healthRecord['updated_ts'] ?? strtotime((string)($healthRecord['updated_at'] ?? '')));
+            $healthAge = $updatedTs > 0 ? max(0, time() - $updatedTs) : null;
+            $maxAge = max(30, (int)($healthRecord['interval_seconds'] ?? $interval) * 4);
+            if ($healthAge === null || $healthAge > $maxAge) {
+                $issues[] = 'Sağlık kaydı güncel değil' . ($healthAge !== null ? ' (' . $healthAge . ' sn)' : '') . '.';
+            }
+            foreach ((array)($healthRecord['issues'] ?? []) as $issue) {
+                $issueMsg = is_array($issue) ? $sanitizeHealthText((string)($issue['message'] ?? '')) : '';
+                if ($issueMsg !== '') {
+                    $issues[] = $issueMsg;
+                }
+            }
+        }
+    }
+    $dbLine = 'sağlıklı';
+    try {
+        getDBConnection(true)->query('SELECT 1');
+    } catch (Throwable $e) {
+        $dbError = $sanitizeHealthText($e->getMessage()) ?: 'Bilinmeyen veritabanı hatası.';
+        $dbLine = 'hata — ' . $dbError;
+        $issues[] = 'Veritabanı bağlantısı kurulamadı: ' . $dbError;
+    }
+    $teleLine = 'mock (kontrol atlandı)';
+    $checkSettings = telephonySettings(true);
+    $checkProviderName = (string)($checkSettings['provider'] ?? 'mock');
+    if ($checkProviderName === 'asterisk' && ($checkSettings['enabled'] ?? '1') !== '1') {
+        $teleLine = 'devre dışı (kontrol atlandı)';
+    } elseif ($checkProviderName === 'asterisk') {
+        try {
+            $checkProvider = telephonyProvider($checkSettings);
+            $checkResult = $checkProvider->testConnection();
+            $checkProvider->close();
+            if (!empty($checkResult['ok'])) {
+                $teleLine = 'asterisk — bağlı';
+            } else {
+                $teleError = $sanitizeHealthText((string)($checkResult['message'] ?? '')) ?: 'AMI/ARI bağlantısı kurulamadı.';
+                $teleLine = 'asterisk — hata — ' . $teleError;
+                $issues[] = 'AMI/ARI erişimi başarısız: ' . $teleError;
+            }
+        } catch (Throwable $e) {
+            $teleError = $sanitizeHealthText($e->getMessage()) ?: 'AMI/ARI bağlantısı kurulamadı.';
+            $teleLine = 'asterisk — hata — ' . $teleError;
+            $issues[] = 'AMI/ARI erişimi başarısız: ' . $teleError;
+        }
+    }
+    echo 'Çağrı İşçisi Sağlık Kontrolü' . PHP_EOL;
+    echo 'Zaman: ' . date('c') . PHP_EOL;
+    echo 'Kilit: ' . ($lockRunning ? 'çalışıyor' . ($lockPid !== null ? ' (PID: ' . $lockPid . ')' : '') : 'sorunlu') . PHP_EOL;
+    if ($healthAge !== null) {
+        echo 'Sağlık kaydı: ' . $healthAge . ' sn önce güncellendi' . PHP_EOL;
+    } elseif ($healthRecord !== null) {
+        echo 'Sağlık kaydı: mevcut' . PHP_EOL;
+    }
+    echo 'Veritabanı: ' . $dbLine . PHP_EOL;
+    echo 'AMI/ARI: ' . $teleLine . PHP_EOL;
+    foreach ($issues as $issue) {
+        echo 'Uyarı: ' . $issue . PHP_EOL;
+    }
+    echo 'Sonuç: ' . (empty($issues) ? 'sağlıklı' : 'sorun var') . PHP_EOL;
+    exit(empty($issues) ? 0 : 1);
+}
+
 $lockFp = @fopen($lockPath, 'c');
-if ($lockFp === false || !flock($lockFp, LOCK_EX | LOCK_NB)) {
-    $log('Başka bir çağrı işçisi zaten çalışıyor. Bu örnek sonlandırılıyor.');
+if ($lockFp === false) {
+    $log('Uyarı: Kilit dosyası açılamadı: ' . $lockPath);
+    exit(1);
+}
+if (!flock($lockFp, LOCK_EX | LOCK_NB)) {
+    $owner = '';
+    $rawOwner = @file_get_contents($lockPath);
+    if (is_string($rawOwner) && preg_match('/^\s*(\d+)\b/', $rawOwner, $m)) {
+        $owner = ' PID: ' . $m[1];
+    }
+    $log('Uyarı: Başka bir çağrı işçisi zaten çalışıyor. Bu örnek sonlandırılıyor.' . $owner);
+    fclose($lockFp);
     exit(0);
 }
 ftruncate($lockFp, 0);
 fwrite($lockFp, (string)getmypid() . ' ' . date('c'));
 fflush($lockFp);
 
-$pdo = getDBConnection();
+$pdo = null;
+$dbOk = false;
+$dbError = null;
 $log('Çağrı işçisi başladı. PID: ' . getmypid() . ' Aralık: ' . $interval . ' sn' . ($once ? ' (tek tur)' : ''));
 
 $provider = null;
 $providerSig = '';
 $lastRecovery = 0;
-$lastProviderError = '';
-$lastProviderErrorAt = 0;
-$logProviderError = static function (string $message) use ($log, &$lastProviderError, &$lastProviderErrorAt): void {
+$teleOk = true;
+$teleError = null;
+$teleMode = 'mock';
+$lastLog = ['message' => '', 'at' => 0];
+$logThrottled = static function (string $message) use ($log, &$lastLog): void {
     $now = time();
-    if ($message === $lastProviderError && ($now - $lastProviderErrorAt) < 60) {
+    if ($message === $lastLog['message'] && ($now - $lastLog['at']) < 60) {
         return;
     }
-    $lastProviderError = $message;
-    $lastProviderErrorAt = $now;
+    $lastLog = ['message' => $message, 'at' => $now];
     $log($message);
 };
-
+$resetLogThrottle = static function () use (&$lastLog): void {
+    $lastLog = ['message' => '', 'at' => 0];
+};
+$writeRuntimeHealth = static function () use ($writeWorkerHealth, &$dbOk, &$dbError, &$teleOk, &$teleError, &$teleMode, $interval, $recoveryInterval, $offline): void {
+    $issues = [];
+    if (!$dbOk) {
+        $issues[] = ['code' => 'db', 'message' => 'Veritabanı bağlantısı kullanılamıyor' . ($dbError !== null && $dbError !== '' ? ': ' . $dbError : '.')];
+    }
+    if (!$teleOk) {
+        $issues[] = ['code' => 'telephony', 'message' => 'AMI/ARI erişimi başarısız' . ($teleError !== null && $teleError !== '' ? ': ' . $teleError : '.')];
+    }
+    $writeWorkerHealth([
+        'status' => empty($issues) ? 'healthy' : 'warning',
+        'pid' => getmypid(),
+        'interval_seconds' => $interval,
+        'recovery_interval_seconds' => $recoveryInterval,
+        'offline' => $offline,
+        'database' => ['ok' => $dbOk, 'error' => $dbError],
+        'telephony' => ['ok' => $teleOk, 'mode' => $teleMode, 'error' => $teleError],
+        'lock' => ['ok' => true],
+        'issues' => $issues,
+    ]);
+};
 $closeProvider = static function () use (&$provider, &$providerSig): void {
     if ($provider !== null) {
         $provider->close();
@@ -82,47 +240,52 @@ $closeProvider = static function () use (&$provider, &$providerSig): void {
     }
 };
 $isConnectionLost = static function (Throwable $e): bool {
-    if ($e instanceof PDOException && in_array((int)($e->errorInfo[1] ?? 0), [2006, 2013], true)) {
-        return true;
-    }
     $message = strtolower($e->getMessage());
     return str_contains($message, 'gone away')
         || str_contains($message, 'lost connection')
         || str_contains($message, 'broken pipe');
 };
-$connectDb = static function () use (&$pdo, $log): bool {
+$connectDb = static function (?Throwable $cause = null) use (&$pdo, $log, &$dbOk, &$dbError, $sanitizeHealthText): bool {
+    if ($cause !== null) {
+        $log('Veritabanı bağlantısı koptu: ' . $cause->getMessage());
+    }
     try {
         $pdo = getDBConnection(true);
-        $log('Veritabanı bağlantısı yenilendi.');
+        $dbOk = true;
+        $dbError = null;
+        $log('Veritabanı bağlantısı kuruldu.');
         return true;
     } catch (Throwable $e) {
         $pdo = null;
-        $log('Veritabanı bağlantısı yenilenemedi: ' . $e->getMessage());
+        $dbOk = false;
+        $dbError = $sanitizeHealthText($e->getMessage()) ?: 'Veritabanı bağlantısı kurulamadı.';
+        $log('Veritabanı bağlantısı kurulamadı: ' . $e->getMessage());
         return false;
     }
 };
-$recoverDb = static function (Throwable $e) use ($log, $connectDb): bool {
-    $log('Veritabanı bağlantısı koptu: ' . $e->getMessage());
-    return $connectDb();
-};
-$ensureDb = static function () use (&$pdo, $connectDb, $recoverDb, $isConnectionLost): void {
+$ensureDb = static function () use (&$pdo, $connectDb, $isConnectionLost, &$dbOk, &$dbError, $sanitizeHealthText): void {
     if (!($pdo instanceof PDO)) {
         $connectDb();
         return;
     }
     try {
         $pdo->query('SELECT 1');
+        $dbOk = true;
+        $dbError = null;
     } catch (Throwable $e) {
         if ($isConnectionLost($e)) {
-            $recoverDb($e);
+            $connectDb($e);
+        } else {
+            $dbOk = false;
+            $dbError = $sanitizeHealthText($e->getMessage()) ?: 'Veritabanı sorgusu başarısız.';
         }
     }
 };
-$retryDb = static function (callable $fn) use (&$pdo, $recoverDb, $isConnectionLost): mixed {
+$retryDb = static function (callable $fn) use (&$pdo, $connectDb, $isConnectionLost): mixed {
     try {
         return $fn($pdo);
     } catch (Throwable $e) {
-        if (!$isConnectionLost($e) || !$recoverDb($e)) {
+        if (!$isConnectionLost($e) || !$connectDb($e)) {
             throw $e;
         }
         return $fn($pdo);
@@ -151,6 +314,16 @@ $settingsSig = static function (array $settings): string {
 try {
     while (true) {
         $ensureDb();
+        if (!$dbOk) {
+            $logThrottled('Sağlık uyarısı: Veritabanı bağlantısı kullanılamıyor' . ($dbError !== null && $dbError !== '' ? ': ' . $dbError : '.'));
+            $writeRuntimeHealth();
+            if ($once) {
+                $log('Veritabanı bağlantısı yok; işlem yapılmadı.');
+                break;
+            }
+            sleep($interval);
+            continue;
+        }
         $settings = telephonySettings(true);
         if ($offline) {
             $settings['provider'] = 'mock';
@@ -160,11 +333,15 @@ try {
         $enabled = ($settings['enabled'] ?? '1') === '1';
         if (!$isAsterisk || !$enabled) {
             $closeProvider();
+            $teleOk = true;
+            $teleError = null;
+            $teleMode = !$isAsterisk ? 'mock' : 'disabled';
             // Mock sağlayıcıda santral olayı yoktur; yine de eski/asılı mock çağrılar kurtarılır.
             if (!$isAsterisk && ($once || (time() - $lastRecovery) >= $recoveryInterval)) {
                 $lastRecovery = time();
                 $runRecovery(telephonyProvider($settings));
             }
+            $writeRuntimeHealth();
             if ($once) {
                 $log(!$isAsterisk ? 'Sağlayıcı mock; işlenecek santral olayı yok.' : 'Santral bağlantısı devre dışı.');
                 break;
@@ -178,9 +355,11 @@ try {
             $closeProvider();
             $provider = telephonyProvider($settings);
             $providerSig = $sig;
+            $teleMode = 'asterisk';
+            $teleOk = true;
+            $teleError = null;
             $lastRecovery = 0;
-            $lastProviderError = '';
-            $lastProviderErrorAt = 0;
+            $resetLogThrottle();
         }
 
         $startedAt = microtime(true);
@@ -188,10 +367,13 @@ try {
             $events = $provider->pollEvents(max(1, min(2, $interval)));
             $pollError = method_exists($provider, 'lastPollError') ? $provider->lastPollError() : null;
             if (is_string($pollError) && trim($pollError) !== '') {
-                $logProviderError('Santral bağlantı hatası: ' . trim($pollError));
+                $teleOk = false;
+                $teleError = $sanitizeHealthText((string)$pollError);
+                $logThrottled('Santral bağlantı hatası: ' . trim($pollError));
             } else {
-                $lastProviderError = '';
-                $lastProviderErrorAt = 0;
+                $teleOk = true;
+                $teleError = null;
+                $resetLogThrottle();
             }
             foreach ($events as $event) {
                 try {
@@ -204,7 +386,9 @@ try {
                 }
             }
         } catch (Throwable $e) {
-            $logProviderError('Santral hatası: ' . $e->getMessage());
+            $teleOk = false;
+            $teleError = $sanitizeHealthText($e->getMessage());
+            $logThrottled('Santral hatası: ' . $e->getMessage());
             $closeProvider();
         }
 
@@ -213,6 +397,7 @@ try {
             $runRecovery($provider);
         }
 
+        $writeRuntimeHealth();
         if ($once) {
             break;
         }
