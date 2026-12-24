@@ -803,7 +803,6 @@ PHP
         fwrite(STDERR, 'Temizlik hatası: ' . $e->getMessage() . "\n");
     }
 }
-
 echo "\nSonuç: {$pass} geçti, {$fail} başarısız.\n";
 if ($fail > 0) { echo 'Başarısız: ' . implode(', ', $failures) . "\n"; exit(1); }
 exit(0);

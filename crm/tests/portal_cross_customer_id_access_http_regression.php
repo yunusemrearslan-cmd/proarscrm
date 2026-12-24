@@ -93,7 +93,7 @@ function qa_cross_cleanup(PDO $pdo): void
     }
 
     // Remove the seeded QA fixtures so they do not leak between runs.
-    qa_cleanup_qa_rows($pdo);
+        qa_cleanup_qa_rows($pdo);
 
     qa_http_cleanup($pdo);
 }

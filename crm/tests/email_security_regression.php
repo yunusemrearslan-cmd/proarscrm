@@ -246,7 +246,7 @@ function qa_mail_cleanup(PDO $pdo): void
         fwrite(STDERR, "TEMİZLİK HATASI: " . $e->getMessage() . "\n");
     }
     // Remove the seeded QA fixtures so they do not leak between runs.
-    qa_cleanup_qa_rows($pdo);
+        qa_cleanup_qa_rows($pdo);
 
     qa_http_cleanup($pdo);
 }

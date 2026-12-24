@@ -114,9 +114,9 @@ try {
 }
 
 // Remove the seeded QA fixtures so they do not leak between runs.
-qa_cleanup_qa_rows($pdo);
+        qa_cleanup_qa_rows($pdo);
 
-echo "\nSonuç: {$passed} geçti, {$failed} başarısız.\n";
+    echo "\nSonuç: {$passed} geçti, {$failed} başarısız.\n";
 echo "\nSonuç: {$passed} geçti, {$failed} başarısız.\n";
 if ($failed > 0) {
     foreach ($failures as $failure) {

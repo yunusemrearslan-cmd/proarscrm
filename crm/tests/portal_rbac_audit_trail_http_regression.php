@@ -13,6 +13,7 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/qa_bootstrap.php';
+require_once __DIR__ . '/fk_checks_helper.php';
 require_once INCLUDES_PATH . 'portal_rbac.php';
 
 $baseUrl = rtrim((string)(getenv('CRM_TEST_BASE_URL') ?: 'http://localhost:8080/crm/'), '/') . '/';
@@ -40,6 +41,7 @@ function qa_audit_cleanup(PDO $pdo): void
     $done = true;
 
     try {
+        qa_fk_checks_off($pdo);
         portalApplyRolePermissionMatrix($pdo, $originalMatrix);
         $portalUserIds = array_values(array_filter(array_map('intval', $createdPortalUserIds)));
         $customerIds = array_values(array_filter(array_map('intval', $createdCustomerIds)));
@@ -62,6 +64,7 @@ function qa_audit_cleanup(PDO $pdo): void
             $pdo->prepare("DELETE FROM login_attempts WHERE username IN (SELECT username FROM users WHERE id IN ($in))")->execute($userIds);
             $pdo->prepare("DELETE FROM users WHERE id IN ($in)")->execute($userIds);
         }
+        qa_fk_checks_on($pdo);
     } catch (Throwable $e) {
         fwrite(STDERR, 'TEMİZLİK HATASI: ' . $e->getMessage() . "\n");
     }
