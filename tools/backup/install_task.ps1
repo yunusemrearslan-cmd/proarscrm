@@ -19,6 +19,14 @@ if (-not (Test-Path -LiteralPath $script)) {
     exit 1
 }
 
+# Kimlik dosyasini uretir (crm-app.cnf).
+$genScript = Join-Path (Split-Path -Parent $PSScriptRoot) 'common\make_db_cnf.ps1'
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File $genScript
+if ($LASTEXITCODE -ne 0) {
+    Write-Error "Kimlik dosyasi uretilmedi: $genScript"
+    exit 1
+}
+
 Register-ScheduledTask -TaskName $task -Action $action -Trigger $trigger `
     -Principal $principal -Settings $settings `
     -Description 'Proars CRM gunluk dosya arsivi (crm_backup.ps1)' -Force | Out-Null
