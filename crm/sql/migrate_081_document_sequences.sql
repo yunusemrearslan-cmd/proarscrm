@@ -10,7 +10,7 @@
 -- existing TKF-YYYY-NNNN and SIP-YYYY-NNNNNN values are respected.
 -- ============================================================
 
-CREATE TABLE IF NOT EXISTS `document_sequences` (
+CREATE TABLE `document_sequences` (
     `sequence_key` varchar(64) NOT NULL,
     `last_number` int unsigned NOT NULL DEFAULT 0,
     `updated_at` timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),

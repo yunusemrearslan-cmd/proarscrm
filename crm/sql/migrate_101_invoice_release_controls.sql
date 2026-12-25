@@ -9,11 +9,11 @@
 SET NAMES utf8mb4;
 
 ALTER TABLE `invoices`
-    ADD COLUMN IF NOT EXISTS `released_by` INT UNSIGNED NULL AFTER `paid_at`,
-    ADD COLUMN IF NOT EXISTS `released_at` DATETIME NULL AFTER `released_by`,
-    ADD COLUMN IF NOT EXISTS `release_reason` VARCHAR(255) NULL AFTER `released_at`;
+    ADD COLUMN `released_by` INT UNSIGNED NULL AFTER `paid_at`,
+    ADD COLUMN `released_at` DATETIME NULL AFTER `released_by`,
+    ADD COLUMN `release_reason` VARCHAR(255) NULL AFTER `released_at`;
 
-CREATE TABLE IF NOT EXISTS `invoice_payment_releases` (
+CREATE TABLE `invoice_payment_releases` (
     `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
     `invoice_id` INT UNSIGNED NOT NULL,
     `user_id` INT UNSIGNED NOT NULL,
@@ -25,7 +25,7 @@ CREATE TABLE IF NOT EXISTS `invoice_payment_releases` (
         FOREIGN KEY (`invoice_id`) REFERENCES `invoices`(`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_turkish_ci;
 
-CREATE TABLE IF NOT EXISTS `invoice_payment_exceptions` (
+CREATE TABLE `invoice_payment_exceptions` (
     `id` INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
     `invoice_id` INT UNSIGNED NOT NULL,
     `requested_by` INT UNSIGNED NOT NULL,

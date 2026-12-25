@@ -1,12 +1,12 @@
 -- migrate_068: Purchase order receipt tracking
 -- Allows multiple receipts per PO with timestamps, replacing the single
 -- goods_receipt_no overwrite pattern.
--- Idempotent: CREATE TABLE IF NOT EXISTS + INSERT IGNORE for existing rows.
+-- Idempotent: CREATE TABLE + INSERT IGNORE for existing rows.
 
 -- -----------------------------------------------------------
 -- 1. NEW TABLE: purchase_order_receipts
 -- -----------------------------------------------------------
-CREATE TABLE IF NOT EXISTS `purchase_order_receipts` (
+CREATE TABLE `purchase_order_receipts` (
   `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
   `po_id` int(10) unsigned NOT NULL,
   `received_at` datetime NOT NULL,

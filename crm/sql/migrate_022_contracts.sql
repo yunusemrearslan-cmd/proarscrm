@@ -6,7 +6,7 @@
 -- hesaplanır; yalnızca iptal kalıcı bir durumdur.
 -- ============================================================
 
-CREATE TABLE IF NOT EXISTS `contracts` (
+CREATE TABLE `contracts` (
     `id`             INT UNSIGNED NOT NULL AUTO_INCREMENT,
     `contract_no`    VARCHAR(40)  NOT NULL,
     `customer_id`    INT UNSIGNED NOT NULL,

@@ -3,7 +3,7 @@
 -- The column and index are added only when missing, so this file is safe to run again.
 
 ALTER TABLE `customers`
-    ADD COLUMN IF NOT EXISTS `deleted_at` DATETIME NULL DEFAULT NULL AFTER `updated_at`;
+    ADD COLUMN `deleted_at` DATETIME NULL DEFAULT NULL AFTER `updated_at`;
 
 ALTER TABLE `customers`
-    ADD INDEX IF NOT EXISTS `idx_customer_deleted` (`deleted_at`);
+    ADD INDEX  `idx_customer_deleted` (`deleted_at`);

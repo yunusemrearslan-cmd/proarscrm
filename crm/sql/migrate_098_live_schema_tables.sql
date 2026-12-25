@@ -8,7 +8,7 @@
 -- Tables are ordered by dependency to ensure FK references are satisfied.
 
 -- -- orders -- (referenced by invoices, shipments)
-CREATE TABLE IF NOT EXISTS `orders` (
+CREATE TABLE `orders` (
   `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
   `order_no` varchar(20) UNIQUE,
   `quote_id` int(10) unsigned NOT NULL,
@@ -31,7 +31,7 @@ CREATE TABLE IF NOT EXISTS `orders` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- -- invoices -- (depends on orders, customers, purchase_orders)
-CREATE TABLE IF NOT EXISTS `invoices` (
+CREATE TABLE `invoices` (
   `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
   `invoice_no` varchar(20) UNIQUE,
   `order_id` int(10) unsigned NOT NULL,
@@ -68,7 +68,7 @@ CREATE TABLE IF NOT EXISTS `invoices` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- -- order_items -- (depends on orders, quote_items, products)
-CREATE TABLE IF NOT EXISTS `order_items` (
+CREATE TABLE `order_items` (
   `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
   `order_id` int(10) unsigned NOT NULL,
   `quote_item_id` int(10) unsigned NOT NULL,
@@ -98,7 +98,7 @@ CREATE TABLE IF NOT EXISTS `order_items` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- -- payments -- (depends on invoices)
-CREATE TABLE IF NOT EXISTS `payments` (
+CREATE TABLE `payments` (
   `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
   `invoice_id` int(10) unsigned NOT NULL,
   `amount` decimal(14,2) DEFAULT NULL,
@@ -115,7 +115,7 @@ CREATE TABLE IF NOT EXISTS `payments` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- -- shipments -- (depends on orders, customers)
-CREATE TABLE IF NOT EXISTS `shipments` (
+CREATE TABLE `shipments` (
   `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
   `shipment_no` varchar(20) UNIQUE,
   `order_id` int(10) unsigned NOT NULL,
@@ -138,7 +138,7 @@ CREATE TABLE IF NOT EXISTS `shipments` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- -- audit_log -- (depends on users)
-CREATE TABLE IF NOT EXISTS `audit_log` (
+CREATE TABLE `audit_log` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `user_id` int(10) unsigned NOT NULL,
   `module_key` varchar(50) NOT NULL,
@@ -158,7 +158,7 @@ CREATE TABLE IF NOT EXISTS `audit_log` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- -- projects -- (depends on customers)
-CREATE TABLE IF NOT EXISTS `projects` (
+CREATE TABLE `projects` (
   `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
   `project_no` varchar(30) UNIQUE,
   `name` varchar(255) DEFAULT NULL,
@@ -176,7 +176,7 @@ CREATE TABLE IF NOT EXISTS `projects` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- -- time_entries -- (depends on projects, activities, users)
-CREATE TABLE IF NOT EXISTS `time_entries` (
+CREATE TABLE `time_entries` (
   `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
   `project_id` int(10) unsigned NOT NULL,
   `activity_id` int(10) unsigned NOT NULL,

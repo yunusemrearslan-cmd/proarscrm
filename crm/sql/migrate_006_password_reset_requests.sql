@@ -5,7 +5,7 @@
 -- Güvenle tekrar çalıştırılabilir.
 -- ============================================================
 
-CREATE TABLE IF NOT EXISTS `password_reset_requests` (
+CREATE TABLE `password_reset_requests` (
     `id` INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
     `user_id` INT UNSIGNED NOT NULL,
     `ip_address` VARCHAR(45) DEFAULT NULL,

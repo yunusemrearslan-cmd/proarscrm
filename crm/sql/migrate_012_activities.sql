@@ -7,7 +7,7 @@
 -- ------------------------------------------------------------
 -- Tüm aktivite tipleri: call, meeting, email, note, follow_up, reminder
 -- Linked to: quotes, orders, customers, products, purchase_orders
-CREATE TABLE IF NOT EXISTS `activities` (
+CREATE TABLE `activities` (
     `id` INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
     `activity_no` VARCHAR(30) NOT NULL UNIQUE,
     `activity_type` ENUM('call', 'meeting', 'email', 'note', 'follow_up', 'reminder') NOT NULL DEFAULT 'call',

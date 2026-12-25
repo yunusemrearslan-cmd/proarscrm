@@ -5,10 +5,10 @@
 -- katılımcılar, kapanış durumları, kullanıcı dahili bilgisi,
 -- aktivite bağlantısı ve modül yetki kayıtları.
 -- Silme yoktur: kayıtlar yalnız eklenir veya güncellenir.
--- Yeniden çalıştırılabilir (MariaDB IF NOT EXISTS / INSERT IGNORE).
+-- Yeniden çalıştırılabilir (MariaDB  / INSERT IGNORE).
 -- ============================================================
 
-CREATE TABLE IF NOT EXISTS `call_outcomes` (
+CREATE TABLE `call_outcomes` (
     `id` INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
     `code` VARCHAR(50) NOT NULL,
     `label` VARCHAR(150) NOT NULL,
@@ -28,7 +28,7 @@ INSERT IGNORE INTO `call_outcomes` (`code`, `label`, `badge`, `sort_order`, `is_
 ('wrong_number',       'Yanlış numara',                            'dark',      40, 1),
 ('callback_requested', 'Geri arama istendi',                       'info',      50, 1);
 
-CREATE TABLE IF NOT EXISTS `calls` (
+CREATE TABLE `calls` (
     `id` INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
     `call_no` VARCHAR(30) NOT NULL,
     `direction` ENUM('inbound','outbound') NOT NULL DEFAULT 'outbound',
@@ -63,7 +63,7 @@ CREATE TABLE IF NOT EXISTS `calls` (
     KEY `idx_calls_ticket` (`ticket_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_turkish_ci;
 
-CREATE TABLE IF NOT EXISTS `call_notes` (
+CREATE TABLE `call_notes` (
     `id` INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
     `call_id` INT UNSIGNED NOT NULL,
     `author_user_id` INT UNSIGNED NOT NULL,
@@ -74,7 +74,7 @@ CREATE TABLE IF NOT EXISTS `call_notes` (
     KEY `idx_call_notes_call` (`call_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_turkish_ci;
 
-CREATE TABLE IF NOT EXISTS `call_events` (
+CREATE TABLE `call_events` (
     `id` INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
     `call_id` INT UNSIGNED NOT NULL,
     `user_id` INT UNSIGNED DEFAULT NULL,
@@ -85,7 +85,7 @@ CREATE TABLE IF NOT EXISTS `call_events` (
     KEY `idx_call_events_call` (`call_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_turkish_ci;
 
-CREATE TABLE IF NOT EXISTS `call_participants` (
+CREATE TABLE `call_participants` (
     `id` INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
     `call_id` INT UNSIGNED NOT NULL,
     `role` VARCHAR(20) NOT NULL DEFAULT 'third',
@@ -97,7 +97,7 @@ CREATE TABLE IF NOT EXISTS `call_participants` (
     KEY `idx_call_participants_call` (`call_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_turkish_ci;
 
-CREATE TABLE IF NOT EXISTS `user_telephony` (
+CREATE TABLE `user_telephony` (
     `user_id` INT UNSIGNED NOT NULL PRIMARY KEY,
     `extension` VARCHAR(30) DEFAULT NULL,
     `sip_secret_enc` TEXT DEFAULT NULL,
@@ -106,7 +106,7 @@ CREATE TABLE IF NOT EXISTS `user_telephony` (
 
 -- Aktivite bağlantısı: call_id + ticket bağlantı tipi
 ALTER TABLE `activities`
-    ADD COLUMN IF NOT EXISTS `call_id` INT UNSIGNED NULL DEFAULT NULL AFTER `linked_id`;
+    ADD COLUMN `call_id` INT UNSIGNED NULL DEFAULT NULL AFTER `linked_id`;
 
 SET @activities_linked_type_col_exists := (
     SELECT COUNT(*)

@@ -6,7 +6,7 @@
 -- mailFetchAccount döndürdüğü 'pending' statüsü ile yönetilir.
 -- -----------------------------------------------------------------
 
-CREATE TABLE IF NOT EXISTS `mail_pending_import` (
+CREATE TABLE `mail_pending_import` (
   `id`               INT UNSIGNED NOT NULL AUTO_INCREMENT,
   `message_id`       VARCHAR(255) NOT NULL,
   `from_email`       VARCHAR(190) NOT NULL,

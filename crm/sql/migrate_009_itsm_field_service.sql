@@ -1,7 +1,7 @@
 -- proars_crm migrate_009: ITSM field service
 
 -- 1) Müşteri cihaz envanteri
-CREATE TABLE IF NOT EXISTS `customer_devices` (
+CREATE TABLE `customer_devices` (
     `id` INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
     `customer_id` INT UNSIGNED NOT NULL,
     `product_id` INT UNSIGNED NULL,
@@ -25,7 +25,7 @@ CREATE TABLE IF NOT EXISTS `customer_devices` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_turkish_ci;
 
 -- 2) Saha servisi işleri
-CREATE TABLE IF NOT EXISTS `field_jobs` (
+CREATE TABLE `field_jobs` (
     `id` INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
     `job_no` VARCHAR(30) NOT NULL UNIQUE,
     `ticket_id` INT UNSIGNED NULL,
@@ -55,7 +55,7 @@ CREATE TABLE IF NOT EXISTS `field_jobs` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_turkish_ci;
 
 -- 3) Servis formu (+ müşteri imzası)
-CREATE TABLE IF NOT EXISTS `service_forms` (
+CREATE TABLE `service_forms` (
     `id` INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
     `form_no` VARCHAR(30) NOT NULL UNIQUE,
     `type` ENUM('onsite','remote','workshop') NOT NULL DEFAULT 'onsite',
@@ -92,11 +92,11 @@ INSERT IGNORE INTO `app_modules` (`module_key`, `label`, `scope`, `sort_order`) 
 
 -- 5) Çağrı ↔ cihaz bağlantısı
 -- device_id kolonu zaten varsa eklenmez (ekstra işlem yapmıyoruz)
-ALTER TABLE `tickets` ADD COLUMN IF NOT EXISTS `device_id` INT UNSIGNED NULL AFTER `customer_id`;
-ALTER TABLE `tickets` ADD INDEX IF NOT EXISTS `idx_t_device` (`device_id`);
+ALTER TABLE `tickets` ADD COLUMN `device_id` INT UNSIGNED NULL AFTER `customer_id`;
+ALTER TABLE `tickets` ADD INDEX  `idx_t_device` (`device_id`);
 
 -- Saha servisi formuna parts_cost kolonu eklenir (zaten varsa atlanır)
-ALTER TABLE `service_forms` ADD COLUMN IF NOT EXISTS `parts_cost` DECIMAL(12,2) NOT NULL DEFAULT 0 AFTER `parts_used`;
+ALTER TABLE `service_forms` ADD COLUMN `parts_cost` DECIMAL(12,2) NOT NULL DEFAULT 0 AFTER `parts_used`;
 
 -- ticket_events type kolonu güncellenir (zaten varsa değişmez)
 SET @ticket_events_type_col_exists := (

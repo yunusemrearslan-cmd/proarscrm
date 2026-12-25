@@ -5,7 +5,7 @@
 -- Records search term, result count, execution time, and user.
 -- ------------------------------------------------------------
 
-CREATE TABLE IF NOT EXISTS `search_log` (
+CREATE TABLE `search_log` (
     `id` int(11) NOT NULL AUTO_INCREMENT,
     `user_id` int(11) NOT NULL DEFAULT 0,
     `search_query` varchar(255) NOT NULL,

@@ -25,7 +25,7 @@ PREPARE stmt_add_role FROM @sql_add_role;
 EXECUTE stmt_add_role;
 DEALLOCATE PREPARE stmt_add_role;
 
-CREATE TABLE IF NOT EXISTS `portal_roles` (
+CREATE TABLE `portal_roles` (
     `role_key`    VARCHAR(30) NOT NULL PRIMARY KEY,
     `label`       VARCHAR(100) NOT NULL,
     `description` VARCHAR(255) NULL DEFAULT NULL,
@@ -43,7 +43,7 @@ ON DUPLICATE KEY UPDATE
     `description` = VALUES(`description`),
     `sort_order` = VALUES(`sort_order`);
 
-CREATE TABLE IF NOT EXISTS `portal_role_permissions` (
+CREATE TABLE `portal_role_permissions` (
     `role_key`    VARCHAR(30) NOT NULL,
     `section_key` VARCHAR(40) NOT NULL,
     `access`      ENUM('none','view','manage') NOT NULL DEFAULT 'none',

@@ -10,16 +10,16 @@
 -- -----------------------------------------------------------
 
 ALTER TABLE mail_accounts
-    ADD COLUMN IF NOT EXISTS user_id INT(10) UNSIGNED NULL DEFAULT NULL AFTER id,
-    ADD COLUMN IF NOT EXISTS smtp_host VARCHAR(190) NULL DEFAULT NULL AFTER folder,
-    ADD COLUMN IF NOT EXISTS smtp_port SMALLINT(5) UNSIGNED NULL DEFAULT NULL AFTER smtp_host,
-    ADD COLUMN IF NOT EXISTS smtp_encryption ENUM('ssl','tls','none') NULL DEFAULT NULL AFTER smtp_port,
-    ADD COLUMN IF NOT EXISTS smtp_username VARCHAR(190) NULL DEFAULT NULL AFTER smtp_encryption,
-    ADD COLUMN IF NOT EXISTS smtp_password VARCHAR(255) NULL DEFAULT NULL AFTER smtp_username,
-    ADD COLUMN IF NOT EXISTS smtp_from_email VARCHAR(190) NULL DEFAULT NULL AFTER smtp_password,
-    ADD COLUMN IF NOT EXISTS is_default TINYINT(1) NOT NULL DEFAULT 0 AFTER smtp_from_email;
+    ADD COLUMN user_id INT(10) UNSIGNED NULL DEFAULT NULL AFTER id,
+    ADD COLUMN smtp_host VARCHAR(190) NULL DEFAULT NULL AFTER folder,
+    ADD COLUMN smtp_port SMALLINT(5) UNSIGNED NULL DEFAULT NULL AFTER smtp_host,
+    ADD COLUMN smtp_encryption ENUM('ssl','tls','none') NULL DEFAULT NULL AFTER smtp_port,
+    ADD COLUMN smtp_username VARCHAR(190) NULL DEFAULT NULL AFTER smtp_encryption,
+    ADD COLUMN smtp_password VARCHAR(255) NULL DEFAULT NULL AFTER smtp_username,
+    ADD COLUMN smtp_from_email VARCHAR(190) NULL DEFAULT NULL AFTER smtp_password,
+    ADD COLUMN is_default TINYINT(1) NOT NULL DEFAULT 0 AFTER smtp_from_email;
 
-CREATE TABLE IF NOT EXISTS `mail_messages` (
+CREATE TABLE `mail_messages` (
     `id` BIGINT(20) UNSIGNED NOT NULL AUTO_INCREMENT,
     `account_id` INT(10) UNSIGNED NULL DEFAULT NULL,
     `user_id` INT(10) UNSIGNED NOT NULL,
@@ -53,7 +53,7 @@ CREATE TABLE IF NOT EXISTS `mail_messages` (
     KEY `idx_mail_folder_deleted` (`folder`, `deleted_at`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_turkish_ci;
 
-CREATE TABLE IF NOT EXISTS `mail_attachments` (
+CREATE TABLE `mail_attachments` (
     `id` BIGINT(20) UNSIGNED NOT NULL AUTO_INCREMENT,
     `message_id` BIGINT(20) UNSIGNED NOT NULL,
     `filename` VARCHAR(255) NOT NULL,
@@ -65,7 +65,7 @@ CREATE TABLE IF NOT EXISTS `mail_attachments` (
     KEY `idx_mail_att_message` (`message_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_turkish_ci;
 
-CREATE TABLE IF NOT EXISTS `mail_links` (
+CREATE TABLE `mail_links` (
     `id` BIGINT(20) UNSIGNED NOT NULL AUTO_INCREMENT,
     `message_id` BIGINT(20) UNSIGNED NOT NULL,
     `entity_type` VARCHAR(40) NOT NULL,

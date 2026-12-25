@@ -1,44 +1,44 @@
 -- ============================================================
 -- Proars IT SM - (109) Çekirdek ITIL modülleri, Dinamik SLA ve AI katmanı
--- Geriye dönük güvenli: tüm tablolar IF NOT EXISTS, kolonlar IF NOT EXISTS.
+-- Geriye dönük güvenli: tüm tablolar , kolonlar .
 -- Mevcut tickets verisi korunur; yeni kolonlar varsayılan değerlerle eklenir.
 -- ============================================================
 
 -- 1) tickets: tür (olay / hizmet talebi), etki-aciliyet, departman, ilişkiler, SLA işaretleri
 ALTER TABLE `tickets`
-    ADD COLUMN IF NOT EXISTS `ticket_type` ENUM('incident','service_request') NOT NULL DEFAULT 'incident' AFTER `channel`;
+    ADD COLUMN `ticket_type` ENUM('incident','service_request') NOT NULL DEFAULT 'incident' AFTER `channel`;
 ALTER TABLE `tickets`
-    ADD COLUMN IF NOT EXISTS `department` VARCHAR(100) DEFAULT NULL AFTER `category_id`;
+    ADD COLUMN `department` VARCHAR(100) DEFAULT NULL AFTER `category_id`;
 ALTER TABLE `tickets`
-    ADD COLUMN IF NOT EXISTS `impact` TINYINT UNSIGNED NOT NULL DEFAULT 2 AFTER `priority`;
+    ADD COLUMN `impact` TINYINT UNSIGNED NOT NULL DEFAULT 2 AFTER `priority`;
 ALTER TABLE `tickets`
-    ADD COLUMN IF NOT EXISTS `urgency` TINYINT UNSIGNED NOT NULL DEFAULT 2 AFTER `impact`;
+    ADD COLUMN `urgency` TINYINT UNSIGNED NOT NULL DEFAULT 2 AFTER `impact`;
 ALTER TABLE `tickets`
-    ADD COLUMN IF NOT EXISTS `priority_source` ENUM('manual','matrix') NOT NULL DEFAULT 'matrix' AFTER `urgency`;
+    ADD COLUMN `priority_source` ENUM('manual','matrix') NOT NULL DEFAULT 'matrix' AFTER `urgency`;
 ALTER TABLE `tickets`
-    ADD COLUMN IF NOT EXISTS `problem_id` INT(10) UNSIGNED DEFAULT NULL AFTER `assigned_user_id`;
+    ADD COLUMN `problem_id` INT(10) UNSIGNED DEFAULT NULL AFTER `assigned_user_id`;
 ALTER TABLE `tickets`
-    ADD COLUMN IF NOT EXISTS `change_id` INT(10) UNSIGNED DEFAULT NULL AFTER `problem_id`;
+    ADD COLUMN `change_id` INT(10) UNSIGNED DEFAULT NULL AFTER `problem_id`;
 ALTER TABLE `tickets`
-    ADD COLUMN IF NOT EXISTS `cmdb_item_id` INT(10) UNSIGNED DEFAULT NULL AFTER `change_id`;
+    ADD COLUMN `cmdb_item_id` INT(10) UNSIGNED DEFAULT NULL AFTER `change_id`;
 ALTER TABLE `tickets`
-    ADD COLUMN IF NOT EXISTS `sla_response_breached` TINYINT(1) NOT NULL DEFAULT 0 AFTER `sla_breached`;
+    ADD COLUMN `sla_response_breached` TINYINT(1) NOT NULL DEFAULT 0 AFTER `sla_breached`;
 ALTER TABLE `tickets`
-    ADD COLUMN IF NOT EXISTS `sla_breached_at` DATETIME DEFAULT NULL AFTER `sla_response_breached`;
+    ADD COLUMN `sla_breached_at` DATETIME DEFAULT NULL AFTER `sla_response_breached`;
 ALTER TABLE `tickets`
-    ADD COLUMN IF NOT EXISTS `sla_warned_at` DATETIME DEFAULT NULL AFTER `sla_breached_at`;
+    ADD COLUMN `sla_warned_at` DATETIME DEFAULT NULL AFTER `sla_breached_at`;
 ALTER TABLE `tickets`
-    ADD INDEX IF NOT EXISTS `idx_t_type` (`ticket_type`),
-    ADD INDEX IF NOT EXISTS `idx_t_problem` (`problem_id`),
-    ADD INDEX IF NOT EXISTS `idx_t_change` (`change_id`),
-    ADD INDEX IF NOT EXISTS `idx_t_cmdb` (`cmdb_item_id`);
+    ADD INDEX  `idx_t_type` (`ticket_type`),
+    ADD INDEX  `idx_t_problem` (`problem_id`),
+    ADD INDEX  `idx_t_change` (`change_id`),
+    ADD INDEX  `idx_t_cmdb` (`cmdb_item_id`);
 
 -- ticket_events: yeni olay tipleri
 ALTER TABLE `ticket_events`
     MODIFY `type` ENUM('create','note','status','assign','mail','time','resolve','field','escalation','relation','ai','sla') NOT NULL DEFAULT 'note';
 
 -- 2) Etki x Aciliyet -> Öncelik matrisi (3x3)
-CREATE TABLE IF NOT EXISTS `itsm_priority_matrix` (
+CREATE TABLE `itsm_priority_matrix` (
     `id` INT(10) UNSIGNED NOT NULL AUTO_INCREMENT,
     `impact` TINYINT UNSIGNED NOT NULL COMMENT '1=Düşük, 2=Orta, 3=Yüksek',
     `urgency` TINYINT UNSIGNED NOT NULL COMMENT '1=Düşük, 2=Orta, 3=Yüksek',
@@ -53,7 +53,7 @@ INSERT IGNORE INTO `itsm_priority_matrix` (`impact`,`urgency`,`priority`) VALUES
 (1,3,'normal'),(1,2,'low'),(1,1,'low');
 
 -- 3) SLA olay günlüğü (idempotent işaretleme ve denetim için)
-CREATE TABLE IF NOT EXISTS `sla_events` (
+CREATE TABLE `sla_events` (
     `id` INT(10) UNSIGNED NOT NULL AUTO_INCREMENT,
     `ticket_id` INT(10) UNSIGNED NOT NULL,
     `event_type` ENUM('calculated','paused','resumed','warning','response_breach','resolve_breach','escalated','notified') NOT NULL,
@@ -66,7 +66,7 @@ CREATE TABLE IF NOT EXISTS `sla_events` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_turkish_ci;
 
 -- 4) Sorun (Problem) yönetimi
-CREATE TABLE IF NOT EXISTS `problems` (
+CREATE TABLE `problems` (
     `id` INT(10) UNSIGNED NOT NULL AUTO_INCREMENT,
     `problem_no` VARCHAR(30) NOT NULL,
     `title` VARCHAR(255) NOT NULL,
@@ -93,7 +93,7 @@ CREATE TABLE IF NOT EXISTS `problems` (
     KEY `idx_problem_cmdb` (`cmdb_item_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_turkish_ci;
 
-CREATE TABLE IF NOT EXISTS `problem_tickets` (
+CREATE TABLE `problem_tickets` (
     `problem_id` INT(10) UNSIGNED NOT NULL,
     `ticket_id` INT(10) UNSIGNED NOT NULL,
     `link_type` ENUM('source','related') NOT NULL DEFAULT 'related',
@@ -105,7 +105,7 @@ CREATE TABLE IF NOT EXISTS `problem_tickets` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_turkish_ci;
 
 -- 6) CMDB (yapılandırma öğeleri)
-CREATE TABLE IF NOT EXISTS `cmdb_items` (
+CREATE TABLE `cmdb_items` (
     `id` INT(10) UNSIGNED NOT NULL AUTO_INCREMENT,
     `ci_no` VARCHAR(30) NOT NULL,
     `name` VARCHAR(190) NOT NULL,
@@ -133,7 +133,7 @@ CREATE TABLE IF NOT EXISTS `cmdb_items` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_turkish_ci;
 
 -- 5) Değişiklik (Change) yönetimi
-CREATE TABLE IF NOT EXISTS `changes` (
+CREATE TABLE `changes` (
     `id` INT(10) UNSIGNED NOT NULL AUTO_INCREMENT,
     `change_no` VARCHAR(30) NOT NULL,
     `title` VARCHAR(255) NOT NULL,
@@ -164,7 +164,7 @@ CREATE TABLE IF NOT EXISTS `changes` (
     KEY `idx_change_ticket` (`ticket_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_turkish_ci;
 
-CREATE TABLE IF NOT EXISTS `change_cmdb_items` (
+CREATE TABLE `change_cmdb_items` (
     `change_id` INT(10) UNSIGNED NOT NULL,
     `cmdb_item_id` INT(10) UNSIGNED NOT NULL,
     `impact_level` ENUM('low','medium','high') NOT NULL DEFAULT 'medium',
@@ -176,7 +176,7 @@ CREATE TABLE IF NOT EXISTS `change_cmdb_items` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_turkish_ci;
 
 -- 7) Bilgi Bankası
-CREATE TABLE IF NOT EXISTS `kb_articles` (
+CREATE TABLE `kb_articles` (
     `id` INT(10) UNSIGNED NOT NULL AUTO_INCREMENT,
     `article_no` VARCHAR(30) NOT NULL,
     `title` VARCHAR(255) NOT NULL,
@@ -198,7 +198,7 @@ CREATE TABLE IF NOT EXISTS `kb_articles` (
     KEY `idx_kb_category` (`category`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_turkish_ci;
 
-CREATE TABLE IF NOT EXISTS `kb_links` (
+CREATE TABLE `kb_links` (
     `id` INT(10) UNSIGNED NOT NULL AUTO_INCREMENT,
     `article_id` INT(10) UNSIGNED NOT NULL,
     `entity_type` ENUM('ticket','problem','change','cmdb') NOT NULL,
@@ -213,7 +213,7 @@ CREATE TABLE IF NOT EXISTS `kb_links` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_turkish_ci;
 
 -- 8) AI çağrı günlüğü (anahtar/istek içeriği tutulmaz)
-CREATE TABLE IF NOT EXISTS `itsm_ai_logs` (
+CREATE TABLE `itsm_ai_logs` (
     `id` INT(10) UNSIGNED NOT NULL AUTO_INCREMENT,
     `feature` ENUM('classify','assist') NOT NULL,
     `ticket_id` INT(10) UNSIGNED DEFAULT NULL,
