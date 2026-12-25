@@ -163,7 +163,7 @@ if ($healthCheck) {
         } catch (Throwable $e) {
             $teleError = $sanitizeHealthText($e->getMessage());
         }
-        if ($teleError !== null) {
+        if ($teleError) {
             $teleError = $teleError ?: 'AMI/ARI bağlantısı kurulamadı.';
             $teleLine = 'asterisk — hata — ' . $teleError;
             $issues[] = 'AMI/ARI erişimi başarısız: ' . $teleError;
@@ -236,10 +236,10 @@ $writeRuntimeHealth = static function () use ($writeWorkerHealth, &$pdo, &$dbOk,
         }
     }
     if (!$dbOk) {
-        $issues[] = ['code' => 'db', 'message' => 'Veritabanı bağlantısı kullanılamıyor' . ($dbError !== null && $dbError !== '' ? ': ' . $dbError : '.')];
+        $issues[] = ['code' => 'db', 'message' => 'Veritabanı bağlantısı kullanılamıyor' . ($dbError ? ': ' . $dbError : '.')];
     }
     if (!$teleOk) {
-        $issues[] = ['code' => 'telephony', 'message' => 'AMI/ARI erişimi başarısız' . ($teleError !== null && $teleError !== '' ? ': ' . $teleError : '.')];
+        $issues[] = ['code' => 'telephony', 'message' => 'AMI/ARI erişimi başarısız' . ($teleError ? ': ' . $teleError : '.')];
     }
     $writeWorkerHealth([
         'status' => empty($issues) ? 'healthy' : 'warning',
@@ -336,7 +336,7 @@ try {
     while (true) {
         $ensureDb();
         if (!$dbOk) {
-            $logThrottled('Sağlık uyarısı: Veritabanı bağlantısı kullanılamıyor' . ($dbError !== null && $dbError !== '' ? ': ' . $dbError : '.'));
+            $logThrottled('Sağlık uyarısı: Veritabanı bağlantısı kullanılamıyor' . ($dbError ? ': ' . $dbError : '.'));
             $writeRuntimeHealth();
             if ($once) {
                 $log('Veritabanı bağlantısı yok; işlem yapılmadı.');
