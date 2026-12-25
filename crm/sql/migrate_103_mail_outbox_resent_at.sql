@@ -2,4 +2,4 @@
 -- Re-runnable MariaDB migration.
 
 ALTER TABLE `mail_outbox`
-    ADD COLUMN `resent_at` DATETIME NULL DEFAULT NULL AFTER `created_at`;
+    ADD COLUMN IF NOT EXISTS `resent_at` DATETIME NULL DEFAULT NULL AFTER `created_at`;
