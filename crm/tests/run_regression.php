@@ -348,6 +348,7 @@ $passed = 0;
 $failed = 0;
 $failedNames = [];
 $junitResults = [];
+$retryNeeded = false;
 // Expose to shutdown function for history persistence across early exits.
 $GLOBALS['runRegressionPassed'] = &$passed;
 $GLOBALS['runRegressionFailed'] = &$failed;
@@ -361,6 +362,10 @@ $recordFailure = static function (string $name, string $message, float $duration
     $junitResults[] = ['name' => $name, 'passed' => false, 'duration' => round($duration * 1000, 1)];
 };
 $cwd = dirname(__DIR__, 2);
+
+// Known flaky tests (documented in FLAKY_TESTS.md)
+// Only these are retried once on failure; all other failures are reported immediately.
+$flakyTests = ['calls', 'calendar_delete', 'calendar_permission'];
 
 foreach (array_keys($selected) as $name) {
     $test = $tests[$name];
@@ -452,6 +457,29 @@ foreach (array_keys($selected) as $name) {
 ";
         $passed++;
         $junitResults[] = ['name' => $name, 'passed' => true, 'duration' => round((microtime(true) - $testStart) * 1000, 1)];
+    } elseif (in_array($name, $flakyTests, true)) {
+        // Retry once for known flaky tests
+        echo "[RETRY] {$name} testi ilk calisma basarisiz, bir kez deneme yapiliyor...
+
+";
+        $retryOut = [];
+        $retryExitCode = 0;
+        exec(implode(' ', $command) . ' 2>&1', $retryOut, $retryExitCode);
+        if (trim(implode('', $retryOut)) !== '') {
+            echo implode("
+", $retryOut) . "
+";
+        }
+        if ($retryExitCode === 0) {
+            echo "[WARN] {$name} testi denemede gecti ama flakili gosterilmek icin build durduruluyor.
+
+";
+            $retryNeeded = true;
+        } else {
+            $recordFailure($name, "{$name} testi deneme sonunda basarisiz (cikis kodu: {$retryExitCode})", microtime(true) - $testStart);
+            echo "
+";
+        }
     } else {
         $recordFailure($name, "{$name} testi basarisiz (cikis kodu: {$exitCode})", microtime(true) - $testStart);
         echo "
@@ -485,4 +513,4 @@ if ($failedNames) { echo "Başarısız: " . implode(", ", $failedNames) . "
 
 // History persistence is handled by the shutdown function above.
 
-exit(($failed > 0) ? 1 : 0);
+exit(($failed > 0 || $retryNeeded) ? 1 : 0);
