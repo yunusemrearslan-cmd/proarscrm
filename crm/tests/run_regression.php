@@ -99,6 +99,7 @@ if (in_array('--list', $args, true) || in_array('-h', $args, true)) {
 // Filter out flags.
 $changedMode = in_array('--changed', $argv, true);
 $failFast = in_array('--fail-fast', $argv, true);
+$parallelMode = in_array('--parallel', $argv, true);
 $args = array_values(array_filter($args, function ($a) {
     return strpos($a, '--') !== 0;
 }));
@@ -382,6 +383,40 @@ $recordFailure = static function (string $name, string $message, float $duration
     $junitResults[] = ['name' => $name, 'passed' => false, 'duration' => round($duration * 1000, 1)];
 };
 $cwd = dirname(__DIR__, 2);
+
+if ($parallelMode) {
+    $names = array_keys($selected);
+    $chunks = array_chunk($names, (int)ceil(count($names) / 4));
+    $procs = [];
+    foreach ($chunks as $i => $chunk) {
+        $portBase = 8099 + ($i * 10);
+        $cmd = [PHP_BINARY, __FILE__];
+        foreach ($chunk as $n) { $cmd[] = $n; }
+        $env = getenv();
+        $env['CRM_TEST_PORT'] = (string)$portBase;
+        $descriptors = [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']];
+        $pipes = [];
+        $p = proc_open($cmd, $descriptors, $pipes, $cwd, $env);
+        if (is_resource($p)) {
+            fclose($pipes[0]);
+            $procs[] = ['proc' => $p, 'out' => $pipes[1], 'err' => $pipes[2], 'names' => $chunk];
+        }
+    }
+    $exitCodes = [];
+    foreach ($procs as $idx => $info) {
+        $stdout = stream_get_contents($info['out']);
+        $stderr = stream_get_contents($info['err']);
+        fclose($info['out']); fclose($info['err']);
+        $rc = proc_close($info['proc']);
+        $exitCodes[] = $rc;
+        echo "=== Worker " . ($idx + 1) . " (exit {$rc}) ===\n" . $stdout;
+        if ($stderr !== '') { fwrite(STDERR, $stderr); }
+    }
+    $failedWorkers = count(array_filter($exitCodes, fn($c) => $c !== 0));
+    echo "\n=== PARALLEL SUMMARY ===\nFailed workers: {$failedWorkers}/" . count($procs) . "\n";
+    exit($failedWorkers > 0 ? 1 : 0);
+}
+
 foreach (array_keys($selected) as $name) {
     $test = $tests[$name];
     $script = $cwd . '/crm/tests/' . $test['script'];
