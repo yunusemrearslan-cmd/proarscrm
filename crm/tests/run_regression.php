@@ -275,7 +275,6 @@ if ($dbPass === null || $dbPass === '') {
 }
 $adminPass = $adminPass ?? '';
 
-require_once __DIR__ . '/qa_db_helper.php';
 
 if ($adminPass === '') {
     fwrite(STDERR, "CRM_DB_ADMIN_PASS is not set (no MYSQL_ROOT_PASS in local.php).
