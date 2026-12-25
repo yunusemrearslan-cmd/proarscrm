@@ -94,10 +94,31 @@ require_once INCLUDES_PATH . 'header.php';
                 <p>Yeni bir aktivite ekleyerek takibe başlayın.</p>
             </div>
         <?php else: ?>
+            <?php if ($canManage): ?>
+            <form method="post" action="<?= BASE_URL ?>modules/activities/save.php" id="activitiesBulkForm" class="px-3 py-3 border-bottom d-flex flex-wrap align-items-center gap-2">
+                <input type="hidden" name="module" value="activities">
+                <input type="hidden" name="action" value="bulk">
+                <?= csrfField() ?>
+                <label for="bulk_status" class="form-label mb-0 small text-muted">Toplu işlem</label>
+                <select name="bulk_status" id="bulk_status" class="form-select form-select-sm w-auto" required>
+                    <option value="completed">Tamamla</option>
+                    <option value="pending">Bekliyor</option>
+                    <option value="cancelled">İptal et ve arşivle</option>
+                </select>
+                <button type="submit" class="btn btn-sm btn-app">
+                    <i class="bi bi-check2-all me-1"></i>Seçilenlere uygula
+                </button>
+            </form>
+            <?php endif; ?>
             <div class="table-responsive">
                 <table class="table table-app table-mobile-cards align-middle mb-0">
                     <thead>
                         <tr>
+                            <?php if ($canManage): ?>
+                            <th class="text-center" style="width: 40px;">
+                                <input type="checkbox" id="activitiesSelectAll" class="form-check-input" aria-label="Tümünü seç">
+                            </th>
+                            <?php endif; ?>
                             <th>Başlık</th>
                             <th>Tür</th>
                             <th>Sorumlu</th>
@@ -111,6 +132,11 @@ require_once INCLUDES_PATH . 'header.php';
                     <tbody>
                         <?php foreach ($activities as $act): ?>
                         <tr>
+                            <?php if ($canManage): ?>
+                            <td class="text-center" data-label="Seç">
+                                <input type="checkbox" name="ids[]" value="<?= (int)$act['id'] ?>" form="activitiesBulkForm" class="form-check-input activity-select" aria-label="Aktivite seç">
+                            </td>
+                            <?php endif; ?>
                             <td data-label="Başlık">
                                 <a href="<?= BASE_URL ?>modules/activities/detail.php?id=<?= (int)$act['id'] ?>" class="fw-semibold text-decoration-none">
                                     <?= e($act['title'] ?: '—') ?>
@@ -172,5 +198,48 @@ require_once INCLUDES_PATH . 'header.php';
         </div>
     <?php endif; ?>
 </div>
+
+<?php if ($canManage && $activities): ?>
+<script>
+(function () {
+    var form = document.getElementById('activitiesBulkForm');
+    var selectAll = document.getElementById('activitiesSelectAll');
+    if (!form || !selectAll) {
+        return;
+    }
+    var boxes = function () {
+        return Array.prototype.slice.call(document.querySelectorAll('.activity-select'));
+    };
+    selectAll.addEventListener('change', function () {
+        boxes().forEach(function (box) {
+            box.checked = selectAll.checked;
+        });
+    });
+    document.addEventListener('change', function (event) {
+        if (!event.target || !event.target.classList || !event.target.classList.contains('activity-select')) {
+            return;
+        }
+        var all = boxes();
+        selectAll.checked = all.length > 0 && all.every(function (box) {
+            return box.checked;
+        });
+    });
+    form.addEventListener('submit', function (event) {
+        var selected = boxes().filter(function (box) {
+            return box.checked;
+        });
+        if (selected.length === 0) {
+            event.preventDefault();
+            window.alert('Lütfen en az bir aktivite seçin.');
+            return;
+        }
+        var status = form.querySelector('[name="bulk_status"]').value;
+        if (status === 'cancelled' && !window.confirm('Seçilen aktiviteler iptal edilip arşivlensin mi?')) {
+            event.preventDefault();
+        }
+    });
+})();
+</script>
+<?php endif; ?>
 
 <?php require_once INCLUDES_PATH . 'footer.php'; ?>
