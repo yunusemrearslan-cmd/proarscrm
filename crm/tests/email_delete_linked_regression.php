@@ -12,16 +12,18 @@ require_once __DIR__ . '/../config/app.php';
 require_once INCLUDES_PATH . 'email_module.php';
 require_once __DIR__ . '/qa_http_helper.php';
 
-$baseUrl = rtrim($argv[1] ?? 'http://127.0.0.1:8010/crm/', '/') . '/';
+$baseUrl = rtrim($argv[1] ?? (getenv('CRM_TEST_BASE_URL') ?: 'http://127.0.0.1:8010/crm/'), '/') . '/';
 $pdo = getDBConnection();
 $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
 $results = ['pass' => 0, 'fail' => 0, 'failures' => []];
 
-$customerId = (int)$pdo->query("SELECT id FROM customers ORDER BY id ASC LIMIT 1")->fetchColumn();
-if ($customerId <= 0) {
-    echo "[SKIP] Test icin musteri kaydi yok.\n";
+$userId = (int)$pdo->query("SELECT id FROM users ORDER BY id ASC LIMIT 1")->fetchColumn();
+if ($userId <= 0) {
+    echo "[SKIP] Test icin kullanici kaydi yok.\n";
     exit(2);
 }
+$customerId = 0;
+$createdCustomerId = 0;
 
 // Oturum dosyasi olustur (sunucu ile ayni session.save_path).
 $sid = 'qa' . bin2hex(random_bytes(5));
@@ -39,6 +41,11 @@ $copyId = 0;
 $attachmentFile = '';
 
 try {
+    $suffix = bin2hex(random_bytes(4));
+    $pdo->prepare("INSERT INTO customers (customer_type, company_name, email, is_active, created_at, updated_at) VALUES ('corporate', ?, ?, 1, NOW(), NOW())")
+        ->execute(['QA Bagli Silme ' . $suffix, 'qa-bagli-' . $suffix . '@example.invalid']);
+    $customerId = (int)$pdo->lastInsertId();
+    $createdCustomerId = $customerId;
     $subject = 'QA bagli silme ' . bin2hex(random_bytes(3));
     $stmt = $pdo->prepare("INSERT INTO mail_messages (account_id, user_id, folder, direction, from_email, from_name, to_emails, subject, body_text, body_html, snippet, is_read, send_status, received_at, created_at, updated_at)
         VALUES (NULL, ?, 'inbox', 'in', 'qa@example.invalid', 'QA', 'review@example.invalid', ?, 'Bagli silme testi', '<p>Bagli silme testi</p>', 'Bagli silme testi', 1, 'none', NOW(), NOW(), NOW())");
@@ -106,6 +113,12 @@ try {
             emailDeleteAttachments($pdo, $messageId);
             $pdo->exec('DELETE FROM mail_links WHERE message_id = ' . (int)$messageId);
             $pdo->exec('DELETE FROM mail_messages WHERE id = ' . (int)$messageId);
+        }
+        if ($createdCustomerId > 0) {
+            $pdo->exec('DELETE FROM mail_copy_attachments WHERE copy_id IN (SELECT id FROM mail_copies WHERE entity_type = \'customer\' AND entity_id = ' . (int)$createdCustomerId . ')');
+            $pdo->exec('DELETE FROM mail_copies WHERE entity_type = \'customer\' AND entity_id = ' . (int)$createdCustomerId);
+            $pdo->exec('DELETE FROM mail_links WHERE entity_type = \'customer\' AND entity_id = ' . (int)$createdCustomerId);
+            $pdo->exec('DELETE FROM customers WHERE id = ' . (int)$createdCustomerId);
         }
     } catch (Throwable $e) {
         echo "[WARN] Temizlik: " . $e->getMessage() . "\n";
