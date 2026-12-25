@@ -53,12 +53,10 @@ if ($runMode) {
     if ($stderr !== '') { fwrite(STDERR, $stderr); }
 
     // Parse JUnit XML for results if available
-    $junitFile = getenv('CRM_JUNIT_FILE');
     $passed = 0;
     $failed = 0;
     $failedNames = [];
     $retriedTests = [];
-
     // Parse from output for retried tests
     if (preg_match_all('/\[WARN\]\s+(\S+)\s+testi/', $output, $matches)) {
         $retriedTests = $matches[1];
