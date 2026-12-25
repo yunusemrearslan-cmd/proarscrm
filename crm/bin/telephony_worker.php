@@ -164,7 +164,7 @@ if ($healthCheck) {
             $teleError = $sanitizeHealthText($e->getMessage());
         }
         if ($teleError !== null) {
-            $teleError = $teleError !== '' ? $teleError : 'AMI/ARI bağlantısı kurulamadı.';
+            $teleError = $teleError ?: 'AMI/ARI bağlantısı kurulamadı.';
             $teleLine = 'asterisk — hata — ' . $teleError;
             $issues[] = 'AMI/ARI erişimi başarısız: ' . $teleError;
         }
