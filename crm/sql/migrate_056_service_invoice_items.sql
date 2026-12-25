@@ -3,7 +3,7 @@
 -- Links service forms to invoice drafts with labour and parts lines
 -- ============================================================
 
-CREATE TABLE IF NOT EXISTS `service_invoice_items` (
+CREATE TABLE `service_invoice_items` (
   `id` INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   `invoice_id` INT UNSIGNED NOT NULL,
   `service_form_id` INT UNSIGNED NOT NULL,

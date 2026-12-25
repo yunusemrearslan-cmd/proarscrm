@@ -7,7 +7,7 @@
 -- ------------------------------------------------------------
 -- Tedarikçi ile ilişkili satın talepleri/istemleri
 -- Status: pending → confirmed → received → cancelled
-CREATE TABLE IF NOT EXISTS `purchase_orders` (
+CREATE TABLE `purchase_orders` (
     `id` INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
     `po_no` VARCHAR(30) NOT NULL UNIQUE,
     `customer_id` INT UNSIGNED DEFAULT NULL,
@@ -38,7 +38,7 @@ CREATE TABLE IF NOT EXISTS `purchase_orders` (
 -- 2. SATIN TALİP KALEMLERİ TABLOSU (Purchase Order Items)
 -- ------------------------------------------------------------
 -- PO satırları: ürün, miktar, fiyat
-CREATE TABLE IF NOT EXISTS `purchase_order_items` (
+CREATE TABLE `purchase_order_items` (
     `id` INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
     `po_id` INT UNSIGNED NOT NULL,
     `product_id` INT UNSIGNED DEFAULT NULL,
@@ -66,7 +66,7 @@ CREATE TABLE IF NOT EXISTS `purchase_order_items` (
 -- 3. STOK HAREKETLERİ TABLOSU (Stock Movements)
 -- ------------------------------------------------------------
 -- Tüm stok hareketleri: alım, satış, adjustment, transfer
-CREATE TABLE IF NOT EXISTS `stock_movements` (
+CREATE TABLE `stock_movements` (
     `id` INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
     `movement_type` ENUM('purchase', 'sale', 'adjustment', 'transfer', 'return') NOT NULL DEFAULT 'purchase',
     `reference_type` ENUM('purchase_order', 'order', 'adjustment', 'transfer', 'return') NOT NULL,
@@ -91,7 +91,7 @@ CREATE TABLE IF NOT EXISTS `stock_movements` (
 -- 4. STOK AYARLARI TABLOSU (Stock Settings)
 -- ------------------------------------------------------------
 -- Düşük stok uyarı eşikleri ve varsayılan peril
-CREATE TABLE IF NOT EXISTS `stock_settings` (
+CREATE TABLE `stock_settings` (
     `id` INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
     `min_stock_alert` INT NOT NULL DEFAULT 5,
     `notify_low_stock` TINYINT(1) NOT NULL DEFAULT 1,

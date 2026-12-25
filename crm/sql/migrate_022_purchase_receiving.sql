@@ -10,15 +10,15 @@
 --    tekrar teslim alınabilir; PO yalnızca tüm satırlar tamamlanınca
 --    'received' durumuna geçer.
 --
--- MariaDB 10.4+ : IF NOT EXISTS sayesinde betik tekrar çalıştırılabilir.
+-- MariaDB 10.4+ :  sayesinde betik tekrar çalıştırılabilir.
 -- ============================================================
 
 ALTER TABLE `purchase_orders`
-    ADD COLUMN IF NOT EXISTS `goods_receipt_no` VARCHAR(64) NULL AFTER `approval_status`;
+    ADD COLUMN `goods_receipt_no` VARCHAR(64) NULL AFTER `approval_status`;
 
 ALTER TABLE `invoices`
-    ADD COLUMN IF NOT EXISTS `po_id` INT(10) UNSIGNED NULL AFTER `order_id`,
-    ADD INDEX IF NOT EXISTS `idx_po_id` (`po_id`);
+    ADD COLUMN `po_id` INT(10) UNSIGNED NULL AFTER `order_id`,
+    ADD INDEX  `idx_po_id` (`po_id`);
 
 ALTER TABLE `purchase_order_items`
-    ADD COLUMN IF NOT EXISTS `received_quantity` INT(11) NOT NULL DEFAULT 0 AFTER `quantity`;
+    ADD COLUMN `received_quantity` INT(11) NOT NULL DEFAULT 0 AFTER `quantity`;

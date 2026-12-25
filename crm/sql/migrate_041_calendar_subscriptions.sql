@@ -3,7 +3,7 @@
 -- Her kullanıcıya ait token'lar calendar_subscriptions tablosunda saklanır ve
 -- ICS endpoint yalnızca oturum açmış, token'ını gelir kullanıcıya servis eder.
 
-CREATE TABLE IF NOT EXISTS `calendar_subscriptions` (
+CREATE TABLE `calendar_subscriptions` (
     `id`           INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
     `user_id`      INT UNSIGNED NOT NULL,
     `token`        VARBINARY(64) NOT NULL,

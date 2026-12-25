@@ -7,7 +7,7 @@
 -- aktivite, şifre sıfırlama, SLA ve test e-postaları denetlenebilir.
 -- ============================================================
 
-CREATE TABLE IF NOT EXISTS `mail_outbox` (
+CREATE TABLE `mail_outbox` (
     `id`            BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
     `to_emails`     VARCHAR(1000) NOT NULL,
     `cc_emails`     VARCHAR(1000) NULL,

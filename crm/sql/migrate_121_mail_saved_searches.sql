@@ -6,7 +6,7 @@
 --   php crm/sql/run_migration.php crm/sql/migrate_121_mail_saved_searches.sql
 -- -----------------------------------------------------------
 
-CREATE TABLE IF NOT EXISTS `mail_saved_searches` (
+CREATE TABLE `mail_saved_searches` (
     `id` INT(10) UNSIGNED NOT NULL AUTO_INCREMENT,
     `user_id` INT(10) UNSIGNED NOT NULL,
     `name` VARCHAR(80) NOT NULL,
