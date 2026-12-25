@@ -79,6 +79,10 @@ reset_db() {
 PASSED=0
 FAILED=0
 FAILED_NAMES=()
+TEST_TIMES=()
+TEST_STATUSES=()
+TEST_MESSAGES=()
+TEST_NAMES_RUN=()
 
 # Start PHP dev server.
 SERVER_PORT="${CRM_TEST_PORT:-8099}"
@@ -111,15 +115,24 @@ for name in "${SELECTED[@]}"; do
 
     reset_db
 
+    TEST_START=$(date +%s%N)
     if php "$script" > /tmp/test_output.txt 2>&1; then
         echo "[OK] $name"
         PASSED=$((PASSED + 1))
+        TEST_STATUSES+=("pass")
+        TEST_MESSAGES+=("")
     else
         echo "[FAIL] $name"
         tail -5 /tmp/test_output.txt
         FAILED=$((FAILED + 1))
         FAILED_NAMES+=("$name")
+        TEST_STATUSES+=("fail")
+        TEST_MESSAGES+=("$(tail -20 /tmp/test_output.txt | sed 's/&/\&amp;/g; s/</\&lt;/g; s/>/\&gt;/g')")
     fi
+    TEST_END=$(date +%s%N)
+    ELAPSED=$(awk "BEGIN {printf \"%.3f\", ($TEST_END - $TEST_START) / 1000000000}")
+    TEST_TIMES+=("$ELAPSED")
+    TEST_NAMES_RUN+=("$name")
 done
 
 echo ""
@@ -128,6 +141,35 @@ echo "Passed: $PASSED"
 echo "Failed: $FAILED"
 if [ ${#FAILED_NAMES[@]} -gt 0 ]; then
     echo "Failed tests: ${FAILED_NAMES[*]}"
+fi
+
+# Write JUnit XML if requested.
+JUNIT_FILE="${CRM_JUNIT_FILE:-}"
+if [ -n "$JUNIT_FILE" ]; then
+    TOTAL_RUN=${#TEST_NAMES_RUN[@]}
+    {
+        echo '<?xml version="1.0" encoding="UTF-8"?>'
+        echo "<testsuites>"
+        echo "  <testsuite name=\"regression\" tests=\"$TOTAL_RUN\" failures=\"$FAILED\" errors=\"0\" time=\"0\">"
+        for ((i=0; i<TOTAL_RUN; i++)); do
+            TNAME="${TEST_NAMES_RUN[$i]}"
+            TSTATUS="${TEST_STATUSES[$i]}"
+            TTIME="${TEST_TIMES[$i]}"
+            if [ "$TSTATUS" = "pass" ]; then
+                echo "    <testcase name=\"$TNAME\" classname=\"regression.$TNAME\" time=\"$TTIME\"/>"
+            else
+                echo "    <testcase name=\"$TNAME\" classname=\"regression.$TNAME\" time=\"$TTIME\">"
+                echo "      <failure message=\"Test failed\"><![CDATA[${TEST_MESSAGES[$i]}]]></failure>"
+                echo "    </testcase>"
+            fi
+        done
+        echo "  </testsuite>"
+        echo "</testsuites>"
+    } > "$JUNIT_FILE"
+    echo "JUnit XML written to $JUNIT_FILE"
+fi
+
+if [ "$FAILED" -gt 0 ]; then
     exit 1
 fi
 exit 0
