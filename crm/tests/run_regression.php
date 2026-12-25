@@ -137,6 +137,22 @@ if (!$selected) {
     $selected = array_fill_keys(array_keys($tests), true);
 }
 
+// Apply shard filtering if CRM_SHARD_INDEX and CRM_SHARD_TOTAL are set (4-shard matrix)
+$shardIndex = getenv('CRM_SHARD_INDEX') ?: 0;
+$shardTotal = getenv('CRM_SHARD_TOTAL') ?: 1;
+if ($shardTotal > 1) {
+    $shard = ($shardIndex % $shardTotal) + 1; // 1-based shard number
+    $shardTests = [];
+    foreach ($selected as $name => $_) {
+        // Distribute tests shard-by-shard using hash of test key
+        $hash = abs(hash($name) % $shardTotal) + 1;
+        if ($hash === $shard) {
+            $shardTests[$name] = true;
+        }
+    }
+    $selected = $shardTests ?: $selected;
+}
+
 // Verify selected test scripts exist before any setup or test runs.
 $missingScripts = [];
 foreach (array_keys($selected) as $name) {
