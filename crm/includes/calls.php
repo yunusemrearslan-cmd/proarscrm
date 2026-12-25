@@ -658,8 +658,8 @@ if (!function_exists('callsSaveNote')) {
             $from = $call['answered_at'] ?: $call['started_at'];
             $duration = max(0, time() - (int)(strtotime((string)$from) ?: time()));
             // Kayıt her durumda önce CRM'de kapatılır; worker veya santral erişimi gerekmez.
-            $pdo->prepare("UPDATE calls SET status = 'ended', ended_at = NOW(), duration_seconds = ?, updated_at = NOW() WHERE id = ?")
-                ->execute([$duration, $callId]);
+            $pdo->prepare("UPDATE calls SET status = 'ended', ended_at = ?, duration_seconds = ?, updated_at = NOW() WHERE id = ?")
+                ->execute([date('Y-m-d H:i:s'), $duration, $callId]);
             $channel = trim((string)($call['provider_call_id'] ?? ''));
             if ($attemptHangup && ($call['provider'] ?? 'mock') !== 'webrtc') {
                 if ($channel === '') {
@@ -1098,8 +1098,8 @@ if (!function_exists('callsFormat')) {
             ]);
             if (empty($event['ok'])) {
                 if (($call['status'] ?? '') !== 'ended') {
-                    $pdo->prepare("UPDATE calls SET status = 'ended', ended_at = NOW(), duration_seconds = 0, updated_at = NOW() WHERE id = ?")
-                        ->execute([$callId]);
+                    $pdo->prepare("UPDATE calls SET status = 'ended', ended_at = ?, duration_seconds = 0, updated_at = NOW() WHERE id = ?")
+                        ->execute([date('Y-m-d H:i:s'), $callId]);
                     $reason = trim((string)($event['reason'] ?? ''));
                     callsLogEvent($pdo, $callId, null, 'originate_failed', 'Arama başlatılamadı' . ($reason !== '' ? ' (Reason: ' . $reason . ')' : '') . '.');
                     callsSyncActivity($pdo, $callId);
