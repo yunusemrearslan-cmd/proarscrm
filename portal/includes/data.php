@@ -163,7 +163,7 @@ function portalTicketList(PDO $pdo, int $customerId, string $status = '', string
         $offset = $dt->format('P');
         $pdo->exec("SET SESSION time_zone = '" . $offset . "'");
     } catch (Throwable $e) {
-        // Ignore timezone sync errors - fall back to default
+        error_log('portalTicketList timezone sync failed: ' . $e->getMessage());
     }
     $sql = "SELECT t.id, t.ticket_no, t.subject, t.status, t.created_at, u.full_name AS assignee
             FROM tickets t
