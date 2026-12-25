@@ -121,15 +121,18 @@ function qaMysqldumpBin(): string {
     if (is_string($env) && $env !== '') {
         return $env;
     }
-    $mysqlBin = getenv('CRM_MYSQL_BIN') ?: ((PHP_OS_FAMILY === 'Windows')
-        ? 'C:/Program Files/MySQL/MySQL Server 8.0/bin/mysql.exe'
-        : 'mysql');
+    // Prefer a mysqldump matching the running server (MariaDB vs MySQL).
     if (PHP_OS_FAMILY === 'Windows') {
-        $candidate = dirname($mysqlBin) . '/mysqldump.exe';
-        if (is_file($candidate)) {
-            return $candidate;
+        $candidates = [
+            'C:/xampp/mysql/bin/mysqldump.exe',
+            'C:/Program Files/MariaDB 10.11/bin/mysqldump.exe',
+            'C:/Program Files/MySQL/MySQL Server 8.0/bin/mysqldump.exe',
+        ];
+        foreach ($candidates as $c) {
+            if (is_file($c)) {
+                return $c;
+            }
         }
-        return 'C:/Program Files/MySQL/MySQL Server 8.0/bin/mysqldump.exe';
     }
     return 'mysqldump';
 }
@@ -139,23 +142,46 @@ function qaBaselineDumpPath(): string {
     if (is_string($env) && $env !== '') {
         return $env;
     }
-    $root = dirname(__DIR__, 2);
-    $files = [];
-    $schemaFile = $root . '/crm/sql/proars_crm_schema_fresh.sql';
-    if (is_file($schemaFile)) {
-        $files[] = $schemaFile;
-    }
-    foreach (glob($root . '/crm/sql/migrate_*.sql') ?: [] as $f) {
-        $files[] = $f;
-    }
-    foreach (glob($root . '/crm/sql/migrate_local_*.sql') ?: [] as $f) {
-        $files[] = $f;
-    }
+    $sqlDir = dirname(__DIR__, 2) . '/crm/sql';
+    $schemaFile = $sqlDir . '/proars_crm_schema_fresh.sql';
+    // migrate_*.sql also matches migrate_local_*.sql.
+    $files = array_merge(
+        is_file($schemaFile) ? [$schemaFile] : [],
+        glob($sqlDir . '/migrate_*.sql') ?: []
+    );
     $hash = '';
     foreach ($files as $f) {
         $hash .= $f . '|' . md5_file($f) . "\n";
     }
     return sys_get_temp_dir() . '/proars_crm_baseline_' . md5($hash) . '.sql';
+}
+
+function qaVerifyBaseline(string $mysqlBin, string $dbHost, string $dbPort, string $dbUser, string $dbPass, string $qaDb, string $label): bool {
+    $opt = qaMysqlCredentialsFile($dbPass);
+    if ($opt === false) {
+        return false;
+    }
+    try {
+        $verifyQuery = "SELECT "
+            . "(SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='" . $qaDb . "') AS tables_count, "
+            . "(SELECT COUNT(*) FROM `" . $qaDb . "`.app_modules WHERE is_enabled=1) AS modules_count, "
+            . "(SELECT COUNT(*) FROM information_schema.columns WHERE table_schema='" . $qaDb . "' AND column_name='deleted_at' AND table_name IN ('customers','orders','tickets','calls')) AS soft_delete_columns, "
+            . "(SELECT COUNT(*) FROM information_schema.columns WHERE table_schema='" . $qaDb . "' AND table_name='portal_users' AND column_name='totp_secret') AS portal_totp_columns";
+        [$verifyRc, $verifyOut] = qaMysqlExec($mysqlBin, $dbHost, $dbPort, $dbUser, $opt, $verifyQuery, ' -N -B');
+        $v = preg_split('/\s+/', trim((string)($verifyOut[0] ?? '')));
+        $ok = $verifyRc === 0
+            && is_array($v) && count($v) === 4
+            && (int)$v[0] === 117
+            && (int)$v[1] >= 30
+            && (int)$v[2] === 4
+            && (int)$v[3] === 1;
+        if (!$ok) {
+            fwrite(STDERR, "{$label} verification failed (expected 117 tables and portal_users.totp_secret): " . trim((string)($verifyOut[0] ?? '')) . "\n");
+        }
+        return $ok;
+    } finally {
+        @unlink($opt);
+    }
 }
 
 function qaBuildBaseline(string $mysqlBin, string $dbHost, string $dbPort, string $adminUser, string $adminPass, string $dbUser, string $dbPass, string $qaDb, array $php): bool {
@@ -196,34 +222,11 @@ function qaBuildBaseline(string $mysqlBin, string $dbHost, string $dbPort, strin
             @unlink($opt);
         }
         // Re-run verification on the imported baseline.
-        $opt = qaMysqlCredentialsFile($dbPass);
-        if ($opt === false) {
-            return false;
+        if (qaVerifyBaseline($mysqlBin, $dbHost, $dbPort, $dbUser, $dbPass, $qaDb, 'Cached baseline')) {
+            return true;
         }
-        try {
-            $verifyQuery = "SELECT "
-                . "(SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='" . $qaDb . "') AS tables_count, "
-                . "(SELECT COUNT(*) FROM `" . $qaDb . "`.app_modules WHERE is_enabled=1) AS modules_count, "
-                . "(SELECT COUNT(*) FROM information_schema.columns WHERE table_schema='" . $qaDb . "' AND column_name='deleted_at' AND table_name IN ('customers','orders','tickets','calls')) AS soft_delete_columns, "
-                . "(SELECT COUNT(*) FROM information_schema.columns WHERE table_schema='" . $qaDb . "' AND table_name='portal_users' AND column_name='totp_secret') AS portal_totp_columns";
-            [$verifyRc, $verifyOut] = qaMysqlExec($mysqlBin, $dbHost, $dbPort, $dbUser, $opt, $verifyQuery, ' -N -B');
-            $v = preg_split('/\s+/', trim((string)($verifyOut[0] ?? '')));
-            $ok = $verifyRc === 0
-                && is_array($v) && count($v) === 4
-                && (int)$v[0] === 117
-                && (int)$v[1] >= 30
-                && (int)$v[2] === 4
-                && (int)$v[3] === 1;
-            if (!$ok) {
-                fwrite(STDERR, "Cached baseline verification failed: " . trim((string)($verifyOut[0] ?? '')) . "\n");
-                // Fall through to a full rebuild below.
-                @unlink($dumpFile);
-            } else {
-                return true;
-            }
-        } finally {
-            @unlink($opt);
-        }
+        // Fall through to a full rebuild below.
+        @unlink($dumpFile);
     }
     $opt = qaMysqlCredentialsFile($dbPass);
     if ($opt === false) {
@@ -252,27 +255,6 @@ function qaBuildBaseline(string $mysqlBin, string $dbHost, string $dbPort, strin
                 return false;
             }
             return true;
-        };
-
-        $verify = static function () use ($mysqlBin, $opt, $dbHost, $dbPort, $dbUser, $qaDb): bool {
-            $verifyQuery = "SELECT "
-                . "(SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='" . $qaDb . "') AS tables_count, "
-                . "(SELECT COUNT(*) FROM `" . $qaDb . "`.app_modules WHERE is_enabled=1) AS modules_count, "
-                . "(SELECT COUNT(*) FROM information_schema.columns WHERE table_schema='" . $qaDb . "' AND column_name='deleted_at' AND table_name IN ('customers','orders','tickets','calls')) AS soft_delete_columns, "
-                . "(SELECT COUNT(*) FROM information_schema.columns WHERE table_schema='" . $qaDb . "' AND table_name='portal_users' AND column_name='totp_secret') AS portal_totp_columns";
-            [$verifyRc, $verifyOut] = qaMysqlExec($mysqlBin, $dbHost, $dbPort, $dbUser, $opt, $verifyQuery, ' -N -B');
-            $v = preg_split('/\s+/', trim((string)($verifyOut[0] ?? '')));
-            // Expected after migrations: 117 tables (67 in schema_fresh.sql + 50 created by migrations).
-            $ok = $verifyRc === 0
-                && is_array($v) && count($v) === 4
-                && (int)$v[0] === 117
-                && (int)$v[1] >= 30
-                && (int)$v[2] === 4
-                && (int)$v[3] === 1;
-            if (!$ok) {
-                fwrite(STDERR, "QA DB verification failed (expected 117 tables and portal_users.totp_secret after migrations): " . trim((string)($verifyOut[0] ?? '')) . "\n");
-            }
-            return $ok;
         };
 
         // Import schema tables first (DEFINER stripped so proars_app can import).
@@ -335,7 +317,7 @@ function qaBuildBaseline(string $mysqlBin, string $dbHost, string $dbPort, strin
             return false;
         }
 
-        if (!$verify()) {
+        if (!qaVerifyBaseline($mysqlBin, $dbHost, $dbPort, $dbUser, $dbPass, $qaDb, 'QA DB')) {
             return false;
         }
 
