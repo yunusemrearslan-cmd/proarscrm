@@ -50,7 +50,11 @@ define('ASSETS_PATH', BASE_PATH . 'assets' . DIRECTORY_SEPARATOR);
 // Composer bağımlılıkları (PHPMailer, Dompdf) tek yerden yüklenir.
 // vendor/autoload.php Composer tarafından üretilir. Platform uyumsuzluğu
 // varsa platform_check.php RuntimeException atar; hata gizlenmez.
-require_once BASE_PATH . 'vendor/autoload.php';
+$vendorAutoload = BASE_PATH . 'vendor/autoload.php';
+if (!file_exists($vendorAutoload)) {
+    $vendorAutoload = dirname(BASE_PATH) . DIRECTORY_SEPARATOR . 'vendor' . DIRECTORY_SEPARATOR . 'autoload.php';
+}
+require_once $vendorAutoload;
 
 // URL sabitleri (XAMPP için)
 $protocol = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https' : 'http';
