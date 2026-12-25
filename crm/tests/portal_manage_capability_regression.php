@@ -15,7 +15,6 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/../config/app.php';
 require_once INCLUDES_PATH . 'portal_rbac.php';
-require_once __DIR__ . '/qa_db_helper.php';
 
 $pdo = getDBConnection();
 $suffix = bin2hex(random_bytes(4));
