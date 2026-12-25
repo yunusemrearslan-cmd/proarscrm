@@ -143,7 +143,7 @@ done
 
 FAKE_IMAP_PORT=9145
 FAKE_IMAP_PID=""
-CRM_PYTHON_BIN="${CRM_PYTHON_BIN:-$(command -v python3 || command -v python || echo python)}"
+CRM_PYTHON_BIN="${CRM_PYTHON_BIN:-python3}"
 if [ -f "$TEST_DIR/fake_imap_server.py" ]; then
     "$CRM_PYTHON_BIN" "$TEST_DIR/fake_imap_server.py" "$FAKE_IMAP_PORT" >/tmp/fake_imap_$$.log 2>&1 &
     FAKE_IMAP_PID=$!
