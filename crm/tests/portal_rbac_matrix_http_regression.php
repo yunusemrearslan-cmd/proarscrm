@@ -10,6 +10,7 @@
  */
 
 declare(strict_types=1);
+require_once __DIR__ . '/qa_db_helper.php';
 
 require_once __DIR__ . '/../config/app.php';
 require_once INCLUDES_PATH . 'portal_rbac.php';
@@ -40,42 +41,30 @@ $createdCustomerIds = [];
 $cookieFiles = [];
 $results = ['pass' => 0, 'fail' => 0, 'failures' => []];
 
-function qa_matrix_cleanup(PDO $pdo): void
-{
-    global $createdCustomerIds, $cookieFiles;
+function qa_matrix_cleanup(PDO $pdo): void {
+    global $createdCustomerIds;
     static $done = false;
     if ($done) {
         return;
     }
     $done = true;
-    $createdCustomerIds = is_array($createdCustomerIds) ? $createdCustomerIds : [];
-    try {
-        $pdo->exec('SET FOREIGN_KEY_CHECKS = 0');
-        if ($createdCustomerIds) {
-            $inC = implode(',', array_fill(0, count($createdCustomerIds), '?'));
+    qaCleanup($pdo, function (PDO $pdo) use ($createdCustomerIds) {
+        $customerIds = array_values(array_filter(array_map('intval', $createdCustomerIds)));
+        if ($customerIds) {
+            $inC = implode(',', array_fill(0, count($customerIds), '?'));
             $stmt = $pdo->prepare("SELECT id FROM tickets WHERE customer_id IN ($inC)");
-            $stmt->execute($createdCustomerIds);
+            $stmt->execute($customerIds);
             $ticketIds = array_values(array_unique(array_map('intval', $stmt->fetchAll(PDO::FETCH_COLUMN))));
             if ($ticketIds) {
                 $inT = implode(',', array_fill(0, count($ticketIds), '?'));
                 $pdo->prepare("DELETE FROM ticket_events WHERE ticket_id IN ($inT)")->execute($ticketIds);
                 $pdo->prepare("DELETE FROM tickets WHERE id IN ($inT)")->execute($ticketIds);
             }
-            $pdo->prepare("DELETE FROM orders WHERE customer_id IN ($inC)")->execute($createdCustomerIds);
-            $pdo->prepare("DELETE FROM portal_users WHERE customer_id IN ($inC)")->execute($createdCustomerIds);
-            $pdo->prepare("DELETE FROM customers WHERE id IN ($inC)")->execute($createdCustomerIds);
+            $pdo->prepare("DELETE FROM orders WHERE customer_id IN ($inC)")->execute($customerIds);
+            $pdo->prepare("DELETE FROM portal_users WHERE customer_id IN ($inC)")->execute($customerIds);
+            $pdo->prepare("DELETE FROM customers WHERE id IN ($inC)")->execute($customerIds);
         }
-    } catch (Throwable $e) {
-        fwrite(STDERR, "TEMİZLİK HATASI: {$e->getMessage()}\n");
-    }
-    finally {
-        try {
-            $pdo->exec('SET FOREIGN_KEY_CHECKS = 1');
-        } catch (Throwable $e) {
-            fwrite(STDERR, "FK restore hatası: {$e->getMessage()}\n");
-        }
-    }
-    qa_http_cleanup($pdo);
+    });
 }
 
 register_shutdown_function(static function () use ($pdo): void {

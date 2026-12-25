@@ -47,8 +47,25 @@ if (!function_exists('callsCsrfToken')) {
         if (($call['status'] ?? '') !== 'ended') {
             return true;
         }
-        $endedTs = strtotime((string)($call['ended_at'] ?? '')) ?: 0;
-        return $endedTs > 0 && (time() - $endedTs) <= CALLS_NOTE_GRACE_SECONDS;
+        $endedAt = ($call['ended_at'] ?? '');
+        if (empty($endedAt)) {
+            return false;
+        }
+        // Use PHP's built-in DateTime to compare timestamps with explicit timezone.
+        // This avoids timezone mismatch between PHP's strtotime() and MySQL's NOW().
+        // Both timestamps are treated as being in the application's default timezone.
+        $endedDt = date_create($endedAt, new DateTimeZone(date_default_timezone_get()));
+        if (!$endedDt) {
+            return false;
+        }
+        $nowDt = date_create('now', new DateTimeZone(date_default_timezone_get()));
+        if (!$nowDt) {
+            return false;
+        }
+        $interval = date_diff($nowDt, $endedDt);
+        // Calculate total elapsed seconds from the interval
+        $elapsedSeconds = ($interval->d * 86400) + ($interval->h * 3600) + ($interval->i * 60) + $interval->s;
+        return $elapsedSeconds <= CALLS_NOTE_GRACE_SECONDS;
     }
 
     function callsElapsedSeconds(array $call): int

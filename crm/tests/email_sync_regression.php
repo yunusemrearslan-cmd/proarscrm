@@ -15,6 +15,7 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/../config/app.php';
 require_once INCLUDES_PATH . 'email_module.php';
+require_once __DIR__ . '/qa_db_helper.php';
 require_once __DIR__ . '/qa_http_helper.php';
 
 $pdo = getDBConnection();
@@ -30,8 +31,7 @@ function qa_mail_cleanup(PDO $pdo): void
 {
     global $createdUserIds, $createdAccountIds, $cleanupErrors;
     if (!$createdUserIds && !$createdAccountIds) { return; }
-    try {
-        $pdo->exec('SET FOREIGN_KEY_CHECKS = 0');
+    qaCleanup($pdo, function (PDO $pdo) use ($createdUserIds) {
         $inU = qa_http_in_list($createdUserIds);
         $pdo->prepare("DELETE FROM login_attempts WHERE username IN ($inU)")->execute($createdUserIds);
         $pdo->prepare("DELETE FROM users WHERE id IN ($inU)")->execute($createdUserIds);
@@ -39,27 +39,12 @@ function qa_mail_cleanup(PDO $pdo): void
         $pdo->prepare("DELETE FROM mail_links WHERE created_by IN ($inU)")->execute($createdUserIds);
         $pdo->prepare("DELETE FROM user_module_permissions WHERE user_id IN ($inU)")->execute($createdUserIds);
         $pdo->prepare("DELETE FROM audit_log WHERE user_id IN ($inU)")->execute($createdUserIds);
-    } catch (Throwable $e) { $cleanupErrors[] = 'Temizlik uyarısı: ' . $e->getMessage(); }
-    finally {
-        try {
-            $pdo->exec('SET FOREIGN_KEY_CHECKS = 1');
-        } catch (Throwable $e) {
-            $cleanupErrors[] = 'FK restore: ' . $e->getMessage();
-        }
-    }
-    try {
-        $pdo->exec('SET FOREIGN_KEY_CHECKS = 0');
+    });
+    qaCleanup($pdo, function (PDO $pdo) use ($createdAccountIds) {
         $inA = qa_http_in_list($createdAccountIds);
         $pdo->prepare("DELETE FROM mail_accounts WHERE id IN ($inA)")->execute($createdAccountIds);
         $pdo->prepare("DELETE FROM mail_messages WHERE account_id IN ($inA)")->execute($createdAccountIds);
-    } catch (Throwable $e) { $cleanupErrors[] = 'Hesap temizleme uyarısı: ' . $e->getMessage(); }
-    finally {
-        try {
-            $pdo->exec('SET FOREIGN_KEY_CHECKS = 1');
-        } catch (Throwable $e) {
-            $cleanupErrors[] = 'FK restore: ' . $e->getMessage();
-        }
-    }
+    });
 }
 
 $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);

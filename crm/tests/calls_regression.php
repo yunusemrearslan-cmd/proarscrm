@@ -4,6 +4,7 @@
  * Kullanım: php crm/tests/run_regression.php calls
  */
 declare(strict_types=1);
+require_once __DIR__ . '/qa_db_helper.php';
 if (PHP_SAPI !== 'cli') { http_response_code(403); echo "CLI only\n"; exit(1); }
 require_once __DIR__ . '/qa_bootstrap.php';
 require_once INCLUDES_PATH . 'calls.php';
@@ -27,11 +28,10 @@ if (str_ends_with((string)DB_NAME, '_qa')) {
 
 function callsCleanup(PDO $pdo): void {
     global $created, $cookieFiles;
-    static $done = false;
-    if ($done) { return; }
-    $done = true;
-    try {
-        $pdo->exec('SET FOREIGN_KEY_CHECKS = 0');
+    qaCleanup($pdo, function (PDO $pdo) use ($created, $cookieFiles) {
+        static $done = false;
+        if ($done) { return; }
+        $done = true;
         foreach ($created['calls'] as $cid) {
             $pdo->prepare('DELETE FROM call_notes WHERE call_id = ?')->execute([$cid]);
             $pdo->prepare('DELETE FROM call_events WHERE call_id = ?')->execute([$cid]);
@@ -63,15 +63,7 @@ function callsCleanup(PDO $pdo): void {
             $pdo->prepare('DELETE FROM users WHERE id = ?')->execute([$uid]);
         }
         foreach ($created['usernames'] as $un) { $pdo->prepare('DELETE FROM login_attempts WHERE username = ?')->execute([$un]); }
-    } catch (Throwable $e) { fwrite(STDERR, 'Temizlik hatası: ' . $e->getMessage() . "\n"); }
-    finally {
-        try {
-            $pdo->exec('SET FOREIGN_KEY_CHECKS = 1');
-        } catch (Throwable $e) {
-            fwrite(STDERR, 'FK restore hatası: ' . $e->getMessage() . "\n");
-        }
-    }
-    qa_http_cleanup($pdo);
+    });
 }
 register_shutdown_function(static function () use ($pdo): void { callsCleanup($pdo); });
 
@@ -306,6 +298,16 @@ try {
     qa_http_check('Atanmamış çağrı havuzda görünür', $poolId > 0 && $r['status'] === 200 && (int)($r['json']['call']['id'] ?? 0) === $poolId);
     $r = apiPost($hManage, $apiUrl, ['action' => 'claim', 'call_id' => $poolId], $pageToken);
     qa_http_check('Ajan atanmamış çağrıyı üstlenir', $r['status'] === 200 && (int)($r['json']['call']['agent_user_id'] ?? 0) === $manage['id']);
+    // Wait for first claim to persist to database before testing second claim (409).
+    $claimPersisted = false;
+    for ($i = 0; $i < 20; $i++) {
+        $claimedCheck = callsGet($pdo, $poolId);
+        if (($claimedCheck['agent_user_id'] ?? 0) === $manage['id']) {
+            $claimPersisted = true;
+            break;
+        }
+        usleep(100000);
+    }
     $r = apiPost($hManage2, $apiUrl, ['action' => 'claim', 'call_id' => $poolId], $token2);
     qa_http_check('Başka ajan üstlenilmiş çağrıyı alamaz (409)', $r['status'] === 409, "HTTP {$r['status']}");
     $r = apiPost($hManage, $apiUrl, ['action' => 'end', 'call_id' => $poolId], $pageToken);

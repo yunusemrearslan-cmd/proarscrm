@@ -11,6 +11,7 @@
  */
 
 declare(strict_types=1);
+require_once __DIR__ . '/qa_db_helper.php';
 
 require_once __DIR__ . '/qa_bootstrap.php';
 require_once INCLUDES_PATH . 'portal_rbac.php';
@@ -43,17 +44,12 @@ $originalMatrix = portalRolePermissionMatrix($pdo);
 $baselineMatrix = $originalMatrix;
 $baselineMatrix['viewer']['tickets']['create'] = false;
 
-function qa_active_session_cleanup(PDO $pdo): void
-{
-    global $createdUserIds, $createdCustomerIds, $createdPortalUserIds, $cookieFiles, $originalMatrix;
+function qa_active_session_cleanup(PDO $pdo): void {
+    global $createdUserIds, $createdCustomerIds, $createdPortalUserIds, $originalMatrix;
     static $done = false;
-    if ($done) {
-        return;
-    }
+    if ($done) { return; }
     $done = true;
-
-    try {
-        $pdo->exec('SET FOREIGN_KEY_CHECKS = 0');
+    qaCleanup($pdo, function (PDO $pdo) use ($originalMatrix, $createdPortalUserIds, $createdCustomerIds, $createdUserIds) {
         portalApplyRolePermissionMatrix($pdo, $originalMatrix);
         $portalUserIds = array_values(array_filter(array_map('intval', $createdPortalUserIds)));
         $customerIds = array_values(array_filter(array_map('intval', $createdCustomerIds)));
@@ -76,18 +72,7 @@ function qa_active_session_cleanup(PDO $pdo): void
             $pdo->prepare("DELETE FROM login_attempts WHERE username IN (SELECT username FROM users WHERE id IN ($in))")->execute($userIds);
             $pdo->prepare("DELETE FROM users WHERE id IN ($in)")->execute($userIds);
         }
-    } catch (Throwable $e) {
-        fwrite(STDERR, 'TEMİZLİK HATASI: ' . $e->getMessage() . "\n");
-    }
-    finally {
-        try {
-            $pdo->exec('SET FOREIGN_KEY_CHECKS = 1');
-        } catch (Throwable $e) {
-            fwrite(STDERR, 'FK restore hatası: ' . $e->getMessage() . "\n");
-        }
-    }
-
-    qa_http_cleanup($pdo);
+    });
 }
 
 register_shutdown_function(static function () use ($pdo): void {

@@ -15,6 +15,7 @@
  */
 
 declare(strict_types=1);
+require_once __DIR__ . '/qa_db_helper.php';
 
 if (PHP_SAPI !== 'cli') {
     http_response_code(403);
@@ -47,21 +48,18 @@ function qa_rbac_revert_check(string $name, bool $condition, string $detail = ''
     }
 }
 
-function qa_rbac_revert_cleanup(PDO $pdo): void
-{
+function qa_rbac_revert_cleanup(PDO $pdo): void {
     global $originalMatrix, $targetPrefix, $createdCustomerIds, $createdPortalUserIds, $cleanedUp;
     if ($cleanedUp) {
         return;
     }
     $cleanedUp = true;
-
-    try {
-        $pdo->exec('SET FOREIGN_KEY_CHECKS = 0');
-        portalApplyRolePermissionMatrix($pdo, $originalMatrix);
-
+    qaCleanup($pdo, function (PDO $pdo) use ($originalMatrix, $targetPrefix, $createdCustomerIds, $createdPortalUserIds) {
+        if (is_array($originalMatrix) && $originalMatrix) {
+            portalApplyRolePermissionMatrix($pdo, $originalMatrix);
+        }
         $pdo->prepare('DELETE FROM portal_rbac_history WHERE target_label LIKE ?')
             ->execute([$targetPrefix . '%']);
-
         $portalUserIds = array_values(array_filter(array_map('intval', $createdPortalUserIds)));
         if ($portalUserIds) {
             $inU = implode(',', array_fill(0, count($portalUserIds), '?'));
@@ -74,16 +72,7 @@ function qa_rbac_revert_cleanup(PDO $pdo): void
             $pdo->prepare("DELETE FROM portal_rbac_history WHERE customer_id IN ($inC)")->execute($customerIds);
             $pdo->prepare("DELETE FROM customers WHERE id IN ($inC)")->execute($customerIds);
         }
-    } catch (Throwable $e) {
-        fwrite(STDERR, 'TEMİZLİK HATASI: ' . $e->getMessage() . "\n");
-    }
-    finally {
-        try {
-            $pdo->exec('SET FOREIGN_KEY_CHECKS = 1');
-        } catch (Throwable $e) {
-            fwrite(STDERR, 'FK restore hatası: ' . $e->getMessage() . "\n");
-        }
-    }
+    });
 }
 
 register_shutdown_function(static function () use ($pdo): void {
