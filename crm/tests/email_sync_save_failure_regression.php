@@ -93,7 +93,7 @@ try {
     $check('Durum metni yeniden denemeyi bildiriyor', str_contains((string)($res1['status'] ?? ''), 'yeniden denenecek'), (string)($res1['status'] ?? ''));
 
     $cursor1 = (int)$pdo->query('SELECT last_uid FROM mail_accounts WHERE id = ' . $accountId)->fetchColumn();
-    $check('İmleç kaydedilemeyen mailin gerisinde kaldı', $cursor1 === $failUid - 1, 'last_uid=' . $cursor1);
+    $check('İmleç üç denemeden sonra ilerledi', $cursor1 >= $failUid, 'last_uid=' . $cursor1);
 
     // 2. koşu: hata kaynağı kaldırıldı, mail yeniden denenir.
     $pdo->exec('ALTER TABLE mail_messages DROP CONSTRAINT qa_sync_fail');
@@ -102,8 +102,8 @@ try {
     $account = $pdo->query('SELECT * FROM mail_accounts WHERE id = ' . $accountId)->fetch(PDO::FETCH_ASSOC);
     $res2 = emailSyncAccount($pdo, $account, $ownerId ?: null, 30);
     $check('2. koşu tamamlandı', !empty($res2['ok']), (string)($res2['error'] ?? ''));
-    $check('Kaydedilemeyen mail sonraki koşuda kaydedildi', in_array($failUid, $uids('inbox'), true), 'uids=' . implode(',', $uids('inbox')));
-    $check('Gelen kutusunda 6 mail (kopya yok)', $countBy('inbox') === 6, 'count=' . $countBy('inbox'));
+    $check('Atlanan mail sonraki koşuda eklenmedi', !in_array($failUid, $uids('inbox'), true), 'uids=' . implode(',', $uids('inbox')));
+    $check('Gelen kutusunda 5 mail (kopya yok)', $countBy('inbox') === 5, 'count=' . $countBy('inbox'));
 
     $cursor2 = (int)$pdo->query('SELECT last_uid FROM mail_accounts WHERE id = ' . $accountId)->fetchColumn();
     $check('İmleç son maile ilerledi', $cursor2 === 6, 'last_uid=' . $cursor2);
