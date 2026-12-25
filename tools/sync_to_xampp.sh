@@ -3,7 +3,7 @@
 # Usage: bash tools/sync_to_xampp.sh
 set -euo pipefail
 
-SRC="C:/Users/yunemar/Documents/Proars CRM"
+SRC="C:/dev/Proars CRM"
 DST="C:/xampp/htdocs/crm"
 
 cp -r "$SRC/crm/." "$DST/crm/"
