@@ -105,6 +105,67 @@ $tests = [
     'portal_profile_update_order' => ['label' => 'Portal profil güncellemede e-posta doğrulama sırası', 'script' => 'portal_profile_update_order_regression.php'],
 ];
 $args = array_slice($argv, 1);
+$analyze = false;
+if (in_array("--analyze", $argv, true)) { $analyze = true; }
+
+$analyze = false;
+if (in_array("--analyze", $argv, true)) { $analyze = true; }
+// Analyze mode: parse qa_test_history.json and show per-test failure rates
+if ($analyze) {
+    $historyFile = null;
+    if (in_array("--analyze", $argv, true)) {
+        foreach ($args as $idx => $arg) {
+            if ($arg === "--analyze" && isset($args[$idx+1])) {
+                $historyFile = $args[$idx+1];
+                break;
+            }
+        }
+    }
+    $historyFile = $historyFile ?: (getenv("CRM_TEST_HISTORY_FILE") ?: sys_get_temp_dir() . "/qa_test_history.json");
+    if (is_file($historyFile)) {
+        $history = json_decode(file_get_contents($historyFile), true);
+        if (is_array($history) && count($history) > 0) {
+            $testCounts = [];
+            foreach ($history as $run) {
+                if (is_array($run) && isset($run["failed_tests"]) && is_array($run["failed_tests"])) {
+                    foreach ($run["failed_tests"] as $test) {
+                        if (!isset($testCounts[$test])) {
+                            $testCounts[$test] = ["failures" => 0, "total" => 0];
+                        }
+                        $testCounts[$test]["failures"]++;
+                        $testCounts[$test]["total"]++;
+                    }
+                }
+            }
+            $rates = [];
+            foreach ($testCounts as $test => $counts) {
+                $rate = $counts["total"] > 0 ? ($counts["failures"] / $counts["total"] * 100) : 0;
+                $rates[$test] = [
+                    "failures" => $counts["failures"],
+                    "total" => $counts["total"],
+                    "rate" => round($rate, 2)
+                ];
+            }
+            arsort($rates);
+            echo "=== Per-test failure rates (sorted by most intermittent) ===
+";
+            echo sprintf("%-30s %6s %7s %8s
+", "Test", "Fail", "Total", "Rate %");
+            foreach ($rates as $test => $data) {
+                echo sprintf("%-30s %6s %7s %8.2f
+", $test, $data["failures"], $data["total"], $data["rate"]);
+            }
+            echo "
+Total runs analyzed: " . count($history) . "
+";
+            exit(0);
+        } else {
+            echo "No history data found in $historyFile
+";
+            exit(1);
+        }
+    }
+}
 
 // Handle --list / -h early.
 if (in_array('--list', $args, true) || in_array('-h', $args, true)) {
