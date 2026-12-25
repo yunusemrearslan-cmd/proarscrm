@@ -21,6 +21,7 @@ if (PHP_SAPI !== 'cli') {
 }
 
 require_once __DIR__ . '/../config/app.php';
+date_default_timezone_set('Europe/Istanbul');
 require_once __DIR__ . '/qa_http_helper.php';
 
 if (!function_exists('curl_init')) {
