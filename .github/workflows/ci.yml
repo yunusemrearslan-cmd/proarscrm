@@ -50,6 +50,7 @@ jobs:
           --health-interval=10s
           --health-timeout=5s
           --health-retries=5
+        command: mysqld --skip-log-bin
     steps:
       - name: Check out code
         uses: actions/checkout@v4
@@ -105,6 +106,7 @@ jobs:
           --health-interval=10s
           --health-timeout=5s
           --health-retries=5
+        command: mysqld --skip-log-bin
     steps:
       - name: Check out code
         uses: actions/checkout@v4
@@ -175,6 +177,7 @@ jobs:
           --health-interval=10s
           --health-timeout=5s
           --health-retries=5
+        command: mysqld --skip-log-bin
 
     steps:
       - name: Check out code
