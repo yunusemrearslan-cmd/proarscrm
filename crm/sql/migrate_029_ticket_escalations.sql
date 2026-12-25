@@ -4,7 +4,7 @@
 -- settings.itsm_sla_escalation_config : seviye tanımları (JSON)
 -- ============================================================
 
-CREATE TABLE IF NOT EXISTS `ticket_escalations` (
+CREATE TABLE `ticket_escalations` (
     `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
     `ticket_id` int(10) unsigned NOT NULL,
     `level` tinyint(3) unsigned NOT NULL,

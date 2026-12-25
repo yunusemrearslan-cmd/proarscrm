@@ -25,7 +25,7 @@
 --   created_at                 – timestamp not null default current_timestamp()
 --   updated_at                 – timestamp not null default current_timestamp() on update current_timestamp()
 --
-CREATE TABLE IF NOT EXISTS `invoices` (
+CREATE TABLE `invoices` (
   `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
   `invoice_no` varchar(20) NOT NULL,
   `order_id` int(10) unsigned NOT NULL,

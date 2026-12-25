@@ -10,5 +10,5 @@
 -- -----------------------------------------------------------
 
 ALTER TABLE activities
-    ADD COLUMN IF NOT EXISTS start_time TIME NULL DEFAULT NULL AFTER due_date,
-    ADD COLUMN IF NOT EXISTS end_time TIME NULL DEFAULT NULL AFTER start_time;
+    ADD COLUMN start_time TIME NULL DEFAULT NULL AFTER due_date,
+    ADD COLUMN end_time TIME NULL DEFAULT NULL AFTER start_time;

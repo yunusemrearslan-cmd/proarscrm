@@ -4,7 +4,7 @@
 -- Güvenle tekrar çalıştırılabilir.
 -- ============================================================
 
-CREATE TABLE IF NOT EXISTS `password_resets` (
+CREATE TABLE `password_resets` (
     `id` INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
     `user_id` INT UNSIGNED NOT NULL,
     `token_hash` CHAR(64) NOT NULL,

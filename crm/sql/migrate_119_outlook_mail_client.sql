@@ -11,18 +11,18 @@
 -- -----------------------------------------------------------
 
 ALTER TABLE `mail_accounts`
-    ADD COLUMN IF NOT EXISTS `sync_interval_minutes` SMALLINT(5) UNSIGNED NOT NULL DEFAULT 5 AFTER `is_default`;
+    ADD COLUMN `sync_interval_minutes` SMALLINT(5) UNSIGNED NOT NULL DEFAULT 5 AFTER `is_default`;
 
 ALTER TABLE `mail_attachments`
-    ADD COLUMN IF NOT EXISTS `content_id` VARCHAR(255) NULL DEFAULT NULL AFTER `size_bytes`,
-    ADD COLUMN IF NOT EXISTS `is_inline` TINYINT(1) NOT NULL DEFAULT 0 AFTER `content_id`;
+    ADD COLUMN `content_id` VARCHAR(255) NULL DEFAULT NULL AFTER `size_bytes`,
+    ADD COLUMN `is_inline` TINYINT(1) NOT NULL DEFAULT 0 AFTER `content_id`;
 
 ALTER TABLE `mail_messages`
-    ADD COLUMN IF NOT EXISTS `custom_folder` VARCHAR(100) NULL DEFAULT NULL AFTER `folder`,
-    ADD COLUMN IF NOT EXISTS `folder_before_trash` VARCHAR(100) NULL DEFAULT NULL AFTER `custom_folder`,
-    ADD KEY IF NOT EXISTS `idx_mail_custom_folder` (`user_id`, `custom_folder`);
+    ADD COLUMN `custom_folder` VARCHAR(100) NULL DEFAULT NULL AFTER `folder`,
+    ADD COLUMN `folder_before_trash` VARCHAR(100) NULL DEFAULT NULL AFTER `custom_folder`,
+    ADD KEY  `idx_mail_custom_folder` (`user_id`, `custom_folder`);
 
-CREATE TABLE IF NOT EXISTS `mail_folders` (
+CREATE TABLE `mail_folders` (
     `id` INT(10) UNSIGNED NOT NULL AUTO_INCREMENT,
     `user_id` INT(10) UNSIGNED NULL DEFAULT NULL,
     `name` VARCHAR(100) NOT NULL,
@@ -32,7 +32,7 @@ CREATE TABLE IF NOT EXISTS `mail_folders` (
     UNIQUE KEY `uq_mail_folder_user_name` (`user_id`, `name`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_turkish_ci;
 
-CREATE TABLE IF NOT EXISTS `mail_copies` (
+CREATE TABLE `mail_copies` (
     `id` BIGINT(20) UNSIGNED NOT NULL AUTO_INCREMENT,
     `entity_type` VARCHAR(40) NOT NULL,
     `entity_id` INT(10) UNSIGNED NOT NULL,
@@ -58,7 +58,7 @@ CREATE TABLE IF NOT EXISTS `mail_copies` (
     KEY `idx_mail_copy_source` (`source_message_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_turkish_ci;
 
-CREATE TABLE IF NOT EXISTS `mail_copy_attachments` (
+CREATE TABLE `mail_copy_attachments` (
     `id` BIGINT(20) UNSIGNED NOT NULL AUTO_INCREMENT,
     `copy_id` BIGINT(20) UNSIGNED NOT NULL,
     `filename` VARCHAR(255) NOT NULL,
@@ -70,7 +70,7 @@ CREATE TABLE IF NOT EXISTS `mail_copy_attachments` (
     KEY `idx_mail_copy_att_copy` (`copy_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_turkish_ci;
 
-CREATE TABLE IF NOT EXISTS `mail_entity_attachments` (
+CREATE TABLE `mail_entity_attachments` (
     `id` BIGINT(20) UNSIGNED NOT NULL AUTO_INCREMENT,
     `entity_type` VARCHAR(40) NOT NULL,
     `entity_id` INT(10) UNSIGNED NOT NULL,

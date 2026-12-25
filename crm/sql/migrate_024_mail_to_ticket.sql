@@ -6,7 +6,7 @@
 -- etiketi ile mevcut çağrıya bağlanır.
 -- ============================================================
 
-CREATE TABLE IF NOT EXISTS `mail_accounts` (
+CREATE TABLE `mail_accounts` (
     `id`               INT UNSIGNED NOT NULL AUTO_INCREMENT,
     `name`             VARCHAR(100) NOT NULL DEFAULT '',
     `host`             VARCHAR(190) NOT NULL DEFAULT '',
@@ -27,7 +27,7 @@ CREATE TABLE IF NOT EXISTS `mail_accounts` (
     PRIMARY KEY (`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
-CREATE TABLE IF NOT EXISTS `ticket_emails` (
+CREATE TABLE `ticket_emails` (
     `id`               INT UNSIGNED NOT NULL AUTO_INCREMENT,
     `ticket_id`        INT UNSIGNED NOT NULL,
     `account_id`       INT UNSIGNED NULL DEFAULT NULL,

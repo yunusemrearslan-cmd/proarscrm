@@ -6,7 +6,7 @@
 -- personeli saklar. Yönetim ekranından görüntülenir ve geri alınır.
 -- ============================================================
 
-CREATE TABLE IF NOT EXISTS `portal_rbac_history` (
+CREATE TABLE `portal_rbac_history` (
     `id`                BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
     `event_type`        VARCHAR(20) NOT NULL,
     `role_key`          VARCHAR(30) NULL DEFAULT NULL,
@@ -26,7 +26,7 @@ CREATE TABLE IF NOT EXISTS `portal_rbac_history` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_turkish_ci;
 
 -- portal_role_capabilities tablosu fresh install için (migrate_116'den bağımsız)
-CREATE TABLE IF NOT EXISTS `portal_role_capabilities` (
+CREATE TABLE `portal_role_capabilities` (
     `role_key`          VARCHAR(30) NOT NULL,
     `module_key`        VARCHAR(40) NOT NULL,
     `capability_key`    VARCHAR(40) NOT NULL,

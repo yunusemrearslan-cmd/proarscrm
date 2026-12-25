@@ -9,7 +9,7 @@
 -- Table structure for `activities`
 -- --------------------------------------------------------
 
-CREATE TABLE IF NOT EXISTS `activities` (
+CREATE TABLE `activities` (
   `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
   `activity_no` varchar(30) NOT NULL,
   `activity_type` enum('call','meeting','email','note','follow_up','reminder') NOT NULL DEFAULT 'call',
@@ -45,7 +45,7 @@ CREATE TABLE IF NOT EXISTS `activities` (
 -- Table structure for `app_modules`
 -- --------------------------------------------------------
 
-CREATE TABLE IF NOT EXISTS `app_modules` (
+CREATE TABLE `app_modules` (
   `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
   `module_name` varchar(50) NOT NULL,
   `menu_path` varchar(100) DEFAULT NULL,
@@ -63,7 +63,7 @@ CREATE TABLE IF NOT EXISTS `app_modules` (
 -- Table structure for `audit_log`
 -- --------------------------------------------------------
 
-CREATE TABLE IF NOT EXISTS `audit_log` (
+CREATE TABLE `audit_log` (
   `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
   `table_name` varchar(50) NOT NULL,
   `record_id` int(10) unsigned NOT NULL,

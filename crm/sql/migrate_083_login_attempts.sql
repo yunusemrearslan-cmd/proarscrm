@@ -1,8 +1,8 @@
 -- migrate_083: login attempt log
 -- Failed logins are counted per IP in a short window.
--- CREATE IF NOT EXISTS makes this file safe to run again.
+-- CREATE  makes this file safe to run again.
 
-CREATE TABLE IF NOT EXISTS `login_attempts` (
+CREATE TABLE `login_attempts` (
     `id` INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
     `ip_address` VARCHAR(45) DEFAULT NULL,
     `username` VARCHAR(255) DEFAULT NULL,

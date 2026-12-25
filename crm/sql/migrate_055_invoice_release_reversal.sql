@@ -5,15 +5,15 @@
 --     the ALTER is a no‑op.
 -- -------------------------------------------------
 ALTER TABLE `invoices`
-    ADD COLUMN IF NOT EXISTS `released_by`   INT UNSIGNED NULL AFTER `paid_at`,
-    ADD COLUMN IF NOT EXISTS `released_at`   DATETIME NULL AFTER `released_by`,
-    ADD COLUMN IF NOT EXISTS `release_reason` VARCHAR(100) NULL AFTER `released_at`;
+    ADD COLUMN `released_by`   INT UNSIGNED NULL AFTER `paid_at`,
+    ADD COLUMN `released_at`   DATETIME NULL AFTER `released_by`,
+    ADD COLUMN `release_reason` VARCHAR(100) NULL AFTER `released_at`;
 
 -- -------------------------------------------------
 -- 2️⃣  Optional: keep a history log of every release/unrelease
 --     action.  This table is small and can be indexed later if needed.
 -- -------------------------------------------------
-CREATE TABLE IF NOT EXISTS `invoice_payment_releases` (
+CREATE TABLE `invoice_payment_releases` (
     `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
     `invoice_id` INT UNSIGNED NOT NULL,
     `user_id` INT UNSIGNED NOT NULL,

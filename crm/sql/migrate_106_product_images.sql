@@ -1,7 +1,7 @@
 -- Ürün başına en fazla 5 görsel desteği.
 -- products.image sütunu ana (ilk) görsel olarak korunur; tüm görseller
 -- product_images tablosunda tutulur. Mevcut tek görselli ürünler taşınır.
-CREATE TABLE IF NOT EXISTS `product_images` (
+CREATE TABLE `product_images` (
     `id` INT(10) UNSIGNED NOT NULL AUTO_INCREMENT,
     `product_id` INT(10) UNSIGNED NOT NULL,
     `file_name` VARCHAR(255) NOT NULL,

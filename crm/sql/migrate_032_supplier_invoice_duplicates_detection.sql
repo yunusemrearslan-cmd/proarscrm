@@ -22,7 +22,7 @@ SET NAMES utf8mb4;
 -- Tabloda satır (invoice_id, duplicate_invoice_id) ikilisi
 -- UNIQUE'dir; aynı ikili tekrar eklenemez.
 -- ------------------------------------------------------------
-CREATE TABLE IF NOT EXISTS invoice_duplicates (
+CREATE TABLE invoice_duplicates (
     id                  INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
 
     -- İlgi çeken fatura (birinci)

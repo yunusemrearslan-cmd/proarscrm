@@ -5,7 +5,7 @@
 --   mysql -u root --port=3307 proars_crm < crm/sql/migrate_095_po_send_log.sql
 -- -----------------------------------------------------------
 
-CREATE TABLE IF NOT EXISTS po_send_log (
+CREATE TABLE po_send_log (
   id           INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   po_id        INT UNSIGNED NOT NULL,
   to_email     VARCHAR(255) NOT NULL,

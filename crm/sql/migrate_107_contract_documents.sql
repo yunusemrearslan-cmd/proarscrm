@@ -5,7 +5,7 @@
 -- silinince kayıtlar ON DELETE CASCADE ile, dosyalar uygulama tarafından silinir.
 -- ============================================================
 
-CREATE TABLE IF NOT EXISTS `contract_documents` (
+CREATE TABLE `contract_documents` (
     `id`            INT UNSIGNED NOT NULL AUTO_INCREMENT,
     `contract_id`   INT UNSIGNED NOT NULL,
     `original_name` VARCHAR(255) NOT NULL,

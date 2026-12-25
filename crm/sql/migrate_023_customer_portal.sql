@@ -7,7 +7,7 @@
 -- ile karışmaz.
 -- ============================================================
 
-CREATE TABLE IF NOT EXISTS `portal_users` (
+CREATE TABLE `portal_users` (
     `id`            INT UNSIGNED NOT NULL AUTO_INCREMENT,
     `customer_id`   INT UNSIGNED NOT NULL,
     `email`         VARCHAR(150) NOT NULL,

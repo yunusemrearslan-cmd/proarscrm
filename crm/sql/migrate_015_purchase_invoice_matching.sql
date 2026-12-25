@@ -5,7 +5,7 @@
 -- migration 086 and only copies ordered values. Match status is set by
 -- modules/purchase/workflow/three_way_match.php.
 -- ------------------------------------------------------------
-CREATE TABLE IF NOT EXISTS `invoice_items` (
+CREATE TABLE `invoice_items` (
     `id` INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
     `invoice_id` INT UNSIGNED NOT NULL,
     `po_item_id` INT UNSIGNED DEFAULT NULL,

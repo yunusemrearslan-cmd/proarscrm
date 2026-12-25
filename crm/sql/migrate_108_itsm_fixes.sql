@@ -8,7 +8,7 @@
 ALTER TABLE `ticket_events`
     MODIFY `type` enum('create','note','status','assign','mail','time','resolve','field','escalation') NOT NULL DEFAULT 'note';
 
-CREATE TABLE IF NOT EXISTS `ticket_notification_log` (
+CREATE TABLE `ticket_notification_log` (
     `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
     `ticket_id` int(10) unsigned NOT NULL,
     `old_status` varchar(30) DEFAULT NULL,
@@ -20,7 +20,7 @@ CREATE TABLE IF NOT EXISTS `ticket_notification_log` (
     CONSTRAINT `fk_notification_log_ticket` FOREIGN KEY (`ticket_id`) REFERENCES `tickets` (`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_turkish_ci;
 
-CREATE TABLE IF NOT EXISTS `mail_pending_import` (
+CREATE TABLE `mail_pending_import` (
     `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
     `message_id` varchar(255) NOT NULL,
     `from_email` varchar(190) NOT NULL,

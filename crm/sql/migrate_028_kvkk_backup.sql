@@ -5,7 +5,7 @@
 -- backups       : alınan veritabanı yedeklerinin kaydı ve bütünlük özeti
 -- ============================================================
 
-CREATE TABLE IF NOT EXISTS `kvkk_requests` (
+CREATE TABLE `kvkk_requests` (
     `id`            INT UNSIGNED NOT NULL AUTO_INCREMENT,
     `customer_id`   INT UNSIGNED NULL DEFAULT NULL,
     `subject_name`  VARCHAR(150) NOT NULL,
@@ -26,7 +26,7 @@ CREATE TABLE IF NOT EXISTS `kvkk_requests` (
     KEY `idx_kvkk_requests_customer` (`customer_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
-CREATE TABLE IF NOT EXISTS `kvkk_consents` (
+CREATE TABLE `kvkk_consents` (
     `id`            INT UNSIGNED NOT NULL AUTO_INCREMENT,
     `customer_id`   INT UNSIGNED NULL DEFAULT NULL,
     `subject_name`  VARCHAR(150) NOT NULL,
@@ -47,7 +47,7 @@ CREATE TABLE IF NOT EXISTS `kvkk_consents` (
     KEY `idx_kvkk_consents_customer` (`customer_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
-CREATE TABLE IF NOT EXISTS `backups` (
+CREATE TABLE `backups` (
     `id`              INT UNSIGNED NOT NULL AUTO_INCREMENT,
     `filename`        VARCHAR(190) NOT NULL,
     `size_bytes`      BIGINT UNSIGNED NOT NULL DEFAULT 0,

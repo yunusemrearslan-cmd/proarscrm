@@ -2,7 +2,7 @@
 -- Retention policy: move mail_outbox records older than 90 days to archive table
 -- Monthly cron job: crm/cron_archive_mail_outbox.php
 
-CREATE TABLE IF NOT EXISTS mail_outbox_archive (
+CREATE TABLE mail_outbox_archive (
     id BIGINT(20) UNSIGNED PRIMARY KEY,
     to_emails VARCHAR(1000) NOT NULL,
     cc_emails VARCHAR(1000) DEFAULT NULL,
