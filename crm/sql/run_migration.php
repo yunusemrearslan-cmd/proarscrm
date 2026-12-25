@@ -100,7 +100,10 @@ function crm_exec_migration_statements(PDO $pdo, array $statements, string $pref
     foreach ($statements as $index => $statement) {
         $no = $index + 1;
         try {
-            $pdo->exec(trim($statement));
+            $stmt = $pdo->query(trim($statement));
+            if ($stmt instanceof PDOStatement) {
+                $stmt->closeCursor();
+            }
             printf("[ok]   [%02d]\n", $no);
             $ok++;
         } catch (PDOException $e) {
@@ -156,9 +159,9 @@ function crm_run_one(PDO $pdo, string $file, bool $force): int
         printf("[ledger] --force set; running again.\n\n");
     }
 
-    $statements = stripos($content, 'DELIMITER') !== false
-        ? crm_split_sql($content)
-        : [trim($content)];
+    $statements = (stripos($content, 'CREATE TRIGGER') !== false && stripos($content, 'DELIMITER') === false)
+        ? [trim($content)]
+        : crm_split_sql($content);
     $statements = array_values(array_filter($statements, 'strlen'));
 
     if (count($statements) === 0) {
@@ -428,11 +431,9 @@ function crm_run_rollback(PDO $pdo): int
 
         $content = (string) file_get_contents($rollbackFile);
 
-        if (stripos($content, 'DELIMITER') !== false) {
-            $statements = crm_split_sql($content);
-        } else {
-            $statements = [trim($content)];
-        }
+        $statements = (stripos($content, 'CREATE TRIGGER') !== false && stripos($content, 'DELIMITER') === false)
+            ? [trim($content)]
+            : crm_split_sql($content);
         $statements = array_values(array_filter($statements, 'strlen'));
 
         if (count($statements) === 0) {

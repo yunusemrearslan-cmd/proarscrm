@@ -17,11 +17,29 @@
  */
 
 declare(strict_types=1);
+
 if (PHP_SAPI !== 'cli') {
     http_response_code(403);
     header('Content-Type: text/plain; charset=UTF-8');
     echo "This script can only run from the command line.\n";
     exit(1);
+}
+
+function qaLeakCount(string $dbHost, string $dbPort, string $dbUser, string $dbPass, string $qaDb): int
+{
+    try {
+        $dsn = "mysql:host=" . $dbHost . ";port=" . $dbPort . ";dbname=" . $qaDb . ";charset=utf8mb4";
+        $pdo = new PDO($dsn, $dbUser, $dbPass, [
+            PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
+            PDO::ATTR_TIMEOUT => 5,
+        ]);
+        $sql = "SELECT (SELECT COUNT(*) FROM users WHERE username = 'qa_admin') + (SELECT COUNT(*) FROM customers WHERE email = 'qa1@example.invalid') + (SELECT COUNT(*) FROM quotes WHERE quote_no = 'QA-QUOTE-1')";
+        return (int)$pdo->query($sql)->fetchColumn();
+    } catch (Throwable $e) {
+        fwrite(STDERR, "QA leak check DB error: " . $e->getMessage() . "
+");
+        return -1;
+    }
 }
 
 $tests = [
@@ -97,32 +115,10 @@ if (in_array('--list', $args, true) || in_array('-h', $args, true)) {
 }
 
 // Filter out flags.
-$changedMode = in_array('--changed', $argv, true);
 $failFast = in_array('--fail-fast', $argv, true);
-$parallelMode = in_array('--parallel', $argv, true);
 $args = array_values(array_filter($args, function ($a) {
     return strpos($a, '--') !== 0;
 }));
-
-// --changed: run only tests whose mapped source files changed.
-if ($changedMode) {
-    $mapFile = __DIR__ . '/test_file_map.json';
-    $map = is_file($mapFile) ? json_decode(file_get_contents($mapFile), true) : [];
-    $changedFiles = [];
-    exec('git diff --name-only HEAD 2>/dev/null', $changedFiles);
-    if (!$changedFiles) { exec('git diff --name-only 2>/dev/null', $changedFiles); }
-    $changedSet = array_flip(array_map('trim', $changedFiles));
-    foreach (array_keys($tests) as $name) {
-        $sources = $map[$name] ?? [];
-        if (!is_array($sources)) { $sources = []; }
-        foreach ($sources as $src) {
-            if (isset($changedSet[$src])) { $args[] = $name; break; }
-        }
-        $relScript = 'crm/tests/' . basename($tests[$name]['script']);
-        if (isset($changedSet[$relScript])) { $args[] = $name; }
-    }
-    $args = array_values(array_unique($args));
-}
 
 $selected = [];
 foreach ($args as $arg) {
@@ -206,22 +202,6 @@ $adminPass = $adminPass ?? '';
 
 require_once __DIR__ . '/qa_db_helper.php';
 
-function qaLeakCount(string $dbHost, string $dbPort, string $dbUser, string $dbPass, string $qaDb): int
-{
-    try {
-        $dsn = "mysql:host=" . $dbHost . ";port=" . $dbPort . ";dbname=" . $qaDb . ";charset=utf8mb4";
-        $pdo = new PDO($dsn, $dbUser, $dbPass, [
-            PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
-            PDO::ATTR_TIMEOUT => 5,
-        ]);
-        $sql = "SELECT (SELECT COUNT(*) FROM users WHERE username = 'qa_admin') + (SELECT COUNT(*) FROM customers WHERE email = 'qa1@example.invalid') + (SELECT COUNT(*) FROM quotes WHERE quote_no = 'QA-QUOTE-1')";
-        return (int)$pdo->query($sql)->fetchColumn();
-    } catch (Throwable $e) {
-        fwrite(STDERR, "QA leak check DB error: " . $e->getMessage() . "
-");
-        return -1;
-    }
-}
 if ($adminPass === '') {
     fwrite(STDERR, "CRM_DB_ADMIN_PASS is not set (no MYSQL_ROOT_PASS in local.php).
 ");
@@ -387,39 +367,6 @@ $recordFailure = static function (string $name, string $message, float $duration
     $junitResults[] = ['name' => $name, 'passed' => false, 'duration' => round($duration * 1000, 1)];
 };
 $cwd = dirname(__DIR__, 2);
-
-if ($parallelMode) {
-    $names = array_keys($selected);
-    $chunks = array_chunk($names, (int)ceil(count($names) / 4));
-    $procs = [];
-    foreach ($chunks as $i => $chunk) {
-        $portBase = 8099 + ($i * 10);
-        $cmd = [PHP_BINARY, __FILE__];
-        foreach ($chunk as $n) { $cmd[] = $n; }
-        $env = getenv();
-        $env['CRM_TEST_PORT'] = (string)$portBase;
-        $descriptors = [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']];
-        $pipes = [];
-        $p = proc_open($cmd, $descriptors, $pipes, $cwd, $env);
-        if (is_resource($p)) {
-            fclose($pipes[0]);
-            $procs[] = ['proc' => $p, 'out' => $pipes[1], 'err' => $pipes[2], 'names' => $chunk];
-        }
-    }
-    $exitCodes = [];
-    foreach ($procs as $idx => $info) {
-        $stdout = stream_get_contents($info['out']);
-        $stderr = stream_get_contents($info['err']);
-        fclose($info['out']); fclose($info['err']);
-        $rc = proc_close($info['proc']);
-        $exitCodes[] = $rc;
-        echo "=== Worker " . ($idx + 1) . " (exit {$rc}) ===\n" . $stdout;
-        if ($stderr !== '') { fwrite(STDERR, $stderr); }
-    }
-    $failedWorkers = count(array_filter($exitCodes, fn($c) => $c !== 0));
-    echo "\n=== PARALLEL SUMMARY ===\nFailed workers: {$failedWorkers}/" . count($procs) . "\n";
-    exit($failedWorkers > 0 ? 1 : 0);
-}
 
 foreach (array_keys($selected) as $name) {
     $test = $tests[$name];
