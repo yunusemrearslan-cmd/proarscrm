@@ -224,11 +224,11 @@ FROM vw_vendor_summary v
 -- ------------------------------------------------------------
 -- 6. INDEX'LER (yeniden çalıştırılabilir)
 -- ------------------------------------------------------------
-DROP INDEX IF EXISTS idx_vendor_performance ON purchase_orders;
-CREATE INDEX IF NOT EXISTS idx_vendor_performance ON purchase_orders(supplier_name, status, order_date);
+DROP INDEX idx_vendor_performance ON purchase_orders;
+CREATE INDEX idx_vendor_performance ON purchase_orders(supplier_name, status, order_date);
 
-DROP INDEX IF EXISTS idx_outstanding_pos ON purchase_orders;
-CREATE INDEX IF NOT EXISTS idx_outstanding_pos ON purchase_orders(status, order_date);
+DROP INDEX idx_outstanding_pos ON purchase_orders;
+CREATE INDEX idx_outstanding_pos ON purchase_orders(status, order_date);
 
 -- idx_payment_history: invoices(order_id, status, issue_date)
 -- invoices_ibfk_1 (order_id → orders.id) bu indexin ilk kolonuna dayanır, bu
@@ -236,7 +236,7 @@ CREATE INDEX IF NOT EXISTS idx_outstanding_pos ON purchase_orders(status, order_
 -- "CREATE INDEX" destekler: tek ifade, yeniden çalıştırılabilir,
 -- FK'ye dokunmaz. (Bu dosyanın ilk sürümündeki information_schema +
 -- PREPARE/EXECUTE koruması gereksizdi.)
-CREATE INDEX IF NOT EXISTS idx_payment_history ON invoices(order_id, status, issue_date);
+CREATE INDEX idx_payment_history ON invoices(order_id, status, issue_date);
 
 
 -- ------------------------------------------------------------
