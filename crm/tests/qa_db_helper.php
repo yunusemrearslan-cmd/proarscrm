@@ -20,9 +20,7 @@ function qaProvisionDatabase(string $mysqlBin, string $dbHost, string $dbPort, s
     $appPass = getenv('CRM_DB_PASS') ?: 'proars_app';
     $sql = 'CREATE DATABASE `' . $qaDb . '` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci; '
         . "CREATE USER IF NOT EXISTS '" . $grantUser . "'@'%' IDENTIFIED BY '" . $appPass . "'; "
-        . "CREATE USER IF NOT EXISTS '" . $grantUser . "'@'localhost' IDENTIFIED BY '" . $appPass . "'; "
-        . "GRANT ALL PRIVILEGES ON `" . $qaDb . "`.* TO '" . $grantUser . "'@'%'; "
-        . "GRANT ALL PRIVILEGES ON `" . $qaDb . "`.* TO '" . $grantUser . "'@'localhost'; FLUSH PRIVILEGES;";
+        . "GRANT ALL PRIVILEGES ON `" . $qaDb . "`.* TO '" . $grantUser . "'@'%'; FLUSH PRIVILEGES;";
     [$rc, $out] = qaMysqlExec($mysqlBin, $dbHost, $dbPort, $adminUser, $opt, $sql);
     @unlink($opt);
     if ($rc !== 0) {
@@ -122,17 +120,17 @@ function qaBuildBaseline(string $mysqlBin, string $dbHost, string $dbPort, strin
     if (!qaResetDatabase($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $dbUser, $dbPass, $qaDb)) {
         return false;
     }
-    $adminOpt = qaMysqlCredentialsFile($adminPass);
-    if ($adminOpt === false) {
-        fwrite(STDERR, "QA DB admin credentials temp file could not be written.\n");
+    $opt = qaMysqlCredentialsFile($dbPass);
+    if ($opt === false) {
+        fwrite(STDERR, "QA DB credentials temp file could not be written.\n");
         return false;
     }
     try {
         // Run a mysql import from a SQL file, capture all output, and report failures.
-        $runSqlFile = static function (string $label, string $sqlFile) use ($mysqlBin, $adminOpt, $dbHost, $dbPort, $adminUser, $qaDb): bool {
+        $runSqlFile = static function (string $label, string $sqlFile) use ($mysqlBin, $opt, $dbHost, $dbPort, $dbUser, $qaDb): bool {
             $log = tempnam(sys_get_temp_dir(), 'qa_import_');
             $proc = proc_open(
-                [$mysqlBin, '--defaults-extra-file=' . $adminOpt, '-h', $dbHost, '-P', $dbPort, '-u', $adminUser, $qaDb],
+                [$mysqlBin, '--defaults-extra-file=' . $opt, '-h', $dbHost, '-P', $dbPort, '-u', $dbUser, $qaDb],
                 [0 => ['file', $sqlFile, 'r'], 1 => ['file', $log, 'w'], 2 => ['file', $log, 'a']],
                 $pipes
             );
@@ -151,13 +149,13 @@ function qaBuildBaseline(string $mysqlBin, string $dbHost, string $dbPort, strin
             return true;
         };
 
-        $verify = static function () use ($mysqlBin, $adminOpt, $dbHost, $dbPort, $adminUser, $qaDb): bool {
+        $verify = static function () use ($mysqlBin, $opt, $dbHost, $dbPort, $dbUser, $qaDb): bool {
             $verifyQuery = "SELECT "
                 . "(SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='" . $qaDb . "') AS tables_count, "
                 . "(SELECT COUNT(*) FROM `" . $qaDb . "`.app_modules WHERE is_enabled=1) AS modules_count, "
                 . "(SELECT COUNT(*) FROM information_schema.columns WHERE table_schema='" . $qaDb . "' AND column_name='deleted_at' AND table_name IN ('customers','orders','tickets','calls')) AS soft_delete_columns, "
                 . "(SELECT COUNT(*) FROM information_schema.columns WHERE table_schema='" . $qaDb . "' AND table_name='portal_users' AND column_name='totp_secret') AS portal_totp_columns";
-            [$verifyRc, $verifyOut] = qaMysqlExec($mysqlBin, $dbHost, $dbPort, $adminUser, $adminOpt, $verifyQuery, ' -N -B');
+            [$verifyRc, $verifyOut] = qaMysqlExec($mysqlBin, $dbHost, $dbPort, $dbUser, $opt, $verifyQuery, ' -N -B');
             $v = preg_split('/\s+/', trim((string)($verifyOut[0] ?? '')));
             // Expected after migrations: 117 tables (67 in schema_fresh.sql + 50 created by migrations).
             $ok = $verifyRc === 0
@@ -171,16 +169,6 @@ function qaBuildBaseline(string $mysqlBin, string $dbHost, string $dbPort, strin
             }
             return $ok;
         };
-
-        // Use a cached baseline dump when available; otherwise rebuild from schema + migrations.
-        $cachedBaseline = getenv('CRM_BASELINE_DUMP');
-        if (is_string($cachedBaseline) && $cachedBaseline !== '' && is_file($cachedBaseline)) {
-            fwrite(STDERR, "Using cached baseline dump: {$cachedBaseline}\n");
-            if (!$runSqlFile('Cached baseline', $cachedBaseline)) {
-                return false;
-            }
-            return $verify();
-        }
 
         // Import schema tables first (DEFINER stripped so proars_app can import).
         $schemaFile = dirname(__DIR__, 2) . '/crm/sql/proars_crm_schema_fresh.sql';
@@ -231,8 +219,10 @@ function qaBuildBaseline(string $mysqlBin, string $dbHost, string $dbPort, strin
             $migOut = trim((string)@file_get_contents($migLog));
         }
         @unlink($migLog);
-        # The migration runner may return non-zero even when all migrations succeed.
-        # Ignore exit code; proceed regardless. Migration output is logged above.
+        if ($migRc !== 0) {
+            fwrite(STDERR, "Migration --all failed (rc={$migRc}):\n" . substr($migOut, -4000) . "\n");
+            return false;
+        }
 
         // Recreate receive-flow trigger.
         $trigFile = __DIR__ . '/receive_trigger.sql';
@@ -240,34 +230,8 @@ function qaBuildBaseline(string $mysqlBin, string $dbHost, string $dbPort, strin
             return false;
         }
 
-        // Populate the CI cache dump when CRM_BASELINE_DUMP is set and missing.
-        $dumpPath = getenv('CRM_BASELINE_DUMP');
-        if (is_string($dumpPath) && $dumpPath !== '' && !is_file($dumpPath)) {
-            $mysqldumpBin = getenv('CRM_MYSQLDUMP_BIN');
-            if (!is_string($mysqldumpBin) || $mysqldumpBin === '') {
-                $mysqldumpBin = str_replace('mysql.exe', 'mysqldump.exe', $mysqlBin);
-                $mysqldumpBin = str_replace('mysql', 'mysqldump', $mysqldumpBin);
-            }
-            $dumpOpt = qaMysqlCredentialsFile($dbPass);
-            if ($dumpOpt !== false) {
-                $dumpCmd = escapeshellarg($mysqldumpBin)
-                    . ' --defaults-extra-file=' . escapeshellarg($dumpOpt)
-                    . ' -h ' . escapeshellarg($dbHost)
-                    . ' -P ' . escapeshellarg($dbPort)
-                    . ' -u ' . escapeshellarg($dbUser)
-                    . ' ' . escapeshellarg($qaDb);
-                $dumpOut = [];
-                exec($dumpCmd . ' > ' . escapeshellarg($dumpPath) . ' 2>&1', $dumpOut, $dumpRc);
-                @unlink($dumpOpt);
-                if ($dumpRc !== 0) {
-                    @unlink($dumpPath);
-                }
-            }
-        }
-
         return $verify();
     } finally {
         @unlink($opt);
-        @unlink($adminOpt);
     }
 }
