@@ -90,6 +90,13 @@ jobs:
           php-version: '8.3'
           coverage: none
       - run: composer install --no-interaction --prefer-dist
+      - name: Restore baseline dump cache (smoke)
+        uses: actions/cache@v4
+        with:
+          path: /tmp/proars_crm_baseline_smoke.sql
+          key: baseline-smoke-${{ github.sha }}
+          restore-keys: |
+            baseline-smoke-
       - name: Run smoke test (dashboard)
         env:
           CRM_DB_NAME: proars_crm
@@ -100,6 +107,7 @@ jobs:
           CRM_DB_ADMIN_USER: root
           CRM_DB_ADMIN_PASS: root
           CRM_TEST_PORT: 8099
+          CRM_BASELINE_DUMP: /tmp/proars_crm_baseline_smoke.sql
         run: php crm/tests/run_regression.php dashboard
 
   regression:
@@ -148,6 +156,14 @@ jobs:
           restore-keys: |
             test-history-
 
+      - name: Restore baseline dump cache
+        uses: actions/cache@v4
+        with:
+          path: /tmp/proars_crm_baseline_*.sql
+          key: baseline-${{ github.sha }}-${{ matrix.shard }}
+          restore-keys: |
+            baseline-
+
       - name: Run regression suite (shard ${{ matrix.shard }})
         env:
           CRM_DB_NAME: proars_crm_qa
@@ -161,6 +177,7 @@ jobs:
           CRM_JUNIT_FILE: /tmp/proars_regression_junit.xml
           CRM_SHARD_INDEX: ${{ matrix.shard }}
           CRM_SHARD_TOTAL: 4
+          CRM_BASELINE_DUMP: /tmp/proars_crm_baseline_shard${{ matrix.shard }}.sql
         run: |
           set -o pipefail
           php crm/tests/run_regression.php 2>&1 | tee /tmp/final_run.log
