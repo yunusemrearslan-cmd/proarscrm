@@ -28,6 +28,7 @@ $pdo = getDBConnection();
 $worker = __DIR__ . '/../bin/telephony_worker.php';
 $suffix = bin2hex(random_bytes(4));
 $lockFile = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'proars_worker_lock_' . $suffix . '.lock';
+$healthFile = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'proars_worker_lock_' . $suffix . '.json';
 $outFile = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'proars_worker_lock_' . $suffix . '.log';
 $callId = 0;
 $lockFp = null;
@@ -57,7 +58,7 @@ try {
     wl_check('Test süreci kilit dosyasını kilitledi', $locked);
 
     // Gerçek worker süreci: kilidi alamayınca iş yapmadan, çıkış 0 ile ayrılmalı.
-    $cmd = [PHP_BINARY, $worker, '--lock-file=' . $lockFile, '--once', '--offline'];
+    $cmd = [PHP_BINARY, $worker, '--lock-file=' . $lockFile, '--health-file=' . $healthFile, '--once', '--offline'];
     $proc = proc_open($cmd, [0 => ['pipe', 'r'], 1 => ['file', $outFile, 'a'], 2 => ['file', $outFile, 'a']], $pipes, dirname(__DIR__, 2));
     $started = is_resource($proc);
     if ($started) {
@@ -128,6 +129,7 @@ try {
         fclose($lockFp);
     }
     if (is_file($lockFile)) { @unlink($lockFile); }
+    if (is_file($healthFile)) { @unlink($healthFile); }
     if (is_file($outFile)) { @unlink($outFile); }
 }
 
