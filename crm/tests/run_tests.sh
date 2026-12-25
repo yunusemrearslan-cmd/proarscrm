@@ -16,8 +16,10 @@ TEST_DIR="$ROOT_DIR/crm/tests"
 TEST_LIST_FILE="$TEST_DIR/test_list.txt"
 
 if [ ! -f "$TEST_LIST_FILE" ]; then
-    find "$TEST_DIR" -maxdepth 1 -name '*_regression.php' -printf '%f\n' \
-        | sed 's/_regression\.php$//' | sort > "$TEST_LIST_FILE"
+    for f in "$TEST_DIR"/*_regression.php; do
+        [ -f "$f" ] || continue
+        basename "$f" _regression.php
+    done | sort > "$TEST_LIST_FILE"
 fi
 
 mapfile -t ALL_TESTS < "$TEST_LIST_FILE"
@@ -47,7 +49,7 @@ fi
 
 CRED_FILE=$(mktemp)
 SERVER_PID=""
-trap 'rm -f "$CRED_FILE"; [ -n "$SERVER_PID" ] && kill "$SERVER_PID" 2>/dev/null || true' EXIT
+trap '"$CRM_MYSQL_BIN" --defaults-extra-file="$CRED_FILE" -e "DROP DATABASE IF EXISTS \`$CRM_DB_NAME\`;" >/dev/null 2>&1 || true; [ -n "$SERVER_PID" ] && kill "$SERVER_PID" 2>/dev/null || true; rm -f "$CRED_FILE"' EXIT
 printf '[client]\nhost=%s\nport=%s\nuser=%s\npassword=%s\n' \
     "$CRM_DB_HOST" "$CRM_DB_PORT" "$CRM_DB_ADMIN_USER" "$CRM_DB_ADMIN_PASS" > "$CRED_FILE"
 
@@ -83,8 +85,7 @@ SERVER_PORT="${CRM_TEST_PORT:-8099}"
 SERVER_LOG="/tmp/proars_server_$$.log"
 # Find a free port.
 for attempt in $(seq 0 19); do
-    probe=$( (echo > /dev/tcp/127.0.0.1/$SERVER_PORT) 2>/dev/null && echo busy || echo free )
-    if [ "$probe" = "free" ]; then
+    if ! php -r "exit(@fsockopen('127.0.0.1', $SERVER_PORT) ? 1 : 0);" 2>/dev/null; then
         break
     fi
     SERVER_PORT=$((SERVER_PORT + 1))
@@ -95,7 +96,7 @@ SERVER_PID=$!
 sleep 1
 # Verify server is up.
 for attempt in $(seq 0 10); do
-    if (echo > /dev/tcp/127.0.0.1/$SERVER_PORT) 2>/dev/null; then
+    if php -r "exit(@fsockopen('127.0.0.1', $SERVER_PORT) ? 0 : 1);" 2>/dev/null; then
         break
     fi
     sleep 0.5
