@@ -2,20 +2,20 @@
 -- Re-runnable MariaDB migration.
 
 ALTER TABLE `orders`
-    ADD COLUMN IF NOT EXISTS `second_currency` VARCHAR(5) NULL AFTER `total_currency`,
-    ADD COLUMN IF NOT EXISTS `exchange_rate` DECIMAL(18,6) NOT NULL DEFAULT 1.000000 AFTER `second_currency`,
-    ADD COLUMN IF NOT EXISTS `rate_date` DATE NULL AFTER `exchange_rate`,
-    ADD COLUMN IF NOT EXISTS `rate_source` VARCHAR(10) NOT NULL DEFAULT 'manual' AFTER `rate_date`,
-    ADD COLUMN IF NOT EXISTS `show_dual` TINYINT(1) NOT NULL DEFAULT 0 AFTER `rate_source`,
-    ADD COLUMN IF NOT EXISTS `subtotal_second` DECIMAL(14,2) NOT NULL DEFAULT 0.00 AFTER `show_dual`,
-    ADD COLUMN IF NOT EXISTS `total_amount_second` DECIMAL(14,2) NOT NULL DEFAULT 0.00 AFTER `subtotal_second`,
-    ADD COLUMN IF NOT EXISTS `total_vat_second` DECIMAL(14,2) NOT NULL DEFAULT 0.00 AFTER `total_amount_second`,
-    ADD COLUMN IF NOT EXISTS `grand_total` DECIMAL(14,2) NOT NULL DEFAULT 0.00 AFTER `total_vat_second`,
-    ADD COLUMN IF NOT EXISTS `grand_total_second` DECIMAL(14,2) NOT NULL DEFAULT 0.00 AFTER `grand_total`;
+    ADD COLUMN `second_currency` VARCHAR(5) NULL AFTER `total_currency`,
+    ADD COLUMN `exchange_rate` DECIMAL(18,6) NOT NULL DEFAULT 1.000000 AFTER `second_currency`,
+    ADD COLUMN `rate_date` DATE NULL AFTER `exchange_rate`,
+    ADD COLUMN `rate_source` VARCHAR(10) NOT NULL DEFAULT 'manual' AFTER `rate_date`,
+    ADD COLUMN `show_dual` TINYINT(1) NOT NULL DEFAULT 0 AFTER `rate_source`,
+    ADD COLUMN `subtotal_second` DECIMAL(14,2) NOT NULL DEFAULT 0.00 AFTER `show_dual`,
+    ADD COLUMN `total_amount_second` DECIMAL(14,2) NOT NULL DEFAULT 0.00 AFTER `subtotal_second`,
+    ADD COLUMN `total_vat_second` DECIMAL(14,2) NOT NULL DEFAULT 0.00 AFTER `total_amount_second`,
+    ADD COLUMN `grand_total` DECIMAL(14,2) NOT NULL DEFAULT 0.00 AFTER `total_vat_second`,
+    ADD COLUMN `grand_total_second` DECIMAL(14,2) NOT NULL DEFAULT 0.00 AFTER `grand_total`;
 
 ALTER TABLE `order_items`
-    ADD COLUMN IF NOT EXISTS `exchange_rate` DECIMAL(18,6) NOT NULL DEFAULT 1.000000 AFTER `unit_currency`,
-    ADD COLUMN IF NOT EXISTS `unit_price_base` DECIMAL(14,4) NOT NULL DEFAULT 0.0000 AFTER `unit_price`;
+    ADD COLUMN `exchange_rate` DECIMAL(18,6) NOT NULL DEFAULT 1.000000 AFTER `unit_currency`,
+    ADD COLUMN `unit_price_base` DECIMAL(14,4) NOT NULL DEFAULT 0.0000 AFTER `unit_price`;
 
 -- Backfill existing orders from their linked quote when the quote has a snapshot.
 UPDATE `orders` o
