@@ -134,7 +134,7 @@ if (!function_exists('callsApiOut')) {
             }
             if (empty($res['ok'])) {
                 $err = (string)($res['error'] ?? 'Santral aramayı başlatamadı.');
-                $pdo->prepare("UPDATE calls SET status = 'ended', ended_at = NOW(), updated_at = NOW() WHERE id = ?")->execute([$newId]);
+                $pdo->prepare("UPDATE calls SET status = 'ended', ended_at = ?, updated_at = NOW() WHERE id = ?")->execute([date('Y-m-d H:i:s'), $newId]);
                 callsLogEvent($pdo, $newId, $userId, 'originate_failed', 'Arama başlatılamadı: ' . $err);
                 callsSyncActivity($pdo, $newId);
                 callsApiOut(['ok' => false, 'error' => $err, 'call' => callsFormat(callsGet($pdo, $newId) ?? [])], 502);
@@ -180,8 +180,8 @@ if (!function_exists('callsApiOut')) {
             if (($call['status'] ?? '') === 'ended') {
                 $noteEditable = false;
                 if (!empty($call['ended_at'])) {
-                    $stmt = $pdo->prepare('SELECT TIMESTAMPDIFF(SECOND, ended_at, NOW()) <= ? FROM calls WHERE id = ?');
-                    $stmt->execute([CALLS_NOTE_GRACE_SECONDS, $callId]);
+                    $stmt = $pdo->prepare('SELECT TIMESTAMPDIFF(SECOND, ended_at, ?) <= ? FROM calls WHERE id = ?');
+                    $stmt->execute([date('Y-m-d H:i:s'), CALLS_NOTE_GRACE_SECONDS, $callId]);
                     $noteEditable = (bool)$stmt->fetchColumn();
                 }
                 if (!$noteEditable) {
@@ -303,8 +303,8 @@ if (!function_exists('callsApiOut')) {
             $finishAfterTransfer = static function (string $type, string $message) use ($pdo, $call, $callId, $userId): void {
                 $from = $call['answered_at'] ?: $call['started_at'];
                 $duration = max(0, time() - (int)(strtotime((string)$from) ?: time()));
-                $pdo->prepare("UPDATE calls SET status = 'ended', ended_at = NOW(), duration_seconds = ?, updated_at = NOW() WHERE id = ?")
-                    ->execute([$duration, $callId]);
+                $pdo->prepare("UPDATE calls SET status = 'ended', ended_at = ?, duration_seconds = ?, updated_at = NOW() WHERE id = ?")
+                    ->execute([date('Y-m-d H:i:s'), $duration, $callId]);
                 callsLogEvent($pdo, $callId, $userId, $type, $message);
                 callsSyncActivity($pdo, $callId);
             };
