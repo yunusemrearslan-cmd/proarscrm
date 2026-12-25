@@ -266,5 +266,6 @@ function qaBuildBaseline(string $mysqlBin, string $dbHost, string $dbPort, strin
         return $verify();
     } finally {
         @unlink($opt);
+        @unlink($adminOpt);
     }
 }
