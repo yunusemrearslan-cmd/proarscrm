@@ -8,7 +8,7 @@
 -- When an order is confirmed, this quantity is reserved (allocated)
 -- When the order is shipped/delivered, the reserved quantity is subtracted from stock_quantity
 -- When the order is cancelled, the reserved quantity is released back to available stock
-ALTER TABLE products ADD COLUMN IF NOT EXISTS reserved_quantity INT UNSIGNED NOT NULL DEFAULT 0 AFTER stock_quantity;
+ALTER TABLE products ADD COLUMN reserved_quantity INT UNSIGNED NOT NULL DEFAULT 0 AFTER stock_quantity;
 
 -- Index for efficient queries on reserved stock
-CREATE INDEX IF NOT EXISTS idx_product_reserved ON products(reserved_quantity);
+CREATE INDEX idx_product_reserved ON products(reserved_quantity);
