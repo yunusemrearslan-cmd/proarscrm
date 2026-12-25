@@ -6,7 +6,7 @@ SET @has_error_count := (
     WHERE table_schema = DATABASE() AND table_name = 'mail_accounts' AND column_name = 'error_count'
 );
 SET @ddl := IF(@has_error_count = 0,
-    'ALTER TABLE `mail_accounts` ADD COLUMN `error_count` INT UNSIGNED NOT NULL DEFAULT 0 AFTER `last_status`',
+    'ALTER TABLE `mail_accounts` ADD COLUMN IF NOT EXISTS `error_count` INT UNSIGNED NOT NULL DEFAULT 0 AFTER `last_status`',
     'DO 0');
 PREPARE stmt FROM @ddl;
 EXECUTE stmt;

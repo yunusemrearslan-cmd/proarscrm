@@ -8,8 +8,8 @@
 -- ============================================================
 
 ALTER TABLE `tickets`
-    ADD COLUMN `sla_paused_at` datetime NULL DEFAULT NULL AFTER `sla_breached`,
-    ADD COLUMN `sla_paused_seconds` int unsigned NOT NULL DEFAULT 0 AFTER `sla_paused_at`;
+    ADD COLUMN IF NOT EXISTS `sla_paused_at` datetime NULL DEFAULT NULL AFTER `sla_breached`,
+    ADD COLUMN IF NOT EXISTS `sla_paused_seconds` int unsigned NOT NULL DEFAULT 0 AFTER `sla_paused_at`;
 
 -- Backfill tickets that are waiting now: pause from the latest
 -- status event that entered a waiting state.
