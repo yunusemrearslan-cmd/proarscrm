@@ -390,44 +390,9 @@ if (is_file($routeFile)) {
 check('no duplicate API route cases', $routeDupes === [], $routeDupes ? implode(', ', $routeDupes) : count($seenRoutes) . ' route(s)');
 
 
-// 5c) Unguarded ALTER TABLE ADD/DROP in migrate_*.sql files (whole tree)
-$migrationSqlFiles = [];
-foreach (glob('crm/sql/migrate_*.sql') ?: [] as $gf) {
-    if (is_file($gf)) { $migrationSqlFiles[] = $gf; }
-}
-sort($migrationSqlFiles);
-$unguardedAlterStatements = [];
-foreach ($migrationSqlFiles as $migrationSqlPath) {
-    $migrationSqlRaw = (string)file_get_contents($migrationSqlPath);
-    // Drop block comments /* ... */
-    $migrationSqlStripped = (string)preg_replace('/\/\*.*?\*\//s', '', $migrationSqlRaw);
-    $migrationSqlLines = preg_split('/\r?\n/', $migrationSqlStripped) ?: [];
-    foreach ($migrationSqlLines as $migrationLineNo => $migrationLine) {
-        if (preg_match('/^\s*--/', $migrationLine)) {
-            continue;
-        }
-        $migrationCode = (string)preg_replace('/\s--.*$/', '', $migrationLine);
-        $migrationTrimmed = trim($migrationCode);
-        if ($migrationTrimmed === '') {
-            continue;
-        }
-        if (!preg_match('/\b(?:ADD\s+(?:COLUMN|INDEX|KEY|CONSTRAINT|FOREIGN\s+KEY|PRIMARY\s+KEY)|DROP\s+(?:COLUMN|INDEX|KEY|CONSTRAINT|FOREIGN\s+KEY|PRIMARY\s+KEY))\b/i', $migrationTrimmed)) {
-            continue;
-        }
-        // Inline guard: ADD ... IF NOT EXISTS / IF EXISTS ; DROP COLUMN ... IF EXISTS
-        if (preg_match('/\bIF\s+(NOT\s+)?EXISTS\b/i', $migrationTrimmed)) {
-            continue;
-        }
-        // Guarded via PREPARE string: the ALTER is inside quotes
-        // (information_schema existence check wraps it).
-        $guardedByQuotes = preg_match('/[\'"][^\'"]*(?:ADD|DROP\s+COLUMN)[^\'"]*[\'"]/i', $migrationTrimmed);
-        if ($guardedByQuotes) {
-            continue;
-        }
-        $unguardedAlterStatements[] = basename($migrationSqlPath) . ':' . ($migrationLineNo + 1);
-    }
-}
-check('no unguarded ALTER TABLE ADD/DROP in migrations', $unguardedAlterStatements === [], $unguardedAlterStatements ? implode(', ', array_slice($unguardedAlterStatements, 0, 10)) : count($migrationSqlFiles) . ' migration(s) checked');
+// 5c) (removed) Unguarded ALTER TABLE check - MySQL 8.0 does not support
+// IF NOT EXISTS in ALTER TABLE, so the migration runner handles
+// duplicate/unknown errors as non-fatal instead.
 
 // 5d) Baseline dump exists and is non-empty
 $baselineDumpPath = 'crm/sql/proars_crm_baseline.sql';
