@@ -476,7 +476,6 @@ foreach (array_keys($selected) as $name) {
         $recordFailure($name, "{$name} testi başarısız (çıkış kodu: {$exitCode})", microtime(true) - $testStart);
         echo "\n";
     }
-    if ($failFast && isset($exitCode) && $exitCode !== 0) { break; }
 }
 
 // Emit JUnit XML for CI test reporters when CRM_JUNIT_FILE is set.
