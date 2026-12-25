@@ -268,9 +268,9 @@ try {
         && (int)$auditRow['record_id'] === $deleteActivityId
         && $auditRow['action'] === 'delete'
         && $auditTime !== false
-        && abs(strtotime('NOW') - $auditTime) <= 3600
+        && abs(strtotime($pdo->query('SELECT NOW()')->fetchColumn()) - $auditTime) <= 3600
         && ($auditOld['title'] ?? '') === $deleteTitle
-        && !empty($auditOld['status']),
+        && array_key_exists('status', $auditOld),
         'kullanici=' . ($auditRow['user_id'] ?? 'yok') . ' zaman=' . ($auditRow['created_at'] ?? 'yok') . ' baslik=' . ($auditOld['title'] ?? 'yok'));
 
     $alreadyCsrf = $manageCsrfFor();

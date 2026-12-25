@@ -84,7 +84,7 @@ if (!function_exists('auditClientIp')) {
                 auditClientUserAgent(),
             ]);
         } catch (Throwable $e) {
-            // Denetim kaydı işlemi engellemez
+            error_log('[auditLog] ' . $e->getMessage());
         }
     }
 

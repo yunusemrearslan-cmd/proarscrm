@@ -75,6 +75,7 @@ function qaMysqlExec(string $mysqlBin, string $dbHost, string $dbPort, string $u
 function qaResetDatabase(string $mysqlBin, string $dbHost, string $dbPort, string $adminUser, string $adminPass, string $dbUser, string $dbPass, string $qaDb): bool {
     $opt = qaMysqlCredentialsFile($adminPass);
     if ($opt === false) {
+    $opt = qaMysqlCredentialsFile($dbPass);
         fwrite(STDERR, "QA DB credentials temp file could not be written.\n");
         return false;
     }
@@ -115,47 +116,6 @@ function qaCleanupDatabase(string $mysqlBin, string $dbHost, string $dbPort, str
     qaMysqlExec($mysqlBin, $dbHost, $dbPort, $dbUser, $opt, $dropSql);
     @unlink($opt);
 }
-
-function qaMysqldumpBin(): string {
-    $env = getenv('CRM_MYSQLDUMP_BIN');
-    if (is_string($env) && $env !== '') {
-        return $env;
-    }
-    // Prefer a mysqldump matching the running server (MariaDB vs MySQL).
-    if (PHP_OS_FAMILY === 'Windows') {
-        $candidates = [
-            'C:/xampp/mysql/bin/mysqldump.exe',
-            'C:/Program Files/MariaDB 10.11/bin/mysqldump.exe',
-            'C:/Program Files/MySQL/MySQL Server 8.0/bin/mysqldump.exe',
-        ];
-        foreach ($candidates as $c) {
-            if (is_file($c)) {
-                return $c;
-            }
-        }
-    }
-    return 'mysqldump';
-}
-
-function qaBaselineDumpPath(): string {
-    $env = getenv('CRM_BASELINE_DUMP');
-    if (is_string($env) && $env !== '') {
-        return $env;
-    }
-    $sqlDir = dirname(__DIR__, 2) . '/crm/sql';
-    $schemaFile = $sqlDir . '/proars_crm_schema_fresh.sql';
-    // migrate_*.sql also matches migrate_local_*.sql.
-    $files = array_merge(
-        is_file($schemaFile) ? [$schemaFile] : [],
-        glob($sqlDir . '/migrate_*.sql') ?: []
-    );
-    $hash = '';
-    foreach ($files as $f) {
-        $hash .= $f . '|' . md5_file($f) . "\n";
-    }
-    return sys_get_temp_dir() . '/proars_crm_baseline_' . md5($hash) . '.sql';
-}
-
 function qaVerifyBaseline(string $mysqlBin, string $dbHost, string $dbPort, string $dbUser, string $dbPass, string $qaDb, string $label): bool {
     $opt = qaMysqlCredentialsFile($dbPass);
     if ($opt === false) {
@@ -187,46 +147,6 @@ function qaVerifyBaseline(string $mysqlBin, string $dbHost, string $dbPort, stri
 function qaBuildBaseline(string $mysqlBin, string $dbHost, string $dbPort, string $adminUser, string $adminPass, string $dbUser, string $dbPass, string $qaDb, array $php): bool {
     if (!qaResetDatabase($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $dbUser, $dbPass, $qaDb)) {
         return false;
-    }
-    // If a cached baseline dump exists, import it instead of rebuilding.
-    $dumpFile = qaBaselineDumpPath();
-    if (is_file($dumpFile) && filesize($dumpFile) > 0) {
-        $opt = qaMysqlCredentialsFile($dbPass);
-        if ($opt === false) {
-            fwrite(STDERR, "QA DB credentials temp file could not be written.\n");
-            return false;
-        }
-        try {
-            $log = tempnam(sys_get_temp_dir(), 'qa_dump_import_');
-            $proc = proc_open(
-                [$mysqlBin, '--defaults-extra-file=' . $opt, '-h', $dbHost, '-P', $dbPort, '-u', $dbUser, $qaDb],
-                [0 => ['file', $dumpFile, 'r'], 1 => ['file', $log, 'w'], 2 => ['file', $log, 'a']],
-                $pipes
-            );
-            if (!is_resource($proc)) {
-                @unlink($log);
-                fwrite(STDERR, "Cached baseline import could not start.\n");
-                return false;
-            }
-            if (isset($pipes[0]) && is_resource($pipes[0])) {
-                fclose($pipes[0]);
-            }
-            $importRc = proc_close($proc);
-            $importOut = trim((string)@file_get_contents($log));
-            @unlink($log);
-            if ($importRc !== 0) {
-                fwrite(STDERR, "Cached baseline import failed (rc={$importRc}): " . substr($importOut, -2000) . "\n");
-                return false;
-            }
-        } finally {
-            @unlink($opt);
-        }
-        // Re-run verification on the imported baseline.
-        if (qaVerifyBaseline($mysqlBin, $dbHost, $dbPort, $dbUser, $dbPass, $qaDb, 'Cached baseline')) {
-            return true;
-        }
-        // Fall through to a full rebuild below.
-        @unlink($dumpFile);
     }
     $opt = qaMysqlCredentialsFile($dbPass);
     if ($opt === false) {
@@ -319,41 +239,6 @@ function qaBuildBaseline(string $mysqlBin, string $dbHost, string $dbPort, strin
 
         if (!qaVerifyBaseline($mysqlBin, $dbHost, $dbPort, $dbUser, $dbPass, $qaDb, 'QA DB')) {
             return false;
-        }
-
-        // Cache the freshly built baseline as a SQL dump for faster reuse.
-        $dumpFile = qaBaselineDumpPath();
-        $dumpBin = qaMysqldumpBin();
-        $dumpOpt = qaMysqlCredentialsFile($adminPass !== '' ? $adminPass : $dbPass);
-        $dumpUser = $adminPass !== '' ? $adminUser : $dbUser;
-        if ($dumpOpt !== false) {
-            $dumpLog = tempnam(sys_get_temp_dir(), 'qa_dump_export_');
-            $dumpCmd = [$dumpBin, '--defaults-extra-file=' . $dumpOpt, '-h', $dbHost, '-P', $dbPort, '-u', $dumpUser, '--single-transaction', '--routines', '--triggers', '--no-tablespaces', '--hex-blob', $qaDb];
-            $pipes = [];
-            $proc = @proc_open($dumpCmd, [0 => ['pipe', 'r'], 1 => ['file', $dumpFile, 'w'], 2 => ['file', $dumpLog, 'w']], $pipes, null, null);
-            if (is_resource($proc)) {
-                if (isset($pipes[0]) && is_resource($pipes[0])) {
-                    fclose($pipes[0]);
-                }
-                $dumpRc = proc_close($proc);
-                $dumpOut = trim((string)@file_get_contents($dumpLog));
-                @unlink($dumpLog);
-                if ($dumpRc !== 0 || !is_file($dumpFile) || filesize($dumpFile) === 0) {
-                    @unlink($dumpFile);
-                    fwrite(STDERR, "Baseline dump export failed (rc={$dumpRc}): " . substr($dumpOut, -1000) . "\n");
-                } else {
-                    // Strip DEFINER clauses so the app user can import the dump.
-                    $dumpSql = @file_get_contents($dumpFile);
-                    if (is_string($dumpSql)) {
-                        $dumpSql = preg_replace('/\/\*!\d+\s+DEFINER=[^*]+\*\//i', '', $dumpSql);
-                        $dumpSql = preg_replace('/DEFINER\s*=\s*[^ ]+/i', '', $dumpSql);
-                        @file_put_contents($dumpFile, $dumpSql);
-                    }
-                }
-            } else {
-                @unlink($dumpLog);
-            }
-            @unlink($dumpOpt);
         }
 
         return true;

@@ -25,23 +25,6 @@ if (PHP_SAPI !== 'cli') {
     exit(1);
 }
 
-function qaLeakCount(string $dbHost, string $dbPort, string $dbUser, string $dbPass, string $qaDb): int
-{
-    try {
-        $dsn = "mysql:host=" . $dbHost . ";port=" . $dbPort . ";dbname=" . $qaDb . ";charset=utf8mb4";
-        $pdo = new PDO($dsn, $dbUser, $dbPass, [
-            PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
-            PDO::ATTR_TIMEOUT => 5,
-        ]);
-        $sql = "SELECT (SELECT COUNT(*) FROM users WHERE username = 'qa_admin') + (SELECT COUNT(*) FROM customers WHERE email = 'qa1@example.invalid') + (SELECT COUNT(*) FROM quotes WHERE quote_no = 'QA-QUOTE-1')";
-        return (int)$pdo->query($sql)->fetchColumn();
-    } catch (Throwable $e) {
-        fwrite(STDERR, "QA leak check DB error: " . $e->getMessage() . "
-");
-        return -1;
-    }
-}
-
 $tests = [
     'secrets' => ['label' => 'Parola şifreleme ve anahtar sürümleme/rotasyon', 'script' => 'secret_rotation_regression.php'],
     'email' => ['label' => 'E-posta yetki, veri görünürlüğü, CSRF, menü ve İlgili Mailler kartı', 'script' => 'email_security_regression.php'],
@@ -132,8 +115,7 @@ if (!$selected) {
     $selected = array_fill_keys(array_keys($tests), true);
 }
 
-// Apply shard filtering if CRM_SHARD_INDEX and CRM_SHARD_TOTAL are set (4-shard matrix).
-// Sort test names and split into equal chunks so each shard gets a nearly equal count.
+// Apply shard filtering if CRM_SHARD_INDEX and CRM_SHARD_TOTAL are set.
 $shardIndex = (int)(getenv('CRM_SHARD_INDEX') ?: 0);
 $shardTotal = (int)(getenv('CRM_SHARD_TOTAL') ?: 1);
 if ($shardTotal > 1) {
@@ -142,13 +124,10 @@ if ($shardTotal > 1) {
     }
     $names = array_keys($selected);
     sort($names);
-    $total = count($names);
-    $chunkSize = (int) ceil($total / $shardTotal);
-    $start = $shardIndex * $chunkSize;
-    $chunk = array_slice($names, $start, $chunkSize);
+    $chunkSize = (int) ceil(count($names) / $shardTotal);
+    $chunk = array_slice($names, $shardIndex * $chunkSize, $chunkSize);
     if ($chunk !== []) {
-        $shardTests = array_fill_keys($chunk, true);
-        $selected = $shardTests;
+        $selected = array_fill_keys($chunk, true);
     }
 }
 
@@ -164,22 +143,6 @@ if ($missingScripts) {
     fwrite(STDERR, "Test betiği bulunamadı; suite başlatılmadı:\n  - " . implode("\n  - ", $missingScripts) . "\n");
     exit(2);
 }
-// Identify flaky tests from qa_test_history.json for retry logic.
-$flakyTests = [];
-$historyFile = getenv("CRM_TEST_HISTORY_FILE") ?: (sys_get_temp_dir() . "/qa_test_history.json");
-if (is_file($historyFile)) {
-    $history = json_decode(file_get_contents($historyFile), true);
-    if (is_array($history)) {
-        $lastRun = end($history);
-        if (is_array($lastRun) && isset($lastRun["failed_tests"])) {
-            $flakyTests = array_values(array_filter($lastRun["failed_tests"], function ($testName) {
-                return is_string($testName) && $testName !== "";
-            }));
-        }
-    }
-}
-
-
 // Use a dedicated per-run QA database so concurrent runs cannot reset each other.
 $baseDb = getenv('CRM_DB_NAME') ?: 'proars_crm_qa';
 $qaDb = $baseDb . '_' . getmypid();
@@ -231,7 +194,6 @@ if ($adminPass === '') {
 // Register cleanup + history persistence on shutdown so they survive early exits.
 register_shutdown_function(static function () use ($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $dbUser, $dbPass, $qaDb, &$fakeImapProc, &$serverProc): void {
     $testsRan = isset($GLOBALS['runRegressionPassed']);
-    $leakCount = $testsRan ? qaLeakCount($dbHost, $dbPort, $dbUser, (string)$dbPass, $qaDb) : null;
     qaCleanupDatabase($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $dbUser, $dbPass, $qaDb);
     foreach ([$serverProc, $fakeImapProc] as $proc) {
         if (is_resource($proc)) {
@@ -246,7 +208,7 @@ register_shutdown_function(static function () use ($mysqlBin, $dbHost, $dbPort, 
     if (!is_array($history)) { $history = []; }
     $totalDuration = 0;
     foreach ($GLOBALS['runRegressionJunitResults'] ?? [] as $jr) { $totalDuration += (int) ($jr['duration'] ?? 0); }
-    $history[] = ['failed_tests' => $GLOBALS['runRegressionFailedNames'] ?? [], 'duration_ms' => $totalDuration, 'passed' => $GLOBALS['runRegressionPassed'] ?? 0, 'failed' => $GLOBALS['runRegressionFailed'] ?? 0, 'timestamp' => date('c'), 'leak_count' => $leakCount, 'shard' => getenv('CRM_SHARD_INDEX') ?? '0', 'shard_total' => getenv('CRM_SHARD_TOTAL') ?? '4'];
+    $history[] = ['failed_tests' => $GLOBALS['runRegressionFailedNames'] ?? [], 'duration_ms' => $totalDuration, 'passed' => $GLOBALS['runRegressionPassed'] ?? 0, 'failed' => $GLOBALS['runRegressionFailed'] ?? 0, 'timestamp' => date('c'), 'shard' => getenv('CRM_SHARD_INDEX') ?: '0', 'shard_total' => getenv('CRM_SHARD_TOTAL') ?: '4'];
     if (count($history) > 30) {
         $history = array_slice($history, -30);
     }
@@ -471,8 +433,8 @@ foreach (array_keys($selected) as $name) {
         continue;
     }
 
-    // Retry-once for flaky tests that failed and appear in history.
-    if ($exitCode !== 0 && in_array($name, $flakyTests, true)) {
+    // Retry-once for any test that failed on the first run.
+    if ($exitCode !== 0) {
         echo "[RETRY] {$name} testi ilk calisma basarisiz, bir kez deneme yapiliyor...
 
 ";

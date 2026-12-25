@@ -269,6 +269,40 @@ try {
             && substr_count($logAgain, '[FAIL]') === 3
             && substr_count($logAgain, 'Masaustu bildirimi kapali') === 3,
             'exit=' . var_export($againExit, true) . ' log=' . $logAgain . ' alert=' . $alertAgain);
+
+        // 9) 24 saatten uzun süren aynı hata masaüstü hatırlatması gönderir; hemen sonraki kontrolde tekrarlanmaz.
+        @unlink($psLog);
+        @unlink($psAlert);
+        @unlink($psState);
+        [$firstLongExit] = hcc_run($psCmd, $envAmi, $psOut);
+        $stateRawLong = is_file($psState) ? (string)@file_get_contents($psState) : '';
+        $stateLong = json_decode((string)preg_replace('/^\xEF\xBB\xBF/', '', $stateRawLong), true);
+        $setOldAlert = is_array($stateLong) && !empty($stateLong['failing']);
+        if ($setOldAlert) {
+            $stateLong['last_alert'] = date('c', time() - 25 * 3600);
+            file_put_contents($psState, json_encode($stateLong));
+        }
+        [$remindExit] = hcc_run($psCmd, $envAmi, $psOut);
+        $logRemind = is_file($psLog) ? (string)@file_get_contents($psLog) : '';
+        $alertRemind = is_file($psAlert) ? (string)@file_get_contents($psAlert) : '';
+        $stateAfterRemind = json_decode((string)preg_replace('/^\xEF\xBB\xBF/', '', is_file($psState) ? (string)@file_get_contents($psState) : ''), true);
+        $lastAlertTs = is_array($stateAfterRemind) && !empty($stateAfterRemind['last_alert']) ? strtotime((string)$stateAfterRemind['last_alert']) : 0;
+        hcc_check('24 saatten uzun süren aynı hata masaüstü hatırlatması gönderir',
+            $setOldAlert && $firstLongExit === 1 && $remindExit === 1
+            && str_contains($logRemind, 'Uzun sureli hata hatirlatmasi (24 saat)')
+            && substr_count($logRemind, '[FAIL]') === 2
+            && str_contains($alertRemind, 'AMI/ARI kesinti uyarisi')
+            && $lastAlertTs >= time() - 60,
+            'first=' . var_export($firstLongExit, true) . ' remind=' . var_export($remindExit, true) . ' log=' . $logRemind . ' state=' . json_encode($stateAfterRemind));
+        usleep(1100000);
+        [$afterRemindExit] = hcc_run($psCmd, $envAmi, $psOut);
+        $logAfterRemind = is_file($psLog) ? (string)@file_get_contents($psLog) : '';
+        hcc_check('Hatırlatmadan hemen sonra aynı hata tekrar uyarmaz',
+            $afterRemindExit === 1
+            && substr_count($logAfterRemind, '[FAIL]') === 2
+            && substr_count($logAfterRemind, 'Ayni hata suruyor') === 1
+            && substr_count($logAfterRemind, 'Masaustu bildirimi kapali') === 1,
+            'exit=' . var_export($afterRemindExit, true) . ' log=' . $logAfterRemind);
     } else {
         echo "[SKIP] PowerShell uyarı kanalı testleri yalnız Windows'ta çalışır.\n";
     }

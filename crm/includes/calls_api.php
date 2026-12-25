@@ -177,8 +177,16 @@ if (!function_exists('callsApiOut')) {
 
         if ($action === 'note') {
             $call = $loadCall($callId);
-            if (!callsNoteEditable($call)) {
-                callsApiOut(['ok' => false, 'error' => 'Sonlanmış çağrının notu artık değiştirilemez.'], 409);
+            if (($call['status'] ?? '') === 'ended') {
+                $noteEditable = false;
+                if (!empty($call['ended_at'])) {
+                    $stmt = $pdo->prepare('SELECT TIMESTAMPDIFF(SECOND, ended_at, NOW()) <= ? FROM calls WHERE id = ?');
+                    $stmt->execute([CALLS_NOTE_GRACE_SECONDS, $callId]);
+                    $noteEditable = (bool)$stmt->fetchColumn();
+                }
+                if (!$noteEditable) {
+                    callsApiOut(['ok' => false, 'error' => 'Sonlanmış çağrının notu artık değiştirilemez.'], 409);
+                }
             }
             $body = (string)($_POST['body'] ?? '');
             $note = callsSaveNote($pdo, $callId, $userId, $body);

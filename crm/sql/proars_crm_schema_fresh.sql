@@ -29,13 +29,13 @@ DROP TABLE IF EXISTS `activities`;
 /*!40101 SET character_set_client = utf8mb4 */;
 CREATE TABLE `activities` (
   `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
-  `activity_no` varchar(30) NOT NULL,
+  `activity_no` varchar(30) NOT NULL DEFAULT '' ,
   `activity_type` enum('call','meeting','email','note','follow_up','reminder') NOT NULL DEFAULT 'call',
-  `title` varchar(255) NOT NULL,
+  `title` varchar(255) NOT NULL DEFAULT '' ,
   `description` text DEFAULT NULL,
   `linked_type` enum('quote','order','customer','product','purchase_order','manual') NOT NULL DEFAULT 'manual',
   `linked_id` int(10) unsigned DEFAULT NULL,
-  `user_id` int(10) unsigned NOT NULL,
+  `user_id` int(10) unsigned NOT NULL DEFAULT 0,
   `customer_id` int(10) unsigned DEFAULT NULL,
   `project_id` int(10) unsigned DEFAULT NULL,
   `billable` tinyint(1) NOT NULL DEFAULT 0,
@@ -74,8 +74,8 @@ DROP TABLE IF EXISTS `app_modules`;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
 /*!40101 SET character_set_client = utf8mb4 */;
 CREATE TABLE `app_modules` (
-  `module_key` varchar(50) NOT NULL,
-  `label` varchar(100) NOT NULL,
+  `module_key` varchar(50) NOT NULL DEFAULT '' ,
+  `label` varchar(100) NOT NULL DEFAULT '' ,
   `scope` enum('crm','itsm') NOT NULL DEFAULT 'crm',
   `sort_order` int(11) NOT NULL DEFAULT 0,
   `is_enabled` tinyint(1) NOT NULL DEFAULT 1,
@@ -94,9 +94,9 @@ CREATE TABLE `audit_log` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `user_id` int(10) unsigned DEFAULT NULL,
   `module_key` varchar(50) DEFAULT NULL,
-  `table_name` varchar(100) NOT NULL,
-  `record_id` int(11) NOT NULL,
-  `action` varchar(50) NOT NULL,
+  `table_name` varchar(100) NOT NULL DEFAULT '' ,
+  `record_id` int(11) NOT NULL DEFAULT 0,
+  `action` varchar(50) NOT NULL DEFAULT '' ,
   `ip_address` varchar(45) DEFAULT NULL,
   `user_agent` varchar(255) DEFAULT NULL,
   `new_values` text DEFAULT NULL,
@@ -119,7 +119,7 @@ DROP TABLE IF EXISTS `backups`;
 /*!40101 SET character_set_client = utf8mb4 */;
 CREATE TABLE `backups` (
   `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
-  `filename` varchar(190) NOT NULL,
+  `filename` varchar(190) NOT NULL DEFAULT '' ,
   `size_bytes` bigint(20) unsigned NOT NULL DEFAULT 0,
   `checksum_sha256` char(64) DEFAULT NULL,
   `status` enum('success','failed') NOT NULL DEFAULT 'success',
@@ -160,8 +160,8 @@ DROP TABLE IF EXISTS `calendar_subscriptions`;
 /*!40101 SET character_set_client = utf8mb4 */;
 CREATE TABLE `calendar_subscriptions` (
   `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
-  `user_id` int(10) unsigned NOT NULL,
-  `token` varbinary(64) NOT NULL,
+  `user_id` int(10) unsigned NOT NULL DEFAULT 0,
+  `token` varbinary(64) NOT NULL DEFAULT '' ,
   `label` varchar(255) DEFAULT NULL,
   `allowed_type` enum('activities','pos','both') NOT NULL DEFAULT 'both',
   `last_used_at` datetime DEFAULT NULL,
@@ -183,12 +183,12 @@ DROP TABLE IF EXISTS `contracts`;
 /*!40101 SET character_set_client = utf8mb4 */;
 CREATE TABLE `contracts` (
   `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
-  `contract_no` varchar(40) NOT NULL,
-  `customer_id` int(10) unsigned NOT NULL,
-  `title` varchar(200) NOT NULL,
+  `contract_no` varchar(40) NOT NULL DEFAULT '' ,
+  `customer_id` int(10) unsigned NOT NULL DEFAULT 0,
+  `title` varchar(200) NOT NULL DEFAULT '' ,
   `contract_type` enum('bakim','hosting','lisans','hizmet','diger') NOT NULL DEFAULT 'hizmet',
-  `start_date` date NOT NULL,
-  `end_date` date NOT NULL,
+  `start_date` date NULL DEFAULT NULL,
+  `end_date` date NULL DEFAULT NULL,
   `renewal_months` tinyint(3) unsigned NOT NULL DEFAULT 12,
   `amount` decimal(12,2) NOT NULL DEFAULT 0.00,
   `currency` varchar(3) NOT NULL DEFAULT 'TRY',
@@ -215,8 +215,8 @@ DROP TABLE IF EXISTS `customer_contacts`;
 /*!40101 SET character_set_client = utf8mb4 */;
 CREATE TABLE `customer_contacts` (
   `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
-  `customer_id` int(10) unsigned NOT NULL,
-  `name_surname` varchar(150) NOT NULL,
+  `customer_id` int(10) unsigned NOT NULL DEFAULT 0,
+  `name_surname` varchar(150) NOT NULL DEFAULT '' ,
   `title` varchar(100) DEFAULT NULL,
   `email` varchar(150) DEFAULT NULL,
   `phone` varchar(30) DEFAULT NULL,
@@ -236,7 +236,7 @@ DROP TABLE IF EXISTS `customer_devices`;
 /*!40101 SET character_set_client = utf8mb4 */;
 CREATE TABLE `customer_devices` (
   `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
-  `customer_id` int(10) unsigned NOT NULL,
+  `customer_id` int(10) unsigned NOT NULL DEFAULT 0,
   `product_id` int(10) unsigned DEFAULT NULL,
   `device_type` enum('server','pc','laptop','printer','network','ups','other') NOT NULL DEFAULT 'other',
   `brand` varchar(80) DEFAULT NULL,
@@ -322,10 +322,10 @@ DROP TABLE IF EXISTS `demo_tracking`;
 /*!40101 SET character_set_client = utf8mb4 */;
 CREATE TABLE `demo_tracking` (
   `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
-  `quote_id` int(10) unsigned NOT NULL,
-  `user_id` int(10) unsigned NOT NULL,
-  `demo_date` date NOT NULL,
-  `demo_end_date` date NOT NULL,
+  `quote_id` int(10) unsigned NOT NULL DEFAULT 0,
+  `user_id` int(10) unsigned NOT NULL DEFAULT 0,
+  `demo_date` date NULL DEFAULT NULL,
+  `demo_end_date` date NULL DEFAULT NULL,
   `status` varchar(30) NOT NULL DEFAULT 'teslim_edildi',
   `notes` text DEFAULT NULL,
   `created_at` datetime NOT NULL DEFAULT current_timestamp(),
@@ -344,8 +344,8 @@ DROP TABLE IF EXISTS `demo_tracking_item_serials`;
 /*!40101 SET character_set_client = utf8mb4 */;
 CREATE TABLE `demo_tracking_item_serials` (
   `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
-  `demo_tracking_item_id` int(10) unsigned NOT NULL,
-  `serial_no` varchar(100) NOT NULL,
+  `demo_tracking_item_id` int(10) unsigned NOT NULL DEFAULT 0,
+  `serial_no` varchar(100) NOT NULL DEFAULT '' ,
   PRIMARY KEY (`id`),
   KEY `fk_dtis_item` (`demo_tracking_item_id`),
   CONSTRAINT `fk_dtis_item` FOREIGN KEY (`demo_tracking_item_id`) REFERENCES `demo_tracking_items` (`id`) ON DELETE CASCADE
@@ -361,10 +361,10 @@ DROP TABLE IF EXISTS `demo_tracking_items`;
 /*!40101 SET character_set_client = utf8mb4 */;
 CREATE TABLE `demo_tracking_items` (
   `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
-  `demo_tracking_id` int(10) unsigned NOT NULL,
+  `demo_tracking_id` int(10) unsigned NOT NULL DEFAULT 0,
   `quote_item_id` int(10) unsigned DEFAULT NULL,
   `product_id` int(10) unsigned DEFAULT NULL,
-  `product_name` varchar(255) NOT NULL,
+  `product_name` varchar(255) NOT NULL DEFAULT '' ,
   `quantity` int(11) NOT NULL DEFAULT 1,
   `quote_quantity_at_save` int(11) DEFAULT NULL,
   PRIMARY KEY (`id`),
@@ -382,7 +382,7 @@ DROP TABLE IF EXISTS `departments`;
 /*!40101 SET character_set_client = utf8mb4 */;
 CREATE TABLE `departments` (
   `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
-  `name` varchar(120) NOT NULL,
+  `name` varchar(120) NOT NULL DEFAULT '' ,
   `code` varchar(40) NOT NULL DEFAULT '',
   `description` varchar(255) DEFAULT NULL,
   `is_active` tinyint(1) NOT NULL DEFAULT 1,
@@ -402,7 +402,7 @@ DROP TABLE IF EXISTS `document_sequences`;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
 /*!40101 SET character_set_client = utf8mb4 */;
 CREATE TABLE `document_sequences` (
-  `sequence_key` varchar(64) NOT NULL,
+  `sequence_key` varchar(64) NOT NULL DEFAULT '' ,
   `last_number` int(10) unsigned NOT NULL DEFAULT 0,
   `updated_at` timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
   PRIMARY KEY (`sequence_key`)
@@ -418,7 +418,7 @@ DROP TABLE IF EXISTS `documents`;
 /*!40101 SET character_set_client = utf8mb4 */;
 CREATE TABLE `documents` (
   `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
-  `title` varchar(255) NOT NULL,
+  `title` varchar(255) NOT NULL DEFAULT '' ,
   `description` text DEFAULT NULL,
   `file_name` varchar(255) DEFAULT NULL,
   `created_at` datetime NOT NULL DEFAULT current_timestamp(),
@@ -436,9 +436,9 @@ DROP TABLE IF EXISTS `field_jobs`;
 /*!40101 SET character_set_client = utf8mb4 */;
 CREATE TABLE `field_jobs` (
   `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
-  `job_no` varchar(30) NOT NULL,
+  `job_no` varchar(30) NOT NULL DEFAULT '' ,
   `ticket_id` int(10) unsigned DEFAULT NULL,
-  `customer_id` int(10) unsigned NOT NULL,
+  `customer_id` int(10) unsigned NOT NULL DEFAULT 0,
   `device_id` int(10) unsigned DEFAULT NULL,
   `assigned_user_id` int(10) unsigned DEFAULT NULL,
   `planned_start` datetime DEFAULT NULL,
@@ -475,7 +475,7 @@ DROP TABLE IF EXISTS `footnotes`;
 /*!40101 SET character_set_client = utf8mb4 */;
 CREATE TABLE `footnotes` (
   `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
-  `title` varchar(255) NOT NULL,
+  `title` varchar(255) NOT NULL DEFAULT '' ,
   `content` text DEFAULT NULL,
   `is_active` tinyint(1) NOT NULL DEFAULT 1,
   `sort_order` int(11) NOT NULL DEFAULT 0,
@@ -493,7 +493,7 @@ DROP TABLE IF EXISTS `frontpages`;
 /*!40101 SET character_set_client = utf8mb4 */;
 CREATE TABLE `frontpages` (
   `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
-  `title` varchar(255) NOT NULL,
+  `title` varchar(255) NOT NULL DEFAULT '' ,
   `content` text DEFAULT NULL,
   `is_active` tinyint(1) NOT NULL DEFAULT 1,
   `is_default` tinyint(1) NOT NULL DEFAULT 0,
@@ -512,12 +512,12 @@ DROP TABLE IF EXISTS `integration_deliveries`;
 /*!40101 SET character_set_client = utf8mb4 */;
 CREATE TABLE `integration_deliveries` (
   `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
-  `integration_id` int(10) unsigned NOT NULL,
-  `event` varchar(60) NOT NULL,
+  `integration_id` int(10) unsigned NOT NULL DEFAULT 0,
+  `event` varchar(60) NOT NULL DEFAULT '' ,
   `payload` mediumtext DEFAULT NULL,
   `response_code` smallint(6) DEFAULT NULL,
   `response_body` varchar(1000) DEFAULT NULL,
-  `status` enum('success','failed') NOT NULL,
+  `status` enum('success','failed') NULL DEFAULT NULL,
   `duration_ms` int(10) unsigned DEFAULT NULL,
   `created_at` datetime NOT NULL DEFAULT current_timestamp(),
   PRIMARY KEY (`id`),
@@ -535,9 +535,9 @@ DROP TABLE IF EXISTS `integrations`;
 /*!40101 SET character_set_client = utf8mb4 */;
 CREATE TABLE `integrations` (
   `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
-  `name` varchar(100) NOT NULL,
+  `name` varchar(100) NOT NULL DEFAULT '' ,
   `type` enum('webhook','slack','teams') NOT NULL DEFAULT 'webhook',
-  `endpoint_url` varchar(500) NOT NULL,
+  `endpoint_url` varchar(500) NOT NULL DEFAULT '' ,
   `secret` varchar(255) DEFAULT NULL,
   `events` text DEFAULT NULL,
   `is_active` tinyint(1) NOT NULL DEFAULT 1,
@@ -603,7 +603,7 @@ CREATE TABLE `invoice_items` (
   `po_item_id` int(10) unsigned DEFAULT NULL,
   `product_id` int(10) unsigned DEFAULT NULL,
   `stock_code` varchar(50) DEFAULT NULL,
-  `product_name` varchar(255) NOT NULL,
+  `product_name` varchar(255) NOT NULL DEFAULT '' ,
   `ordered_quantity` int(11) NOT NULL DEFAULT 1,
   `ordered_unit_price` decimal(12,2) NOT NULL DEFAULT 0.00,
   `ordered_currency` varchar(5) NOT NULL DEFAULT 'TRY',
@@ -635,7 +635,7 @@ DROP TABLE IF EXISTS `invoices`;
 /*!40101 SET character_set_client = utf8mb4 */;
 CREATE TABLE `invoices` (
   `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
-  `invoice_no` varchar(20) NOT NULL,
+  `invoice_no` varchar(20) NOT NULL DEFAULT '' ,
   `order_id` int(10) unsigned DEFAULT NULL,
   `po_id` int(10) unsigned DEFAULT NULL,
   `customer_id` int(10) unsigned DEFAULT NULL,
@@ -652,8 +652,8 @@ CREATE TABLE `invoices` (
   `second_currency_doc` varchar(5) DEFAULT NULL,
   `exchange_rate_doc` decimal(18,6) NOT NULL DEFAULT 1.000000,
   `exchange_rate` decimal(18,6) NOT NULL DEFAULT 1.000000,
-  `issue_date` date NOT NULL,
-  `invoice_date` date NOT NULL,
+  `issue_date` date NULL DEFAULT NULL,
+  `invoice_date` date NULL DEFAULT NULL,
   `due_date` date DEFAULT NULL,
   `paid_at` date DEFAULT NULL,
   `notes` text DEFAULT NULL,
@@ -682,12 +682,12 @@ DROP TABLE IF EXISTS `kvkk_consents`;
 CREATE TABLE `kvkk_consents` (
   `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
   `customer_id` int(10) unsigned DEFAULT NULL,
-  `subject_name` varchar(150) NOT NULL,
+  `subject_name` varchar(150) NOT NULL DEFAULT '' ,
   `subject_email` varchar(150) DEFAULT NULL,
-  `purpose` varchar(200) NOT NULL,
+  `purpose` varchar(200) NOT NULL DEFAULT '' ,
   `legal_basis` enum('consent','contract','legal_obligation','legitimate_interest') NOT NULL DEFAULT 'consent',
   `channel` enum('email','phone','web','in_person','other') NOT NULL DEFAULT 'web',
-  `granted_at` date NOT NULL,
+  `granted_at` date NULL DEFAULT NULL,
   `withdrawn_at` date DEFAULT NULL,
   `status` enum('active','withdrawn') NOT NULL DEFAULT 'active',
   `document_no` varchar(100) DEFAULT NULL,
@@ -711,12 +711,12 @@ DROP TABLE IF EXISTS `kvkk_requests`;
 CREATE TABLE `kvkk_requests` (
   `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
   `customer_id` int(10) unsigned DEFAULT NULL,
-  `subject_name` varchar(150) NOT NULL,
+  `subject_name` varchar(150) NOT NULL DEFAULT '' ,
   `subject_email` varchar(150) DEFAULT NULL,
   `request_type` enum('access','correction','deletion','objection','portability','other') NOT NULL DEFAULT 'access',
   `channel` enum('email','phone','web','in_person','other') NOT NULL DEFAULT 'email',
-  `received_at` date NOT NULL,
-  `due_at` date NOT NULL COMMENT 'received_at + 30 gün',
+  `received_at` date NULL DEFAULT NULL,
+  `due_at` date NULL DEFAULT NULL COMMENT 'received_at + 30 gün',
   `status` enum('open','in_progress','done','rejected') NOT NULL DEFAULT 'open',
   `resolution` text DEFAULT NULL,
   `closed_at` datetime DEFAULT NULL,
@@ -788,9 +788,9 @@ DROP TABLE IF EXISTS `mail_outbox`;
 /*!40101 SET character_set_client = utf8mb4 */;
 CREATE TABLE `mail_outbox` (
   `id` bigint(20) unsigned NOT NULL AUTO_INCREMENT,
-  `to_emails` varchar(1000) NOT NULL,
+  `to_emails` varchar(1000) NOT NULL DEFAULT '' ,
   `cc_emails` varchar(1000) DEFAULT NULL,
-  `subject` varchar(255) NOT NULL,
+  `subject` varchar(255) NOT NULL DEFAULT '' ,
   `body` mediumtext DEFAULT NULL,
   `status` enum('sent','failed','skipped','queued') NOT NULL DEFAULT 'queued',
   `error_message` text DEFAULT NULL,
@@ -814,8 +814,8 @@ DROP TABLE IF EXISTS `migrations`;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
 /*!40101 SET character_set_client = utf8mb4 */;
 CREATE TABLE `migrations` (
-  `filename` varchar(255) NOT NULL,
-  `checksum` varchar(64) NOT NULL,
+  `filename` varchar(255) NOT NULL DEFAULT '' ,
+  `checksum` varchar(64) NOT NULL DEFAULT '' ,
   `applied_at` timestamp NULL DEFAULT current_timestamp(),
   PRIMARY KEY (`filename`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_turkish_ci;
@@ -830,10 +830,10 @@ DROP TABLE IF EXISTS `order_items`;
 /*!40101 SET character_set_client = utf8mb4 */;
 CREATE TABLE `order_items` (
   `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
-  `order_id` int(10) unsigned NOT NULL,
+  `order_id` int(10) unsigned NOT NULL DEFAULT 0,
   `quote_item_id` int(10) unsigned DEFAULT NULL,
   `product_id` int(10) unsigned DEFAULT NULL,
-  `product_name` varchar(200) NOT NULL,
+  `product_name` varchar(200) NOT NULL DEFAULT '' ,
   `product_code` varchar(50) DEFAULT NULL,
   `quantity` decimal(10,2) NOT NULL DEFAULT 1.00,
   `delivered_quantity` decimal(10,2) NOT NULL DEFAULT 0.00,
@@ -867,14 +867,14 @@ DROP TABLE IF EXISTS `orders`;
 /*!40101 SET character_set_client = utf8mb4 */;
 CREATE TABLE `orders` (
   `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
-  `order_no` varchar(20) NOT NULL,
-  `quote_id` int(10) unsigned NOT NULL,
-  `customer_id` int(10) unsigned NOT NULL,
+  `order_no` varchar(20) NOT NULL DEFAULT '' ,
+  `quote_id` int(10) unsigned NOT NULL DEFAULT 0,
+  `customer_id` int(10) unsigned NOT NULL DEFAULT 0,
   `status` enum('pending','confirmed','shipped','delivered','cancelled') DEFAULT 'pending',
   `total_amount` decimal(14,2) NOT NULL DEFAULT 0.00,
   `total_vat` decimal(14,2) NOT NULL DEFAULT 0.00,
   `total_currency` varchar(5) NOT NULL DEFAULT 'TRY',
-  `order_date` date NOT NULL,
+  `order_date` date NULL DEFAULT NULL,
   `due_date` date DEFAULT NULL,
   `notes` text DEFAULT NULL,
   `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
@@ -897,7 +897,7 @@ DROP TABLE IF EXISTS `password_reset_requests`;
 /*!40101 SET character_set_client = utf8mb4 */;
 CREATE TABLE `password_reset_requests` (
   `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
-  `user_id` int(10) unsigned NOT NULL,
+  `user_id` int(10) unsigned NOT NULL DEFAULT 0,
   `ip_address` varchar(45) DEFAULT NULL,
   `created_at` datetime NOT NULL DEFAULT current_timestamp(),
   PRIMARY KEY (`id`),
@@ -915,9 +915,9 @@ DROP TABLE IF EXISTS `password_resets`;
 /*!40101 SET character_set_client = utf8mb4 */;
 CREATE TABLE `password_resets` (
   `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
-  `user_id` int(10) unsigned NOT NULL,
-  `token_hash` char(64) NOT NULL,
-  `expires_at` datetime NOT NULL,
+  `user_id` int(10) unsigned NOT NULL DEFAULT 0,
+  `token_hash` char(64) NOT NULL DEFAULT '' ,
+  `expires_at` datetime NULL DEFAULT NULL,
   `used_at` datetime DEFAULT NULL,
   `created_at` datetime NOT NULL DEFAULT current_timestamp(),
   PRIMARY KEY (`id`),
@@ -936,10 +936,10 @@ DROP TABLE IF EXISTS `payments`;
 /*!40101 SET character_set_client = utf8mb4 */;
 CREATE TABLE `payments` (
   `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
-  `invoice_id` int(10) unsigned NOT NULL,
+  `invoice_id` int(10) unsigned NOT NULL DEFAULT 0,
   `amount` decimal(14,2) NOT NULL DEFAULT 0.00,
   `amount_currency` varchar(5) NOT NULL DEFAULT 'TRY',
-  `payment_date` date NOT NULL,
+  `payment_date` date NULL DEFAULT NULL,
   `payment_method` varchar(50) DEFAULT NULL,
   `reference` varchar(100) DEFAULT NULL,
   `notes` text DEFAULT NULL,
@@ -960,9 +960,9 @@ DROP TABLE IF EXISTS `portal_users`;
 /*!40101 SET character_set_client = utf8mb4 */;
 CREATE TABLE `portal_users` (
   `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
-  `customer_id` int(10) unsigned NOT NULL,
-  `email` varchar(150) NOT NULL,
-  `password_hash` varchar(255) NOT NULL,
+  `customer_id` int(10) unsigned NOT NULL DEFAULT 0,
+  `email` varchar(150) NOT NULL DEFAULT '' ,
+  `password_hash` varchar(255) NOT NULL DEFAULT '' ,
   `full_name` varchar(150) DEFAULT NULL,
   `role` varchar(30) NOT NULL DEFAULT 'editor',
   `totp_secret` varchar(32) DEFAULT NULL,
@@ -990,8 +990,8 @@ DROP TABLE IF EXISTS `products`;
 /*!40101 SET character_set_client = utf8mb4 */;
 CREATE TABLE `products` (
   `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
-  `stock_code` varchar(50) NOT NULL,
-  `name` varchar(255) NOT NULL,
+  `stock_code` varchar(50) NOT NULL DEFAULT '' ,
+  `name` varchar(255) NOT NULL DEFAULT '' ,
   `description` text DEFAULT NULL,
   `image` varchar(255) DEFAULT NULL,
   `unit_price` decimal(12,2) NOT NULL DEFAULT 0.00,
@@ -1022,9 +1022,9 @@ DROP TABLE IF EXISTS `projects`;
 /*!40101 SET character_set_client = utf8mb4 */;
 CREATE TABLE `projects` (
   `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
-  `project_no` varchar(30) NOT NULL,
-  `name` varchar(255) NOT NULL,
-  `customer_id` int(10) unsigned NOT NULL,
+  `project_no` varchar(30) NOT NULL DEFAULT '' ,
+  `name` varchar(255) NOT NULL DEFAULT '' ,
+  `customer_id` int(10) unsigned NOT NULL DEFAULT 0,
   `description` text DEFAULT NULL,
   `status` enum('active','completed','on_hold') NOT NULL DEFAULT 'active',
   `budget_total` decimal(14,2) NOT NULL DEFAULT 0.00,
@@ -1049,9 +1049,9 @@ DROP TABLE IF EXISTS `purchase_order_items`;
 /*!40101 SET character_set_client = utf8mb4 */;
 CREATE TABLE `purchase_order_items` (
   `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
-  `po_id` int(10) unsigned NOT NULL,
+  `po_id` int(10) unsigned NOT NULL DEFAULT 0,
   `product_id` int(10) unsigned DEFAULT NULL,
-  `product_name` varchar(255) NOT NULL,
+  `product_name` varchar(255) NOT NULL DEFAULT '' ,
   `stock_code` varchar(50) DEFAULT NULL,
   `quantity` int(11) NOT NULL DEFAULT 1,
   `received_quantity` int(11) NOT NULL DEFAULT 0,
@@ -1081,8 +1081,8 @@ DROP TABLE IF EXISTS `purchase_order_receipts`;
 /*!40101 SET character_set_client = utf8mb4 */;
 CREATE TABLE `purchase_order_receipts` (
   `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
-  `po_id` int(10) unsigned NOT NULL,
-  `received_at` datetime NOT NULL,
+  `po_id` int(10) unsigned NOT NULL DEFAULT 0,
+  `received_at` datetime NULL DEFAULT NULL,
   `goods_receipt_no` varchar(64) DEFAULT NULL,
   `received_by` int(10) unsigned DEFAULT NULL,
   PRIMARY KEY (`id`),
@@ -1100,14 +1100,14 @@ DROP TABLE IF EXISTS `purchase_orders`;
 /*!40101 SET character_set_client = utf8mb4 */;
 CREATE TABLE `purchase_orders` (
   `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
-  `po_no` varchar(30) NOT NULL,
+  `po_no` varchar(30) NOT NULL DEFAULT '' ,
   `customer_id` int(10) unsigned DEFAULT NULL,
-  `supplier_name` varchar(255) NOT NULL,
+  `supplier_name` varchar(255) NOT NULL DEFAULT '' ,
   `supplier_contact` varchar(100) DEFAULT NULL,
   `supplier_phone` varchar(20) DEFAULT NULL,
   `supplier_email` varchar(150) DEFAULT NULL,
   `status` enum('pending','pending_approval','confirmed','received','cancelled') NOT NULL DEFAULT 'pending',
-  `order_date` date NOT NULL,
+  `order_date` date NULL DEFAULT NULL,
   `expected_delivery` date DEFAULT NULL,
   `delivery_address` text DEFAULT NULL,
   `notes` text DEFAULT NULL,
@@ -1232,8 +1232,8 @@ DROP TABLE IF EXISTS `quote_contacts`;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
 /*!40101 SET character_set_client = utf8mb4 */;
 CREATE TABLE `quote_contacts` (
-  `quote_id` int(10) unsigned NOT NULL,
-  `contact_id` int(10) unsigned NOT NULL,
+  `quote_id` int(10) unsigned NOT NULL DEFAULT 0,
+  `contact_id` int(10) unsigned NOT NULL DEFAULT 0,
   PRIMARY KEY (`quote_id`,`contact_id`),
   KEY `fk_qc_contact` (`contact_id`),
   CONSTRAINT `fk_qc_contact` FOREIGN KEY (`contact_id`) REFERENCES `customer_contacts` (`id`) ON DELETE CASCADE,
@@ -1249,8 +1249,8 @@ DROP TABLE IF EXISTS `quote_documents`;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
 /*!40101 SET character_set_client = utf8mb4 */;
 CREATE TABLE `quote_documents` (
-  `quote_id` int(10) unsigned NOT NULL,
-  `document_id` int(10) unsigned NOT NULL,
+  `quote_id` int(10) unsigned NOT NULL DEFAULT 0,
+  `document_id` int(10) unsigned NOT NULL DEFAULT 0,
   PRIMARY KEY (`quote_id`,`document_id`),
   KEY `fk_qd_document` (`document_id`),
   CONSTRAINT `fk_qd_document` FOREIGN KEY (`document_id`) REFERENCES `documents` (`id`) ON DELETE CASCADE,
@@ -1267,9 +1267,9 @@ DROP TABLE IF EXISTS `quote_email_logs`;
 /*!40101 SET character_set_client = utf8mb4 */;
 CREATE TABLE `quote_email_logs` (
   `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
-  `quote_id` int(10) unsigned NOT NULL,
-  `user_id` int(10) unsigned NOT NULL,
-  `to_emails` text NOT NULL,
+  `quote_id` int(10) unsigned NOT NULL DEFAULT 0,
+  `user_id` int(10) unsigned NOT NULL DEFAULT 0,
+  `to_emails` text NULL DEFAULT NULL,
   `cc_emails` text DEFAULT NULL,
   `subject` varchar(255) DEFAULT NULL,
   `status` varchar(20) DEFAULT 'success',
@@ -1289,8 +1289,8 @@ DROP TABLE IF EXISTS `quote_footnotes`;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
 /*!40101 SET character_set_client = utf8mb4 */;
 CREATE TABLE `quote_footnotes` (
-  `quote_id` int(10) unsigned NOT NULL,
-  `footnote_id` int(10) unsigned NOT NULL,
+  `quote_id` int(10) unsigned NOT NULL DEFAULT 0,
+  `footnote_id` int(10) unsigned NOT NULL DEFAULT 0,
   PRIMARY KEY (`quote_id`,`footnote_id`),
   KEY `fk_qf_footnote` (`footnote_id`),
   CONSTRAINT `fk_qf_footnote` FOREIGN KEY (`footnote_id`) REFERENCES `footnotes` (`id`) ON DELETE CASCADE,
@@ -1307,9 +1307,9 @@ DROP TABLE IF EXISTS `quote_items`;
 /*!40101 SET character_set_client = utf8mb4 */;
 CREATE TABLE `quote_items` (
   `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
-  `quote_id` int(10) unsigned NOT NULL,
+  `quote_id` int(10) unsigned NOT NULL DEFAULT 0,
   `product_id` int(10) unsigned DEFAULT NULL,
-  `product_name` varchar(255) NOT NULL,
+  `product_name` varchar(255) NOT NULL DEFAULT '' ,
   `product_image` varchar(255) DEFAULT NULL,
   `product_description` text DEFAULT NULL,
   `stock_code` varchar(50) DEFAULT NULL,
@@ -1344,14 +1344,14 @@ DROP TABLE IF EXISTS `quote_revisions`;
 /*!40101 SET character_set_client = utf8mb4 */;
 CREATE TABLE `quote_revisions` (
   `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
-  `quote_id` int(10) unsigned NOT NULL,
-  `revision_no` int(10) unsigned NOT NULL,
+  `quote_id` int(10) unsigned NOT NULL DEFAULT 0,
+  `revision_no` int(10) unsigned NOT NULL DEFAULT 0,
   `user_id` int(10) unsigned DEFAULT NULL,
   `status` varchar(50) DEFAULT NULL,
   `currency` varchar(5) DEFAULT NULL,
   `grand_total` decimal(14,2) NOT NULL DEFAULT 0.00,
   `item_count` int(11) NOT NULL DEFAULT 0,
-  `snapshot` longtext NOT NULL,
+  `snapshot` longtext NULL DEFAULT NULL,
   `created_at` datetime NOT NULL DEFAULT current_timestamp(),
   PRIMARY KEY (`id`),
   UNIQUE KEY `uq_quote_revision` (`quote_id`,`revision_no`),
@@ -1369,8 +1369,8 @@ DROP TABLE IF EXISTS `quote_statuses`;
 /*!40101 SET character_set_client = utf8mb4 */;
 CREATE TABLE `quote_statuses` (
   `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
-  `code` varchar(50) NOT NULL,
-  `label` varchar(100) NOT NULL,
+  `code` varchar(50) NOT NULL DEFAULT '' ,
+  `label` varchar(100) NOT NULL DEFAULT '' ,
   `badge` varchar(20) NOT NULL DEFAULT 'secondary',
   `icon` varchar(50) NOT NULL DEFAULT 'bi-circle',
   `sort_order` int(11) NOT NULL DEFAULT 0,
@@ -1388,10 +1388,10 @@ DROP TABLE IF EXISTS `quotes`;
 /*!40101 SET character_set_client = utf8mb4 */;
 CREATE TABLE `quotes` (
   `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
-  `quote_no` varchar(30) NOT NULL,
-  `customer_id` int(10) unsigned NOT NULL,
-  `user_id` int(10) unsigned NOT NULL,
-  `quote_date` date NOT NULL,
+  `quote_no` varchar(30) NOT NULL DEFAULT '' ,
+  `customer_id` int(10) unsigned NOT NULL DEFAULT 0,
+  `user_id` int(10) unsigned NOT NULL DEFAULT 0,
+  `quote_date` date NULL DEFAULT NULL,
   `validity_date` date DEFAULT NULL,
   `status` enum('pending','approved','rejected','cancelled') NOT NULL DEFAULT 'pending',
   `subtotal` decimal(14,2) NOT NULL DEFAULT 0.00,
@@ -1437,8 +1437,8 @@ DROP TABLE IF EXISTS `sales_targets`;
 /*!40101 SET character_set_client = utf8mb4 */;
 CREATE TABLE `sales_targets` (
   `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
-  `user_id` int(10) unsigned NOT NULL,
-  `period` char(7) NOT NULL COMMENT 'YYYY-MM',
+  `user_id` int(10) unsigned NOT NULL DEFAULT 0,
+  `period` char(7) NOT NULL DEFAULT '' COMMENT 'YYYY-MM',
   `target_amount` decimal(14,2) NOT NULL DEFAULT 0.00,
   `commission_rate` decimal(5,2) NOT NULL DEFAULT 0.00 COMMENT 'Gerçekleşen ciro üzerinden %',
   `bonus_amount` decimal(14,2) NOT NULL DEFAULT 0.00 COMMENT 'Hedef aşılınca ödenen sabit prim',
@@ -1464,11 +1464,11 @@ DROP TABLE IF EXISTS `service_forms`;
 /*!40101 SET character_set_client = utf8mb4 */;
 CREATE TABLE `service_forms` (
   `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
-  `form_no` varchar(30) NOT NULL,
+  `form_no` varchar(30) NOT NULL DEFAULT '' ,
   `type` enum('onsite','remote','workshop') NOT NULL DEFAULT 'onsite',
   `ticket_id` int(10) unsigned DEFAULT NULL,
   `field_job_id` int(10) unsigned DEFAULT NULL,
-  `customer_id` int(10) unsigned NOT NULL,
+  `customer_id` int(10) unsigned NOT NULL DEFAULT 0,
   `device_id` int(10) unsigned DEFAULT NULL,
   `reported_issue` text DEFAULT NULL,
   `diagnosis` text DEFAULT NULL,
@@ -1506,7 +1506,7 @@ DROP TABLE IF EXISTS `settings`;
 /*!40101 SET character_set_client = utf8mb4 */;
 CREATE TABLE `settings` (
   `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
-  `setting_key` varchar(100) NOT NULL,
+  `setting_key` varchar(100) NOT NULL DEFAULT '' ,
   `setting_value` text DEFAULT NULL,
   `setting_group` varchar(50) NOT NULL DEFAULT 'general',
   `updated_at` datetime NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
@@ -1525,9 +1525,9 @@ DROP TABLE IF EXISTS `shipments`;
 /*!40101 SET character_set_client = utf8mb4 */;
 CREATE TABLE `shipments` (
   `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
-  `shipment_no` varchar(20) NOT NULL,
-  `order_id` int(10) unsigned NOT NULL,
-  `customer_id` int(10) unsigned NOT NULL,
+  `shipment_no` varchar(20) NOT NULL DEFAULT '' ,
+  `order_id` int(10) unsigned NOT NULL DEFAULT 0,
+  `customer_id` int(10) unsigned NOT NULL DEFAULT 0,
   `status` enum('planned','in_transit','delivered','returned','cancelled') DEFAULT 'planned',
   `tracking_number` varchar(100) DEFAULT NULL,
   `carrier` varchar(100) DEFAULT NULL,
@@ -1555,7 +1555,7 @@ DROP TABLE IF EXISTS `sla_policies`;
 /*!40101 SET character_set_client = utf8mb4 */;
 CREATE TABLE `sla_policies` (
   `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
-  `priority` enum('low','normal','high','critical') NOT NULL,
+  `priority` enum('low','normal','high','critical') NULL DEFAULT NULL,
   `response_minutes` int(11) NOT NULL DEFAULT 240,
   `resolve_minutes` int(11) NOT NULL DEFAULT 1440,
   PRIMARY KEY (`id`),
@@ -1573,11 +1573,11 @@ DROP TABLE IF EXISTS `stock_movements`;
 CREATE TABLE `stock_movements` (
   `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
   `movement_type` enum('purchase','sale','adjustment','transfer','return') NOT NULL DEFAULT 'purchase',
-  `reference_type` enum('purchase_order','order','adjustment','transfer','return') NOT NULL,
-  `reference_id` int(10) unsigned NOT NULL,
-  `product_id` int(10) unsigned NOT NULL,
-  `stock_code` varchar(50) NOT NULL,
-  `product_name` varchar(255) NOT NULL,
+  `reference_type` enum('purchase_order','order','adjustment','transfer','return') NULL DEFAULT NULL,
+  `reference_id` int(10) unsigned NOT NULL DEFAULT 0,
+  `product_id` int(10) unsigned NOT NULL DEFAULT 0,
+  `stock_code` varchar(50) NOT NULL DEFAULT '' ,
+  `product_name` varchar(255) NOT NULL DEFAULT '' ,
   `quantity` int(11) NOT NULL DEFAULT 0,
   `unit_cost` decimal(12,2) NOT NULL DEFAULT 0.00,
   `total_cost` decimal(14,2) NOT NULL DEFAULT 0.00,
@@ -1644,7 +1644,7 @@ DROP TABLE IF EXISTS `ticket_categories`;
 /*!40101 SET character_set_client = utf8mb4 */;
 CREATE TABLE `ticket_categories` (
   `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
-  `name` varchar(100) NOT NULL,
+  `name` varchar(100) NOT NULL DEFAULT '' ,
   `sort_order` int(11) NOT NULL DEFAULT 0,
   `is_active` tinyint(1) NOT NULL DEFAULT 1,
   PRIMARY KEY (`id`)
@@ -1660,10 +1660,10 @@ DROP TABLE IF EXISTS `ticket_emails`;
 /*!40101 SET character_set_client = utf8mb4 */;
 CREATE TABLE `ticket_emails` (
   `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
-  `ticket_id` int(10) unsigned NOT NULL,
+  `ticket_id` int(10) unsigned NOT NULL DEFAULT 0,
   `account_id` int(10) unsigned DEFAULT NULL,
   `direction` enum('in','out') NOT NULL DEFAULT 'in',
-  `message_id` varchar(255) NOT NULL,
+  `message_id` varchar(255) NOT NULL DEFAULT '' ,
   `in_reply_to` varchar(255) DEFAULT NULL,
   `from_email` varchar(190) DEFAULT NULL,
   `from_name` varchar(190) DEFAULT NULL,
@@ -1691,9 +1691,9 @@ DROP TABLE IF EXISTS `ticket_escalations`;
 /*!40101 SET character_set_client = utf8mb4 */;
 CREATE TABLE `ticket_escalations` (
   `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
-  `ticket_id` int(10) unsigned NOT NULL,
-  `level` tinyint(3) unsigned NOT NULL,
-  `level_label` varchar(60) NOT NULL,
+  `ticket_id` int(10) unsigned NOT NULL DEFAULT 0,
+  `level` tinyint(3) unsigned NOT NULL DEFAULT 0,
+  `level_label` varchar(60) NOT NULL DEFAULT '' ,
   `recipient_user_id` int(10) unsigned DEFAULT NULL,
   `recipient_email` varchar(190) NOT NULL DEFAULT '',
   `status` enum('sent','failed','skipped') NOT NULL DEFAULT 'sent',
@@ -1717,7 +1717,7 @@ DROP TABLE IF EXISTS `ticket_events`;
 /*!40101 SET character_set_client = utf8mb4 */;
 CREATE TABLE `ticket_events` (
   `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
-  `ticket_id` int(10) unsigned NOT NULL,
+  `ticket_id` int(10) unsigned NOT NULL DEFAULT 0,
   `user_id` int(10) unsigned DEFAULT NULL,
   `type` enum('create','note','status','assign','mail','time','resolve','field') NOT NULL DEFAULT 'note',
   `message` text DEFAULT NULL,
@@ -1739,18 +1739,18 @@ DROP TABLE IF EXISTS `tickets`;
 /*!40101 SET character_set_client = utf8mb4 */;
 CREATE TABLE `tickets` (
   `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
-  `ticket_no` varchar(30) NOT NULL,
-  `customer_id` int(10) unsigned NOT NULL,
+  `ticket_no` varchar(30) NOT NULL DEFAULT '' ,
+  `customer_id` int(10) unsigned NOT NULL DEFAULT 0,
   `device_id` int(10) unsigned DEFAULT NULL,
   `contact_id` int(10) unsigned DEFAULT NULL,
-  `subject` varchar(255) NOT NULL,
+  `subject` varchar(255) NOT NULL DEFAULT '' ,
   `description` text DEFAULT NULL,
   `channel` enum('phone','email','portal','onsite','internal') NOT NULL DEFAULT 'phone',
   `category_id` int(10) unsigned DEFAULT NULL,
   `priority` enum('low','normal','high','critical') NOT NULL DEFAULT 'normal',
   `status` enum('new','assigned','in_progress','waiting_customer','waiting_vendor','resolved','closed','cancelled') NOT NULL DEFAULT 'new',
   `assigned_user_id` int(10) unsigned DEFAULT NULL,
-  `created_by` int(10) unsigned NOT NULL,
+  `created_by` int(10) unsigned NOT NULL DEFAULT 0,
   `first_response_at` datetime DEFAULT NULL,
   `resolved_at` datetime DEFAULT NULL,
   `closed_at` datetime DEFAULT NULL,
@@ -1785,8 +1785,8 @@ CREATE TABLE `time_entries` (
   `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
   `project_id` int(10) unsigned DEFAULT NULL,
   `activity_id` int(10) unsigned DEFAULT NULL,
-  `user_id` int(10) unsigned NOT NULL,
-  `date` date NOT NULL,
+  `user_id` int(10) unsigned NOT NULL DEFAULT 0,
+  `date` date NULL DEFAULT NULL,
   `hours` decimal(5,2) NOT NULL DEFAULT 0.00,
   `rate` decimal(10,2) NOT NULL DEFAULT 0.00,
   `billable` tinyint(1) NOT NULL DEFAULT 1,
@@ -1813,8 +1813,8 @@ DROP TABLE IF EXISTS `user_module_permissions`;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
 /*!40101 SET character_set_client = utf8mb4 */;
 CREATE TABLE `user_module_permissions` (
-  `user_id` int(10) unsigned NOT NULL,
-  `module_key` varchar(50) NOT NULL,
+  `user_id` int(10) unsigned NOT NULL DEFAULT 0,
+  `module_key` varchar(50) NOT NULL DEFAULT '' ,
   `access` enum('none','view','manage') NOT NULL DEFAULT 'view',
   `updated_at` datetime NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
   PRIMARY KEY (`user_id`,`module_key`),
@@ -1831,10 +1831,10 @@ DROP TABLE IF EXISTS `users`;
 /*!40101 SET character_set_client = utf8mb4 */;
 CREATE TABLE `users` (
   `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
-  `username` varchar(50) NOT NULL,
-  `email` varchar(150) NOT NULL,
-  `password` varchar(255) NOT NULL,
-  `full_name` varchar(100) NOT NULL,
+  `username` varchar(50) NOT NULL DEFAULT '' ,
+  `email` varchar(150) NOT NULL DEFAULT '' ,
+  `password` varchar(255) NOT NULL DEFAULT '' ,
+  `full_name` varchar(100) NOT NULL DEFAULT '' ,
   `role` enum('admin','manager','user') NOT NULL DEFAULT 'user',
   `department_id` int(10) unsigned DEFAULT NULL,
   `manager_id` int(10) unsigned DEFAULT NULL,
@@ -1863,7 +1863,7 @@ DROP TABLE IF EXISTS `vat_rates`;
 /*!40101 SET character_set_client = utf8mb4 */;
 CREATE TABLE `vat_rates` (
   `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
-  `name` varchar(50) NOT NULL,
+  `name` varchar(50) NOT NULL DEFAULT '' ,
   `rate` decimal(5,2) NOT NULL DEFAULT 0.00,
   `is_active` tinyint(1) NOT NULL DEFAULT 1,
   `sort_order` int(11) NOT NULL DEFAULT 0,
@@ -1883,7 +1883,7 @@ DROP TABLE IF EXISTS `vendor_bank_change_requests`;
 /*!40101 SET character_set_client = utf8mb4 */;
 CREATE TABLE `vendor_bank_change_requests` (
   `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
-  `vendor_id` int(10) unsigned NOT NULL,
+  `vendor_id` int(10) unsigned NOT NULL DEFAULT 0,
   `old_bank_name` varchar(255) DEFAULT NULL,
   `old_iban` varchar(50) DEFAULT NULL,
   `old_account_no` varchar(34) DEFAULT NULL,
@@ -1892,7 +1892,7 @@ CREATE TABLE `vendor_bank_change_requests` (
   `new_iban` varchar(50) DEFAULT NULL,
   `new_account_no` varchar(34) DEFAULT NULL,
   `new_currency` char(3) DEFAULT NULL,
-  `requester_id` int(10) unsigned NOT NULL,
+  `requester_id` int(10) unsigned NOT NULL DEFAULT 0,
   `approver_id` int(10) unsigned DEFAULT NULL,
   `request_status` enum('pending','approved','rejected','expired','cancelled') NOT NULL DEFAULT 'pending',
   `notes` text DEFAULT NULL,
