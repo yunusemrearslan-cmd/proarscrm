@@ -149,7 +149,7 @@ if [ ${#FAILED_NAMES[@]} -gt 0 ]; then
     echo "Failed tests: ${FAILED_NAMES[*]}"
 fi
 
-JUNIT_FILE="${CRM_JUNIT_FILE:-}"
+JUNIT_FILE="${CRM_JUNIT_FILE:-/tmp/proars_regression_junit.xml}"
 if [ -n "$JUNIT_FILE" ]; then
     TOTAL_RUN=${#TEST_NAMES_RUN[@]}
     {
