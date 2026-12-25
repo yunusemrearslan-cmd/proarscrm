@@ -8,16 +8,13 @@
 date_default_timezone_set('Europe/Istanbul');
 // Regression tests must never run against a non-QA database.
 // This guard applies only when the entry script lives under crm/tests.
-$guardScript = (string)($_SERVER['SCRIPT_FILENAME'] ?? '');
+$guardScript = realpath((string)($_SERVER['SCRIPT_FILENAME'] ?? ''));
 $guardTestsDir = realpath(__DIR__ . '/../tests');
-$guardScriptReal = $guardScript !== '' ? realpath($guardScript) : false;
-if ($guardTestsDir !== false && $guardScriptReal !== false
-    && str_starts_with($guardScriptReal, $guardTestsDir . DIRECTORY_SEPARATOR)) {
-    $guardDbName = (string)(getenv('CRM_DB_NAME') ?: '');
-    if (!str_starts_with($guardDbName, 'proars_crm_qa_')) {
-        fwrite(STDERR, "Bu test yalnız QA veritabanında çalışır (CRM_DB_NAME=proars_crm_qa_... veya run_regression.php).\n");
-        exit(2);
-    }
+$guardIsTest = $guardScript !== false && $guardTestsDir !== false
+    && str_starts_with($guardScript, $guardTestsDir . DIRECTORY_SEPARATOR);
+if ($guardIsTest && !str_starts_with((string)getenv('CRM_DB_NAME'), 'proars_crm_qa_')) {
+    fwrite(STDERR, "Bu test yalnız QA veritabanında çalışır (CRM_DB_NAME=proars_crm_qa_... veya run_regression.php).\n");
+    exit(2);
 }
 
 // Error display is opt-in. Errors are always logged server-side.
