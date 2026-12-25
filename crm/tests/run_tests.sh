@@ -8,7 +8,16 @@ CRM_DB_USER="${CRM_DB_USER:-proars_app}"
 CRM_DB_PASS="${CRM_DB_PASS:-}"
 CRM_DB_ADMIN_USER="${CRM_DB_ADMIN_USER:-root}"
 CRM_DB_ADMIN_PASS="${CRM_DB_ADMIN_PASS:-}"
-CRM_MYSQL_BIN="${CRM_MYSQL_BIN:-mysql}"
+# Detect mysql binary (prefer MariaDB/XAMPP on Windows).
+if [ -z "${CRM_MYSQL_BIN:-}" ]; then
+    if [ -x "/c/xampp/mysql/bin/mysql.exe" ]; then
+        CRM_MYSQL_BIN="/c/xampp/mysql/bin/mysql.exe"
+    elif [ -x "/c/tools/php83/mysql.exe" ]; then
+        CRM_MYSQL_BIN="/c/tools/php83/mysql.exe"
+    else
+        CRM_MYSQL_BIN="mysql"
+    fi
+fi
 CRM_BASELINE_DUMP="${CRM_BASELINE_DUMP:-crm/sql/proars_crm_baseline.sql}"
 
 ROOT_DIR="$(cd "$(dirname "$0")/../.." && pwd)"
