@@ -413,11 +413,13 @@ $passed = 0;
 $failed = 0;
 $failedNames = [];
 $junitResults = [];
+$retryNeeded = false;
 // Expose to shutdown function for history persistence across early exits.
 $GLOBALS['runRegressionPassed'] = &$passed;
 $GLOBALS['runRegressionFailed'] = &$failed;
 $GLOBALS['runRegressionFailedNames'] = &$failedNames;
 $GLOBALS['runRegressionJunitResults'] = &$junitResults;
+$GLOBALS['runRegressionRetryNeeded'] = &$retryNeeded;
 
 $recordFailure = static function (string $name, string $message, float $duration = 0) use (&$failed, &$failedNames, &$junitResults): void {
     echo "[FAIL] {$message}\n";
@@ -525,12 +527,11 @@ foreach (array_keys($selected) as $name) {
 ";
         }
         if ($retryExitCode === 0) {
-            echo "[RETRY OK] {$name} testi denemede gecti.
+            echo "[RETRY WARNING] {$name} testi denemede gecti ama flakili gosterilmek icin build durduruluyor.
 
 ";
-            $GLOBALS['retriedTests'][] = ['name' => $name, 'result' => 'pass'];
-            $passed++;
-            $junitResults[] = ['name' => $name, 'passed' => true, 'duration' => round((microtime(true) - $testStart) * 1000, 1)];
+            $GLOBALS['retriedTests'][] = ['name' => $name, 'result' => 'warning'];
+            $retryNeeded = true;
         } else {
             $GLOBALS['retriedTests'][] = ['name' => $name, 'result' => 'fail'];
             $recordFailure($name, "{$name} testi deneme sonunda basarisiz (cikis kodu: {$retryExitCode})", microtime(true) - $testStart);
@@ -578,4 +579,4 @@ if ($failedNames) { echo "Başarısız: " . implode(", ", $failedNames) . "
 
 // History persistence is handled by the shutdown function above.
 
-exit($failed > 0 ? 1 : 0);
+exit(($failed > 0 || $retryNeeded) ? 1 : 0);
