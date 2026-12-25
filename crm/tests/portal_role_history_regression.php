@@ -14,6 +14,7 @@
  */
 
 declare(strict_types=1);
+require_once __DIR__ . '/qa_db_helper.php';
 
 require_once __DIR__ . '/qa_bootstrap.php';
 require_once INCLUDES_PATH . 'portal_rbac.php';
@@ -59,19 +60,13 @@ $matrixVersionFrom = static function (string $html): string {
         : '';
 };
 
-function qa_prh_cleanup(PDO $pdo): void
-{
-    try {
-        $pdo->exec('SET FOREIGN_KEY_CHECKS = 0');
-
-    global $createdUserIds, $createdCustomerIds, $createdPortalUserIds, $cookieFiles, $originalPermissionMatrix;
-    static $done = false;
-    if ($done) {
+function qa_prh_cleanup(PDO $pdo): void {
+    global $createdUserIds, $createdCustomerIds, $createdPortalUserIds, $originalPermissionMatrix, $cleanedUp;
+    if ($cleanedUp) {
         return;
     }
-    $done = true;
-
-    try {
+    $cleanedUp = true;
+    qaCleanup($pdo, function (PDO $pdo) use ($createdUserIds, $createdCustomerIds, $createdPortalUserIds, $originalPermissionMatrix) {
         if (is_array($originalPermissionMatrix) && $originalPermissionMatrix) {
             portalApplyRolePermissionMatrix($pdo, $originalPermissionMatrix);
         }
@@ -81,17 +76,11 @@ function qa_prh_cleanup(PDO $pdo): void
         if ($portalUserIds) {
             $in = implode(',', array_fill(0, count($portalUserIds), '?'));
             $pdo->prepare("DELETE FROM portal_rbac_history WHERE portal_user_id IN ($in)")->execute($portalUserIds);
-        }
-        if ($customerIds) {
-            $in = implode(',', array_fill(0, count($customerIds), '?'));
-            $pdo->prepare("DELETE FROM portal_rbac_history WHERE customer_id IN ($in)")->execute($customerIds);
-        }
-        if ($portalUserIds) {
-            $in = implode(',', array_fill(0, count($portalUserIds), '?'));
             $pdo->prepare("DELETE FROM portal_users WHERE id IN ($in)")->execute($portalUserIds);
         }
         if ($customerIds) {
             $in = implode(',', array_fill(0, count($customerIds), '?'));
+            $pdo->prepare("DELETE FROM portal_rbac_history WHERE customer_id IN ($in)")->execute($customerIds);
             $pdo->prepare("DELETE FROM customers WHERE id IN ($in)")->execute($customerIds);
         }
         if ($userIds) {
@@ -101,16 +90,7 @@ function qa_prh_cleanup(PDO $pdo): void
             $pdo->prepare("DELETE FROM audit_log WHERE user_id IN ($in)")->execute($userIds);
             $pdo->prepare("DELETE FROM users WHERE id IN ($in)")->execute($userIds);
         }
-    } catch (Throwable $e) {
-        fwrite(STDERR, 'TEMİZLİK HATASI: ' . $e->getMessage() . "\n");
-    }
-
-    qa_http_cleanup($pdo);
-        $pdo->exec('SET FOREIGN_KEY_CHECKS = 1');
-    } catch (Throwable $e) {
-        // FK_CHECKS cleanup error ignored
-    }
-
+    });
 }
 
 register_shutdown_function(static function () use ($pdo): void {

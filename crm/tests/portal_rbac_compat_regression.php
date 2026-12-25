@@ -10,6 +10,7 @@
  */
 
 declare(strict_types=1);
+require_once __DIR__ . '/qa_db_helper.php';
 
 require_once __DIR__ . '/../config/app.php';
 require_once INCLUDES_PATH . 'portal_rbac.php';
@@ -48,25 +49,17 @@ $createdActivityIds = [];
 $cleanedUp = false;
 $cleanupErrors = [];
 
-function qa_compat_cleanup(PDO $pdo, int &$portalUserId, int &$customerId): void
-{
-    try {
-        $pdo->exec('SET FOREIGN_KEY_CHECKS = 0');
-
-    if ($portalUserId > 0) {
-        $pdo->prepare('DELETE FROM portal_users WHERE id = ?')->execute([$portalUserId]);
-        $portalUserId = 0;
-    }
-    if ($customerId > 0) {
-        $pdo->prepare('DELETE FROM customers WHERE id = ?')->execute([$customerId]);
-        $customerId = 0;
-    }
-    qa_http_cleanup($pdo);
-        $pdo->exec('SET FOREIGN_KEY_CHECKS = 1');
-    } catch (Throwable $e) {
-        // FK_CHECKS cleanup error ignored
-    }
-
+function qa_compat_cleanup(PDO $pdo, int &$portalUserId, int &$customerId): void {
+    qaCleanup($pdo, function (PDO $pdo) use (&$portalUserId, &$customerId) {
+        if ($portalUserId > 0) {
+            $pdo->prepare('DELETE FROM portal_users WHERE id = ?')->execute([$portalUserId]);
+            $portalUserId = 0;
+        }
+        if ($customerId > 0) {
+            $pdo->prepare('DELETE FROM customers WHERE id = ?')->execute([$customerId]);
+            $customerId = 0;
+        }
+    });
 }
 
 register_shutdown_function(static function () use ($pdo, &$portalUserId, &$customerId): void {
