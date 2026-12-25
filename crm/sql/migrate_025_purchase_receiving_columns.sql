@@ -4,7 +4,7 @@
 
 -- Add goods_receipt_no column if it does not already exist
 ALTER TABLE purchase_orders
-    ADD COLUMN goods_receipt_no VARCHAR(64) NULL AFTER notes;
+    ADD COLUMN IF NOT EXISTS goods_receipt_no VARCHAR(64) NULL AFTER notes;
 
 -- Add index for faster look‑ups on the receipt number
 CREATE INDEX idx_purchase_orders_grn ON purchase_orders(goods_receipt_no);
