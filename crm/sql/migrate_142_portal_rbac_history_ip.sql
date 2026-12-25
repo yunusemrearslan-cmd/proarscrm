@@ -6,6 +6,6 @@
 -- ============================================================
 
 ALTER TABLE `portal_rbac_history`
-    ADD COLUMN IF NOT EXISTS `ip_address` VARCHAR(45) NULL DEFAULT NULL AFTER `changed_by_name`,
-    ADD COLUMN IF NOT EXISTS `reverted_by_ip` VARCHAR(45) NULL DEFAULT NULL AFTER `reverted_by_name`,
+    ADD COLUMN `ip_address` VARCHAR(45) NULL DEFAULT NULL AFTER `changed_by_name`,
+    ADD COLUMN `reverted_by_ip` VARCHAR(45) NULL DEFAULT NULL AFTER `reverted_by_name`,
     ADD KEY IF NOT EXISTS `idx_prh_ip` (`ip_address`);

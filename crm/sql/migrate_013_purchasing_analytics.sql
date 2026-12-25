@@ -75,13 +75,13 @@ GROUP BY YEAR(po.order_date), MONTH(po.order_date), po.currency;
 -- ------------------------------------------------------------
 -- 7. INDEX'LER (yeniden çalıştırılabilir)
 -- ------------------------------------------------------------
-DROP INDEX IF EXISTS idx_po_status_currency ON purchase_orders;
+DROP INDEX idx_po_status_currency ON purchase_orders;
 CREATE INDEX idx_po_status_currency ON purchase_orders(status, currency);
 
-DROP INDEX IF EXISTS idx_po_supplier_status ON purchase_orders;
+DROP INDEX idx_po_supplier_status ON purchase_orders;
 CREATE INDEX idx_po_supplier_status ON purchase_orders(supplier_name, status);
 
-DROP INDEX IF EXISTS idx_po_order_date ON purchase_orders;
+DROP INDEX idx_po_order_date ON purchase_orders;
 CREATE INDEX idx_po_order_date ON purchase_orders(order_date);
 
 -- ------------------------------------------------------------

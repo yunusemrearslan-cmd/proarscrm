@@ -293,6 +293,7 @@ The worker writes its heartbeat to `crm/logs/telephony_worker_health.json` (PID,
 The script runs `telephony_worker.php --health-check`. On failure it logs to `C:\Users\yunemar\logs\telephony_health.log`, writes the detailed warning to `C:\Users\yunemar\logs\telephony_health_alert.txt`, and sends a desktop warning with `msg.exe`. The alert file is removed when the check is healthy.
 
 - The same failure text does not send another desktop warning or `FAIL` log line. Later checks update the log and the alert file.
+- If the same failure lasts 24 hours since the last alert, one desktop reminder is sent and the reminder time is reset, so repeats happen at most once every 24 hours.
 - A changed failure text sends a new warning, even during an AMI/ARI outage.
 - A healthy check after a failure sends a `TOPARLANDI` desktop message, removes the alert file, and logs the recovery.
 - State is kept in `C:\Users\yunemar\logs\telephony_health_state.json`.
