@@ -232,6 +232,8 @@ if ($adminPass === '') {
 
 // Register cleanup + history persistence on shutdown so they survive early exits.
 register_shutdown_function(static function () use ($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $dbUser, $dbPass, $qaDb, &$fakeImapProc, &$serverProc): void {
+    $testsRan = isset($GLOBALS['runRegressionPassed']);
+    $leakCount = $testsRan ? qaLeakCount($dbHost, $dbPort, $dbUser, (string)$dbPass, $qaDb) : null;
     qaCleanupDatabase($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $dbUser, $dbPass, $qaDb);
     foreach ([$serverProc, $fakeImapProc] as $proc) {
         if (is_resource($proc)) {
@@ -240,13 +242,13 @@ register_shutdown_function(static function () use ($mysqlBin, $dbHost, $dbPort, 
         }
     }
     // Persist run summary to qa_test_history.json for flaky-test monitoring.
-    if (!isset($GLOBALS['runRegressionPassed'])) return;
+    if (!$testsRan) return;
     $historyFile = getenv("CRM_TEST_HISTORY_FILE") ?: (sys_get_temp_dir() . "/qa_test_history.json");
     $history = is_file($historyFile) ? (json_decode(file_get_contents($historyFile), true) ?: []) : [];
     if (!is_array($history)) { $history = []; }
     $totalDuration = 0;
     foreach ($GLOBALS['runRegressionJunitResults'] ?? [] as $jr) { $totalDuration += (int) ($jr['duration'] ?? 0); }
-    $history[] = ['failed_tests' => $GLOBALS['runRegressionFailedNames'] ?? [], 'duration_ms' => $totalDuration, 'passed' => $GLOBALS['runRegressionPassed'] ?? 0, 'failed' => $GLOBALS['runRegressionFailed'] ?? 0, 'timestamp' => date('c'), 'leak_count' => qaLeakCount($dbHost, $dbPort, $dbUser, (string)$dbPass, $qaDb), 'shard' => getenv('CRM_SHARD_INDEX') ?? '0', 'shard_total' => getenv('CRM_SHARD_TOTAL') ?? '4'];
+    $history[] = ['failed_tests' => $GLOBALS['runRegressionFailedNames'] ?? [], 'duration_ms' => $totalDuration, 'passed' => $GLOBALS['runRegressionPassed'] ?? 0, 'failed' => $GLOBALS['runRegressionFailed'] ?? 0, 'timestamp' => date('c'), 'leak_count' => $leakCount, 'shard' => getenv('CRM_SHARD_INDEX') ?? '0', 'shard_total' => getenv('CRM_SHARD_TOTAL') ?? '4'];
     @file_put_contents($historyFile, json_encode($history, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE), LOCK_EX);
 });
 if (!qaProvisionDatabase($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $dbUser, $qaDb)) {
@@ -266,20 +268,6 @@ echo "QA DB ready.\n\n";
 $serverHost = '127.0.0.1';
 $serverPort = (int)(getenv('CRM_TEST_PORT') ?: (8099 + (getmypid() % 500)));
 
-// Release port if a stale server from a previous run is still listening.
-$releasePort = static function (string $host, int $port): void {
-    $fp = @fsockopen($host, $port, $errno, $errstr, 0.2);
-    if (!$fp) { return; }
-    fclose($fp);
-    if (PHP_OS_FAMILY === 'Windows') {
-        $psCmd = 'powershell -NoProfile -Command "Get-NetTCPConnection -State Listen -LocalPort ' . $port . ' | Select-Object -ExpandProperty OwningProcess | ForEach-Object { Stop-Process -Id $_.Id -Force }"';
-        exec($psCmd, $psOutput);
-    } else {
-        @exec('fuser -k ' . $port . '/tcp 2>/dev/null');
-    }
-};
-$releasePort($serverHost, $serverPort);
-usleep(500000); // 0.5s wait for process termination
 // Start our own built-in PHP server on the QA database.
 $projectRoot = dirname(__DIR__, 2);
 $serverLog = sys_get_temp_dir() . '/proars_regression_server_' . getmypid() . '.log';
