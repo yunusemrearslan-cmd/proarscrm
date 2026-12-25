@@ -4,7 +4,6 @@
  * Kullanım: php crm/tests/run_regression.php calls
  */
 declare(strict_types=1);
-require_once __DIR__ . '/qa_db_helper.php';
 if (PHP_SAPI !== 'cli') { http_response_code(403); echo "CLI only\n"; exit(1); }
 require_once __DIR__ . '/qa_bootstrap.php';
 require_once INCLUDES_PATH . 'calls.php';
