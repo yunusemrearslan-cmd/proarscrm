@@ -1,0 +1,115 @@
+#!/usr/bin/env bash
+set -uo pipefail
+
+CRM_DB_HOST="${CRM_DB_HOST:-127.0.0.1}"
+CRM_DB_PORT="${CRM_DB_PORT:-3307}"
+CRM_DB_NAME="${CRM_DB_NAME:-proars_crm_qa}_$$"
+CRM_DB_USER="${CRM_DB_USER:-proars_app}"
+CRM_DB_PASS="${CRM_DB_PASS:-}"
+CRM_DB_ADMIN_USER="${CRM_DB_ADMIN_USER:-root}"
+CRM_DB_ADMIN_PASS="${CRM_DB_ADMIN_PASS:-}"
+CRM_MYSQL_BIN="${CRM_MYSQL_BIN:-mysql}"
+CRM_BASELINE_DUMP="${CRM_BASELINE_DUMP:-crm/sql/proars_crm_baseline.sql}"
+
+ROOT_DIR="$(cd "$(dirname "$0")/../.." && pwd)"
+TEST_DIR="$ROOT_DIR/crm/tests"
+TEST_LIST_FILE="$TEST_DIR/test_list.txt"
+
+if [ ! -f "$TEST_LIST_FILE" ]; then
+    find "$TEST_DIR" -maxdepth 1 -name '*_regression.php' -printf '%f\n' \
+        | sed 's/_regression\.php$//' | sort > "$TEST_LIST_FILE"
+fi
+
+mapfile -t ALL_TESTS < "$TEST_LIST_FILE"
+
+if [ $# -gt 0 ]; then
+    SELECTED=("$@")
+else
+    SELECTED=("${ALL_TESTS[@]}")
+fi
+
+SHARD_INDEX="${CRM_SHARD_INDEX:-0}"
+SHARD_TOTAL="${CRM_SHARD_TOTAL:-1}"
+if [ "$SHARD_TOTAL" -gt 1 ]; then
+    TOTAL=${#SELECTED[@]}
+    CHUNK_SIZE=$(( (TOTAL + SHARD_TOTAL - 1) / SHARD_TOTAL ))
+    START=$(( SHARD_INDEX * CHUNK_SIZE ))
+    END=$(( START + CHUNK_SIZE ))
+    if [ "$END" -gt "$TOTAL" ]; then
+        END=$TOTAL
+    fi
+    SHARDED=()
+    for ((i=START; i<END; i++)); do
+        SHARDED+=("${SELECTED[$i]}")
+    done
+    SELECTED=("${SHARDED[@]}")
+fi
+
+CRED_FILE=$(mktemp)
+trap 'rm -f "$CRED_FILE"; kill $SERVER_PID 2>/dev/null || true' EXIT
+printf '[client]\nhost=%s\nport=%s\nuser=%s\npassword=%s\n' \
+    "$CRM_DB_HOST" "$CRM_DB_PORT" "$CRM_DB_ADMIN_USER" "$CRM_DB_ADMIN_PASS" > "$CRED_FILE"
+
+reset_db() {
+    "$CRM_MYSQL_BIN" --defaults-extra-file="$CRED_FILE" -e \
+        "DROP DATABASE IF EXISTS \`$CRM_DB_NAME\`; CREATE DATABASE \`$CRM_DB_NAME\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;" \
+        >/dev/null 2>&1
+    "$CRM_MYSQL_BIN" --defaults-extra-file="$CRED_FILE" "$CRM_DB_NAME" < "$ROOT_DIR/$CRM_BASELINE_DUMP" >/dev/null 2>&1
+}
+
+PASSED=0
+FAILED=0
+FAILED_NAMES=()
+
+# Start PHP dev server.
+SERVER_PORT="${CRM_TEST_PORT:-8099}"
+SERVER_LOG="/tmp/proars_server_$$.log"
+# Find a free port.
+for attempt in $(seq 0 19); do
+    probe=$( (echo > /dev/tcp/127.0.0.1/$SERVER_PORT) 2>/dev/null && echo busy || echo free )
+    if [ "$probe" = "free" ]; then
+        break
+    fi
+    SERVER_PORT=$((SERVER_PORT + 1))
+done
+export CRM_TEST_BASE_URL="http://127.0.0.1:$SERVER_PORT/crm/"
+php -S "127.0.0.1:$SERVER_PORT" -t "$ROOT_DIR" > "$SERVER_LOG" 2>&1 &
+SERVER_PID=$!
+sleep 1
+# Verify server is up.
+for attempt in $(seq 0 10); do
+    if (echo > /dev/tcp/127.0.0.1/$SERVER_PORT) 2>/dev/null; then
+        break
+    fi
+    sleep 0.5
+done
+
+for name in "${SELECTED[@]}"; do
+    script="$TEST_DIR/${name}_regression.php"
+    if [ ! -f "$script" ]; then
+        echo "[SKIP] $name (script not found)"
+        continue
+    fi
+
+    reset_db
+
+    if php "$script" > /tmp/test_output.txt 2>&1; then
+        echo "[OK] $name"
+        PASSED=$((PASSED + 1))
+    else
+        echo "[FAIL] $name"
+        tail -5 /tmp/test_output.txt
+        FAILED=$((FAILED + 1))
+        FAILED_NAMES+=("$name")
+    fi
+done
+
+echo ""
+echo "=== SUMMARY ==="
+echo "Passed: $PASSED"
+echo "Failed: $FAILED"
+if [ ${#FAILED_NAMES[@]} -gt 0 ]; then
+    echo "Failed tests: ${FAILED_NAMES[*]}"
+    exit 1
+fi
+exit 0
