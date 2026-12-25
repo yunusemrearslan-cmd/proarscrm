@@ -251,6 +251,17 @@ $startServer = static function (int $port) use (&$serverProc, $serverHost, $proj
         return false;
     }
     if (isset($pipes[0]) && is_resource($pipes[0])) { fclose($pipes[0]); }
+    $status = proc_get_status($serverProc);
+    error_log('Server proc status: ' . json_encode($status));
+    if (!$status['running']) {
+        fwrite(STDERR, 'Server exited immediately. Exit code: ' . $status['exitcode'] . '
+');
+        if (is_file($serverLog)) { fwrite(STDERR, 'Log: ' . file_get_contents($serverLog) . '
+'); }
+        proc_close($serverProc);
+        $serverProc = null;
+        return false;
+    }
     $fp = @fsockopen($serverHost, $port, $errno, $errstr, 0.5);
     if ($fp) { fclose($fp); return true; }
     usleep(500000);
