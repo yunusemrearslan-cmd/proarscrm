@@ -5,8 +5,8 @@ set -euo pipefail
 
 DB_HOST="${CRM_DB_HOST:-127.0.0.1}"
 DB_PORT="${CRM_DB_PORT:-3307}"
-DB_ADMIN_USER="${CRM_DB_ADMIN_USER:-root}"
-DB_ADMIN_PASS="${CRM_DB_ADMIN_PASS:-XyZ9!mP2@qW4#eR7$kL5%v8^uI1&o0}"
+DB_ADMIN_USER="${CRM_DB_ADMIN_USER:-proars_app}"
+DB_ADMIN_PASS="${CRM_DB_ADMIN_PASS:-CUpT_ibbGCoeOlcR5u-8oogsYNvyKTnh}"
 BASELINE_DB="proars_crm_baseline_gen"
 OUT="crm/sql/proars_crm_baseline.sql"
 
