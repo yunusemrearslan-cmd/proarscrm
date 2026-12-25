@@ -29,11 +29,11 @@ function t2(string $name, bool $cond, string $detail = ''): void
 }
 
 $suffix = bin2hex(random_bytes(4));
-$userCheck = $pdo->prepare('SELECT id FROM users WHERE id = ? LIMIT 1');
-$userCheck->execute([$userId]);
-if (!$userCheck->fetchColumn()) {
-    fwrite(STDERR, "HATA: test kullanıcısı (id=1) bulunamadı.\n");
-    exit(2);
+$userId = (int)$pdo->query('SELECT id FROM users ORDER BY id ASC LIMIT 1')->fetchColumn();
+if ($userId <= 0) {
+    $pdo->prepare("INSERT INTO users (username, email, password, full_name, role, is_active, created_at, updated_at) VALUES (?, ?, 'x', 'QA Phase2', 'admin', 1, NOW(), NOW())")
+        ->execute(['qa-phase2-' . bin2hex(random_bytes(3)), 'qa-phase2@example.invalid']);
+    $userId = (int)$pdo->lastInsertId();
 }
 
 $msgIds = [];
