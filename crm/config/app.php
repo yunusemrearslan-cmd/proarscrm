@@ -12,7 +12,7 @@ $guardScript = realpath((string)($_SERVER['SCRIPT_FILENAME'] ?? ''));
 $guardTestsDir = realpath(__DIR__ . '/../tests');
 $guardIsTest = $guardScript !== false && $guardTestsDir !== false
     && str_starts_with($guardScript, $guardTestsDir . DIRECTORY_SEPARATOR);
-if ($guardIsTest && !str_starts_with((string)getenv('CRM_DB_NAME'), 'proars_crm_qa_')) {
+if ($guardIsTest && (string)getenv('CRM_DB_NAME') !== 'proars_crm_qa' && !str_starts_with((string)getenv('CRM_DB_NAME'), 'proars_crm_qa_')) {
     fwrite(STDERR, "Bu test yalnız QA veritabanında çalışır (CRM_DB_NAME=proars_crm_qa_... veya run_regression.php).\n");
     exit(2);
 }
