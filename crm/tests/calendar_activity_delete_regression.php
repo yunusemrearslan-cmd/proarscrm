@@ -234,7 +234,7 @@ try {
         && (int)$auditRow['record_id'] === $deleteActivityId
         && $auditRow['action'] === 'delete'
         && $auditTime !== false
-        && abs(strtotime($pdo->query('SELECT NOW()')->fetchColumn()) - $auditTime) <= 3600
+        && abs(strtotime($pdo->query("SELECT NOW()")->fetchColumn()) - $auditTime) <= 60
         && ($auditOld['title'] ?? '') === $deleteTitle
         && array_key_exists('status', $auditOld),
         'kullanici=' . ($auditRow['user_id'] ?? 'yok') . ' zaman=' . ($auditRow['created_at'] ?? 'yok') . ' baslik=' . ($auditOld['title'] ?? 'yok'));
