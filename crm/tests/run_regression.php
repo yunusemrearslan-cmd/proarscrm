@@ -150,11 +150,6 @@ putenv('CRM_DB_NAME=' . $qaDb);
 
 // Resolve PHP binary + ini for server and test execution.
 $php = [PHP_BINARY];
-$ini = php_ini_loaded_file();
-if (is_string($ini) && $ini !== '' && is_file($ini)) {
-    $php[] = '-c';
-    $php[] = $ini;
-}
 // Each run starts from a clean per-run QA database built from schema_fresh.sql + migrations.
 $dbHost = getenv('CRM_DB_HOST') ?: '127.0.0.1';
 $dbPort = getenv('CRM_DB_PORT') ?: '3307';
@@ -228,7 +223,7 @@ if (!qaBuildBaseline($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $dbUse
 echo "QA DB ready.\n\n";
 
 // Tests must use our own server: an external server may point at another DB.
-$serverHost = 'localhost';
+$serverHost = '127.0.0.1';
 $serverPort = (int)(getenv('CRM_TEST_PORT') ?: (8099 + (getmypid() % 500)));
 
 // Start our own built-in PHP server on the QA database.
