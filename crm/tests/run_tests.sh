@@ -46,7 +46,8 @@ if [ "$SHARD_TOTAL" -gt 1 ]; then
 fi
 
 CRED_FILE=$(mktemp)
-trap 'rm -f "$CRED_FILE"; kill $SERVER_PID 2>/dev/null || true' EXIT
+SERVER_PID=""
+trap 'rm -f "$CRED_FILE"; [ -n "$SERVER_PID" ] && kill "$SERVER_PID" 2>/dev/null || true' EXIT
 printf '[client]\nhost=%s\nport=%s\nuser=%s\npassword=%s\n' \
     "$CRM_DB_HOST" "$CRM_DB_PORT" "$CRM_DB_ADMIN_USER" "$CRM_DB_ADMIN_PASS" > "$CRED_FILE"
 
