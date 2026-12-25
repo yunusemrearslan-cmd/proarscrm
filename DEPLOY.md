@@ -152,7 +152,6 @@ Altı kurulum betiği vardir. Her betiği çalıştirdiginizda "Gorev kuruldu: <
 | `tools/backup/install_drill_task.ps1` | `Proars CRM Haftalik Geri Yukleme Testi` | `tools/backup/restore_drill_weekly.ps1` | SYSTEM (ServiceAccount, RunLevel Highest) | Her pazartesi 03:30 (varsayilan) |
 | `tools/health/install_task.ps1` | `Proars CRM Saglik Kontrolu` | `tools/health/crm_health_check.ps1` | SYSTEM (ServiceAccount, RunLevel Highest) | Baslangicta, gecikme 1 dakika |
 | `tools/health/install_watchdog_task.ps1` | `Proars CRM Gorev Bekcisi` | `tools/health/task_watchdog.ps1` | SYSTEM (ServiceAccount, RunLevel Highest) | Her gun 08:00 (varsayilan), maksimum 30 dakika |
-| `tools/health/install_offsite_check_task.ps1` | `Proars CRM Ikinci Yedek Konum Kontrolu` | `tools/health/check_offsite_path.ps1` | SYSTEM (ServiceAccount, RunLevel Highest) | Her gun 09:00 (varsayilan) |
 | `tools/health/install_telephony_health_task.ps1` | `Proars CRM Santral Saglik Kontrolu` | `tools/health/telephony_health_check.ps1` | SYSTEM (ServiceAccount, RunLevel Highest) | Her 15 dakikada bir (varsayilan) |
 | `crm/bin/install_telephony_worker_task.ps1` | `Proars CRM Telephony Worker` | `crm/bin/telephony_worker.php` | S4U (mevcut kullanici) | Baslangicta, 1 dakika gecikme |
 

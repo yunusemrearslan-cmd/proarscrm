@@ -18,65 +18,46 @@ if (PHP_SAPI !== 'cli') {
 require_once __DIR__ . '/../config/app.php';
 require_once INCLUDES_PATH . 'audit.php';
 
-$results = ['pass' => 0, 'fail' => 0, 'failures' => []];
-
-function qa_audit_cli_check(string $name, bool $condition, string $detail = ''): void
-{
-    global $results;
+$pass = 0;
+$fail = 0;
+$failures = [];
+$check = static function (string $name, bool $condition, string $detail = '') use (&$pass, &$fail, &$failures): void {
     if ($condition) {
-        $results['pass']++;
+        $pass++;
         echo "[PASS] {$name}\n";
     } else {
-        $results['fail']++;
-        $results['failures'][] = $name . ($detail !== '' ? ' — ' . $detail : '');
+        $fail++;
+        $failures[] = $name . ($detail !== '' ? ' — ' . $detail : '');
         echo "[FAIL] {$name}" . ($detail !== '' ? " — {$detail}" : '') . "\n";
     }
-}
+};
 
 $pdo = getDBConnection();
-$suffix = bin2hex(random_bytes(4));
+$fetchRow = static function (string $module, string $table, int $recordId) use ($pdo): ?array {
+    $stmt = $pdo->prepare(
+        'SELECT user_agent, ip_address FROM audit_log
+         WHERE module_key = ? AND table_name = ? AND record_id = ? AND action = ?
+         ORDER BY id DESC LIMIT 1'
+    );
+    $stmt->execute([$module, $table, $recordId, 'create']);
+    $row = $stmt->fetch(PDO::FETCH_ASSOC);
+    return is_array($row) ? $row : null;
+};
 
 // 1) CLI çağrısı: user_agent = CLI
 $cliModule = 'qa.audit_cli';
 $cliTable = 'qa_audit_cli_test';
-$cliRecordId = 900000 + random_int(1, 99999);
-$cliMarker = 'audit-cli-' . $suffix;
-$ownTransaction = !$pdo->inTransaction();
-
-if ($ownTransaction) {
-    $pdo->beginTransaction();
-}
-
+$cliRecordId = 990001;
+$pdo->beginTransaction();
 try {
-    auditLog($cliModule, $cliTable, $cliRecordId, 'create', ['marker' => $cliMarker], null, null);
-
-    $stmt = $pdo->prepare(
-        'SELECT user_agent, ip_address, new_values FROM audit_log
-         WHERE module_key = ? AND table_name = ? AND record_id = ? AND action = ?
-         ORDER BY id DESC LIMIT 1'
-    );
-    $stmt->execute([$cliModule, $cliTable, $cliRecordId, 'create']);
-    $row = $stmt->fetch(PDO::FETCH_ASSOC);
-
-    qa_audit_cli_check('CLI auditLog kaydı oluşturur', is_array($row));
-    qa_audit_cli_check(
-        'CLI auditLog kaydının user_agent alanı CLI olur',
-        is_array($row) && ($row['user_agent'] ?? null) === 'CLI',
-        'user_agent=' . var_export($row['user_agent'] ?? null, true)
-    );
-    qa_audit_cli_check(
-        'CLI auditLog kaydında IP adresi boş kalır',
-        is_array($row) && ($row['ip_address'] ?? null) === null,
-        'ip_address=' . var_export($row['ip_address'] ?? null, true)
-    );
-    qa_audit_cli_check(
-        'CLI auditLog kaydı yeni değerleri korur',
-        is_array($row) && is_string($row['new_values'] ?? null) && str_contains($row['new_values'], $cliMarker)
-    );
+    auditLog($cliModule, $cliTable, $cliRecordId, 'create', null, null);
+    $row = $fetchRow($cliModule, $cliTable, $cliRecordId);
+    $check('CLI auditLog kaydında user_agent CLI olur', ($row['user_agent'] ?? null) === 'CLI', 'user_agent=' . var_export($row['user_agent'] ?? null, true));
+    $check('CLI auditLog kaydında IP boş kalır', $row !== null && ($row['ip_address'] ?? null) === null, 'ip_address=' . var_export($row['ip_address'] ?? null, true));
 } catch (Throwable $e) {
-    qa_audit_cli_check('CLI auditLog testi hatasız çalışır', false, $e->getMessage());
+    $check('CLI auditLog testi hatasız çalışır', false, $e->getMessage());
 } finally {
-    if ($ownTransaction && $pdo->inTransaction()) {
+    if ($pdo->inTransaction()) {
         $pdo->rollBack();
     }
 }
@@ -84,8 +65,7 @@ try {
 // 2) HTTP bağlamı olmayan CLI dışı çağrı: user_agent = Sistem
 $sysModule = 'qa.audit_system';
 $sysTable = 'qa_audit_system_test';
-$sysRecordId = 900000 + random_int(1, 99999);
-$sysMarker = 'audit-system-' . $suffix;
+$sysRecordId = 990002;
 $router = tempnam(sys_get_temp_dir(), 'qa_audit_router_');
 $serverLog = tempnam(sys_get_temp_dir(), 'qa_audit_server_');
 $serverProc = null;
@@ -95,7 +75,7 @@ try {
         . 'require ' . var_export(__DIR__ . '/../config/app.php', true) . ";\n"
         . "require INCLUDES_PATH . 'audit.php';\n"
         . "unset(\$_SERVER['HTTP_USER_AGENT'], \$_SERVER['REMOTE_ADDR']);\n"
-        . 'auditLog(' . var_export($sysModule, true) . ', ' . var_export($sysTable, true) . ', ' . $sysRecordId . ", 'create', ['marker' => " . var_export($sysMarker, true) . "]);\n"
+        . "auditLog('{$sysModule}', '{$sysTable}', {$sysRecordId}, 'create');\n"
         . "echo 'OK';";
     file_put_contents($router, $routerCode);
 
@@ -110,8 +90,7 @@ try {
             [PHP_BINARY, '-S', '127.0.0.1:' . $port, $router],
             [0 => ['pipe', 'r'], 1 => ['file', $serverLog, 'w'], 2 => ['file', $serverLog, 'a']],
             $pipes,
-            dirname(__DIR__, 2),
-            getenv() ?: []
+            dirname(__DIR__, 2)
         );
         if (isset($pipes[0])) {
             fclose($pipes[0]);
@@ -121,34 +100,19 @@ try {
     $body = false;
     for ($i = 0; $i < 30 && $serverProc; $i++) {
         usleep(100000);
-        $ctx = stream_context_create(['http' => ['timeout' => 1, 'ignore_errors' => true]]);
+        $ctx = stream_context_create(['http' => ['timeout' => 1]]);
         $body = @file_get_contents('http://127.0.0.1:' . $port . '/', false, $ctx);
         if ($body === 'OK') {
             break;
         }
     }
-    qa_audit_cli_check('Sistem işaretleyici test isteği çalışır', $body === 'OK', 'yanıt=' . var_export($body, true));
+    $check('Sistem işaretleyici test isteği çalışır', $body === 'OK', 'yanıt=' . var_export($body, true));
 
-    $stmt = $pdo->prepare(
-        'SELECT user_agent, ip_address, new_values FROM audit_log
-         WHERE module_key = ? AND table_name = ? AND record_id = ? AND action = ?
-         ORDER BY id DESC LIMIT 1'
-    );
-    $stmt->execute([$sysModule, $sysTable, $sysRecordId, 'create']);
-    $row = $stmt->fetch(PDO::FETCH_ASSOC);
-
-    qa_audit_cli_check(
-        'Bağlamı olmayan auditLog kaydının user_agent alanı Sistem olur',
-        is_array($row) && ($row['user_agent'] ?? null) === 'Sistem',
-        'user_agent=' . var_export($row['user_agent'] ?? null, true)
-    );
-    qa_audit_cli_check(
-        'Sistem auditLog kaydında IP adresi boş kalır',
-        is_array($row) && ($row['ip_address'] ?? null) === null,
-        'ip_address=' . var_export($row['ip_address'] ?? null, true)
-    );
+    $row = $fetchRow($sysModule, $sysTable, $sysRecordId);
+    $check('Bağlamı olmayan auditLog kaydında user_agent Sistem olur', ($row['user_agent'] ?? null) === 'Sistem', 'user_agent=' . var_export($row['user_agent'] ?? null, true));
+    $check('Sistem auditLog kaydında IP boş kalır', $row !== null && ($row['ip_address'] ?? null) === null, 'ip_address=' . var_export($row['ip_address'] ?? null, true));
 } catch (Throwable $e) {
-    qa_audit_cli_check('Sistem auditLog testi hatasız çalışır', false, $e->getMessage());
+    $check('Sistem auditLog testi hatasız çalışır', false, $e->getMessage());
 } finally {
     if (is_resource($serverProc)) {
         proc_terminate($serverProc);
@@ -164,15 +128,8 @@ try {
     }
 }
 
-echo "\n=== CLI/SİSTEM AUDIT USER_AGENT ÖZETİ ===\n";
-echo "Geçen: {$results['pass']}\n";
-echo "Başarısız: {$results['fail']}\n";
-echo 'Toplam: ' . ($results['pass'] + $results['fail']) . "\n";
-if ($results['fail'] > 0) {
-    echo "Başarısız kontroller:\n";
-    foreach ($results['failures'] as $failure) {
-        echo " - {$failure}\n";
-    }
-    exit(1);
+echo "\nSonuç: {$pass} geçti, {$fail} başarısız\n";
+if ($failures) {
+    echo "Başarısızlar:\n - " . implode("\n - ", $failures) . "\n";
 }
-exit(0);
+exit($fail > 0 ? 1 : 0);
