@@ -6,6 +6,8 @@ param([switch]$RunOnce, [ValidateRange(1, 1440)][int]$IntervalMinutes = 15)
 
 $task   = 'Proars CRM Santral Saglik Kontrolu'
 $script = Join-Path $PSScriptRoot 'telephony_health_check.ps1'
+if (-not (Test-Path -LiteralPath $script)) { Write-Error "Betik bulunamadi: $script"; exit 1 }
+
 $action = New-ScheduledTaskAction -Execute 'powershell.exe' `
           -Argument "-NoProfile -ExecutionPolicy Bypass -File `"$script`""
 $trigger   = New-ScheduledTaskTrigger -Once -At ((Get-Date).AddMinutes(1)) `
@@ -13,8 +15,6 @@ $trigger   = New-ScheduledTaskTrigger -Once -At ((Get-Date).AddMinutes(1)) `
 $principal = New-ScheduledTaskPrincipal -UserId 'SYSTEM' -LogonType ServiceAccount -RunLevel Highest
 $settings  = New-ScheduledTaskSettingsSet -StartWhenAvailable `
              -ExecutionTimeLimit (New-TimeSpan -Minutes 5) -MultipleInstances IgnoreNew
-
-if (-not (Test-Path -LiteralPath $script)) { Write-Error "Betik bulunamadi: $script"; exit 1 }
 
 Register-ScheduledTask -TaskName $task -Action $action -Trigger $trigger `
     -Principal $principal -Settings $settings `

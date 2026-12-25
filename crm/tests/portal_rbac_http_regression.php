@@ -88,9 +88,7 @@ function qa_portal_cleanup(PDO $pdo): void
 
     // Remove the seeded QA fixtures so they do not leak between runs.
     try {
-        $pdo->exec('SET FOREIGN_KEY_CHECKS = 0');
         qa_cleanup_qa_rows($pdo);
-        $pdo->exec('SET FOREIGN_KEY_CHECKS = 1');
     } catch (Throwable $e) {
         $cleanupErrors[] = 'foreign_key_checks: ' . $e->getMessage();
     }

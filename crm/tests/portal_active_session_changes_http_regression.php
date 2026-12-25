@@ -53,6 +53,7 @@ function qa_active_session_cleanup(PDO $pdo): void
     $done = true;
 
     try {
+        $pdo->exec('SET FOREIGN_KEY_CHECKS = 0');
         portalApplyRolePermissionMatrix($pdo, $originalMatrix);
         $portalUserIds = array_values(array_filter(array_map('intval', $createdPortalUserIds)));
         $customerIds = array_values(array_filter(array_map('intval', $createdCustomerIds)));
@@ -77,6 +78,13 @@ function qa_active_session_cleanup(PDO $pdo): void
         }
     } catch (Throwable $e) {
         fwrite(STDERR, 'TEMİZLİK HATASI: ' . $e->getMessage() . "\n");
+    }
+    finally {
+        try {
+            $pdo->exec('SET FOREIGN_KEY_CHECKS = 1');
+        } catch (Throwable $e) {
+            fwrite(STDERR, 'FK restore hatası: ' . $e->getMessage() . "\n");
+        }
     }
 
     qa_http_cleanup($pdo);

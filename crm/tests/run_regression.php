@@ -98,6 +98,8 @@ if (in_array('--list', $args, true) || in_array('-h', $args, true)) {
 
 // Filter out flags.
 $changedMode = in_array('--changed', $argv, true);
+$failFast = in_array('--fail-fast', $argv, true);
+$parallelMode = in_array('--parallel', $argv, true);
 $args = array_values(array_filter($args, function ($a) {
     return strpos($a, '--') !== 0;
 }));
@@ -108,25 +110,16 @@ if ($changedMode) {
     $map = is_file($mapFile) ? json_decode(file_get_contents($mapFile), true) : [];
     $changedFiles = [];
     exec('git diff --name-only HEAD 2>/dev/null', $changedFiles);
-    if (!$changedFiles) {
-        exec('git diff --name-only 2>/dev/null', $changedFiles);
-    }
+    if (!$changedFiles) { exec('git diff --name-only 2>/dev/null', $changedFiles); }
     $changedSet = array_flip(array_map('trim', $changedFiles));
     foreach (array_keys($tests) as $name) {
         $sources = $map[$name] ?? [];
         if (!is_array($sources)) { $sources = []; }
         foreach ($sources as $src) {
-            if (isset($changedSet[$src]) || isset($changedSet[ltrim($src, '/')])) {
-                $args[] = $name;
-                break;
-            }
+            if (isset($changedSet[$src])) { $args[] = $name; break; }
         }
-        // Also run if the test script itself changed.
-        $scriptPath = __DIR__ . '/' . $tests[$name]['script'];
         $relScript = 'crm/tests/' . basename($tests[$name]['script']);
-        if (isset($changedSet[$relScript])) {
-            $args[] = $name;
-        }
+        if (isset($changedSet[$relScript])) { $args[] = $name; }
     }
     $args = array_values(array_unique($args));
 }
@@ -136,9 +129,7 @@ foreach ($args as $arg) {
     if (!isset($tests[$arg])) {
         fwrite(STDERR, "Bilinmeyen test: {$arg}\nGeçerli testler: " . implode(', ', array_keys($tests)) . "\n");
         exit(2);
-
     }
-
     $selected[$arg] = true;
 }
 
@@ -146,26 +137,10 @@ if (!$selected) {
     $selected = array_fill_keys(array_keys($tests), true);
 }
 
-
-// Deterministic sharding: hash the test name so adding/removing tests
-// does not reshuffle which shard runs which test.
-$shardIndex = getenv('CRM_SHARD_INDEX');
-$shardTotal = getenv('CRM_SHARD_TOTAL');
-if ($shardIndex !== false && $shardTotal !== false) {
-    $shardIndex = (int)$shardIndex;
-    $shardTotal = (int)$shardTotal;
-    if ($shardTotal > 1) {
-        foreach (array_keys($selected) as $name) {
-            if (crc32($name) % $shardTotal !== $shardIndex) {
-                unset($selected[$name]);
-            }
-        }
-    }
-}
-// Verify every registered test script exists before any setup or test runs.
+// Verify selected test scripts exist before any setup or test runs.
 $missingScripts = [];
-foreach ($tests as $name => $test) {
-    $scriptRel = 'crm/tests/' . $test['script'];
+foreach (array_keys($selected) as $name) {
+    $scriptRel = 'crm/tests/' . $tests[$name]['script'];
     if (!is_file(dirname(__DIR__, 2) . '/' . $scriptRel)) {
         $missingScripts[] = "{$name}: {$scriptRel}";
     }
@@ -223,10 +198,7 @@ function qaLeakCount(string $dbHost, string $dbPort, string $dbUser, string $dbP
             PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
             PDO::ATTR_TIMEOUT => 5,
         ]);
-        $sql = "SELECT "
-            . "(SELECT COUNT(*) FROM users WHERE username = 'qa_admin') + "
-            . "(SELECT COUNT(*) FROM customers WHERE email = 'qa1@example.invalid') + "
-            . "(SELECT COUNT(*) FROM quotes WHERE quote_no = 'QA-QUOTE-1')";
+        $sql = "SELECT (SELECT COUNT(*) FROM users WHERE username = 'qa_admin') + (SELECT COUNT(*) FROM customers WHERE email = 'qa1@example.invalid') + (SELECT COUNT(*) FROM quotes WHERE quote_no = 'QA-QUOTE-1')";
         return (int)$pdo->query($sql)->fetchColumn();
     } catch (Throwable $e) {
         fwrite(STDERR, "QA leak check DB error: " . $e->getMessage() . "
@@ -234,7 +206,6 @@ function qaLeakCount(string $dbHost, string $dbPort, string $dbUser, string $dbP
         return -1;
     }
 }
-
 if ($adminPass === '') {
     fwrite(STDERR, "CRM_DB_ADMIN_PASS is not set (no MYSQL_ROOT_PASS in local.php).
 ");
@@ -243,7 +214,7 @@ if ($adminPass === '') {
     exit(1);
 }
 
-// Register cleanup on shutdown so the per-run database and fake IMAP server are dropped even on fatal errors.
+// Register cleanup + history persistence on shutdown so they survive early exits.
 register_shutdown_function(static function () use ($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $dbUser, $dbPass, $qaDb, &$fakeImapProc, &$serverProc): void {
     qaCleanupDatabase($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $dbUser, $dbPass, $qaDb);
     foreach ([$serverProc, $fakeImapProc] as $proc) {
@@ -252,6 +223,15 @@ register_shutdown_function(static function () use ($mysqlBin, $dbHost, $dbPort, 
             @proc_close($proc);
         }
     }
+    // Persist run summary to qa_test_history.json for flaky-test monitoring.
+    if (!isset($GLOBALS['runRegressionPassed'])) return;
+    $historyFile = getenv("CRM_TEST_HISTORY_FILE") ?: (sys_get_temp_dir() . "/qa_test_history.json");
+    $history = is_file($historyFile) ? (json_decode(file_get_contents($historyFile), true) ?: []) : [];
+    if (!is_array($history)) { $history = []; }
+    $totalDuration = 0;
+    foreach ($GLOBALS['runRegressionJunitResults'] ?? [] as $jr) { $totalDuration += (int) ($jr['duration'] ?? 0); }
+    $history[] = ['failed_tests' => $GLOBALS['runRegressionFailedNames'] ?? [], 'duration_ms' => $totalDuration, 'passed' => $GLOBALS['runRegressionPassed'] ?? 0, 'failed' => $GLOBALS['runRegressionFailed'] ?? 0, 'timestamp' => date('c'), 'leak_count' => qaLeakCount($dbHost, $dbPort, $dbUser, (string)$dbPass, $qaDb)];
+    @file_put_contents($historyFile, json_encode($history, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE), LOCK_EX);
 });
 if (!qaProvisionDatabase($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $dbUser, $qaDb)) {
     fwrite(STDERR, "QA DB provision failed.
@@ -269,24 +249,27 @@ echo "QA DB ready.\n\n";
 // Tests must use our own server: an external server may point at another DB.
 $serverHost = '127.0.0.1';
 $serverPort = (int)(getenv('CRM_TEST_PORT') ?: (8099 + (getmypid() % 500)));
+
+// Release port if a stale server from a previous run is still listening.
+$releasePort = static function (string $host, int $port): void {
+    $fp = @fsockopen($host, $port, $errno, $errstr, 0.2);
+    if (!$fp) { return; }
+    fclose($fp);
+    if (PHP_OS_FAMILY === 'Windows') {
+        $psCmd = 'powershell -NoProfile -Command "Get-NetTCPConnection -State Listen -LocalPort ' . $port . ' | Select-Object -ExpandProperty OwningProcess | ForEach-Object { Stop-Process -Id $_.Id -Force }"';
+        exec($psCmd, $psOutput);
+    } else {
+        @exec('fuser -k ' . $port . '/tcp 2>/dev/null');
+    }
+};
+$releasePort($serverHost, $serverPort);
+usleep(500000); // 0.5s wait for process termination
 // Start our own built-in PHP server on the QA database.
 $projectRoot = dirname(__DIR__, 2);
 $serverLog = sys_get_temp_dir() . '/proars_regression_server_' . getmypid() . '.log';
 $serverEnv = getenv() ?: [];
 $serverEnv['CRM_DB_NAME'] = $qaDb;
 $serverProc = null;
-// Release the port if a stale server from a previous run is still listening.
-$releasePort = static function (string $host, int $port): void {
-    $fp = @fsockopen($host, $port, $errno, $errstr, 0.2);
-    if (!$fp) { return; }
-    fclose($fp);
-    if (PHP_OS_FAMILY === 'Windows') {
-        exec('for /f "tokens=5" %a in (netstat -ano | findstr :' . $port . ' | findstr LISTENING) do taskkill /F /PID %a 2>/dev/null', $psOutput);
-    } else {
-        @exec('fuser -k ' . $port . '/tcp 2>/dev/null');
-    }
-};
-$releasePort($serverHost, $serverPort);
 $startServer = static function (int $port) use (&$serverProc, $serverHost, $projectRoot, $serverLog, $serverEnv, $php): bool {
     $serverCmd = $php;
     $serverCmd[] = '-S';
@@ -311,11 +294,15 @@ $startServer = static function (int $port) use (&$serverProc, $serverHost, $proj
     $serverProc = null;
     return false;
 };
-if (!$startServer($serverPort)) {
-    fwrite(STDERR, "Could not start built-in PHP server on {$serverHost}:{$serverPort} (port busy or startup failed)
-");
-    exit(1);
+$started = false;
+for ($attempt = 0; $attempt < 10; $attempt++) {
+    $probe = @fsockopen($serverHost, $serverPort, $errno, $errstr, 0.1);
+    if ($probe) { fclose($probe); $serverPort++; continue; }
+    if ($startServer($serverPort)) { $started = true; break; }
+    $serverPort++;
 }
+if (!$started) { fwrite(STDERR, "Could not start built-in PHP server (ports busy or startup failed)
+"); exit(1); }
 $baseUrl = 'http://' . $serverHost . ':' . $serverPort . '/crm/';
 echo "=== Proars CRM Regresyon Testleri ===\n";
 echo "PHP: " . PHP_BINARY . "\nHTTP tabanı: {$baseUrl}\n";
@@ -383,16 +370,53 @@ $passed = 0;
 $failed = 0;
 $failedNames = [];
 $junitResults = [];
+// Expose to shutdown function for history persistence across early exits.
+$GLOBALS['runRegressionPassed'] = &$passed;
+$GLOBALS['runRegressionFailed'] = &$failed;
+$GLOBALS['runRegressionFailedNames'] = &$failedNames;
+$GLOBALS['runRegressionJunitResults'] = &$junitResults;
 
-$recordFailure = static function (string $name, string $message) use (&$failed, &$failedNames, &$junitResults): void {
-    echo "[FAIL] {$message}
-
-";
+$recordFailure = static function (string $name, string $message, float $duration = 0) use (&$failed, &$failedNames, &$junitResults): void {
+    echo "[FAIL] {$message}\n";
     $failed++;
     $failedNames[] = $name;
-    $junitResults[] = ['name' => $name, 'passed' => false, 'duration' => 0];
+    $junitResults[] = ['name' => $name, 'passed' => false, 'duration' => round($duration * 1000, 1)];
 };
 $cwd = dirname(__DIR__, 2);
+
+if ($parallelMode) {
+    $names = array_keys($selected);
+    $chunks = array_chunk($names, (int)ceil(count($names) / 4));
+    $procs = [];
+    foreach ($chunks as $i => $chunk) {
+        $portBase = 8099 + ($i * 10);
+        $cmd = [PHP_BINARY, __FILE__];
+        foreach ($chunk as $n) { $cmd[] = $n; }
+        $env = getenv();
+        $env['CRM_TEST_PORT'] = (string)$portBase;
+        $descriptors = [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']];
+        $pipes = [];
+        $p = proc_open($cmd, $descriptors, $pipes, $cwd, $env);
+        if (is_resource($p)) {
+            fclose($pipes[0]);
+            $procs[] = ['proc' => $p, 'out' => $pipes[1], 'err' => $pipes[2], 'names' => $chunk];
+        }
+    }
+    $exitCodes = [];
+    foreach ($procs as $idx => $info) {
+        $stdout = stream_get_contents($info['out']);
+        $stderr = stream_get_contents($info['err']);
+        fclose($info['out']); fclose($info['err']);
+        $rc = proc_close($info['proc']);
+        $exitCodes[] = $rc;
+        echo "=== Worker " . ($idx + 1) . " (exit {$rc}) ===\n" . $stdout;
+        if ($stderr !== '') { fwrite(STDERR, $stderr); }
+    }
+    $failedWorkers = count(array_filter($exitCodes, fn($c) => $c !== 0));
+    echo "\n=== PARALLEL SUMMARY ===\nFailed workers: {$failedWorkers}/" . count($procs) . "\n";
+    exit($failedWorkers > 0 ? 1 : 0);
+}
+
 foreach (array_keys($selected) as $name) {
     $test = $tests[$name];
     $script = $cwd . '/crm/tests/' . $test['script'];
@@ -402,10 +426,6 @@ foreach (array_keys($selected) as $name) {
         continue;
     }
 
-    if (!is_file($script)) {
-        $recordFailure($name, "Test dosyası bulunamadı: {$script}");
-        continue;
-    }
 
     $command = array_merge($php, [$script]);
     if ($name === "email_sync_save_failure") {
@@ -484,11 +504,10 @@ foreach (array_keys($selected) as $name) {
         $passed++;
         $junitResults[] = ['name' => $name, 'passed' => true, 'duration' => round((microtime(true) - $testStart) * 1000, 1)];
     } else {
-        echo "[FAIL] {$name} testi başarısız (çıkış kodu: {$exitCode}).\n\n";
-        $failed++;
-        $failedNames[] = $name;
-        $junitResults[] = ['name' => $name, 'passed' => false, 'duration' => round((microtime(true) - $testStart) * 1000, 1)];
+        $recordFailure($name, "{$name} testi başarısız (çıkış kodu: {$exitCode})", microtime(true) - $testStart);
+        echo "\n";
     }
+    if ($failFast && isset($exitCode) && $exitCode !== 0) { break; }
 }
 
 // Emit JUnit XML for CI test reporters when CRM_JUNIT_FILE is set.
@@ -514,13 +533,6 @@ echo "Başarısız test dosyası: {$failed}
 if ($failedNames) { echo "Başarısız: " . implode(", ", $failedNames) . "
 "; }
 
-// Persist run summary to qa_test_history.json for flaky-test monitoring.
-$historyFile = dirname(__DIR__, 2) . '/qa_test_history.json';
-$history = is_file($historyFile) ? (json_decode(file_get_contents($historyFile), true) ?: []) : [];
-if (!is_array($history)) { $history = []; }
-$totalDuration = 0;
-foreach ($junitResults as $jr) { $totalDuration += (int) ($jr['duration'] ?? 0); }
-$history[] = ['failed_tests' => $failedNames, 'duration_ms' => $totalDuration, 'passed' => $passed, 'failed' => $failed, 'timestamp' => date('c'), 'leak_count' => qaLeakCount($dbHost, $dbPort, $dbUser, (string)$dbPass, $qaDb)];
-@file_put_contents($historyFile, json_encode($history, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE), LOCK_EX);
+// History persistence is handled by the shutdown function above.
 
 exit($failed > 0 ? 1 : 0);

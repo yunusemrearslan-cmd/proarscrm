@@ -1,0 +1,6 @@
+2026-12-25 02:30:01 Starting backup for proars_crm_qa (127.0.0.1:3307)
+2026-12-25 02:30:03 Dump written: proars_crm_2026-12-25_023001.sql (221490 bytes)
+2026-12-25 02:30:03 Dump sanitized: definer=20
+2026-12-25 02:30:15 Restore test passed: Restore succeeded: 117 tables restored from proars_crm_2026-12-25_023001.sql.
+2026-12-25 02:30:15 Off-PC copy verified: proars_crm_2026-12-25_023001.sql.gz.enc (30879 bytes)
+2026-12-25 02:30:15 SUCCESS: daily backup and restore test completed.

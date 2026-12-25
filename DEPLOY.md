@@ -145,7 +145,7 @@ On the local XAMPP deploy the target is `C:\xampp\htdocs\crm\bin\run_job.php`. T
 
 ## 11. Gorev Kurulum Notu
 
-Beş kurulum betiği vardir. Her betiği çalıştirdiginizda "Gorev kuruldu: <gorev adi>" ciktili, ardından gorevin bilgileri yazilir.
+Altı kurulum betiği vardir. Her betiği çalıştirdiginizda "Gorev kuruldu: <gorev adi>" ciktili, ardından gorevin bilgileri yazilir.
 
 | Kurulum betiği | Gorev adi | Calisan script | Kullanimci | Zamanlama |
 |---|---|---|---|---|
@@ -158,4 +158,4 @@ Beş kurulum betiği vardir. Her betiği çalıştirdiginizda "Gorev kuruldu: <g
 
 `task_watchdog.ps1` also checks the `Proars CRM Santral Saglik Kontrolu` task exists and ran within the last hour, without looking at its exit code (a PBX outage returns `1` by design).
 
-Dogrulama: kurulum ciktisindaki kullanici, komut ve zaman bilgileri ile gorevin dogrulanir. -RunOnce ekraniyla ilk calistirma durumu, son calma saati ve sonuc kodu da gösterilir.
+Dogrulama: kurulum ciktisindaki kullanici, komut ve zaman bilgileri ile gorevin dogrulanir. RunOnce parametresiyle ilk calistirma durumu, son calma saati ve sonuc kodu da gösterilir.

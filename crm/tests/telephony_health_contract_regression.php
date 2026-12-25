@@ -189,7 +189,7 @@ try {
             && is_array($stateData) && !empty($stateData['failing']),
             'exit=' . var_export($psExit2, true) . ' log=' . $logText2 . ' state=' . json_encode($stateData) . ' out=' . $psText2);
 
-        // 5) Hata değişince yeni FAIL kaydı düşer.
+        // 5) Sorun sürerken hata değişirse yeni uyarı gönderilir.
         $envPlain = $envBase;
         $envPlain['PROARS_TELEPHONY_WORKER'] = $fakePlain;
         [$psExitPlain] = hcc_run($psCmd, $envPlain, $psOut);
@@ -219,7 +219,7 @@ try {
             $psExitOk === 0,
             'exit=' . var_export($psExitOk, true) . ' log=' . $logText4);
 
-        // 7) Süregelen AMI/ARI kesintisi tekrar uyarmaz; kilit veya veritabanı hatası başlar başlamaz uyarır.
+        // 7) Süregelen AMI/ARI kesintisi tekrar uyarmaz; hata değişince ve toparlanma sonrası yeni hata uyarır.
         @unlink($psLog);
         @unlink($psAlert);
         @unlink($psState);
@@ -257,6 +257,18 @@ try {
             $afterExit === 0 && !is_file($psAlert)
             && str_contains($logAfter, 'Toparlanma bildirimi'),
             'exit=' . var_export($afterExit, true) . ' log=' . $logAfter);
+
+        // 8) Sağlıklı kontrolden sonra yeni hata masaüstü uyarısını yeniden gönderir.
+        usleep(1100000);
+        [$againExit] = hcc_run($psCmd, $envAmi, $psOut);
+        $logAgain = is_file($psLog) ? (string)@file_get_contents($psLog) : '';
+        $alertAgain = is_file($psAlert) ? (string)@file_get_contents($psAlert) : '';
+        hcc_check('Sağlıklı kontrolden sonra yeni hata masaüstü uyarısını yeniden gönderir',
+            $againExit === 1
+            && str_contains($alertAgain, 'AMI/ARI kesinti uyarisi')
+            && substr_count($logAgain, '[FAIL]') === 3
+            && substr_count($logAgain, 'Masaustu bildirimi kapali') === 3,
+            'exit=' . var_export($againExit, true) . ' log=' . $logAgain . ' alert=' . $alertAgain);
     } else {
         echo "[SKIP] PowerShell uyarı kanalı testleri yalnız Windows'ta çalışır.\n";
     }
