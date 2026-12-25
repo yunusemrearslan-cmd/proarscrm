@@ -218,21 +218,9 @@ if ($missingScripts) {
     fwrite(STDERR, "Test betiği bulunamadı; suite başlatılmadı:\n  - " . implode("\n  - ", $missingScripts) . "\n");
     exit(2);
 }
-// Identify flaky tests from qa_test_history.json for retry logic.
-$flakyTests = [];
-$defaultHistoryFile = getenv("CRM_TEST_HISTORY_FILE") ?: (sys_get_temp_dir() . "/qa_test_history.json");
-$historyFile = $defaultHistoryFile;
-if (is_file($historyFile)) {
-    $history = json_decode(file_get_contents($historyFile), true);
-    if (is_array($history)) {
-        $lastRun = end($history);
-        if (is_array($lastRun) && isset($lastRun["failed_tests"])) {
-            $flakyTests = array_values(array_filter($lastRun["failed_tests"], function ($testName) {
-                return is_string($testName) && $testName !== "";
-            }));
-        }
-    }
-}
+// Known flaky tests (documented in FLAKY_TESTS.md). Only these are retried
+// once on failure; all other failures are reported immediately.
+$flakyTests = ['calls', 'calendar_activity_delete', 'calendar_activity_permission_http'];
 
 
 // Use a dedicated per-run QA database so parallel runs cannot reset each other.
