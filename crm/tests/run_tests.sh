@@ -25,10 +25,8 @@ TEST_DIR="$ROOT_DIR/crm/tests"
 TEST_LIST_FILE="$TEST_DIR/test_list.txt"
 
 if [ ! -f "$TEST_LIST_FILE" ]; then
-    for f in "$TEST_DIR"/*_regression.php; do
-        [ -f "$f" ] || continue
-        basename "$f" _regression.php
-    done | sort > "$TEST_LIST_FILE"
+    echo "ERROR: test_list.txt not found. It should be committed to the repo." >&2
+    exit 1
 fi
 
 mapfile -t ALL_TESTS < "$TEST_LIST_FILE"
