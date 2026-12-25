@@ -14,7 +14,7 @@ This document describes the process for creating and configuring the baseline da
 ### Required SQL Modes
 - **NO_AUTO_VALUE_ON_ZERO**: Prevents automatic assignment of 0 as auto-increment value
 - **STRICT_TRANS_TABLES**: Enforces strict data validation on inserts/updates
-- **SETTING**: Applied during `qaBuildBaseline()` in `run_tests.sh` via `CREATE DATABASE` statement
+- **SETTING**: Applied by the shell test runner when it creates the template QA database.
 - **Troubleshooting**: If INSERT operations fail with "invalid default value", check SQL mode is enabled
 
 ## Setup Steps
@@ -37,9 +37,9 @@ mysql -h 127.0.0.1 -P 3307 -u root -proot proars_crm < crm/sql/proars_crm_schema
 ### 3. Run Migrations
 ```bash
 php crm/sql/run_migration.php --all \
-  --skip=migrate_021_fix_object_definers.sql \
   --skip=migrate_026_email_snooze.sql \
-  --skip=migrate_070_purchase_demo_seed.sql
+  --skip=migrate_070_purchase_demo_seed.sql \
+  --skip=migrate_local_001_missing_tables.sql
 ```
 
 ### 4. Verify Database State
@@ -63,23 +63,22 @@ Run the verification query from `scripts/check_schema_counts.php`:
 ### 3. Migration errors
 - **Cause**: Skipped migrations need manual resolution
 - **Skipped migrations and reasons**:
-  - `migrate_021_fix_object_definers.sql`: Fixes object definers; run once manually if needed
   - `migrate_026_email_snooze.sql`: Requires specific mail configuration
   - `migrate_070_purchase_demo_seed.sql`: Requires demo POs with FK customers not in schema
 - **Solution**: Remove `--skip=` flags if issues are resolved
 
-### 3. "Table already exists" errors
+### 4. "Table already exists" errors
 - **Cause**: Running setup on database that already has data
 - **Solution**: Use `DROP DATABASE IF EXISTS proars_crm; CREATE DATABASE proars_crm;` for fresh start
-- **Solution**: Or run `qaResetDatabase()` in the test runner which does DROP + CREATE
+- **Solution**: Or let `run_tests.sh` rebuild the QA database from the baseline before each test.
 
-### 4. Character encoding issues
+### 5. Character encoding issues
 - **Cause**: Incorrect collation or character set mismatches
 - **Solution**: Verify all tables use `utf8mb4_unicode_ci`
 - **Solution**: Check `CREATE DATABASE` statement includes `CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci`
 - **Solution**: Ensure `proars_crm_schema_fresh.sql` does not set `SET NAMES` during import
 
-### 5. Permission errors for proars_app
+### 6. Permission errors for proars_app
 - **Cause**: Insufficient grants on the QA database
 - **Solution**: Run `GRANT ALL PRIVILEGES ON proars_crm.* TO 'proars_app'@'localhost'; FLUSH PRIVILEGES;`
 - **Solution**: Verify `CRM_DB_ADMIN_PASS` is set for provisioning step
@@ -101,11 +100,10 @@ Run the verification query from `scripts/check_schema_counts.php`:
 
 The `run_tests.sh` performs these steps automatically:
 
-1. **Provision**: Create QA database with grants (if admin credentials provided)
-2. **Build Baseline**: Import schema + run migrations + verify table/column counts
-3. **Snapshot**: Create mysqldump of the baseline database
-4. **Per-test reset**: Before each test, `DROP DATABASE` + `CREATE DATABASE` + import snapshot
-5. **Restore**: After first test, restore snapshot before subsequent tests
+1. **Template**: Build a template database once from `crm/sql/proars_crm_baseline.sql`.
+2. **Per-test reset**: Before each test, copy all template tables into the QA database.
+3. **Run**: Execute the test PHP file against the QA database.
+4. **Cleanup**: Drop the QA and template databases on exit.
 
 ## Quick Start Commands
 
@@ -122,20 +120,19 @@ mysql -h 127.0.0.1 -P 3307 -u root -proot proars_crm < crm/sql/proars_crm_schema
 
 # Run migrations (with skips for known issues)
 php crm/sql/run_migration.php --all \
-  --skip=migrate_021_fix_object_definers.sql \
   --skip=migrate_026_email_snooze.sql \
-  --skip=migrate_070_purchase_demo_seed.sql
+  --skip=migrate_070_purchase_demo_seed.sql \
+  --skip=migrate_local_001_missing_tables.sql
 
 # Run the regression suite
-CRM_DB_NAME=proars_crm \
+CRM_DB_NAME=proars_crm_qa \
 CRM_DB_HOST=127.0.0.1 \
 CRM_DB_PORT=3307 \
 CRM_DB_USER=proars_app \
 CRM_DB_PASS=<password> \
 CRM_DB_ADMIN_USER=root \
 CRM_DB_ADMIN_PASS=<admin_password> \
-CRM_TEST_BASE_URL=http://localhost:8080/crm/ \
-php crm/tests/run_tests.sh all
+bash crm/tests/run_tests.sh
 ```
 
 ## Maintenance
@@ -151,7 +148,7 @@ php crm/tests/run_tests.sh all
 - **Never**: Use `ALTER TABLE ... COLLATE` on large tables without backup
 
 ## Related Files
-- `crm/sql/proars_crm_schema_fresh.sql` - Baseline schema (106 base tables, 11 views)
-- `crm/sql/migrate_142_portal_rbac_history_ip.sql` - Migration with IF NOT EXISTS guards
-- `crm/tests/run_tests.sh` - Contains `qaBuildBaseline()`, `qaProvisionDatabase()`, `qaSnapshotDatabase()`, `qaRestoreSnapshot()`
+- `crm/sql/proars_crm_schema_fresh.sql` - Fresh schema used by `scripts/migrate_check.sh` (106 base tables, 11 views after migrations)
+- `crm/sql/proars_crm_baseline.sql` - Dumped baseline imported by `run_tests.sh`
+- `crm/tests/run_tests.sh` - Shell runner with `build_template()` and `reset_db()`
 - `crm/config/local.php` - Local development settings (DB_PASS, MYSQL_ROOT_PASS)
