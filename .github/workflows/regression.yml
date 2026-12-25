@@ -137,7 +137,7 @@ jobs:
           CRM_SHARD_TOTAL: 4
         run: |
           set -o pipefail
-          bash crm/tests/run_tests.sh 2>&1 | tee /tmp/final_run.log
+          php crm/tests/run_regression.php 2>&1 | tee /tmp/final_run.log
 
       - name: Publish test results
         if: always()
