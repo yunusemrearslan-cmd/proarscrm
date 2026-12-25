@@ -24,8 +24,8 @@ Register-ScheduledTask -TaskName $task -Action $action -Trigger $trigger `
     -Description 'Proars CRM haftalik yedek geri yukleme tatbikati' -Force | Out-Null
 
 Write-Output "Gorev kuruldu: $task"
-Write-Output ('  kullanici: ' + $principal.UserId + ' / ' + $principal.LogonType)
-Write-Output ('  komut: ' + $action.Execute + ' ' + $action.Arguments)
+Write-Output "  kullanici: $($principal.UserId) / $($principal.LogonType)"
+Write-Output "  komut: $($action.Execute) $($action.Arguments)"
 
 if ($RunOnce) {
     Write-Output 'Ilk calisma baslatiliyor...'
@@ -35,5 +35,5 @@ if ($RunOnce) {
         if ((Get-ScheduledTask -TaskName $task).State -ne 'Running') { break }
     }
     $info = Get-ScheduledTaskInfo -TaskName $task
-    Write-Output ('  son calisma: ' + $info.LastRunTime + ' / kod: ' + $info.LastTaskResult)
+    Write-Output "  son calisma: $($info.LastRunTime) / kod: $($info.LastTaskResult)"
 }

@@ -33,7 +33,6 @@ function Invoke-Sql([string]$sql) {
 
 $problems = @()
 $failed = $false
-$detail = ''
 try {
     if (-not (Test-Path -LiteralPath $credFile)) { Stop-Drill "kimlik dosyasi yok: $credFile" }
     $zip = Get-ChildItem $root -Filter '*.zip' -File | Sort-Object Name -Descending | Select-Object -First 1
@@ -62,10 +61,8 @@ try {
     $sw.Stop()
 
     # Tablo seti ve satir saylari canli ile karsilastirilir.
-    $tables = @()
-    $tables += (Invoke-Sql "SELECT table_name FROM information_schema.tables WHERE table_schema='$live' AND table_type='BASE TABLE'") -split "`n" | Where-Object { $_ }
-    $tables += (Invoke-Sql "SELECT table_name FROM information_schema.tables WHERE table_schema='$dumpDb' AND table_type='BASE TABLE'") -split "`n" | Where-Object { $_ }
-    foreach ($t in ($tables | Sort-Object -Unique)) {
+    $tables = (Invoke-Sql "SELECT DISTINCT table_name FROM information_schema.tables WHERE table_schema IN ('$live', '$dumpDb') AND table_type='BASE TABLE'") -split "`n" | Where-Object { $_ }
+    foreach ($t in $tables) {
         $inLive = [int](Invoke-Sql "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='$live' AND table_name='$t'")
         $inRest = [int](Invoke-Sql "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='$dumpDb' AND table_name='$t'")
         if ($inLive -ne $inRest) { $problems += "$t tablo $inRest/$inLive"; continue }
@@ -87,7 +84,7 @@ try {
         Stop-Drill ("$detail | " + ($problems -join '; '))
     }
 } catch {
-    if ($_.Exception.Message -ne 'drill-failed') { Write-Drill 'FAIL' ("beklenmeyen hata: " + $_.Exception.Message) }
+    if ($_.Exception.Message -ne 'drill-failed') { Write-Drill 'FAIL' "beklenmeyen hata: $($_.Exception.Message)" }
     $failed = $true
 } finally {
     # Gecici veritabani ve klasor her durumda silinir.
