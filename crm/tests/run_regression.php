@@ -230,7 +230,7 @@ register_shutdown_function(static function () use ($mysqlBin, $dbHost, $dbPort, 
     if (!is_array($history)) { $history = []; }
     $totalDuration = 0;
     foreach ($GLOBALS['runRegressionJunitResults'] ?? [] as $jr) { $totalDuration += (int) ($jr['duration'] ?? 0); }
-    $history[] = ['failed_tests' => $GLOBALS['runRegressionFailedNames'] ?? [], 'duration_ms' => $totalDuration, 'passed' => $GLOBALS['runRegressionPassed'] ?? 0, 'failed' => $GLOBALS['runRegressionFailed'] ?? 0, 'timestamp' => date('c'), 'leak_count' => qaLeakCount($dbHost, $dbPort, $dbUser, (string)$dbPass, $qaDb)];
+    $history[] = ['failed_tests' => $GLOBALS['runRegressionFailedNames'] ?? [], 'duration_ms' => $totalDuration, 'passed' => $GLOBALS['runRegressionPassed'] ?? 0, 'failed' => $GLOBALS['runRegressionFailed'] ?? 0, 'timestamp' => date('c'), 'leak_count' => qaLeakCount($dbHost, $dbPort, $dbUser, (string)$dbPass, $qaDb), 'shard' => getenv('CRM_SHARD_INDEX') ?? '0', 'shard_total' => getenv('CRM_SHARD_TOTAL') ?? '4']];
     @file_put_contents($historyFile, json_encode($history, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE), LOCK_EX);
 });
 if (!qaProvisionDatabase($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $dbUser, $qaDb)) {
