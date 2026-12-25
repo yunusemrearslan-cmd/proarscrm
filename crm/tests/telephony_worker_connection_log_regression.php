@@ -28,6 +28,7 @@ $pdo = getDBConnection();
 $worker = __DIR__ . '/../bin/telephony_worker.php';
 $suffix = bin2hex(random_bytes(4));
 $lockFile = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'proars_worker_err_' . $suffix . '.lock';
+$healthFile = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'proars_worker_err_' . $suffix . '.json';
 $outFile = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'proars_worker_err_' . $suffix . '.log';
 $savedSettings = [];
 $settingKeys = [
@@ -52,7 +53,7 @@ try {
 
     wc_check('Worker betiği bulunur', is_file($worker), $worker);
 
-    $cmd = [PHP_BINARY, $worker, '--interval=1', '--lock-file=' . $lockFile];
+    $cmd = [PHP_BINARY, $worker, '--interval=1', '--lock-file=' . $lockFile, '--health-file=' . $healthFile];
     $proc = proc_open($cmd, [0 => ['pipe', 'r'], 1 => ['file', $outFile, 'a'], 2 => ['file', $outFile, 'a']], $pipes, dirname(__DIR__, 2));
     $started = is_resource($proc);
     if ($started) {
@@ -142,6 +143,7 @@ try {
     }
     wc_check('Ayarlar test öncesi haline geri yüklendi', $restoreOk);
     if (is_file($lockFile)) { @unlink($lockFile); }
+    if (is_file($healthFile)) { @unlink($healthFile); }
     if (is_file($outFile)) { @unlink($outFile); }
 }
 
