@@ -245,6 +245,20 @@ if (!qaBuildBaseline($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $dbUse
     }
 echo "QA DB ready.\n\n";
 
+// Release port if a stale server from a previous run is still listening.
+$releasePort = static function (string $host, int $port): void {
+    $fp = @fsockopen($host, $port, $errno, $errstr, 0.2);
+    if (!$fp) { return; }
+    fclose($fp);
+    if (PHP_OS_FAMILY === 'Windows') {
+        $psCmd = 'powershell -NoProfile -Command "Get-NetTCPConnection -State Listen -LocalPort ' . $port . ' | Select-Object -ExpandProperty OwningProcess | ForEach-Object { Stop-Process -Id $_.Id -Force }"';
+        exec($psCmd, $psOutput);
+    } else {
+        @exec('fuser -k ' . $port . '/tcp 2>/dev/null');
+    }
+};
+$releasePort($serverHost, $serverPort);
+
 // Clean up leftover PHP CLI server processes from previous runs (Windows only)
 if (PHP_OS_FAMILY === 'Windows') {
     $currentPid = getmypid();
