@@ -43,7 +43,7 @@ $MYSQL "$BASELINE_DB" < crm/sql/proars_crm_schema_fresh.sql
 echo "Applying migrations..."
 for f in $(ls crm/sql/migrate_*.sql | sort); do
   echo "  $f"
-  $MYSQL "$BASELINE_DB" < "$f" 2>/dev/null || true
+  $MYSQL "$BASELINE_DB" < "$f"
 done
 
 echo "Dumping baseline..."
