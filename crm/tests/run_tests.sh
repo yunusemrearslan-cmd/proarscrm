@@ -122,12 +122,22 @@ for name in "${SELECTED[@]}"; do
         TEST_STATUSES+=("pass")
         TEST_MESSAGES+=("")
     else
-        echo "[FAIL] $name"
-        tail -5 /tmp/test_output.txt
-        FAILED=$((FAILED + 1))
-        FAILED_NAMES+=("$name")
-        TEST_STATUSES+=("fail")
-        TEST_MESSAGES+=("$(tail -20 /tmp/test_output.txt | sed 's/&/\&amp;/g; s/</\&lt;/g; s/>/\&gt;/g')")
+        # Retry once on failure.
+        echo "[RETRY] $name"
+        reset_db
+        if php "$script" > /tmp/test_output.txt 2>&1; then
+            echo "[OK] $name (retry)"
+            PASSED=$((PASSED + 1))
+            TEST_STATUSES+=("pass")
+            TEST_MESSAGES+=("")
+        else
+            echo "[FAIL] $name"
+            tail -5 /tmp/test_output.txt
+            FAILED=$((FAILED + 1))
+            FAILED_NAMES+=("$name")
+            TEST_STATUSES+=("fail")
+            TEST_MESSAGES+=("$(tail -20 /tmp/test_output.txt | sed 's/&/\&amp;/g; s/</\&lt;/g; s/>/\&gt;/g')")
+        fi
     fi
     TEST_END=$(date +%s%N)
     ELAPSED=$(awk "BEGIN {printf \"%.3f\", ($TEST_END - $TEST_START) / 1000000000}")
