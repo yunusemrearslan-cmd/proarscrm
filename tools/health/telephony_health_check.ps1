@@ -116,14 +116,14 @@ Set-Content -LiteralPath $alertFile -Value "$(Get-Date -Format 'yyyy-MM-dd HH:mm
 
 $sameFailure = $state.failing -and ($state.signature -eq $cleanDetail)
 if ($sameFailure) {
-    $lastAlertAt = [DateTime]::MinValue
+    $remind = $true
     if ($state.last_alert) {
         try {
             $lastAlertAt = [DateTime]::Parse($state.last_alert, [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::RoundtripKind)
+            $remind = ((Get-Date) - $lastAlertAt).TotalHours -ge 24
         } catch { }
     }
-    $hoursSinceAlert = if ($lastAlertAt -ne [DateTime]::MinValue) { ((Get-Date) - $lastAlertAt).TotalHours } else { 999 }
-    if ($hoursSinceAlert -ge 24) {
+    if ($remind) {
         Write-Health 'FAIL' "Uzun sureli hata hatirlatmasi (24 saat): $cleanDetail"
         $state.last_alert = (Get-Date).ToString('o')
         $sent = Send-Desktop "Proars CRM santral saglik kontrolu HATIRLATMA (24 saattir suruyor): $cleanDetail"

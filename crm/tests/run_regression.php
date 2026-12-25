@@ -262,14 +262,21 @@ $startServer = static function (int $port) use (&$serverProc, $serverHost, $proj
     return false;
 };
 $started = false;
-for ($attempt = 0; $attempt < 10; $attempt++) {
+for ($attempt = 0; $attempt < 20; $attempt++) {
     $probe = @fsockopen($serverHost, $serverPort, $errno, $errstr, 0.1);
     if ($probe) { fclose($probe); $serverPort++; continue; }
     if ($startServer($serverPort)) { $started = true; break; }
     $serverPort++;
+    usleep(100000);
 }
-if (!$started) { fwrite(STDERR, "Could not start built-in PHP server (ports busy or startup failed)
-"); exit(1); }
+if (!$started) {
+    fwrite(STDERR, "Could not start built-in PHP server (ports busy or startup failed)
+");
+    if (is_file($serverLog)) { fwrite(STDERR, "Server log:
+" . file_get_contents($serverLog) . "
+"); }
+    exit(1);
+}
 $baseUrl = 'http://' . $serverHost . ':' . $serverPort . '/crm/';
 echo "=== Proars CRM Regresyon Testleri ===\n";
 echo "PHP: " . PHP_BINARY . "\nHTTP tabanı: {$baseUrl}\n";
