@@ -14,7 +14,7 @@ This document describes the process for creating and configuring the baseline da
 ### Required SQL Modes
 - **NO_AUTO_VALUE_ON_ZERO**: Prevents automatic assignment of 0 as auto-increment value
 - **STRICT_TRANS_TABLES**: Enforces strict data validation on inserts/updates
-- **SETTING**: Applied during `qaBuildBaseline()` in `run_regression.php` via `CREATE DATABASE` statement
+- **SETTING**: Applied during `qaBuildBaseline()` in `run_tests.sh` via `CREATE DATABASE` statement
 - **Troubleshooting**: If INSERT operations fail with "invalid default value", check SQL mode is enabled
 
 ## Setup Steps
@@ -99,7 +99,7 @@ Run the verification query from `scripts/check_schema_counts.php`:
 
 ## Regression Runner Steps (internal)
 
-The `run_regression.php` performs these steps automatically:
+The `run_tests.sh` performs these steps automatically:
 
 1. **Provision**: Create QA database with grants (if admin credentials provided)
 2. **Build Baseline**: Import schema + run migrations + verify table/column counts
@@ -135,7 +135,7 @@ CRM_DB_PASS=<password> \
 CRM_DB_ADMIN_USER=root \
 CRM_DB_ADMIN_PASS=<admin_password> \
 CRM_TEST_BASE_URL=http://localhost:8080/crm/ \
-php crm/tests/run_regression.php all
+php crm/tests/run_tests.sh all
 ```
 
 ## Maintenance
@@ -153,5 +153,5 @@ php crm/tests/run_regression.php all
 ## Related Files
 - `crm/sql/proars_crm_schema_fresh.sql` - Baseline schema (106 base tables, 11 views)
 - `crm/sql/migrate_142_portal_rbac_history_ip.sql` - Migration with IF NOT EXISTS guards
-- `crm/tests/run_regression.php` - Contains `qaBuildBaseline()`, `qaProvisionDatabase()`, `qaSnapshotDatabase()`, `qaRestoreSnapshot()`
+- `crm/tests/run_tests.sh` - Contains `qaBuildBaseline()`, `qaProvisionDatabase()`, `qaSnapshotDatabase()`, `qaRestoreSnapshot()`
 - `crm/config/local.php` - Local development settings (DB_PASS, MYSQL_ROOT_PASS)

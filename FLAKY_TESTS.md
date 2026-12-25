@@ -22,7 +22,7 @@ calculation when saving notes to already-ended calls. The grace period check in
   checking `callsGet()` for claim persistence before second claim.
 
 ### Retry Recommendation
-If the test fails, re-run once. The retry-once logic in `run_regression.php` automatically
+If the test fails, re-run once. The retry-once logic in `run_tests.sh` automatically
 handles this: tests appearing in `qa_test_history.json` flaky list are re-run once before
 being reported as failed.
 
@@ -84,7 +84,7 @@ is maintained for the remaining tests via the retry logic.
 
 ## Retry Logic
 
-The regression runner (`run_regression.php`) includes automatic retry-once logic:
+The regression runner (`run_tests.sh`) includes automatic retry-once logic:
 - Tests appearing in `qa_test_history.json` failed list are re-run once
 - If retry passes → marked as passed, logged as `[RETRY OK]`
 - If retry also fails → recorded as failure with exit code
