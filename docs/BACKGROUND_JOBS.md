@@ -290,15 +290,13 @@ The worker writes its heartbeat to `crm/logs/telephony_worker_health.json` (PID,
 
 `tools/health/install_telephony_health_task.ps1` registers the `Proars CRM Santral Saglik Kontrolu` task. It runs `tools/health/telephony_health_check.ps1` every 15 minutes as SYSTEM.
 
-The script runs `telephony_worker.php --health-check`. When the lock, database, or AMI/ARI check fails, it logs to `C:\Users\yunemar\logs\telephony_health.log`, always writes the detailed warning to `C:\Users\yunemar\logs\telephony_health_alert.txt`, and also sends a desktop warning with `msg.exe`. The alert file is removed when the check is healthy.
+The script runs `telephony_worker.php --health-check`. On failure it logs to `C:\Users\yunemar\logs\telephony_health.log`, writes the detailed warning to `C:\Users\yunemar\logs\telephony_health_alert.txt`, and sends a desktop warning with `msg.exe`. The alert file is removed when the check is healthy.
 
-Repeat and recovery behavior:
-
-- While the same failure text continues, the desktop warning and `FAIL` log line are written only once. The script logs `Ayni hata suruyor` on later runs.
-- When the failure text changes, a new warning is sent. A new lock or database failure alerts immediately, even while an AMI/ARI outage warning is active.
-- When the check becomes healthy again after a failure, the script sends a `TOPARLANDI` desktop message, removes the alert file, and logs the recovery.
-- The last state is kept in `C:\Users\yunemar\logs\telephony_health_state.json`.
-- Test overrides: `PROARS_TELEPHONY_HEALTH_LOG`, `PROARS_TELEPHONY_HEALTH_ALERT`, `PROARS_TELEPHONY_HEALTH_STATE`, and `PROARS_TELEPHONY_HEALTH_NO_MSG=1` (no desktop message).
+- The same failure text does not send another desktop warning or `FAIL` log line. Later checks update the log and the alert file.
+- A changed failure text sends a new warning, even during an AMI/ARI outage.
+- A healthy check after a failure sends a `TOPARLANDI` desktop message, removes the alert file, and logs the recovery.
+- State is kept in `C:\Users\yunemar\logs\telephony_health_state.json`.
+- Test overrides: `PROARS_TELEPHONY_HEALTH_LOG`, `PROARS_TELEPHONY_HEALTH_ALERT`, `PROARS_TELEPHONY_HEALTH_STATE`, and `PROARS_TELEPHONY_HEALTH_NO_MSG=1`.
 
 The daily task watchdog (`task_watchdog.ps1`) also checks that the `Proars CRM Santral Saglik Kontrolu` task exists and ran within the last hour. It ignores the task exit code, because a PBX outage makes the task exit `1` by design.
 

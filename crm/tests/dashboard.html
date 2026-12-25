@@ -34,6 +34,8 @@
 
 <div class="stat-row" id="stats"></div>
 
+<p>Load test history: <input type="file" id="fileInput" accept=".json"></p>
+
 <div class="grid">
   <div class="card">
     <h2>Duration per Run (ms)</h2>
@@ -64,6 +66,17 @@
 
 <script>
 let data = null;
+
+const sampleData = [
+  { "timestamp": "2026-12-20T10:00:00+03:00", "shard": 0, "passed": 18, "failed": 2, "duration_ms": 12500, "leak_count": 0, "failed_tests": ["email_sync", "portal_rbac_matrix"] },
+  { "timestamp": "2026-12-20T10:05:00+03:00", "shard": 1, "passed": 20, "failed": 0, "duration_ms": 11200, "leak_count": 0, "failed_tests": [] },
+  { "timestamp": "2026-12-20T10:10:00+03:00", "shard": 2, "passed": 19, "failed": 1, "duration_ms": 13100, "leak_count": 1, "failed_tests": ["calls"] },
+  { "timestamp": "2026-12-20T10:15:00+03:00", "shard": 3, "passed": 17, "failed": 3, "duration_ms": 14800, "leak_count": 2, "failed_tests": ["portal_ticket_object_access", "email_sync", "soft_delete_permission"] },
+  { "timestamp": "2026-12-21T09:30:00+03:00", "shard": 0, "passed": 19, "failed": 1, "duration_ms": 11900, "leak_count": 0, "failed_tests": ["portal_rbac_matrix"] },
+  { "timestamp": "2026-12-21T09:35:00+03:00", "shard": 1, "passed": 20, "failed": 0, "duration_ms": 10800, "leak_count": 0, "failed_tests": [] },
+  { "timestamp": "2026-12-21T09:40:00+03:00", "shard": 2, "passed": 20, "failed": 0, "duration_ms": 12300, "leak_count": 0, "failed_tests": [] },
+  { "timestamp": "2026-12-21T09:45:00+03:00", "shard": 3, "passed": 18, "failed": 2, "duration_ms": 13700, "leak_count": 1, "failed_tests": ["email_sync", "calls"] }
+];
 
 function loadData(json) {
   data = json;
@@ -185,23 +198,16 @@ function stat(label, value, cls) {
   return `<div class="stat ${cls}"><div class="value">${value}</div><div class="label">${label}</div></div>`;
 }
 
-// Try to load qa_test_history.json automatically
-fetch('qa_test_history.json')
-  .then(r => r.json())
-  .then(loadData)
-  .catch(() => {
-    document.getElementById('stats').innerHTML = `
-      <div class="error">
-        Could not auto-load qa_test_history.json. 
-        <input type="file" id="fileInput" accept=".json">
-      </div>`;
-    document.getElementById('fileInput').addEventListener('change', (e) => {
-      const file = e.target.files[0];
-      const reader = new FileReader();
-      reader.onload = (ev) => loadData(JSON.parse(ev.target.result));
-      reader.readAsText(file);
-    });
-  });
+// Primary method: upload qa_test_history.json file manually
+document.getElementById('fileInput').addEventListener('change', (e) => {
+  const file = e.target.files[0];
+  const reader = new FileReader();
+  reader.onload = (ev) => loadData(JSON.parse(ev.target.result));
+  reader.readAsText(file);
+});
+
+// Load sample data on page load for demonstration
+loadData(sampleData);
 </script>
 </body>
 </html>

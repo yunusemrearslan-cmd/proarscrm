@@ -16,7 +16,7 @@ return [
 
     // Eski tek anahtar (v1). Mevcut enc:v1 kayıtları okumak için korunur.
     // Yedek/ KVKK şifrelemesi de bu alanı kullanır; silmeyin.
-    'encryption_key' => 'base64-32-bayt-eski-anahtar',
+    'encryption_key' => 'Zt+kDTFis8ZagS3YjorzVCZdrjSQ+MpiZwZDw4BlEcY=',
 
     // Sürümlü anahtar halkası: sürüm adı => base64 kodlu 32 baytlık anahtar.
     // Rotasyon sırasında eski sürümü geçici olarak burada tutun; tüm kayıtlar
