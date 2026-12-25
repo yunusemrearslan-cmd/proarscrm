@@ -51,17 +51,7 @@ jobs:
           CRM_DB_PASS: proars_app
           CRM_DB_ADMIN_USER: root
           CRM_DB_ADMIN_PASS: root
-        run: |
-          set -e
-          php -r '
-            $s = file_get_contents("crm/sql/proars_crm_schema_fresh.sql");
-            $s = preg_replace("/\/\*!\d+\s+DEFINER=[^*]+\*\//i", "", $s);
-            $s = preg_replace("/DEFINER\s*=\s*[^ ]+/i", "", $s);
-            file_put_contents("/tmp/schema_clean.sql", $s);
-          '
-          mysql -h 127.0.0.1 -P 3307 -u proars_app -pproars_app proars_crm < /tmp/schema_clean.sql
-          php crm/sql/run_migration.php --all --skip=migrate_026_email_snooze.sql --skip=migrate_070_purchase_demo_seed.sql --skip=migrate_local_001_missing_tables.sql
-          if [ -f crm/tests/receive_trigger.sql ]; then mysql -h 127.0.0.1 -P 3307 -u proars_app -pproars_app proars_crm < crm/tests/receive_trigger.sql; fi
+        run: bash scripts/migrate_check.sh
 
   regression:
     needs: migrate-check
