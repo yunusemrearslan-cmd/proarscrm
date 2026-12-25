@@ -132,17 +132,22 @@ if (!$selected) {
     $selected = array_fill_keys(array_keys($tests), true);
 }
 
-// Apply shard filtering if CRM_SHARD_INDEX and CRM_SHARD_TOTAL are set (4-shard matrix)
+// Apply shard filtering if CRM_SHARD_INDEX and CRM_SHARD_TOTAL are set (4-shard matrix).
+// Sort test names and split into equal chunks so each shard gets a nearly equal count.
 $shardIndex = (int)(getenv('CRM_SHARD_INDEX') ?: 0);
 $shardTotal = (int)(getenv('CRM_SHARD_TOTAL') ?: 1);
 if ($shardTotal > 1) {
-    $shardTests = [];
-    foreach (array_keys($selected) as $name) {
-        if (crc32($name) % $shardTotal === $shardIndex) {
-            $shardTests[$name] = true;
-        }
+    if ($shardIndex < 0 || $shardIndex >= $shardTotal) {
+        $shardIndex = 0;
     }
-    if ($shardTests !== []) {
+    $names = array_keys($selected);
+    sort($names);
+    $total = count($names);
+    $chunkSize = (int) ceil($total / $shardTotal);
+    $start = $shardIndex * $chunkSize;
+    $chunk = array_slice($names, $start, $chunkSize);
+    if ($chunk !== []) {
+        $shardTests = array_fill_keys($chunk, true);
         $selected = $shardTests;
     }
 }
