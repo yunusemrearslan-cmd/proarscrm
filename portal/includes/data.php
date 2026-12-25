@@ -156,6 +156,15 @@ function portalOrderActionButtons(array $order, array $capabilities): string
  */
 function portalTicketList(PDO $pdo, int $customerId, string $status = '', string $dateFrom = '', string $dateTo = ''): array
 {
+    // Ensure MySQL session timezone matches PHP default timezone for date comparisons.
+    try {
+        $tz = date_default_timezone_get();
+        $dt = new DateTime('now', new DateTimeZone($tz));
+        $offset = $dt->format('P');
+        $pdo->exec("SET SESSION time_zone = '" . $offset . "'");
+    } catch (Throwable $e) {
+        // Ignore timezone sync errors - fall back to default
+    }
     $sql = "SELECT t.id, t.ticket_no, t.subject, t.status, t.created_at, u.full_name AS assignee
             FROM tickets t
             LEFT JOIN users u ON u.id = t.assigned_user_id
