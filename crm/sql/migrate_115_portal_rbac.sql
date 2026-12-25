@@ -17,7 +17,7 @@ SET @role_col_exists := (
 
 SET @sql_add_role := IF(
     @role_col_exists = 0,
-    'ALTER TABLE `portal_users` ADD COLUMN `role` VARCHAR(30) NOT NULL DEFAULT ''editor'' AFTER `full_name`',
+    'ALTER TABLE `portal_users` ADD COLUMN IF NOT EXISTS `role` VARCHAR(30) NOT NULL DEFAULT ''editor'' AFTER `full_name`',
     'DO 0'
 );
 
