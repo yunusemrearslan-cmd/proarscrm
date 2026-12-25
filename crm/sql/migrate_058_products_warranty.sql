@@ -4,7 +4,7 @@
 -- ============================================================
 
 -- Warranty start date (when warranty begins)
-ALTER TABLE products ADD COLUMN warranty_start DATE NULL AFTER stock_quantity;
+ALTER TABLE products ADD COLUMN IF NOT EXISTS warranty_start DATE NULL AFTER stock_quantity;
 
 -- Warranty end date (when warranty expires)
-ALTER TABLE products ADD COLUMN warranty_end DATE NULL AFTER warranty_start;
+ALTER TABLE products ADD COLUMN IF NOT EXISTS warranty_end DATE NULL AFTER warranty_start;

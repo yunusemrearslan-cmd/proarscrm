@@ -4,4 +4,4 @@
 -- MariaDB 10.0+ ADD COLUMN destekler: yeniden çalıştırılabilir.
 
 ALTER TABLE purchase_orders
-    ADD COLUMN goods_receipt_no VARCHAR(64) NULL AFTER approved_at;
+    ADD COLUMN IF NOT EXISTS goods_receipt_no VARCHAR(64) NULL AFTER approved_at;
