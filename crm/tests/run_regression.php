@@ -118,7 +118,8 @@ if ($analyze) {
             }
         }
     }
-    $historyFile = $historyFile ?: (getenv("CRM_TEST_HISTORY_FILE") ?: sys_get_temp_dir() . "/qa_test_history.json");
+    $defaultHistoryFile = getenv("CRM_TEST_HISTORY_FILE") ?: (sys_get_temp_dir() . "/qa_test_history.json");
+    $historyFile = $historyFile ?: $defaultHistoryFile;
     if (is_file($historyFile)) {
         $history = json_decode(file_get_contents($historyFile), true);
         if (is_array($history) && count($history) > 0) {
@@ -221,7 +222,8 @@ if ($missingScripts) {
 }
 // Identify flaky tests from qa_test_history.json for retry logic.
 $flakyTests = [];
-$historyFile = getenv("CRM_TEST_HISTORY_FILE") ?: (sys_get_temp_dir() . "/qa_test_history.json");
+$defaultHistoryFile = getenv("CRM_TEST_HISTORY_FILE") ?: (sys_get_temp_dir() . "/qa_test_history.json");
+$historyFile = $defaultHistoryFile;
 if (is_file($historyFile)) {
     $history = json_decode(file_get_contents($historyFile), true);
     if (is_array($history)) {
@@ -284,7 +286,7 @@ if ($adminPass === '') {
 }
 
 // Register cleanup + history persistence on shutdown so they survive early exits.
-register_shutdown_function(static function () use ($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $dbUser, $dbPass, $qaDb, &$fakeImapProc, &$serverProc): void {
+register_shutdown_function(static function () use ($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $dbUser, $dbPass, $qaDb, &$fakeImapProc, &$serverProc, $defaultHistoryFile): void {
     $testsRan = isset($GLOBALS['runRegressionPassed']);
     $leakCount = $testsRan ? qaLeakCount($dbHost, $dbPort, $dbUser, (string)$dbPass, $qaDb) : null;
     qaCleanupDatabase($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $dbUser, $dbPass, $qaDb);
@@ -296,7 +298,7 @@ register_shutdown_function(static function () use ($mysqlBin, $dbHost, $dbPort, 
     }
     // Persist run summary to qa_test_history.json for flaky-test monitoring.
     if (!$testsRan) return;
-    $historyFile = getenv("CRM_TEST_HISTORY_FILE") ?: (sys_get_temp_dir() . "/qa_test_history.json");
+    $historyFile = $defaultHistoryFile ?? (getenv("CRM_TEST_HISTORY_FILE") ?: (sys_get_temp_dir() . "/qa_test_history.json"));
     $history = is_file($historyFile) ? (json_decode(file_get_contents($historyFile), true) ?: []) : [];
     if (!is_array($history)) { $history = []; }
     $totalDuration = 0;
