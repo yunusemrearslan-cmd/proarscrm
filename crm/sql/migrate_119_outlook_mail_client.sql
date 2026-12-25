@@ -20,7 +20,7 @@ ALTER TABLE `mail_attachments`
 ALTER TABLE `mail_messages`
     ADD COLUMN `custom_folder` VARCHAR(100) NULL DEFAULT NULL AFTER `folder`,
     ADD COLUMN `folder_before_trash` VARCHAR(100) NULL DEFAULT NULL AFTER `custom_folder`,
-    ADD KEY IF NOT EXISTS `idx_mail_custom_folder` (`user_id`, `custom_folder`);
+    ADD KEY `idx_mail_custom_folder` (`user_id`, `custom_folder`);
 
 CREATE TABLE `mail_folders` (
     `id` INT(10) UNSIGNED NOT NULL AUTO_INCREMENT,

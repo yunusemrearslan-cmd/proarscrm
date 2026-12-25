@@ -145,7 +145,7 @@ On the local XAMPP deploy the target is `C:\xampp\htdocs\crm\bin\run_job.php`. T
 
 ## 11. Gorev Kurulum Notu
 
-Beş kurulum betiği vardir. Her betiği çalıştirdiginizda "Gorev kuruldu: <gorev adi>" ciktili, ardından gorevin bilgileri yazilir.
+Altı kurulum betiği vardir. Her betiği çalıştirdiginizda "Gorev kuruldu: <gorev adi>" ciktili, ardından gorevin bilgileri yazilir.
 
 | Kurulum betiği | Gorev adi | Calisan script | Kullanimci | Zamanlama |
 |---|---|---|---|---|
@@ -154,6 +154,7 @@ Beş kurulum betiği vardir. Her betiği çalıştirdiginizda "Gorev kuruldu: <g
 | `tools/health/install_watchdog_task.ps1` | `Proars CRM Gorev Bekcisi` | `tools/health/task_watchdog.ps1` | SYSTEM (ServiceAccount, RunLevel Highest) | Her gun 08:00 (varsayilan), maksimum 30 dakika |
 | `tools/health/install_offsite_check_task.ps1` | `Proars CRM Ikinci Yedek Konum Kontrolu` | `tools/health/check_offsite_path.ps1` | SYSTEM (ServiceAccount, RunLevel Highest) | Her gun 09:00 (varsayilan) |
 | `tools/health/install_telephony_health_task.ps1` | `Proars CRM Santral Saglik Kontrolu` | `tools/health/telephony_health_check.ps1` | SYSTEM (ServiceAccount, RunLevel Highest) | Her 15 dakikada bir (varsayilan) |
+| `crm/bin/install_telephony_worker_task.ps1` | `Proars CRM Telephony Worker` | `crm/bin/telephony_worker.php` | S4U (mevcut kullanici) | Baslangicta, 1 dakika gecikme |
 
 `task_watchdog.ps1` also checks the `Proars CRM Santral Saglik Kontrolu` task exists and ran within the last hour, without looking at its exit code (a PBX outage returns `1` by design).
 

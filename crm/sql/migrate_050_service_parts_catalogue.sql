@@ -18,7 +18,7 @@ SET @service_forms_parts_used_col_exists := (
 );
 SET @sql_service_forms_parts_used_modify := IF(
     @service_forms_parts_used_col_exists > 0,
-    'ALTER TABLE service_forms MODIFY COLUMN parts_used TEXT NOT NULL DEFAULT ''[]''',
+    'ALTER TABLE service_forms MODIFY COLUMN parts_used TEXT NULL',
     'DO 0'
 );
 PREPARE stmt_service_forms_parts_used_modify FROM @sql_service_forms_parts_used_modify;

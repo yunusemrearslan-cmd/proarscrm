@@ -23,7 +23,7 @@ ALTER TABLE `mail_accounts`
 
 ALTER TABLE `mail_messages`
     ADD COLUMN `imap_folder` VARCHAR(100) NULL DEFAULT NULL AFTER `imap_uid`,
-    ADD KEY IF NOT EXISTS `idx_mail_imap_folder` (`account_id`, `imap_folder`, `imap_uid`);
+    ADD KEY `idx_mail_imap_folder` (`account_id`, `imap_folder`, `imap_uid`);
 
 UPDATE `mail_messages` SET `imap_folder` = 'INBOX'
 WHERE `imap_uid` IS NOT NULL AND `imap_uid` > 0 AND (`imap_folder` IS NULL OR `imap_folder` = '');

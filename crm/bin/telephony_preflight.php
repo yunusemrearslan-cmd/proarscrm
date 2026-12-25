@@ -51,7 +51,8 @@ $trunkHost = trim((string)($settings['trunk_host'] ?? ''));
 $amiSecret = telephonySecret('ami_secret');
 $ariSecret = telephonySecret('ari_secret');
 
-$secrets = [$amiSecret, $ariSecret];
+// AMI username is masked too: error replies can echo it back.
+$secrets = [$amiSecret, $ariSecret, $amiUser];
 foreach ([$ariUrl, $wsUrl] as $urlWithCreds) {
     $parts = parse_url($urlWithCreds);
     if (is_array($parts)) {
