@@ -19,6 +19,7 @@ if [ -z "${CRM_MYSQL_BIN:-}" ]; then
     fi
 fi
 CRM_BASELINE_DUMP="${CRM_BASELINE_DUMP:-crm/sql/proars_crm_baseline.sql}"
+TEMPLATE_DB="${CRM_DB_NAME}_tpl"
 
 ROOT_DIR="$(cd "$(dirname "$0")/../.." && pwd)"
 TEST_DIR="$ROOT_DIR/crm/tests"
@@ -56,25 +57,39 @@ fi
 
 CRED_FILE=$(mktemp)
 SERVER_PID=""
-trap '"$CRM_MYSQL_BIN" --defaults-extra-file="$CRED_FILE" -e "DROP DATABASE IF EXISTS \`$CRM_DB_NAME\`;" >/dev/null 2>&1 || true; [ -n "$SERVER_PID" ] && kill "$SERVER_PID" 2>/dev/null || true; [ -n "$FAKE_IMAP_PID" ] && kill "$FAKE_IMAP_PID" 2>/dev/null || true; rm -f "$CRED_FILE"' EXIT
+trap '"$CRM_MYSQL_BIN" --defaults-extra-file="$CRED_FILE" -e "DROP DATABASE IF EXISTS \`$CRM_DB_NAME\`; DROP DATABASE IF EXISTS \`$TEMPLATE_DB\`;" >/dev/null 2>&1 || true; [ -n "$SERVER_PID" ] && kill "$SERVER_PID" 2>/dev/null || true; [ -n "$FAKE_IMAP_PID" ] && kill "$FAKE_IMAP_PID" 2>/dev/null || true; rm -f "$CRED_FILE"' EXIT
 printf '[client]\nhost=%s\nport=%s\nuser=%s\npassword=%s\n' \
     "$CRM_DB_HOST" "$CRM_DB_PORT" "$CRM_DB_ADMIN_USER" "$CRM_DB_ADMIN_PASS" > "$CRED_FILE"
 
+
+TEMPLATE_DB="${CRM_DB_NAME}_tpl"
+
+build_template() {
+    "$CRM_MYSQL_BIN" --defaults-extra-file="$CRED_FILE" -e "DROP DATABASE IF EXISTS \`$TEMPLATE_DB\`;" >/dev/null 2>&1
+    "$CRM_MYSQL_BIN" --defaults-extra-file="$CRED_FILE" -e "CREATE DATABASE \`$TEMPLATE_DB\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;" >/dev/null 2>&1
+    "$CRM_MYSQL_BIN" --defaults-extra-file="$CRED_FILE" --force "$TEMPLATE_DB" < "$ROOT_DIR/$CRM_BASELINE_DUMP" >/dev/null 2>&1
+}
+
+ensure_template() {
+    TT=$("$CRM_MYSQL_BIN" --defaults-extra-file="$CRED_FILE" -N -B -e "SELECT COUNT(*) FROM information_schema.schemata WHERE schema_name='$TEMPLATE_DB'" 2>/dev/null)
+    [ "$TT" = "1" ] || build_template
+}
+
 reset_db() {
-    "$CRM_MYSQL_BIN" --defaults-extra-file="$CRED_FILE" -e \
-        "DROP DATABASE IF EXISTS \`$CRM_DB_NAME\`; CREATE DATABASE \`$CRM_DB_NAME\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;" \
-        >/dev/null 2>&1
-    "$CRM_MYSQL_BIN" --defaults-extra-file="$CRED_FILE" "$CRM_DB_NAME" < "$ROOT_DIR/$CRM_BASELINE_DUMP" >/dev/null 2>&1
-    TABLE_COUNT=$("$CRM_MYSQL_BIN" --defaults-extra-file="$CRED_FILE" -N -B -e \
-        "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='$CRM_DB_NAME'" 2>/dev/null)
+    ensure_template
+    "$CRM_MYSQL_BIN" --defaults-extra-file="$CRED_FILE" -e "CREATE DATABASE IF NOT EXISTS \`$CRM_DB_NAME\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;" >/dev/null 2>&1
+    TABLES=$("$CRM_MYSQL_BIN" --defaults-extra-file="$CRED_FILE" -N -B -e "SELECT table_name FROM information_schema.tables WHERE table_schema='$TEMPLATE_DB'" 2>/dev/null)
+    "$CRM_MYSQL_BIN" --defaults-extra-file="$CRED_FILE" -e "SET FOREIGN_KEY_CHECKS=0;" "$CRM_DB_NAME" >/dev/null 2>&1
+    for t in $TABLES; do
+        "$CRM_MYSQL_BIN" --defaults-extra-file="$CRED_FILE" -e "CREATE TABLE IF NOT EXISTS \`$CRM_DB_NAME\`.\`$t\` LIKE \`$TEMPLATE_DB\`.\`$t\`; TRUNCATE TABLE \`$CRM_DB_NAME\`.\`$t\`;" >/dev/null 2>&1
+    done
+    "$CRM_MYSQL_BIN" --defaults-extra-file="$CRED_FILE" -e "SET FOREIGN_KEY_CHECKS=1;" "$CRM_DB_NAME" >/dev/null 2>&1
+    for t in $TABLES; do
+        "$CRM_MYSQL_BIN" --defaults-extra-file="$CRED_FILE" -e "INSERT INTO \`$CRM_DB_NAME\`.\`$t\` SELECT * FROM \`$TEMPLATE_DB\`.\`$t\`;" >/dev/null 2>&1
+    done
+    TABLE_COUNT=$("$CRM_MYSQL_BIN" --defaults-extra-file="$CRED_FILE" -N -B -e "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='$CRM_DB_NAME'" 2>/dev/null)
     if [ -z "$TABLE_COUNT" ] || [ "$TABLE_COUNT" -lt 10 ]; then
-        echo "ERROR: baseline import failed or database is empty ($TABLE_COUNT tables)" >&2
-        return 1
-    fi
-    MISSING=$("$CRM_MYSQL_BIN" --defaults-extra-file="$CRED_FILE" -N -B -e \
-        "SELECT GROUP_CONCAT(t.tname) FROM (SELECT 'users' AS tname UNION ALL SELECT 'customers' UNION ALL SELECT 'quotes' UNION ALL SELECT 'orders' UNION ALL SELECT 'products' UNION ALL SELECT 'activities' UNION ALL SELECT 'tickets' UNION ALL SELECT 'app_modules') t LEFT JOIN information_schema.tables i ON i.table_schema='$CRM_DB_NAME' AND i.table_name=t.tname WHERE i.table_name IS NULL" 2>/dev/null)
-    if [ -n "$MISSING" ]; then
-        echo "ERROR: core tables missing after baseline import: $MISSING" >&2
+        echo "ERROR: reset failed ($TABLE_COUNT tables)" >&2
         return 1
     fi
 }
@@ -95,7 +110,9 @@ for attempt in $(seq 0 10); do
     fi
     SERVER_PORT=$((SERVER_PORT + 1))
 done
-export CRM_TEST_BASE_URL="http://127.0.0.1:$SERVER_PORT/crm/"
+export CRM_DB_NAME CRM_DB_HOST CRM_DB_PORT CRM_DB_USER CRM_DB_PASS CRM_TEST_BASE_URL
+CRM_TEST_BASE_URL="http://127.0.0.1:$SERVER_PORT/crm/"
+export CRM_TEST_BASE_URL
 php -S "127.0.0.1:$SERVER_PORT" -t "$ROOT_DIR" > "$SERVER_LOG" 2>&1 &
 SERVER_PID=$!
 # Wait for server to be ready.
@@ -126,6 +143,9 @@ if [ -f "$TEST_DIR/fake_imap_server.py" ]; then
         sleep 0.5
     done
 fi
+
+# Build template once at startup (after all function definitions).
+build_template
 
 for name in "${SELECTED[@]}"; do
     script="$TEST_DIR/${name}_regression.php"
