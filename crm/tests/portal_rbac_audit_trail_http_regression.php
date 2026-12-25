@@ -12,8 +12,8 @@
 
 declare(strict_types=1);
 
+require_once __DIR__ . '/qa_db_helper.php';
 require_once __DIR__ . '/qa_bootstrap.php';
-require_once __DIR__ . '/fk_checks_helper.php';
 require_once INCLUDES_PATH . 'portal_rbac.php';
 
 $baseUrl = rtrim((string)(getenv('CRM_TEST_BASE_URL') ?: 'http://localhost:8080/crm/'), '/') . '/';
@@ -31,17 +31,10 @@ $cookieFiles = [];
 $results = ['pass' => 0, 'fail' => 0, 'failures' => []];
 $originalMatrix = portalRolePermissionMatrix($pdo);
 
-function qa_audit_cleanup(PDO $pdo): void
-{
-    global $createdUserIds, $createdCustomerIds, $createdPortalUserIds, $cookieFiles, $originalMatrix;
-    static $done = false;
-    if ($done) {
-        return;
-    }
-    $done = true;
-
-    try {
-        qa_fk_checks_off($pdo);
+register_shutdown_function(static function () use ($pdo, $originalMatrix): void {
+    global $createdUserIds, $createdCustomerIds, $createdPortalUserIds;
+    qaCleanup($pdo, static function (PDO $pdo) use ($originalMatrix): void {
+        global $createdUserIds, $createdCustomerIds, $createdPortalUserIds;
         portalApplyRolePermissionMatrix($pdo, $originalMatrix);
         $portalUserIds = array_values(array_filter(array_map('intval', $createdPortalUserIds)));
         $customerIds = array_values(array_filter(array_map('intval', $createdCustomerIds)));
@@ -64,16 +57,7 @@ function qa_audit_cleanup(PDO $pdo): void
             $pdo->prepare("DELETE FROM login_attempts WHERE username IN (SELECT username FROM users WHERE id IN ($in))")->execute($userIds);
             $pdo->prepare("DELETE FROM users WHERE id IN ($in)")->execute($userIds);
         }
-        qa_fk_checks_on($pdo);
-    } catch (Throwable $e) {
-        fwrite(STDERR, 'TEMİZLİK HATASI: ' . $e->getMessage() . "\n");
-    }
-
-    qa_http_cleanup($pdo);
-}
-
-register_shutdown_function(static function () use ($pdo): void {
-    qa_audit_cleanup($pdo);
+    });
 });
 
 if (!qa_http_probe($baseUrl . 'index.php')) {
