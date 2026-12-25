@@ -180,6 +180,32 @@ function qaBaselineDumpPath(): string {
 }
 
 function qaBuildBaseline(string $mysqlBin, string $dbHost, string $dbPort, string $adminUser, string $adminPass, string $dbUser, string $dbPass, string $qaDb, array $php): bool {
+    // Try committed baseline dump first (fastest path).
+    $committedDump = dirname(__DIR__, 2) . '/crm/sql/proars_crm_baseline.sql';
+    if (is_file($committedDump) && filesize($committedDump) > 0) {
+        if (qaResetDatabase($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $dbUser, $dbPass, $qaDb)) {
+            $importOpt = qaMysqlCredentialsFile($adminPass !== '' ? $adminPass : $dbPass);
+            if ($importOpt !== false) {
+                $importUser = $adminPass !== '' ? $adminUser : $dbUser;
+                $importLog = tempnam(sys_get_temp_dir(), 'qa_import_');
+                $importCmd = [$mysqlBin, '--defaults-extra-file=' . $importOpt, '-h', $dbHost, '-P', $dbPort, '-u', $importUser, $qaDb];
+                $pipes = [];
+                $proc = @proc_open($importCmd, [0 => ['file', $committedDump, 'r'], 1 => ['file', $importLog, 'w'], 2 => ['file', $importLog, 'w']], $pipes, null, null);
+                if (is_resource($proc)) {
+                    $importRc = proc_close($proc);
+                    @unlink($importLog);
+                    @unlink($importOpt);
+                    if ($importRc === 0 && qaVerifyBaseline($mysqlBin, $dbHost, $dbPort, $dbUser, $dbPass, $qaDb, 'QA DB')) {
+                        return true;
+                    }
+                } else {
+                    @unlink($importOpt);
+                    @unlink($importLog);
+                }
+            }
+        }
+    }
+
     if (!qaResetDatabase($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $dbUser, $dbPass, $qaDb)) {
         return false;
     }
