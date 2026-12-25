@@ -92,11 +92,11 @@ INSERT IGNORE INTO `app_modules` (`module_key`, `label`, `scope`, `sort_order`) 
 
 -- 5) Çağrı ↔ cihaz bağlantısı
 -- device_id kolonu zaten varsa eklenmez (ekstra işlem yapmıyoruz)
-ALTER TABLE `tickets` ADD COLUMN IF NOT EXISTS `device_id` INT UNSIGNED NULL AFTER `customer_id`;
-ALTER TABLE `tickets` ADD INDEX IF NOT EXISTS `idx_t_device` (`device_id`);
+ALTER TABLE `tickets` ADD COLUMN `device_id` INT UNSIGNED NULL AFTER `customer_id`;
+ALTER TABLE `tickets` ADD INDEX `idx_t_device` (`device_id`);
 
 -- Saha servisi formuna parts_cost kolonu eklenir (zaten varsa atlanır)
-ALTER TABLE `service_forms` ADD COLUMN IF NOT EXISTS `parts_cost` DECIMAL(12,2) NOT NULL DEFAULT 0 AFTER `parts_used`;
+ALTER TABLE `service_forms` ADD COLUMN `parts_cost` DECIMAL(12,2) NOT NULL DEFAULT 0 AFTER `parts_used`;
 
 -- ticket_events type kolonu güncellenir (zaten varsa değişmez)
 SET @ticket_events_type_col_exists := (

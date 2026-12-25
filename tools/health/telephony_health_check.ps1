@@ -116,7 +116,27 @@ Set-Content -LiteralPath $alertFile -Value "$(Get-Date -Format 'yyyy-MM-dd HH:mm
 
 $sameFailure = $state.failing -and ($state.signature -eq $cleanDetail)
 if ($sameFailure) {
-    Write-Health 'INFO' "Ayni hata suruyor; masaustu uyarisi tekrar gonderilmedi: $cleanDetail"
+    $lastAlertAt = [DateTime]::MinValue
+    if ($state.last_alert) {
+        try {
+            $lastAlertAt = [DateTime]::Parse($state.last_alert, [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::RoundtripKind)
+        } catch { }
+    }
+    $hoursSinceAlert = if ($lastAlertAt -ne [DateTime]::MinValue) { ((Get-Date) - $lastAlertAt).TotalHours } else { 999 }
+    if ($hoursSinceAlert -ge 24) {
+        Write-Health 'FAIL' "Uzun sureli hata hatirlatmasi (24 saat): $cleanDetail"
+        $state.last_alert = (Get-Date).ToString('o')
+        $sent = Send-Desktop "Proars CRM santral saglik kontrolu HATIRLATMA (24 saattir suruyor): $cleanDetail"
+        if ($noDesktop) {
+            Write-Health 'INFO' "Masaustu hatirlatma bildirimi kapali; uyari dosyasi: $alertFile"
+        } elseif ($sent) {
+            Write-Health 'INFO' "Masaustu hatirlatma penceresi gonderildi; uyari dosyasi: $alertFile"
+        } else {
+            Write-Health 'WARN' "Masaustu hatirlatma bildirimi gonderilemedi; uyari dosyasi: $alertFile"
+        }
+    } else {
+        Write-Health 'INFO' "Ayni hata suruyor; masaustu uyarisi tekrar gonderilmedi: $cleanDetail"
+    }
 } else {
     Write-Health 'FAIL' $cleanDetail
     if (-not $state.failing) { $state.since = (Get-Date).ToString('o') }

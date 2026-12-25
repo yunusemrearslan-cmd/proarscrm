@@ -34,7 +34,7 @@ jobs:
           --health-interval=10s
           --health-timeout=5s
           --health-retries=5
-        command: mysqld --skip-log-bin --sql-mode=""
+        command: mysqld --skip-log-bin
     steps:
       - uses: actions/checkout@v4
       - uses: shivammathur/setup-php@v2
@@ -63,55 +63,8 @@ jobs:
           php crm/sql/run_migration.php --all --skip=migrate_026_email_snooze.sql --skip=migrate_070_purchase_demo_seed.sql --skip=migrate_local_001_missing_tables.sql
           if [ -f crm/tests/receive_trigger.sql ]; then mysql -h 127.0.0.1 -P 3307 -u proars_app -pproars_app proars_crm < crm/tests/receive_trigger.sql; fi
 
-  smoke:
-    needs: migrate-check
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    services:
-      mysql:
-        image: mysql:8.0
-        env:
-          MYSQL_ROOT_PASSWORD: root
-          MYSQL_DATABASE: proars_crm
-          MYSQL_USER: proars_app
-          MYSQL_PASSWORD: proars_app
-        ports:
-          - 3307:3306
-        options: >-
-          --health-cmd="mysqladmin ping"
-          --health-interval=10s
-          --health-timeout=5s
-          --health-retries=5
-        command: mysqld --skip-log-bin --sql-mode=""
-    steps:
-      - uses: actions/checkout@v4
-      - uses: shivammathur/setup-php@v2
-        with:
-          php-version: '8.3'
-          coverage: none
-      - run: composer install --no-interaction --prefer-dist
-      - name: Restore baseline dump cache (smoke)
-        uses: actions/cache@v4
-        with:
-          path: /tmp/proars_crm_baseline_smoke.sql
-          key: baseline-smoke-${{ github.sha }}
-          restore-keys: |
-            baseline-smoke-
-      - name: Run smoke test (dashboard)
-        env:
-          CRM_DB_NAME: proars_crm
-          CRM_DB_HOST: 127.0.0.1
-          CRM_DB_PORT: 3307
-          CRM_DB_USER: proars_app
-          CRM_DB_PASS: proars_app
-          CRM_DB_ADMIN_USER: root
-          CRM_DB_ADMIN_PASS: root
-          CRM_TEST_PORT: 8099
-          CRM_BASELINE_DUMP: /tmp/proars_crm_baseline_smoke.sql
-        run: php crm/tests/run_regression.php dashboard
-
   regression:
-    needs: smoke
+    needs: migrate-check
     runs-on: ubuntu-latest
     timeout-minutes: 60
     strategy:
@@ -133,7 +86,7 @@ jobs:
           --health-interval=10s
           --health-timeout=5s
           --health-retries=5
-        command: mysqld --skip-log-bin --sql-mode=""
+        command: mysqld --skip-log-bin
 
     steps:
       - name: Check out code
@@ -148,6 +101,20 @@ jobs:
       - name: Install Composer dependencies
         run: composer install --no-interaction --prefer-dist
 
+      - name: Generate secrets.php from example
+        env:
+          ENCRYPTION_KEY: ${{ secrets.ENCRYPTION_KEY }}
+        run: |
+          cp crm/config/secrets.example.php crm/config/secrets.php
+          if [ -n "$ENCRYPTION_KEY" ]; then
+            php -r "
+              \$f = 'crm/config/secrets.php';
+              \$s = file_get_contents(\$f);
+              \$s = preg_replace(\"/'encryption_key'\s*=>\s*'[^']*'/\", \"'encryption_key' => '\" . getenv('ENCRYPTION_KEY') . \"'\", \$s);
+              file_put_contents(\$f, \$s);
+            "
+          fi
+
       - name: Restore test history from cache
         uses: actions/cache@v4
         with:
@@ -155,14 +122,6 @@ jobs:
           key: test-history-${{ github.sha }}
           restore-keys: |
             test-history-
-
-      - name: Restore baseline dump cache
-        uses: actions/cache@v4
-        with:
-          path: /tmp/proars_crm_baseline_*.sql
-          key: baseline-${{ github.sha }}-${{ matrix.shard }}
-          restore-keys: |
-            baseline-
 
       - name: Run regression suite (shard ${{ matrix.shard }})
         env:
@@ -177,7 +136,6 @@ jobs:
           CRM_JUNIT_FILE: /tmp/proars_regression_junit.xml
           CRM_SHARD_INDEX: ${{ matrix.shard }}
           CRM_SHARD_TOTAL: 4
-          CRM_BASELINE_DUMP: /tmp/proars_crm_baseline_shard${{ matrix.shard }}.sql
         run: |
           set -o pipefail
           php crm/tests/run_regression.php 2>&1 | tee /tmp/final_run.log

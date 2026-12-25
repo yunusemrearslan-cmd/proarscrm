@@ -11,15 +11,15 @@
 -- -----------------------------------------------------------
 
 ALTER TABLE `mail_accounts`
-    ADD COLUMN IF NOT EXISTS `sync_interval_minutes` SMALLINT(5) UNSIGNED NOT NULL DEFAULT 5 AFTER `is_default`;
+    ADD COLUMN `sync_interval_minutes` SMALLINT(5) UNSIGNED NOT NULL DEFAULT 5 AFTER `is_default`;
 
 ALTER TABLE `mail_attachments`
-    ADD COLUMN IF NOT EXISTS `content_id` VARCHAR(255) NULL DEFAULT NULL AFTER `size_bytes`,
-    ADD COLUMN IF NOT EXISTS `is_inline` TINYINT(1) NOT NULL DEFAULT 0 AFTER `content_id`;
+    ADD COLUMN `content_id` VARCHAR(255) NULL DEFAULT NULL AFTER `size_bytes`,
+    ADD COLUMN `is_inline` TINYINT(1) NOT NULL DEFAULT 0 AFTER `content_id`;
 
 ALTER TABLE `mail_messages`
-    ADD COLUMN IF NOT EXISTS `custom_folder` VARCHAR(100) NULL DEFAULT NULL AFTER `folder`,
-    ADD COLUMN IF NOT EXISTS `folder_before_trash` VARCHAR(100) NULL DEFAULT NULL AFTER `custom_folder`,
+    ADD COLUMN `custom_folder` VARCHAR(100) NULL DEFAULT NULL AFTER `folder`,
+    ADD COLUMN `folder_before_trash` VARCHAR(100) NULL DEFAULT NULL AFTER `custom_folder`,
     ADD KEY IF NOT EXISTS `idx_mail_custom_folder` (`user_id`, `custom_folder`);
 
 CREATE TABLE `mail_folders` (
