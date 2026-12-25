@@ -17,6 +17,6 @@ if (!is_file($file)) {
 }
 $out = [];
 $ret = 0;
-exec('"' . escapeshellarg(getenv('LOCALPHP_PHP_EXE') ?: 'C:/Users/yunemar/Documents/Proars CRM/.localphp/php82/php.exe') . '" -l ' . escapeshellarg($file) . ' 2>&1', $out, $ret);
+exec('"' . escapeshellarg(getenv('LOCALPHP_PHP_EXE') ?: 'C:/dev/Proars CRM/.localphp/php82/php.exe') . '" -l ' . escapeshellarg($file) . ' 2>&1', $out, $ret);
 echo implode("\n", $out) . "\n";
 exit($ret);

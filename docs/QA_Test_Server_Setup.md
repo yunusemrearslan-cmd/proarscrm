@@ -14,7 +14,7 @@
 
 ### Verify QA User Connection
 ```bash
-cd /c/Users/yunemar/Documents/Proars CRM
+cd /c/dev/Proars CRM
 php -r "\$db = new PDO('mysql:host=127.0.0.1;dbname=proars_crm_test', 'qa_user', 'QaPass123'); echo 'QA user connected OK: ' . \$db->query('SELECT 1')->fetchColumn() . \"\n\";"
 ```
 
@@ -70,7 +70,7 @@ net start apache2 -D "Listen 8090"
 ```
 
 ### Apache Configuration Notes
-- `DocumentRoot "/c/Users/yunemar/Documents/Proars CRM/crm"`
+- `DocumentRoot "/c/dev/Proars CRM/crm"`
 - `.htaccess` in `crm/` handles front-controller routing
 - `mod_rewrite` must be enabled
 - `vendor/composer/` and `three_way_match.php` are blocked by `.htaccess`
@@ -83,7 +83,7 @@ net start apache2 -D "Listen 8090"
 
 ```bash
 # Navigate to project directory
-cd /c/Users/yunemar/Documents/Proars CRM
+cd /c/dev/Proars CRM
 
 # Start PHP built-in server
 #    -t : document root
@@ -203,10 +203,10 @@ Tests use a separate database (`proars_crm_qa`) to avoid touching live data.
 
 ```bash
 # Git Bash
-CRM_DB_NAME=proars_crm_qa php -S 127.0.0.1:8091 -t "C:/Users/yunemar/Documents/Proars CRM"
+CRM_DB_NAME=proars_crm_qa php -S 127.0.0.1:8091 -t "C:/dev/Proars CRM"
 
 # Or with process manager
-CRM_DB_NAME=proars_crm_qa php -S 127.0.0.1:8091 -t "C:/Users/yunemar/Documents/Proars CRM" > /tmp/php8091.log 2>&1 &
+CRM_DB_NAME=proars_crm_qa php -S 127.0.0.1:8091 -t "C:/dev/Proars CRM" > /tmp/php8091.log 2>&1 &
 ```
 
 ### Run Regression Suite

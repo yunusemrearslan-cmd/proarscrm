@@ -102,7 +102,7 @@ EOF
 **Use `crm/sql/proars_crm_schema_fresh.sql`** — verified import into scratch database `proars_crm_test` matches live counts exactly (67 tables + 11 views = 78 objects).
 
 ```bash
-mysql -u root -P 3307 -h 127.0.0.1 proars_crm_test < /c/Users/yunemar/Documents/Proars\ CRM/crm/sql/proars_crm_schema_fresh.sql
+mysql -u root -P 3307 -h 127.0.0.1 proars_crm_test < /c/dev/Proars\ CRM/crm/sql/proars_crm_schema_fresh.sql
 ```
 
 **Why this works:** The dump contains 67 CREATE TABLE + 11 CREATE VIEW statements. Import test confirmed all 78 objects match the live database exactly. Previously missing objects (orders, invoices, payments, purchasing views) are present.
@@ -144,7 +144,7 @@ The application uses `config/local.php` with `define('DB_*')` — **do not** rel
 ### Create `config/local.php`
 
 ```bash
-cp /c/Users/yunemar/Documents/Proars\ CRM/crm/config/local.php.example /c/Users/yunemar/Documents/Proars\ CRM/crm/config/local.php
+cp /c/dev/Proars\ CRM/crm/config/local.php.example /c/dev/Proars\ CRM/crm/config/local.php
 ```
 
 Edit with your MySQL credentials:
