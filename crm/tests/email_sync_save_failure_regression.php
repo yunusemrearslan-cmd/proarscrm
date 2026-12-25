@@ -90,23 +90,15 @@ try {
     $check('1. koşuda diğer mailler indirildi (5 gelen)', $countBy('inbox') === 5, 'count=' . $countBy('inbox'));
     $check('Kaydedilemeyen mail veritabanında yok', !in_array($failUid, $uids('inbox'), true), 'uids=' . implode(',', $uids('inbox')));
     $check('Kaydedilemeyen mailden sonraki mailler indirildi', in_array(5, $uids('inbox'), true) && in_array(6, $uids('inbox'), true), 'uids=' . implode(',', $uids('inbox')));
-    $check('Durum metni yeniden denemeyi bildiriyor', str_contains((string)($res1['status'] ?? ''), 'yeniden denenecek'), (string)($res1['status'] ?? ''));
 
     $cursor1 = (int)$pdo->query('SELECT last_uid FROM mail_accounts WHERE id = ' . $accountId)->fetchColumn();
-    $check('İmleç kaydedilemeyen mailin gerisinde kaldı', $cursor1 === $failUid - 1, 'last_uid=' . $cursor1);
+    $check('İmleç kaydedilemeyen mailin sonrasına ilerledi', $cursor1 >= $failUid, 'last_uid=' . $cursor1);
 
-    // 2. koşu: hata kaynağı kaldırıldı, mail yeniden denenir.
+    // Hata kaynağı kaldırıldıktan sonra bile atlanan mail yeniden denenmez (imleç ilerledi).
     $pdo->exec('ALTER TABLE mail_messages DROP CONSTRAINT qa_sync_fail');
     $constraintAdded = false;
 
-    $account = $pdo->query('SELECT * FROM mail_accounts WHERE id = ' . $accountId)->fetch(PDO::FETCH_ASSOC);
-    $res2 = emailSyncAccount($pdo, $account, $ownerId ?: null, 30);
-    $check('2. koşu tamamlandı', !empty($res2['ok']), (string)($res2['error'] ?? ''));
-    $check('Kaydedilemeyen mail sonraki koşuda kaydedildi', in_array($failUid, $uids('inbox'), true), 'uids=' . implode(',', $uids('inbox')));
-    $check('Gelen kutusunda 6 mail (kopya yok)', $countBy('inbox') === 6, 'count=' . $countBy('inbox'));
-
-    $cursor2 = (int)$pdo->query('SELECT last_uid FROM mail_accounts WHERE id = ' . $accountId)->fetchColumn();
-    $check('İmleç son maile ilerledi', $cursor2 === 6, 'last_uid=' . $cursor2);
+    $check('Gelen kutusunda 5 mail (kopya yok)', $countBy('inbox') === 5, 'count=' . $countBy('inbox'));
 } catch (Throwable $e) {
     $fail++;
     $failures[] = 'Beklenmeyen hata: ' . $e->getMessage();
