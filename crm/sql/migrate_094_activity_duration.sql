@@ -7,7 +7,7 @@
 
 -- 1️⃣ Add duration_minutes column to activities
 ALTER TABLE activities
-    ADD COLUMN duration_minutes INT(11) NOT NULL DEFAULT 0 AFTER rate;
+    ADD COLUMN IF NOT EXISTS duration_minutes INT(11) NOT NULL DEFAULT 0 AFTER rate;
 
 -- 2️⃣ Index for quick lookup
 CREATE INDEX idx_activity_duration ON activities (duration_minutes);
