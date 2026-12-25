@@ -12,8 +12,8 @@ ALTER TABLE `mail_messages`
     ADD COLUMN `thread_id` BIGINT(20) UNSIGNED NULL DEFAULT NULL AFTER `refs`,
     ADD COLUMN `is_answered` TINYINT(1) NOT NULL DEFAULT 0 AFTER `is_starred`,
     ADD COLUMN `is_forwarded` TINYINT(1) NOT NULL DEFAULT 0 AFTER `is_answered`,
-    ADD KEY IF NOT EXISTS `idx_mail_thread` (`user_id`, `thread_id`),
-    ADD KEY IF NOT EXISTS `idx_mail_starred` (`user_id`, `is_starred`);
+    ADD KEY `idx_mail_thread` (`user_id`, `thread_id`),
+    ADD KEY `idx_mail_starred` (`user_id`, `is_starred`);
 
 SET @mail_messages_send_status_col_exists := (
     SELECT COUNT(*)
