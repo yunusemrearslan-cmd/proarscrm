@@ -65,36 +65,30 @@ reset_db() {
         "DROP DATABASE IF EXISTS \`$CRM_DB_NAME\`; CREATE DATABASE \`$CRM_DB_NAME\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;" \
         >/dev/null 2>&1
     "$CRM_MYSQL_BIN" --defaults-extra-file="$CRED_FILE" "$CRM_DB_NAME" < "$ROOT_DIR/$CRM_BASELINE_DUMP" >/dev/null 2>&1
-    # Verify the database is non-empty and key tables exist.
     TABLE_COUNT=$("$CRM_MYSQL_BIN" --defaults-extra-file="$CRED_FILE" -N -B -e \
         "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='$CRM_DB_NAME'" 2>/dev/null)
     if [ -z "$TABLE_COUNT" ] || [ "$TABLE_COUNT" -lt 10 ]; then
         echo "ERROR: baseline import failed or database is empty ($TABLE_COUNT tables)" >&2
         return 1
     fi
-    # Verify core tables exist (so new migrations do not silently break verification).
-    for core_table in users customers quotes orders products activities tickets app_modules; do
-        EXISTS=$("$CRM_MYSQL_BIN" --defaults-extra-file="$CRED_FILE" -N -B -e \
-            "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='$CRM_DB_NAME' AND table_name='$core_table'" 2>/dev/null)
-        if [ "$EXISTS" != "1" ]; then
-            echo "ERROR: core table '$core_table' missing after baseline import" >&2
-            return 1
-        fi
-    done
+    MISSING=$("$CRM_MYSQL_BIN" --defaults-extra-file="$CRED_FILE" -N -B -e \
+        "SELECT GROUP_CONCAT(t.tname) FROM (SELECT 'users' AS tname UNION ALL SELECT 'customers' UNION ALL SELECT 'quotes' UNION ALL SELECT 'orders' UNION ALL SELECT 'products' UNION ALL SELECT 'activities' UNION ALL SELECT 'tickets' UNION ALL SELECT 'app_modules') t LEFT JOIN information_schema.tables i ON i.table_schema='$CRM_DB_NAME' AND i.table_name=t.tname WHERE i.table_name IS NULL" 2>/dev/null)
+    if [ -n "$MISSING" ]; then
+        echo "ERROR: core tables missing after baseline import: $MISSING" >&2
+        return 1
+    fi
 }
 
 PASSED=0
 FAILED=0
 FAILED_NAMES=()
 TEST_TIMES=()
-TEST_STATUSES=()
 TEST_MESSAGES=()
 TEST_NAMES_RUN=()
 
 # Start PHP dev server.
 SERVER_PORT="${CRM_TEST_PORT:-8099}"
 SERVER_LOG="/tmp/proars_server_$$.log"
-# Find a free port.
 for attempt in $(seq 0 19); do
     if ! php -r "exit(@fsockopen('127.0.0.1', $SERVER_PORT) ? 1 : 0);" 2>/dev/null; then
         break
@@ -105,7 +99,6 @@ export CRM_TEST_BASE_URL="http://127.0.0.1:$SERVER_PORT/crm/"
 php -S "127.0.0.1:$SERVER_PORT" -t "$ROOT_DIR" > "$SERVER_LOG" 2>&1 &
 SERVER_PID=$!
 sleep 1
-# Verify server is up.
 for attempt in $(seq 0 10); do
     if php -r "exit(@fsockopen('127.0.0.1', $SERVER_PORT) ? 0 : 1);" 2>/dev/null; then
         break
@@ -126,23 +119,19 @@ for name in "${SELECTED[@]}"; do
     if php "$script" > /tmp/test_output.txt 2>&1; then
         echo "[OK] $name"
         PASSED=$((PASSED + 1))
-        TEST_STATUSES+=("pass")
         TEST_MESSAGES+=("")
     else
-        # Retry once on failure.
         echo "[RETRY] $name"
         reset_db
         if php "$script" > /tmp/test_output.txt 2>&1; then
             echo "[OK] $name (retry)"
             PASSED=$((PASSED + 1))
-            TEST_STATUSES+=("pass")
             TEST_MESSAGES+=("")
         else
             echo "[FAIL] $name"
             tail -5 /tmp/test_output.txt
             FAILED=$((FAILED + 1))
             FAILED_NAMES+=("$name")
-            TEST_STATUSES+=("fail")
             TEST_MESSAGES+=("$(tail -20 /tmp/test_output.txt | sed 's/&/\&amp;/g; s/</\&lt;/g; s/>/\&gt;/g')")
         fi
     fi
@@ -160,7 +149,6 @@ if [ ${#FAILED_NAMES[@]} -gt 0 ]; then
     echo "Failed tests: ${FAILED_NAMES[*]}"
 fi
 
-# Write JUnit XML if requested.
 JUNIT_FILE="${CRM_JUNIT_FILE:-}"
 if [ -n "$JUNIT_FILE" ]; then
     TOTAL_RUN=${#TEST_NAMES_RUN[@]}
@@ -170,9 +158,10 @@ if [ -n "$JUNIT_FILE" ]; then
         echo "  <testsuite name=\"regression\" tests=\"$TOTAL_RUN\" failures=\"$FAILED\" errors=\"0\" time=\"0\">"
         for ((i=0; i<TOTAL_RUN; i++)); do
             TNAME="${TEST_NAMES_RUN[$i]}"
-            TSTATUS="${TEST_STATUSES[$i]}"
+            TNAME_CHECK="${TEST_NAMES_RUN[$i]}"
             TTIME="${TEST_TIMES[$i]}"
-            if [ "$TSTATUS" = "pass" ]; then
+            if ! printf '%s
+' "${FAILED_NAMES[@]}" | grep -qx "$TNAME_CHECK"; then
                 echo "    <testcase name=\"$TNAME\" classname=\"regression.$TNAME\" time=\"$TTIME\"/>"
             else
                 echo "    <testcase name=\"$TNAME\" classname=\"regression.$TNAME\" time=\"$TTIME\">"
