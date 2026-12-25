@@ -105,8 +105,7 @@ $tests = [
     'portal_profile_update_order' => ['label' => 'Portal profil güncellemede e-posta doğrulama sırası', 'script' => 'portal_profile_update_order_regression.php'],
 ];
 $args = array_slice($argv, 1);
-$analyze = false;
-if (in_array("--analyze", $argv, true)) { $analyze = true; }
+$analyze = in_array("--analyze", $argv, true);
 // Analyze mode: parse qa_test_history.json and show per-test failure rates
 if ($analyze) {
     $historyFile = null;
