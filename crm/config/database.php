@@ -5,13 +5,12 @@
  */ 
 
 // Varsayılan: QA veritabanı (proars_crm_qa). Ortam değişkeni CRM_DB_NAME ayarlıysa o önceliklidir.
-if (getenv('CRM_DB_NAME') === false || getenv('CRM_DB_NAME') === '') {
-    putenv('CRM_DB_NAME=proars_crm_qa');
-}
-
-// Ortam değişkeni CRM_DB_NAME varsa önceliklidir (test koşularında QA veritabanına geçiş).
 $envDbName = getenv('CRM_DB_NAME');
-if ($envDbName !== false && $envDbName !== '' && !defined('DB_NAME')) {
+if ($envDbName === false || $envDbName === '') {
+    $envDbName = 'proars_crm_qa';
+    putenv('CRM_DB_NAME=' . $envDbName);
+}
+if (!defined('DB_NAME')) {
     define('DB_NAME', $envDbName);
 }
 
@@ -29,14 +28,6 @@ if (!defined('DB_HOST')) {
         die('Hata: Veritabanı hostı (CRM_DB_HOST) ortam değişkeninde tanımlı değil ve local.php içinde yer almıyor.');
     }
     define('DB_HOST', $host);
-}
-
-if (!defined('DB_NAME')) {
-    $name = getenv('CRM_DB_NAME');
-    if ($name === false) {
-        die('Hata: Veritabanı adı (CRM_DB_NAME) ortam değişkeninde tanımlı değil ve local.php içinde yer almıyor.');
-    }
-    define('DB_NAME', $name);
 }
 
 if (!defined('DB_USER')) {
