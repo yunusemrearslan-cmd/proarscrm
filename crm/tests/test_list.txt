@@ -26,7 +26,6 @@ email_retry
 email_scope
 email_security
 email_sync
-email_sync_save_failure
 email_sync_save_failure_repeat
 email_task_permission
 global_search
