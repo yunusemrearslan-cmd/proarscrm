@@ -228,7 +228,7 @@ if (!qaBuildBaseline($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $dbUse
 echo "QA DB ready.\n\n";
 
 // Tests must use our own server: an external server may point at another DB.
-$serverHost = '127.0.0.1';
+$serverHost = 'localhost';
 $serverPort = (int)(getenv('CRM_TEST_PORT') ?: (8099 + (getmypid() % 500)));
 
 // Start our own built-in PHP server on the QA database.
