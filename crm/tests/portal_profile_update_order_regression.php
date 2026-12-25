@@ -54,29 +54,22 @@ $cleanupErrors = [];
 
 function qa_profile_order_cleanup(PDO $pdo, int &$portalUserId, int &$customerId, int &$conflictPortalUserId, int &$conflictCustomerId): void
 {
-    try {
-        $pdo->exec('SET FOREIGN_KEY_CHECKS = 0');
-
-    foreach ([$portalUserId, $conflictPortalUserId] as $id) {
-        if ($id > 0) {
-            $pdo->prepare('DELETE FROM portal_users WHERE id = ?')->execute([$id]);
+    qaCleanup($pdo, function (PDO $pdo) use (&$portalUserId, &$customerId, &$conflictPortalUserId, &$conflictCustomerId) {
+        foreach ([$portalUserId, $conflictPortalUserId] as $id) {
+            if ($id > 0) {
+                $pdo->prepare('DELETE FROM portal_users WHERE id = ?')->execute([$id]);
+            }
         }
-    }
-    foreach ([$customerId, $conflictCustomerId] as $id) {
-        if ($id > 0) {
-            $pdo->prepare('DELETE FROM customers WHERE id = ?')->execute([$id]);
+        foreach ([$customerId, $conflictCustomerId] as $id) {
+            if ($id > 0) {
+                $pdo->prepare('DELETE FROM customers WHERE id = ?')->execute([$id]);
+            }
         }
-    }
-    $portalUserId = 0;
-    $conflictPortalUserId = 0;
-    $customerId = 0;
-    $conflictCustomerId = 0;
-    qa_http_cleanup($pdo);
-        $pdo->exec('SET FOREIGN_KEY_CHECKS = 1');
-    } catch (Throwable $e) {
-        // FK_CHECKS cleanup error ignored
-    }
-
+        $portalUserId = 0;
+        $conflictPortalUserId = 0;
+        $customerId = 0;
+        $conflictCustomerId = 0;
+    });
 }
 
 register_shutdown_function(static function () use ($pdo, &$createdPortalUserId, &$createdCustomerId, &$createdConflictPortalUserId, &$createdConflictCustomerId): void {

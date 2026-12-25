@@ -15,6 +15,7 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/../config/app.php';
 require_once INCLUDES_PATH . 'portal_rbac.php';
+require_once __DIR__ . '/qa_db_helper.php';
 
 $pdo = getDBConnection();
 $suffix = bin2hex(random_bytes(4));
@@ -36,25 +37,18 @@ function qa_manage_check(string $name, bool $condition, string $detail = ''): vo
     }
 }
 
-function qa_manage_cleanup(PDO $pdo, string $tempRoleKey, int $createdPortalUserId, int $createdCustomerId): void
-{
-    try {
-        $pdo->exec('SET FOREIGN_KEY_CHECKS = 0');
-
-    if ($createdPortalUserId > 0) {
-        $pdo->prepare('DELETE FROM portal_users WHERE id = ?')->execute([$createdPortalUserId]);
-    }
-    if ($createdCustomerId > 0) {
-        $pdo->prepare('DELETE FROM customers WHERE id = ?')->execute([$createdCustomerId]);
-    }
-    $pdo->prepare('DELETE FROM portal_role_capabilities WHERE role_key = ?')->execute([$tempRoleKey]);
-    $pdo->prepare('DELETE FROM portal_roles WHERE role_key = ?')->execute([$tempRoleKey]);
-    unset($GLOBALS['__portal_role_permission_cache']);
-        $pdo->exec('SET FOREIGN_KEY_CHECKS = 1');
-    } catch (Throwable $e) {
-        // FK_CHECKS cleanup error ignored
-    }
-
+function qa_manage_cleanup(PDO $pdo, string $tempRoleKey, int $createdPortalUserId, int $createdCustomerId): void {
+    qaCleanup($pdo, function (PDO $pdo) use ($tempRoleKey, $createdPortalUserId, $createdCustomerId) {
+        if ($createdPortalUserId > 0) {
+            $pdo->prepare('DELETE FROM portal_users WHERE id = ?')->execute([$createdPortalUserId]);
+        }
+        if ($createdCustomerId > 0) {
+            $pdo->prepare('DELETE FROM customers WHERE id = ?')->execute([$createdCustomerId]);
+        }
+        $pdo->prepare('DELETE FROM portal_role_capabilities WHERE role_key = ?')->execute([$tempRoleKey]);
+        $pdo->prepare('DELETE FROM portal_roles WHERE role_key = ?')->execute([$tempRoleKey]);
+        unset($GLOBALS['__portal_role_permission_cache']);
+    });
 }
 
 register_shutdown_function(static function () use ($pdo, $tempRoleKey, &$createdPortalUserId, &$createdCustomerId): void {

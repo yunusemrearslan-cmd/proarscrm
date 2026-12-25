@@ -145,11 +145,10 @@ On the local XAMPP deploy the target is `C:\xampp\htdocs\crm\bin\run_job.php`. T
 
 ## 11. Gorev Kurulum Notu
 
-Altı kurulum betiği vardir. Her betiği çalıştirdiginizda "Gorev kuruldu: <gorev adi>" ciktili, ardından gorevin bilgileri yazilir.
+Beş kurulum betiği vardir. Her betiği çalıştirdiginizda "Gorev kuruldu: <gorev adi>" ciktili, ardından gorevin bilgileri yazilir.
 
 | Kurulum betiği | Gorev adi | Calisan script | Kullanimci | Zamanlama |
 |---|---|---|---|---|
-| `tools/backup/install_task.ps1` | `Proars CRM Gunluk Yedek` | `tools/backup/crm_backup.ps1` | SYSTEM (ServiceAccount, RunLevel Highest) | Her gun 02:00 (varsayilan) |
 | `tools/backup/install_drill_task.ps1` | `Proars CRM Haftalik Geri Yukleme Testi` | `tools/backup/restore_drill_weekly.ps1` | SYSTEM (ServiceAccount, RunLevel Highest) | Her pazartesi 03:30 (varsayilan) |
 | `tools/health/install_task.ps1` | `Proars CRM Saglik Kontrolu` | `tools/health/crm_health_check.ps1` | SYSTEM (ServiceAccount, RunLevel Highest) | Baslangicta, gecikme 1 dakika |
 | `tools/health/install_watchdog_task.ps1` | `Proars CRM Gorev Bekcisi` | `tools/health/task_watchdog.ps1` | SYSTEM (ServiceAccount, RunLevel Highest) | Her gun 08:00 (varsayilan), maksimum 30 dakika |

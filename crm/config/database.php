@@ -86,6 +86,13 @@ function getDBConnection(bool $fresh = false): PDO {
 
         try {
             $pdo = new PDO($dsn, DB_USER, DB_PASS, $options);
+            // Set MySQL session timezone to match PHP's default timezone
+            // to avoid timestamp comparison mismatches between PHP and MySQL.
+            $tz = date_default_timezone_get();
+            // Convert PHP timezone to MySQL timezone offset
+            $dt = new DateTime('now', new DateTimeZone($tz));
+            $offset = $dt->format('P');
+            $pdo->exec("SET SESSION time_zone = '" . $offset . "'");
         } catch (PDOException $e) {
             // Prodüksiyonda ayrıntı gösterilmez; loglanır.
             error_log('Veritabanı bağlantı hatası: ' . $e->getMessage());

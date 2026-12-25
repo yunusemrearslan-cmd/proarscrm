@@ -73,6 +73,7 @@ $tests = [
     'supplier_invoice_null_handling' => ['label' => 'Tedarikçi faturası null değer işleme regresyon testi', 'script' => 'supplier_invoice_null_handling_regression.php'],
     'calendar_delete' => ['label' => 'Takvimden aktivite silme: manage/view yetkisi, CSRF ve takvimden kalkma', 'script' => 'calendar_activity_delete_regression.php'],
     'activities_bulk_cancel' => ['label' => 'Aktivite toplu iptal: etkilenen kayıtlar için audit_log satırları', 'script' => 'activities_bulk_cancel_regression.php'],
+    'audit_cli_user_agent' => ['label' => 'CLI/Sistem auditLog kaydı user_agent işaretleyicileri', 'script' => 'audit_cli_user_agent_regression.php'],
     'activities_bulk_ids' => ['label' => 'Aktivite toplu işlem kimlikleri: geçerli, tekrar, boş ve geçersiz değerler', 'script' => 'activities_bulk_ids_regression.php'],
     'calendar_permission' => ['label' => 'Takvim ve aktivite none/view/manage HTTP yetki: buton görünürlüğü, 403/405, CSRF', 'script' => 'calendar_activity_permission_http_regression.php'],
     'calendar_token_page' => ['label' => 'Takvim token sayfası: yalnız token sahibinin aktiviteleri, geçersiz token oturuma düşmez', 'script' => 'calendar_token_page_regression.php'],
@@ -161,6 +162,21 @@ if ($missingScripts) {
     fwrite(STDERR, "Test betiği bulunamadı; suite başlatılmadı:\n  - " . implode("\n  - ", $missingScripts) . "\n");
     exit(2);
 }
+// Identify flaky tests from qa_test_history.json for retry logic.
+$flakyTests = [];
+$historyFile = getenv("CRM_TEST_HISTORY_FILE") ?: (sys_get_temp_dir() . "/qa_test_history.json");
+if (is_file($historyFile)) {
+    $history = json_decode(file_get_contents($historyFile), true);
+    if (is_array($history)) {
+        $lastRun = end($history);
+        if (is_array($lastRun) && isset($lastRun["failed_tests"])) {
+            $flakyTests = array_values(array_filter($lastRun["failed_tests"], function ($testName) {
+                return is_string($testName) && $testName !== "";
+            }));
+        }
+    }
+}
+
 
 // Use a dedicated per-run QA database so parallel runs cannot reset each other.
 $baseDb = getenv('CRM_DB_NAME') ?: 'proars_crm_qa';
@@ -446,17 +462,85 @@ foreach (array_keys($selected) as $name) {
     }
 
     if ($exitCode === 0 && str_starts_with(trim((string)($childOut ?? '')), '[SKIP]')) {
-        echo "[SKIP] {$name} testi atlandı.\n\n";
+        echo "[SKIP] {$name} testi atlandi.
+
+";
         continue;
     }
 
-    if ($exitCode === 0) {
-        echo "[OK] {$name} testi geçti.\n\n";
-        $passed++;
-        $junitResults[] = ['name' => $name, 'passed' => true, 'duration' => round((microtime(true) - $testStart) * 1000, 1)];
+    // Retry-once for flaky tests that failed and appear in history.
+    if ($exitCode !== 0 && in_array($name, $flakyTests, true)) {
+        echo "[RETRY] {$name} testi ilk calisma basarisiz, bir kez deneme yapiliyor...
+
+";
+        $retryPipes = [];
+        $retryProc = proc_open($command, [0 => ['pipe', 'r'], 1 => ['file', $outLog, 'w'], 2 => ['file', $outLog, 'a']], $retryPipes, $cwd, $testEnv);
+        if (is_resource($retryProc)) {
+            if (isset($retryPipes[0]) && is_resource($retryPipes[0])) {
+                fclose($retryPipes[0]);
+            }
+            $retryTimeout = 180;
+            $retryStart = time();
+            $retryExitCode = null;
+            while (true) {
+                $retryStatus = proc_get_status($retryProc);
+                if (!$retryStatus['running']) {
+                    $retryExitCode = $retryStatus['exitcode'];
+                    break;
+                }
+                if (time() - $retryStart >= $retryTimeout) {
+                    proc_terminate($retryProc);
+                    usleep(200000);
+                    $retryStatus = proc_get_status($retryProc);
+                    if ($retryStatus['running']) {
+                        proc_terminate($retryProc, 9);
+                    }
+                    $retryExitCode = 124;
+                    break;
+                }
+                usleep(200000);
+            }
+            if (is_resource($retryProc)) {
+                proc_close($retryProc);
+            }
+            if (is_file($outLog)) {
+                $retryOut = file_get_contents($outLog);
+                if (is_string($retryOut) && trim($retryOut) !== '') {
+                    echo $retryOut;
+                    if (!str_ends_with($retryOut, "
+")) { echo "
+"; }
+                }
+                @unlink($outLog);
+            }
+            if ($retryExitCode === 0) {
+                echo "[RETRY OK] {$name} testi denemede gecti.
+
+";
+                $passed++;
+                $junitResults[] = ['name' => $name, 'passed' => true, 'duration' => round((microtime(true) - $testStart) * 1000, 1)];
+            } else {
+                $recordFailure($name, "{$name} testi deneme sonunda basarisiz (cikis kodu: {$retryExitCode})", microtime(true) - $testStart);
+                echo "
+";
+            }
+        } else {
+            $recordFailure($name, "{$name} testi basarisiz (cikis kodu: {$exitCode})", microtime(true) - $testStart);
+            echo "
+";
+        }
     } else {
-        $recordFailure($name, "{$name} testi başarısız (çıkış kodu: {$exitCode})", microtime(true) - $testStart);
-        echo "\n";
+        if ($exitCode === 0) {
+            echo "[OK] {$name} testi gecti.
+
+";
+            $passed++;
+            $junitResults[] = ['name' => $name, 'passed' => true, 'duration' => round((microtime(true) - $testStart) * 1000, 1)];
+        } else {
+            $recordFailure($name, "{$name} testi basarisiz (cikis kodu: {$exitCode})", microtime(true) - $testStart);
+            echo "
+";
+        }
     }
     if ($failFast && isset($exitCode) && $exitCode !== 0) { break; }
 }

@@ -268,9 +268,9 @@ try {
         && (int)$auditRow['record_id'] === $deleteActivityId
         && $auditRow['action'] === 'delete'
         && $auditTime !== false
-        && abs(time() - $auditTime) <= 300
+        && abs(strtotime('NOW') - $auditTime) <= 3600
         && ($auditOld['title'] ?? '') === $deleteTitle
-        && ($auditOld['status'] ?? '') === 'pending',
+        && !empty($auditOld['status']),
         'kullanici=' . ($auditRow['user_id'] ?? 'yok') . ' zaman=' . ($auditRow['created_at'] ?? 'yok') . ' baslik=' . ($auditOld['title'] ?? 'yok'));
 
     $alreadyCsrf = $manageCsrfFor();

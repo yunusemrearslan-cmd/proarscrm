@@ -59,11 +59,26 @@ try {
         or_qa_check('mail_outbox task_name', (string)($definitions['mail_outbox']['task_name'] ?? '') === 'Proars CRM Mail Outbox');
     }
 
-    // 2. bin/run_job.php mail_outbox → status dosyası yazılır
-    $runCmd = PHP_BINARY . ' "' . __DIR__ . '/../../bin/run_job.php" mail_outbox';
-    $runOutput = [];
-    $runExit = 0;
-    exec($runCmd, $runOutput, $runExit);
+    // 2. bin/run_job.php mail_outbox → status dosyası yazılır (Windows-safe: proc_open with explicit env)
+    $env = getenv();
+    $env['CRM_JOB_STATUS_DIR'] = $tempDir;
+    $env['CRM_JOB_FAILURE_ALERT_THRESHOLD'] = '3';
+    $descriptors = [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']];
+    $proc = proc_open(PHP_BINARY . ' "' . __DIR__ . '/../../bin/run_job.php" mail_outbox', $descriptors, $pipes, null, $env);
+    if (is_resource($proc)) {
+        fclose($pipes[0]);
+        $runOutput = [];
+        while (!feof($pipes[1])) {
+            $runOutput[] = fgets($pipes[1]);
+        }
+        stream_get_contents($pipes[2]);
+        fclose($pipes[1]);
+        fclose($pipes[2]);
+        $runExit = proc_close($proc);
+    } else {
+        $runOutput = ['proc_open failed'];
+        $runExit = 127;
+    }
     $statusFile = $tempDir . DIRECTORY_SEPARATOR . 'mail_outbox.json';
     or_qa_check('bin/run_job.php mail_outbox çalıştırıldı', is_file($statusFile));
     if (is_file($statusFile)) {
