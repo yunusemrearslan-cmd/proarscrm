@@ -89,7 +89,7 @@ TEST_NAMES_RUN=()
 # Start PHP dev server.
 SERVER_PORT="${CRM_TEST_PORT:-8099}"
 SERVER_LOG="/tmp/proars_server_$$.log"
-for attempt in $(seq 0 19); do
+for attempt in $(seq 0 10); do
     if ! php -r "exit(@fsockopen('127.0.0.1', $SERVER_PORT) ? 1 : 0);" 2>/dev/null; then
         break
     fi
@@ -98,11 +98,9 @@ done
 export CRM_TEST_BASE_URL="http://127.0.0.1:$SERVER_PORT/crm/"
 php -S "127.0.0.1:$SERVER_PORT" -t "$ROOT_DIR" > "$SERVER_LOG" 2>&1 &
 SERVER_PID=$!
-sleep 1
+# Wait for server to be ready.
 for attempt in $(seq 0 10); do
-    if php -r "exit(@fsockopen('127.0.0.1', $SERVER_PORT) ? 0 : 1);" 2>/dev/null; then
-        break
-    fi
+    php -r "exit(@fsockopen('127.0.0.1', $SERVER_PORT) ? 0 : 1);" 2>/dev/null && break
     sleep 0.5
 done
 
@@ -150,30 +148,27 @@ if [ ${#FAILED_NAMES[@]} -gt 0 ]; then
 fi
 
 JUNIT_FILE="${CRM_JUNIT_FILE:-/tmp/proars_regression_junit.xml}"
-if [ -n "$JUNIT_FILE" ]; then
-    TOTAL_RUN=${#TEST_NAMES_RUN[@]}
-    {
-        echo '<?xml version="1.0" encoding="UTF-8"?>'
-        echo "<testsuites>"
-        echo "  <testsuite name=\"regression\" tests=\"$TOTAL_RUN\" failures=\"$FAILED\" errors=\"0\" time=\"0\">"
-        for ((i=0; i<TOTAL_RUN; i++)); do
-            TNAME="${TEST_NAMES_RUN[$i]}"
-            TNAME_CHECK="${TEST_NAMES_RUN[$i]}"
-            TTIME="${TEST_TIMES[$i]}"
-            if ! printf '%s
-' "${FAILED_NAMES[@]}" | grep -qx "$TNAME_CHECK"; then
-                echo "    <testcase name=\"$TNAME\" classname=\"regression.$TNAME\" time=\"$TTIME\"/>"
-            else
-                echo "    <testcase name=\"$TNAME\" classname=\"regression.$TNAME\" time=\"$TTIME\">"
-                echo "      <failure message=\"Test failed\"><![CDATA[${TEST_MESSAGES[$i]}]]></failure>"
-                echo "    </testcase>"
-            fi
-        done
-        echo "  </testsuite>"
-        echo "</testsuites>"
-    } > "$JUNIT_FILE"
-    echo "JUnit XML written to $JUNIT_FILE"
-fi
+TOTAL_RUN=${#TEST_NAMES_RUN[@]}
+{
+    echo '<?xml version="1.0" encoding="UTF-8"?>'
+    echo "<testsuites>"
+    echo "  <testsuite name=\"regression\" tests=\"$TOTAL_RUN\" failures=\"$FAILED\" errors=\"0\" time=\"0\">"
+    for ((i=0; i<TOTAL_RUN; i++)); do
+        TNAME="${TEST_NAMES_RUN[$i]}"
+        TTIME="${TEST_TIMES[$i]}"
+        if ! printf '%s
+' "${FAILED_NAMES[@]}" | grep -qx "$TNAME"; then
+            echo "    <testcase name=\"$TNAME\" classname=\"regression.$TNAME\" time=\"$TTIME\"/>"
+        else
+            echo "    <testcase name=\"$TNAME\" classname=\"regression.$TNAME\" time=\"$TTIME\">"
+            echo "      <failure message=\"Test failed\"><![CDATA[${TEST_MESSAGES[$i]}]]></failure>"
+            echo "    </testcase>"
+        fi
+    done
+    echo "  </testsuite>"
+    echo "</testsuites>"
+} > "$JUNIT_FILE"
+echo "JUnit XML written to $JUNIT_FILE"
 
 if [ "$FAILED" -gt 0 ]; then
     exit 1

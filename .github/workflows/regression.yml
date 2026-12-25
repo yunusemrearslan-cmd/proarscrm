@@ -109,13 +109,8 @@ jobs:
           ENCRYPTION_KEY: ${{ secrets.ENCRYPTION_KEY }}
         run: |
           cp crm/config/secrets.example.php crm/config/secrets.php
-          if [ -n "$ENCRYPTION_KEY" ]; then
-            php -r "
-              \$f = 'crm/config/secrets.php';
-              \$s = file_get_contents(\$f);
-              \$s = preg_replace(\"/'encryption_key'\s*=>\s*'[^']*'/\", \"'encryption_key' => '\" . getenv('ENCRYPTION_KEY') . \"'\", \$s);
-              file_put_contents(\$f, \$s);
-            "
+          if [ -n "${ENCRYPTION_KEY:-}" ]; then
+            sed -i "s/'encryption_key' => '[^']*'/'encryption_key' => '${ENCRYPTION_KEY}'/" crm/config/secrets.php
           fi
 
       - name: Run regression suite (shard ${{ matrix.shard }})
