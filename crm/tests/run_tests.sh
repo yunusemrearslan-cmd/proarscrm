@@ -55,6 +55,13 @@ reset_db() {
         "DROP DATABASE IF EXISTS \`$CRM_DB_NAME\`; CREATE DATABASE \`$CRM_DB_NAME\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;" \
         >/dev/null 2>&1
     "$CRM_MYSQL_BIN" --defaults-extra-file="$CRED_FILE" "$CRM_DB_NAME" < "$ROOT_DIR/$CRM_BASELINE_DUMP" >/dev/null 2>&1
+    # Verify the database is non-empty and key tables exist.
+    TABLE_COUNT=$("$CRM_MYSQL_BIN" --defaults-extra-file="$CRED_FILE" -N -B -e \
+        "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='$CRM_DB_NAME'" 2>/dev/null)
+    if [ -z "$TABLE_COUNT" ] || [ "$TABLE_COUNT" -lt 10 ]; then
+        echo "ERROR: baseline import failed or database is empty ($TABLE_COUNT tables)" >&2
+        return 1
+    fi
 }
 
 PASSED=0
