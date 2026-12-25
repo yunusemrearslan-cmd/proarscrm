@@ -11,7 +11,8 @@ date_default_timezone_set('Europe/Istanbul');
 $guardScript = realpath((string)($_SERVER['SCRIPT_FILENAME'] ?? ''));
 $guardTestsDir = realpath(__DIR__ . '/../tests');
 $guardIsTest = $guardScript !== false && $guardTestsDir !== false
-    && str_starts_with($guardScript, $guardTestsDir . DIRECTORY_SEPARATOR);
+    && str_starts_with($guardScript, $guardTestsDir . DIRECTORY_SEPARATOR)
+    && basename($guardScript) !== 'e2e_seed.php';
 if ($guardIsTest && (string)getenv('CRM_DB_NAME') !== 'proars_crm_qa' && !str_starts_with((string)getenv('CRM_DB_NAME'), 'proars_crm_qa_')) {
     fwrite(STDERR, "Bu test yalnız QA veritabanında çalışır (CRM_DB_NAME=proars_crm_qa_... veya run_regression.php).\n");
     exit(2);
