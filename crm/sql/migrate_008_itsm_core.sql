@@ -2,7 +2,7 @@
 -- Same pattern as migrate_002: information_schema guard + PREPARE/EXECUTE
 
 -- 1) Rol: yönetici (manager) rolü eklenir
--- Kolon zaten tanımlıysa ALTER'i atlar (MySQL 8 ADD COLUMN IF NOT EXISTS desteklemez)
+-- Kolon zaten tanımlıysa ALTER'i atlar (MySQL 8 ADD COLUMN desteklemez)
 SET @role_col_exists := (
     SELECT COUNT(*)
     FROM information_schema.COLUMNS
