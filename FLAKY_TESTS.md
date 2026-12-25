@@ -71,7 +71,7 @@ across runs. This was identified as an environment/configuration issue rather th
 
 ### Current Status
 This test is no longer part of the regression suite. The `qa_test_history.json` tracking
-is maintained for the remaining tests via the `--analyze` flag and retry logic.
+is maintained for the remaining tests via the retry logic.
 
 ## Summary
 
@@ -90,12 +90,6 @@ The regression runner (`run_regression.php`) includes automatic retry-once logic
 - If retry also fails → recorded as failure with exit code
 - Flaky tests are tracked across runs (keeps last 30 runs)
 
-To re-run a specific flaky test after the merge, use:
-```bash
-php crm/tests/run_regression.php --analyze qa_test_history.json
-```
-
-This outputs per-test failure rates sorted by most intermittent first.
 
 ## Migration Path
 
@@ -104,4 +98,4 @@ Once the MySQL authentication issue for local execution is resolved (adding
 the full suite can run locally and achieve 107/107 CI pass rate.
 
 The remaining environment-dependent tests should be monitored via
-`qa_test_history.json` and the `--analyze` flag to detect any new flaky patterns.
+`qa_test_history.json` to detect any new flaky patterns.
