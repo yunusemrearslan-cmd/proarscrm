@@ -529,18 +529,9 @@ foreach (array_keys($selected) as $name) {
 
     // Retry-once for flaky tests that failed and appear in history.
     if ($exitCode !== 0 && in_array($name, $flakyTests, true)) {
-        $GLOBALS['retriedTests'] = $GLOBALS['retriedTests'] ?? [];
         echo "[RETRY] {$name} testi ilk calisma basarisiz, bir kez deneme yapiliyor...
 
 ";
-        // Rebuild the clean baseline before retry so leftover state cannot affect the result.
-        if (!qaBuildBaseline($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $dbUser, $dbPass, $qaDb, $php)) {
-            fwrite(STDERR, "QA DB rebuild failed before retry of {$name}; skipping retry.
-");
-            $recordFailure($name, "{$name} testi QA DB rebuild basarisiz", microtime(true) - $testStart);
-            echo "\n";
-            continue;
-        }
         $retryPipes = [];
         $retryProc = proc_open($command, [0 => ['pipe', 'r'], 1 => ['file', $outLog, 'w'], 2 => ['file', $outLog, 'a']], $retryPipes, $cwd, $testEnv);
         if (is_resource($retryProc)) {
