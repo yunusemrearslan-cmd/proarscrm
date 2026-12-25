@@ -110,12 +110,10 @@ if (in_array("--analyze", $argv, true)) { $analyze = true; }
 // Analyze mode: parse qa_test_history.json and show per-test failure rates
 if ($analyze) {
     $historyFile = null;
-    if (in_array("--analyze", $argv, true)) {
-        foreach ($args as $idx => $arg) {
-            if ($arg === "--analyze" && isset($args[$idx+1])) {
-                $historyFile = $args[$idx+1];
-                break;
-            }
+    foreach ($args as $idx => $arg) {
+        if ($arg === "--analyze" && isset($args[$idx+1])) {
+            $historyFile = $args[$idx+1];
+            break;
         }
     }
     $defaultHistoryFile = getenv("CRM_TEST_HISTORY_FILE") ?: (sys_get_temp_dir() . "/qa_test_history.json");
