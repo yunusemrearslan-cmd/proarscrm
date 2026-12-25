@@ -8,4 +8,4 @@
 -- ============================================================
 
 ALTER TABLE `contracts`
-    ADD COLUMN IF NOT EXISTS `reminder_sent_at` DATETIME DEFAULT NULL AFTER `auto_renew`;
+    ADD COLUMN `reminder_sent_at` DATETIME DEFAULT NULL AFTER `auto_renew`;
