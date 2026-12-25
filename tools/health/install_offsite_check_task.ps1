@@ -13,10 +13,7 @@ $principal = New-ScheduledTaskPrincipal -UserId 'SYSTEM' -LogonType ServiceAccou
 $settings  = New-ScheduledTaskSettingsSet -StartWhenAvailable `
              -ExecutionTimeLimit (New-TimeSpan -Minutes 30) -MultipleInstances IgnoreNew
 
-if (-not (Test-Path -LiteralPath $script)) {
-    Write-Error "Betik bulunamadi: $script"
-    exit 1
-}
+if (-not (Test-Path -LiteralPath $script)) { Write-Error "Betik bulunamadi: $script"; exit 1 }
 
 Register-ScheduledTask -TaskName $task -Action $action -Trigger $trigger `
     -Principal $principal -Settings $settings `
