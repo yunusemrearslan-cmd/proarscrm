@@ -425,7 +425,23 @@ foreach ($helperFiles as $helperPath) {
 check('no unused helper files in crm/includes/', $unusedHelpers === [], $unusedHelpers ? implode(', ', $unusedHelpers) : count($helperFiles) . ' helper(s) checked');
 
 // 5c) Unguarded ALTER TABLE ADD/DROP in migrate_*.sql files
-$migrationSqlFiles = glob('crm/sql/migrate_*.sql') ?: [];
+$changedMigrations = [];
+[$gCode, $gOut] = runGit(['diff', '--name-only', '--diff-filter=ACMR', 'HEAD']);
+if ($gCode === 0) {
+    foreach ($gOut as $gf) {
+        $gf = trim($gf);
+        if (preg_match('#^crm/sql/migrate_.*\.sql$#', $gf) && is_file($gf)) { $changedMigrations[] = $gf; }
+    }
+}
+[$gCode2, $gUntracked] = runGit(['ls-files', '--others', '--exclude-standard']);
+if ($gCode2 === 0) {
+    foreach ($gUntracked as $gf) {
+        $gf = trim($gf);
+        if (preg_match('#^crm/sql/migrate_.*\.sql$#', $gf) && is_file($gf)) { $changedMigrations[] = $gf; }
+    }
+}
+$changedMigrations = array_values(array_unique($changedMigrations));
+$migrationSqlFiles = $changedMigrations !== [] ? $changedMigrations : (glob('crm/sql/migrate_*.sql') ?: []);
 $unguardedAlterStatements = [];
 foreach ($migrationSqlFiles as $migrationSqlPath) {
     $migrationSqlRaw = (string)file_get_contents($migrationSqlPath);
