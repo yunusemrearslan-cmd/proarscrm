@@ -11,8 +11,7 @@ date_default_timezone_set('Europe/Istanbul');
 $guardScript = realpath((string)($_SERVER['SCRIPT_FILENAME'] ?? ''));
 $guardTestsDir = realpath(__DIR__ . '/../tests');
 $guardIsTest = $guardScript !== false && $guardTestsDir !== false
-    && str_starts_with($guardScript, $guardTestsDir . DIRECTORY_SEPARATOR)
-    && basename($guardScript) !== 'e2e_seed.php';
+    && str_starts_with($guardScript, $guardTestsDir . DIRECTORY_SEPARATOR);
 if ($guardIsTest && (string)getenv('CRM_DB_NAME') !== 'proars_crm_qa' && !str_starts_with((string)getenv('CRM_DB_NAME'), 'proars_crm_qa_')) {
     fwrite(STDERR, "Bu test yalnız QA veritabanında çalışır (CRM_DB_NAME=proars_crm_qa_... veya run_regression.php).\n");
     exit(2);
@@ -51,11 +50,7 @@ define('ASSETS_PATH', BASE_PATH . 'assets' . DIRECTORY_SEPARATOR);
 // Composer bağımlılıkları (PHPMailer, Dompdf) tek yerden yüklenir.
 // vendor/autoload.php Composer tarafından üretilir. Platform uyumsuzluğu
 // varsa platform_check.php RuntimeException atar; hata gizlenmez.
-$vendorAutoload = BASE_PATH . 'vendor/autoload.php';
-if (!file_exists($vendorAutoload)) {
-    $vendorAutoload = dirname(BASE_PATH) . DIRECTORY_SEPARATOR . 'vendor' . DIRECTORY_SEPARATOR . 'autoload.php';
-}
-require_once $vendorAutoload;
+require_once BASE_PATH . 'vendor/autoload.php';
 
 // URL sabitleri (XAMPP için)
 $protocol = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') ? 'https' : 'http';

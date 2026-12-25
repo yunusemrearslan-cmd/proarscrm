@@ -1,7 +1,7 @@
 <?php
 /**
  * IMAP klasor senkronu ve bayrak aktarimi regresyon testi.
- * Sahte IMAP sunucusu ister (tests/fake_imap.py, port 9143).
+ * Sahte IMAP sunucusu ister (tests/fake_imap.py, port 9145).
  *
  * Kullanim: php crm/tests/email_imap_folder_regression.php [port]
  */
@@ -10,7 +10,7 @@ declare(strict_types=1);
 require_once __DIR__ . '/../config/app.php';
 require_once INCLUDES_PATH . 'email_module.php';
 
-$port = (int)($argv[1] ?? 9143);
+$port = (int)($argv[1] ?? 9145);
 $pdo = getDBConnection();
 $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
 $pass = 0;

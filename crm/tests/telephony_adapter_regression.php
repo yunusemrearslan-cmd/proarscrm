@@ -759,7 +759,6 @@ for ($i = 0; $i < 4; $i++) {
     if (!empty($c['id'])) { $ids[] = (int)$c['id']; }
 }
 echo 'IDS:' . json_encode($ids) . "\n";
-PHP
     );
     $procs = [];
     for ($w = 0; $w < 4; $w++) {
