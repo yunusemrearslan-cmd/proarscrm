@@ -5,9 +5,9 @@
 --     the ALTER is a no‑op.
 -- -------------------------------------------------
 ALTER TABLE `invoices`
-    ADD COLUMN IF NOT EXISTS `released_by`   INT UNSIGNED NULL AFTER `paid_at`,
-    ADD COLUMN IF NOT EXISTS `released_at`   DATETIME NULL AFTER `released_by`,
-    ADD COLUMN IF NOT EXISTS `release_reason` VARCHAR(100) NULL AFTER `released_at`;
+    ADD COLUMN `released_by`   INT UNSIGNED NULL AFTER `paid_at`,
+    ADD COLUMN `released_at`   DATETIME NULL AFTER `released_by`,
+    ADD COLUMN `release_reason` VARCHAR(100) NULL AFTER `released_at`;
 
 -- -------------------------------------------------
 -- 2️⃣  Optional: keep a history log of every release/unrelease
@@ -29,4 +29,4 @@ CREATE TABLE `invoice_payment_releases` (
 
 -- rollback
 -- DROP TABLE IF EXISTS `invoice_payment_releases`;
--- ALTER TABLE `invoices` DROP COLUMN IF EXISTS `released_by`, `released_at`, `release_reason`;
+-- ALTER TABLE `invoices` DROP COLUMN `released_by`, `released_at`, `release_reason`;
