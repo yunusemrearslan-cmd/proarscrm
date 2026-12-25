@@ -56,7 +56,7 @@ fi
 
 CRED_FILE=$(mktemp)
 SERVER_PID=""
-trap '"$CRM_MYSQL_BIN" --defaults-extra-file="$CRED_FILE" -e "DROP DATABASE IF EXISTS \`$CRM_DB_NAME\`;" >/dev/null 2>&1 || true; [ -n "$SERVER_PID" ] && kill "$SERVER_PID" 2>/dev/null || true; rm -f "$CRED_FILE"' EXIT
+trap '"$CRM_MYSQL_BIN" --defaults-extra-file="$CRED_FILE" -e "DROP DATABASE IF EXISTS \`$CRM_DB_NAME\`;" >/dev/null 2>&1 || true; [ -n "$SERVER_PID" ] && kill "$SERVER_PID" 2>/dev/null || true; [ -n "$FAKE_IMAP_PID" ] && kill "$FAKE_IMAP_PID" 2>/dev/null || true; rm -f "$CRED_FILE"' EXIT
 printf '[client]\nhost=%s\nport=%s\nuser=%s\npassword=%s\n' \
     "$CRM_DB_HOST" "$CRM_DB_PORT" "$CRM_DB_ADMIN_USER" "$CRM_DB_ADMIN_PASS" > "$CRED_FILE"
 
@@ -103,6 +103,29 @@ for attempt in $(seq 0 10); do
     php -r "exit(@fsockopen('127.0.0.1', $SERVER_PORT) ? 0 : 1);" 2>/dev/null && break
     sleep 0.5
 done
+
+# Start fake IMAP server (port 9145) for email sync tests.
+FAKE_IMAP_PORT=9145
+FAKE_IMAP_PID=""
+# Detect python.
+if [ -z "${CRM_PYTHON_BIN:-}" ]; then
+    if command -v python3 >/dev/null 2>&1; then
+        CRM_PYTHON_BIN="python3"
+    elif command -v python >/dev/null 2>&1; then
+        CRM_PYTHON_BIN="python"
+    else
+        CRM_PYTHON_BIN="python"
+    fi
+fi
+if [ -f "$TEST_DIR/fake_imap_server.py" ]; then
+    "$CRM_PYTHON_BIN" "$TEST_DIR/fake_imap_server.py" "$FAKE_IMAP_PORT" >/tmp/fake_imap_$$.log 2>&1 &
+    FAKE_IMAP_PID=$!
+    # Wait for it to be ready.
+    for attempt in $(seq 0 10); do
+        php -r "exit(@fsockopen('127.0.0.1', $FAKE_IMAP_PORT) ? 0 : 1);" 2>/dev/null && break
+        sleep 0.5
+    done
+fi
 
 for name in "${SELECTED[@]}"; do
     script="$TEST_DIR/${name}_regression.php"
