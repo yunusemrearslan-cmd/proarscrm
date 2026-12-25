@@ -23,7 +23,7 @@ function Ensure-Service($name) {
     if (-not $svc) { return "servis yok: $name" }
     if ($svc.Status -eq 'Running') { return $null }
 
-    Write-Health 'WARN' "$name calismiyor, baslatiliyor" | Out-Null
+    Write-Health 'WARN' "$name calismiyor, baslatiliyor"
     Start-Service -Name $name -ErrorAction SilentlyContinue
     try { $svc.WaitForStatus('Running', '00:00:45') }
     catch { return "$name baslamadi" }
