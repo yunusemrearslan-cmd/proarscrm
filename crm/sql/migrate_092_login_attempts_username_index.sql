@@ -6,4 +6,4 @@
 -- ============================================================
 
 ALTER TABLE `login_attempts`
-    ADD INDEX IF NOT EXISTS `idx_login_username_created` (`username`, `created_at`);
+    ADD INDEX `idx_login_username_created` (`username`, `created_at`);

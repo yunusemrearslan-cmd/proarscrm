@@ -33,5 +33,5 @@ WHERE `goods_receipt_no` IS NOT NULL AND `approved_at` IS NOT NULL;
 --    (İsterseniz burada goods_receipt_no'yu NULL yapabilirsiniz; eski
 --   sorgulara dönük uyum sağlar.)
 -- -----------------------------------------------------------
--- ALTER TABLE `purchase_orders` DROP COLUMN IF EXISTS `goods_receipt_no`;
+-- ALTER TABLE `purchase_orders` DROP COLUMN `goods_receipt_no`;
 -- (Aktif sürümde kalması istenirse bu satırı yorum satırı bırakın.)
