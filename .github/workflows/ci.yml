@@ -175,6 +175,9 @@ jobs:
           coverage: none
 
       - name: Import fresh schema
+        env:
+          CRM_DB_ADMIN_USER: root
+          CRM_DB_ADMIN_PASS: root
         run: |
           mysql -h 127.0.0.1 -P 3307 -u ${{ env.CRM_DB_ADMIN_USER }} -p'${{ env.CRM_DB_ADMIN_PASS }}' proars_crm < crm/sql/proars_crm_schema_fresh.sql
 
