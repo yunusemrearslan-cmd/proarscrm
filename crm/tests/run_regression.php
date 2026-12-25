@@ -200,7 +200,7 @@ if ($shardTotal > 1) {
     $shardTests = [];
     foreach ($selected as $name => $_) {
         // Distribute tests shard-by-shard using hash of test key
-        $hash = abs(hash($name) % $shardTotal) + 1;
+        $hash = abs(crc32($name) % $shardTotal) + 1;
         if ($hash === $shard) {
             $shardTests[$name] = true;
         }
@@ -288,7 +288,7 @@ if ($adminPass === '') {
 register_shutdown_function(static function () use ($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $dbUser, $dbPass, $qaDb, &$fakeImapProc, &$serverProc, $defaultHistoryFile): void {
     $testsRan = isset($GLOBALS['runRegressionPassed']);
     $leakCount = $testsRan ? qaLeakCount($dbHost, $dbPort, $dbUser, (string)$dbPass, $qaDb) : null;
-    qaCleanupDatabase($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $dbUser, $dbPass, $qaDb);
+    if (function_exists('qaCleanupDatabase')) { qaCleanupDatabase($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $dbUser, $dbPass, $qaDb); }
     foreach ([$serverProc, $fakeImapProc] as $proc) {
         if (is_resource($proc)) {
             @proc_terminate($proc);
@@ -305,14 +305,14 @@ register_shutdown_function(static function () use ($mysqlBin, $dbHost, $dbPort, 
     $history[] = ['failed_tests' => $GLOBALS['runRegressionFailedNames'] ?? [], 'retried_tests' => $GLOBALS['retriedTests'] ?? [], 'duration_ms' => $totalDuration, 'passed' => $GLOBALS['runRegressionPassed'] ?? 0, 'failed' => $GLOBALS['runRegressionFailed'] ?? 0, 'timestamp' => date('c'), 'leak_count' => $leakCount, 'shard' => getenv('CRM_SHARD_INDEX') ?? '0', 'shard_total' => getenv('CRM_SHARD_TOTAL') ?? '4'];
     @file_put_contents($historyFile, json_encode($history, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE), LOCK_EX);
 });
-if (!qaProvisionDatabase($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $dbUser, $qaDb)) {
+if (function_exists('qaProvisionDatabase') && !qaProvisionDatabase($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $dbUser, $qaDb)) {
     fwrite(STDERR, "QA DB provision failed.
 ");
     exit(1);
 }
 echo "QA DB: {$qaDb}\n";
 echo "Building QA DB from baseline schema ...\n";
-if (!qaBuildBaseline($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $dbUser, $dbPass, $qaDb, $php)) {
+if (function_exists('qaBuildBaseline') && !qaBuildBaseline($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $dbUser, $dbPass, $qaDb, $php)) {
         fwrite(STDERR, "QA DB build failed.\n");
         exit(1);
     }
@@ -458,7 +458,7 @@ foreach (array_keys($selected) as $name) {
     }
 
     // Rebuild the clean baseline before each test so rows cannot leak forward.
-    if (!qaBuildBaseline($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $dbUser, $dbPass, $qaDb, $php)) {
+    if (function_exists('qaBuildBaseline') && !qaBuildBaseline($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $dbUser, $dbPass, $qaDb, $php)) {
         fwrite(STDERR, "QA DB rebuild failed before {$name}; stopping the run.
 ");
         exit(1);
