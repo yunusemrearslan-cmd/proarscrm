@@ -411,7 +411,7 @@ foreach ($migrationSqlFiles as $migrationSqlPath) {
         if ($migrationTrimmed === '') {
             continue;
         }
-        if (!preg_match('/\b(?:ADD\s+(?:COLUMN|INDEX|KEY|CONSTRAINT|FOREIGN\s+KEY)|DROP\s+COLUMN)\b/i', $migrationTrimmed)) {
+        if (!preg_match('/\b(?:ADD\s+(?:COLUMN|INDEX|KEY|CONSTRAINT|FOREIGN\s+KEY|PRIMARY\s+KEY)|DROP\s+(?:COLUMN|INDEX|KEY|CONSTRAINT|FOREIGN\s+KEY|PRIMARY\s+KEY))\b/i', $migrationTrimmed)) {
             continue;
         }
         // Inline guard: ADD ... IF NOT EXISTS / IF EXISTS ; DROP COLUMN ... IF EXISTS
