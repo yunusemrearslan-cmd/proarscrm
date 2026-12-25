@@ -101,6 +101,9 @@ jobs:
       - name: Install Composer dependencies
         run: composer install --no-interaction --prefer-dist
 
+      - name: Run ci_check
+        run: php scripts/ci_check.php --all
+
       - name: Generate secrets.php from example
         env:
           ENCRYPTION_KEY: ${{ secrets.ENCRYPTION_KEY }}
