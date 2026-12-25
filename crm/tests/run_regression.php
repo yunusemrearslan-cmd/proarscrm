@@ -245,6 +245,10 @@ if (!qaBuildBaseline($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $dbUse
     }
 echo "QA DB ready.\n\n";
 
+// Tests must use our own server: an external server may point at another DB.
+$serverHost = '127.0.0.1';
+$serverPort = (int)(getenv('CRM_TEST_PORT') ?: (8099 + (getmypid() % 500)));
+
 // Release port if a stale server from a previous run is still listening.
 $releasePort = static function (string $host, int $port): void {
     $fp = @fsockopen($host, $port, $errno, $errstr, 0.2);
@@ -258,26 +262,7 @@ $releasePort = static function (string $host, int $port): void {
     }
 };
 $releasePort($serverHost, $serverPort);
-
-// Clean up leftover PHP CLI server processes from previous runs (Windows only)
-if (PHP_OS_FAMILY === 'Windows') {
-    $currentPid = getmypid();
-    $tasklistOutput = [];
-    @exec('tasklist /FI "IMAGENAME eq php.exe" /FO CSV 2>/nul', $tasklistOutput);
-    foreach ($tasklistOutput as $line) {
-        if (preg_match('/"php\.exe","(\d+)"/i', $line, $pidMatch)) {
-            $pid = (int)$pidMatch[1];
-            if ($pid > 0 && $pid !== $currentPid) {
-                @exec('taskkill /PID ' . $pid . ' /F 2>/nul');
-            }
-        }
-    }
-    usleep(500000); // 0.5s wait for process termination
-}
-
-// Tests must use our own server: an external server may point at another DB.
-$serverHost = '127.0.0.1';
-$serverPort = (int)(getenv('CRM_TEST_PORT') ?: (8099 + (getmypid() % 500)));
+usleep(500000); // 0.5s wait for process termination
 // Start our own built-in PHP server on the QA database.
 $projectRoot = dirname(__DIR__, 2);
 $serverLog = sys_get_temp_dir() . '/proars_regression_server_' . getmypid() . '.log';
