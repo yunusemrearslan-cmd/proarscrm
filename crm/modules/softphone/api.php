@@ -171,8 +171,8 @@ if ($action === 'call_end') {
     if (($call['status'] ?? '') !== 'ended') {
         $answeredAt = !empty($call['answered_at']) ? strtotime((string)$call['answered_at']) : 0;
         $duration = $answeredAt > 0 ? max(0, time() - $answeredAt) : 0;
-        $pdo->prepare("UPDATE calls SET status = 'ended', ended_at = NOW(), duration_seconds = ?, updated_at = NOW() WHERE id = ?")
-            ->execute([$duration, $callId]);
+        $pdo->prepare("UPDATE calls SET status = 'ended', ended_at = ?, duration_seconds = ?, updated_at = NOW() WHERE id = ?")
+            ->execute([date('Y-m-d H:i:s'), $duration, $callId]);
         $labels = [
             'ended' => 'WebRTC çağrı sonlandırıldı.',
             'failed' => 'WebRTC çağrı kurulamadı.',
