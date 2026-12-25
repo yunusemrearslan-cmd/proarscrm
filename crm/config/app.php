@@ -129,3 +129,12 @@ define('DEMO_STATUSES', [
     'satisa_donustu' => ['label' => 'Satışa Dönüştü', 'badge' => 'success', 'icon' => 'bi-check-circle'],
     'kayip'          => ['label' => 'Kayıp', 'badge' => 'danger', 'icon' => 'bi-exclamation-triangle']
 ]);
+
+
+// No-op: DB is rebuilt per-test by run_tests.sh.
+if (!function_exists('qaCleanup')) {
+    function qaCleanup(PDO $pdo, callable $cleanupFn): void
+    {
+        // Cleanup handled by per-test DB rebuild.
+    }
+}

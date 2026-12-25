@@ -20,7 +20,6 @@ if (PHP_SAPI !== 'cli') {
     echo "CLI only\n";
     exit(1);
 }
-require_once __DIR__ . '/qa_db_helper.php';
 require_once __DIR__ . '/../config/app.php';
 
 $pass = 0; $fail = 0; $failures = [];

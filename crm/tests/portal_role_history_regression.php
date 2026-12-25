@@ -14,7 +14,6 @@
  */
 
 declare(strict_types=1);
-require_once __DIR__ . '/qa_db_helper.php';
 
 require_once __DIR__ . '/qa_bootstrap.php';
 require_once INCLUDES_PATH . 'portal_rbac.php';

@@ -13,7 +13,6 @@ if (PHP_SAPI !== 'cli') {
     echo "CLI only\n";
     exit(1);
 }
-require_once __DIR__ . '/qa_db_helper.php';
 require_once __DIR__ . '/qa_bootstrap.php';
 
 $baseUrl = rtrim((string)(getenv('CRM_TEST_BASE_URL') ?: 'http://localhost:8080/crm/'), '/') . '/';
