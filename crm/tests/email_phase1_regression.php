@@ -28,6 +28,12 @@ $check = static function (string $name, bool $ok, string $detail = '') use (&$pa
 
 $createdMessageIds = [];
 $createdCopyIds = [];
+$userId = (int)$pdo->query('SELECT id FROM users ORDER BY id ASC LIMIT 1')->fetchColumn();
+if ($userId <= 0) {
+    $pdo->prepare("INSERT INTO users (username, email, password, full_name, role, is_active, created_at, updated_at) VALUES (?, ?, 'x', 'QA Phase1', 'admin', 1, NOW(), NOW())")
+        ->execute(['qa-phase1-' . bin2hex(random_bytes(3)), 'qa-phase1@example.invalid']);
+    $userId = (int)$pdo->lastInsertId();
+}
 
 try {
     // 1. Buyuk ek diske yazilir, DB'de yol tutulur.

@@ -16,7 +16,7 @@ declare(strict_types=1);
 require_once __DIR__ . '/../config/app.php';
 require_once INCLUDES_PATH . 'email_module.php';
 
-$port = (int)($argv[1] ?? 9143);
+$port = (int)($argv[1] ?? 9145);
 $pdo = getDBConnection();
 $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
 
