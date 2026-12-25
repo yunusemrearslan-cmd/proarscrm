@@ -303,7 +303,7 @@ register_shutdown_function(static function () use ($mysqlBin, $dbHost, $dbPort, 
     if (!is_array($history)) { $history = []; }
     $totalDuration = 0;
     foreach ($GLOBALS['runRegressionJunitResults'] ?? [] as $jr) { $totalDuration += (int) ($jr['duration'] ?? 0); }
-    $history[] = ['failed_tests' => $GLOBALS['runRegressionFailedNames'] ?? [], 'duration_ms' => $totalDuration, 'passed' => $GLOBALS['runRegressionPassed'] ?? 0, 'failed' => $GLOBALS['runRegressionFailed'] ?? 0, 'timestamp' => date('c'), 'leak_count' => $leakCount, 'shard' => getenv('CRM_SHARD_INDEX') ?? '0', 'shard_total' => getenv('CRM_SHARD_TOTAL') ?? '4'];
+    $history[] = ['failed_tests' => $GLOBALS['runRegressionFailedNames'] ?? [], 'retried_tests' => $GLOBALS['retriedTests'] ?? [], 'duration_ms' => $totalDuration, 'passed' => $GLOBALS['runRegressionPassed'] ?? 0, 'failed' => $GLOBALS['runRegressionFailed'] ?? 0, 'timestamp' => date('c'), 'leak_count' => $leakCount, 'shard' => getenv('CRM_SHARD_INDEX') ?? '0', 'shard_total' => getenv('CRM_SHARD_TOTAL') ?? '4'];
     @file_put_contents($historyFile, json_encode($history, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE), LOCK_EX);
 });
 if (!qaProvisionDatabase($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $dbUser, $qaDb)) {
@@ -529,9 +529,18 @@ foreach (array_keys($selected) as $name) {
 
     // Retry-once for flaky tests that failed and appear in history.
     if ($exitCode !== 0 && in_array($name, $flakyTests, true)) {
+        $GLOBALS['retriedTests'] = $GLOBALS['retriedTests'] ?? [];
         echo "[RETRY] {$name} testi ilk calisma basarisiz, bir kez deneme yapiliyor...
 
 ";
+        // Rebuild the clean baseline before retry so leftover state cannot affect the result.
+        if (!qaBuildBaseline($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $dbUser, $dbPass, $qaDb, $php)) {
+            fwrite(STDERR, "QA DB rebuild failed before retry of {$name}; skipping retry.
+");
+            $recordFailure($name, "{$name} testi QA DB rebuild basarisiz", microtime(true) - $testStart);
+            echo "\n";
+            continue;
+        }
         $retryPipes = [];
         $retryProc = proc_open($command, [0 => ['pipe', 'r'], 1 => ['file', $outLog, 'w'], 2 => ['file', $outLog, 'a']], $retryPipes, $cwd, $testEnv);
         if (is_resource($retryProc)) {
@@ -576,9 +585,11 @@ foreach (array_keys($selected) as $name) {
                 echo "[RETRY OK] {$name} testi denemede gecti.
 
 ";
+                $GLOBALS['retriedTests'][] = ['name' => $name, 'result' => 'pass'];
                 $passed++;
                 $junitResults[] = ['name' => $name, 'passed' => true, 'duration' => round((microtime(true) - $testStart) * 1000, 1)];
             } else {
+                $GLOBALS['retriedTests'][] = ['name' => $name, 'result' => 'fail'];
                 $recordFailure($name, "{$name} testi deneme sonunda basarisiz (cikis kodu: {$retryExitCode})", microtime(true) - $testStart);
                 echo "
 ";
