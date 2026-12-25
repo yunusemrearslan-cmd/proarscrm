@@ -63,6 +63,42 @@ jobs:
           php crm/sql/run_migration.php --all --skip=migrate_026_email_snooze.sql --skip=migrate_070_purchase_demo_seed.sql --skip=migrate_local_001_missing_tables.sql
           if [ -f crm/tests/receive_trigger.sql ]; then mysql -h 127.0.0.1 -P 3307 -u proars_app -pproars_app proars_crm < crm/tests/receive_trigger.sql; fi
 
+      - name: Check schema drift (migrated DB vs fresh schema)
+        env:
+          CRM_DB_NAME: proars_crm
+          CRM_DB_HOST: 127.0.0.1
+          CRM_DB_PORT: 3307
+          CRM_DB_USER: proars_app
+          CRM_DB_PASS: proars_app
+        run: |
+          set -e
+          # Dump schema from the migrated database (no data)
+          mysqldump -h 127.0.0.1 -P 3307 -u proars_app -pproars_app \
+            --no-data --skip-comments --skip-dump-date \
+            --routines --triggers --events \
+            proars_crm > /tmp/migrated_schema.sql
+          # Normalize both files: strip DEFINER, AUTO_INCREMENT values, timestamps
+          php -r '
+            $normalize = function (string $sql): string {
+              $s = $sql;
+              $s = preg_replace("/\/\*!\d+\s+DEFINER=[^*]+\*\//i", "", $s);
+              $s = preg_replace("/DEFINER\s*=\s*[^ ]+/i", "", $s);
+              $s = preg_replace("/AUTO_INCREMENT=\d+/i", "AUTO_INCREMENT=1", $s);
+              return $s;
+            };
+            file_put_contents("/tmp/migrated_norm.sql", $normalize(file_get_contents("/tmp/migrated_schema.sql")));
+            $fresh = file_get_contents("crm/sql/proars_crm_schema_fresh.sql");
+            file_put_contents("/tmp/fresh_norm.sql", $normalize($fresh));
+          '
+          if diff -u /tmp/fresh_norm.sql /tmp/migrated_norm.sql > /tmp/schema_diff.txt; then
+            echo "Schema matches fresh baseline. No drift detected."
+          else
+            echo "=== SCHEMA DRIFT DETECTED ==="
+            cat /tmp/schema_diff.txt
+            echo "=== END DIFF ==="
+            exit 1
+          fi
+
   regression:
     needs: migrate-check
     runs-on: ubuntu-latest
