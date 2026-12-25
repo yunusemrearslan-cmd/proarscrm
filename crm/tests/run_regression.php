@@ -87,9 +87,6 @@ $tests = [
 ];
 $args = array_slice($argv, 1);
 
-// Remove 'all' alias: running with no args already runs all tests.
-$args = array_filter($args, fn($a) => $a !== 'all');
-
 // Handle --list / -h early.
 if (in_array('--list', $args, true) || in_array('-h', $args, true)) {
     foreach ($tests as $name => $test) {
