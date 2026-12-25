@@ -429,6 +429,11 @@ foreach ($migrationSqlFiles as $migrationSqlPath) {
 }
 check('no unguarded ALTER TABLE ADD/DROP in migrations', $unguardedAlterStatements === [], $unguardedAlterStatements ? implode(', ', array_slice($unguardedAlterStatements, 0, 10)) : count($migrationSqlFiles) . ' migration(s) checked');
 
+// 5d) Baseline dump exists and is non-empty
+$baselineDumpPath = 'crm/sql/proars_crm_baseline.sql';
+$baselineDumpOk = is_file($baselineDumpPath) && filesize($baselineDumpPath) > 10000;
+check('baseline dump exists and is non-empty', $baselineDumpOk, $baselineDumpOk ? number_format(filesize($baselineDumpPath)) . ' bytes' : 'missing or too small');
+
 // ---------------------------------------------------------------------
 // Summary
 // ---------------------------------------------------------------------
