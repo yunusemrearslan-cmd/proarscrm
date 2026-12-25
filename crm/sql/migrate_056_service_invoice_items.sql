@@ -31,5 +31,5 @@ CREATE TABLE `service_invoice_items` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_turkish_ci;
 
 -- Index for quick lookup of uninvoiced service forms
-CREATE INDEX IF NOT EXISTS idx_service_forms_invoiced
+CREATE INDEX idx_service_forms_invoiced
   ON service_forms(status, customer_id, created_at);
