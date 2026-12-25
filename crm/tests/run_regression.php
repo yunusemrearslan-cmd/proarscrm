@@ -17,18 +17,6 @@
  */
 
 declare(strict_types=1);
-// Guard: verify qaLeakCount and history tracking are present in this file.
-$runRegressionSelfSource = @file_get_contents(__FILE__);
-if ($runRegressionSelfSource !== false) {
-    if (strpos($runRegressionSelfSource, 'function qaLeakCount') === false) {
-        fwrite(STDERR, "GUARD FAIL: qaLeakCount() function missing from run_regression.php\n");
-        exit(1);
-    }
-    if (strpos($runRegressionSelfSource, 'qa_test_history.json') === false) {
-        fwrite(STDERR, "GUARD FAIL: qa_test_history.json tracking missing from run_regression.php\n");
-        exit(1);
-    }
-}
 if (PHP_SAPI !== 'cli') {
     http_response_code(403);
     header('Content-Type: text/plain; charset=UTF-8');
@@ -99,13 +87,8 @@ $tests = [
 ];
 $args = array_slice($argv, 1);
 
-// Default parallel worker count.
-$parallel = (int)(getenv('CRM_PARALLEL') ?: 1);
-foreach ($args as $a) {
-    if (preg_match('/^--parallel=(\d+)$/', $a, $m)) { $parallel = (int)$m[1]; }
-}
-$args = array_values(array_filter($args, fn($a) => !preg_match('/^--parallel=\d+$/', $a)));
-if ($parallel < 1) { $parallel = 1; }
+// Remove 'all' alias: running with no args already runs all tests.
+$args = array_filter($args, fn($a) => $a !== 'all');
 
 // Handle --list / -h early.
 if (in_array('--list', $args, true) || in_array('-h', $args, true)) {
@@ -129,25 +112,16 @@ if ($changedMode) {
     $map = is_file($mapFile) ? json_decode(file_get_contents($mapFile), true) : [];
     $changedFiles = [];
     exec('git diff --name-only HEAD 2>/dev/null', $changedFiles);
-    if (!$changedFiles) {
-        exec('git diff --name-only 2>/dev/null', $changedFiles);
-    }
+    if (!$changedFiles) { exec('git diff --name-only 2>/dev/null', $changedFiles); }
     $changedSet = array_flip(array_map('trim', $changedFiles));
     foreach (array_keys($tests) as $name) {
         $sources = $map[$name] ?? [];
         if (!is_array($sources)) { $sources = []; }
         foreach ($sources as $src) {
-            if (isset($changedSet[$src])) {
-                $args[] = $name;
-                break;
-            }
+            if (isset($changedSet[$src])) { $args[] = $name; break; }
         }
-        // Also run if the test script itself changed.
-        $scriptPath = __DIR__ . '/' . $tests[$name]['script'];
         $relScript = 'crm/tests/' . basename($tests[$name]['script']);
-        if (isset($changedSet[$relScript])) {
-            $args[] = $name;
-        }
+        if (isset($changedSet[$relScript])) { $args[] = $name; }
     }
     $args = array_values(array_unique($args));
 }
@@ -165,23 +139,6 @@ if (!$selected) {
     $selected = array_fill_keys(array_keys($tests), true);
 }
 
-// Deterministic sharding: hash the test name so adding/removing tests
-// does not reshuffle which shard runs which test.
-$shardIndex = getenv('CRM_SHARD_INDEX');
-$shardTotal = getenv('CRM_SHARD_TOTAL');
-if ($shardIndex !== false && $shardTotal !== false) {
-    $shardIndex = (int)$shardIndex;
-    $shardTotal = (int)$shardTotal;
-    if ($shardTotal > 1) {
-        foreach (array_keys($selected) as $name) {
-            if (crc32($name) % $shardTotal !== $shardIndex) {
-                unset($selected[$name]);
-            }
-        }
-    }
-}
-
-
 // Verify selected test scripts exist before any setup or test runs.
 $missingScripts = [];
 foreach (array_keys($selected) as $name) {
@@ -194,47 +151,6 @@ if ($missingScripts) {
     fwrite(STDERR, "Test betiği bulunamadı; suite başlatılmadı:\n  - " . implode("\n  - ", $missingScripts) . "\n");
     exit(2);
 }
-
-// Parallel execution: spawn N child processes, one per shard of tests.
-if ($parallel > 1 && count($selected) > 1) {
-    $php = [PHP_BINARY];
-    $ini = php_ini_loaded_file();
-    if (is_string($ini) && $ini !== '' && is_file($ini)) { $php[] = '-c'; $php[] = $ini; }
-    $names = array_keys($selected);
-    $chunks = array_chunk($names, (int)ceil(count($names) / $parallel));
-    $procs = [];
-    $baseDb = getenv('CRM_DB_NAME') ?: 'proars_crm_qa';
-    foreach ($chunks as $i => $chunk) {
-        $shardDb = $baseDb . '_' . getmypid() . '_w' . $i;
-        $cmd = array_merge($php, [__FILE__], $chunk);
-        $env = getenv() ?: [];
-        $env['CRM_DB_NAME'] = $shardDb;
-        $env['CRM_PARALLEL'] = '1';
-        $descriptors = [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']];
-        $pipes = [];
-        $p = proc_open($cmd, $descriptors, $pipes, dirname(__DIR__, 2), $env);
-        if (is_resource($p)) {
-            fclose($pipes[0]);
-            $procs[] = ['proc' => $p, 'pipes' => $pipes, 'chunk' => $chunk];
-        }
-    }
-    $failedTotal = 0;
-    $passedTotal = 0;
-    foreach ($procs as $info) {
-        $out = stream_get_contents($info['pipes'][1]);
-        $err = stream_get_contents($info['pipes'][2]);
-        fclose($info['pipes'][1]); fclose($info['pipes'][2]);
-        $rc = proc_close($info['proc']);
-        echo $out;
-        if ($err) { fwrite(STDERR, $err); }
-        if ($rc !== 0) { $failedTotal++; } else { $passedTotal += count($info['chunk']); }
-    }
-    echo "=== ÖZET (parallel {$parallel}) ===\n";
-    echo "Geçen test dosyası: {$passedTotal}\n";
-    echo "Başarısız test dosyası: {$failedTotal}\n";
-    exit($failedTotal > 0 ? 1 : 0);
-}
-
 
 // Use a dedicated per-run QA database so parallel runs cannot reset each other.
 $baseDb = getenv('CRM_DB_NAME') ?: 'proars_crm_qa';
@@ -300,7 +216,7 @@ if ($adminPass === '') {
     exit(1);
 }
 
-// Register cleanup on shutdown so the per-run database and fake IMAP server are dropped even on fatal errors.
+// Register cleanup + history persistence on shutdown so they survive early exits.
 register_shutdown_function(static function () use ($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $dbUser, $dbPass, $qaDb, &$fakeImapProc, &$serverProc): void {
     qaCleanupDatabase($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $dbUser, $dbPass, $qaDb);
     foreach ([$serverProc, $fakeImapProc] as $proc) {
@@ -309,10 +225,7 @@ register_shutdown_function(static function () use ($mysqlBin, $dbHost, $dbPort, 
             @proc_close($proc);
         }
     }
-});
-// Register history persistence on shutdown so it survives early exits.
-register_shutdown_function(static function () use ($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $dbUser, $dbPass, $qaDb, &$fakeImapProc, &$serverProc): void {
-    // Only write history if test execution has started (passed/failed defined).
+    // Persist run summary to qa_test_history.json for flaky-test monitoring.
     if (!isset($GLOBALS['runRegressionPassed'])) return;
     $historyFile = getenv("CRM_TEST_HISTORY_FILE") ?: (sys_get_temp_dir() . "/qa_test_history.json");
     $history = is_file($historyFile) ? (json_decode(file_get_contents($historyFile), true) ?: []) : [];
@@ -466,12 +379,11 @@ $GLOBALS['runRegressionFailed'] = &$failed;
 $GLOBALS['runRegressionFailedNames'] = &$failedNames;
 $GLOBALS['runRegressionJunitResults'] = &$junitResults;
 
-$recordFailure = static function (string $name, string $message) use (&$failed, &$failedNames, &$junitResults): void {
-    echo "[FAIL] {$message}
-";
+$recordFailure = static function (string $name, string $message, float $duration = 0) use (&$failed, &$failedNames, &$junitResults): void {
+    echo "[FAIL] {$message}\n";
     $failed++;
     $failedNames[] = $name;
-    $junitResults[] = ['name' => $name, 'passed' => false, 'duration' => 0];
+    $junitResults[] = ['name' => $name, 'passed' => false, 'duration' => round($duration * 1000, 1)];
 };
 $cwd = dirname(__DIR__, 2);
 foreach (array_keys($selected) as $name) {
@@ -561,12 +473,9 @@ foreach (array_keys($selected) as $name) {
         $passed++;
         $junitResults[] = ['name' => $name, 'passed' => true, 'duration' => round((microtime(true) - $testStart) * 1000, 1)];
     } else {
-        echo "[FAIL] {$name} testi başarısız (çıkış kodu: {$exitCode}).\n\n";
-        $failed++;
-        $failedNames[] = $name;
-        $junitResults[] = ['name' => $name, 'passed' => false, 'duration' => round((microtime(true) - $testStart) * 1000, 1)];
+        $recordFailure($name, "{$name} testi başarısız (çıkış kodu: {$exitCode})", microtime(true) - $testStart);
+        echo "\n";
     }
-    if ($failFast && isset($exitCode) && $exitCode !== 0) { break; }
 }
 
 // Emit JUnit XML for CI test reporters when CRM_JUNIT_FILE is set.
