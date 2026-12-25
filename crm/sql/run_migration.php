@@ -272,7 +272,7 @@ function crm_print_status(PDO $pdo): void
 function crm_ensure_schema_migrations(PDO $pdo): void
 {
     $pdo->exec("
-        CREATE TABLE `schema_migrations` (
+        CREATE TABLE IF NOT EXISTS `schema_migrations` (
             `filename` varchar(255) NOT NULL,
             `checksum` varchar(64) NOT NULL,
             `applied_at` timestamp NULL DEFAULT current_timestamp(),
