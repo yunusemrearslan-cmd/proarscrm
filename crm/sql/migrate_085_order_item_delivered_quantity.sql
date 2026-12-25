@@ -6,7 +6,7 @@
 -- ============================================================
 
 ALTER TABLE `order_items`
-    ADD COLUMN `delivered_quantity` DECIMAL(10,2) NOT NULL DEFAULT 0.00 AFTER `quantity`;
+    ADD COLUMN IF NOT EXISTS `delivered_quantity` DECIMAL(10,2) NOT NULL DEFAULT 0.00 AFTER `quantity`;
 
 -- Existing delivered orders are fully delivered by definition.
 UPDATE `order_items` oi

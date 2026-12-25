@@ -13,4 +13,4 @@ SET NAMES utf8mb4;
 
 -- MariaDB 10.4+ destekler; information_schema/PREPARE koruması gerekmez.
 ALTER TABLE `calendar_subscriptions`
-    ADD COLUMN `revoked_at` DATETIME NULL AFTER `last_used_at`;
+    ADD COLUMN IF NOT EXISTS `revoked_at` DATETIME NULL AFTER `last_used_at`;
