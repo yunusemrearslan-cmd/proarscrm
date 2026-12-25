@@ -21,6 +21,10 @@ require_once INCLUDES_PATH . 'email_phase2.php';
 require_once __DIR__ . '/qa_http_helper.php';
 
 $pdo = getDBConnection();
+
+register_shutdown_function(static function () use ($pdo): void {
+    qa_cleanup_qa_rows($pdo);
+});
 // Seed the user referenced by the queue fixtures.
 $userId = qa_seed_admin($pdo);
 $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);

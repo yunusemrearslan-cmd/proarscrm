@@ -12,6 +12,10 @@ require_once __DIR__ . '/../../itsm/config/bootstrap.php';
 require_once __DIR__ . '/qa_http_helper.php';
 
 $pdo = getDBConnection();
+
+register_shutdown_function(static function () use ($pdo): void {
+    qa_cleanup_qa_rows($pdo);
+});
 // Seed the user and customer used by the ticket fixture.
 $userId = qa_seed_admin($pdo);
 $customerId = (int)$pdo->query("SELECT id FROM customers WHERE email = 'qa1@example.invalid' LIMIT 1")->fetchColumn();
