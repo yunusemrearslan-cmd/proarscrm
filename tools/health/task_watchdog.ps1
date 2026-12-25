@@ -15,9 +15,7 @@ $watch = @(
     @{ name = 'Proars CRM Santral Saglik Kontrolu';         maxHours = 1; ignoreResult = $true }
 )
 
-$logHelper = Join-Path (Split-Path -Parent $PSScriptRoot) 'common\log.ps1'
-if (-not (Test-Path $logHelper)) { Write-Error "Ortak log yardimcisi bulunamadi: $logHelper"; exit 1 }
-. $logHelper
+Import-LogHelper $PSScriptRoot
 
 $problems = @()
 foreach ($w in $watch) {
