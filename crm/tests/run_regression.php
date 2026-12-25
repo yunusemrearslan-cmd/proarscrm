@@ -219,7 +219,6 @@ if ($missingScripts) {
 }
 // Known flaky tests (documented in FLAKY_TESTS.md). Only these are retried
 // once on failure; all other failures are reported immediately.
-$flakyTests = ['calls', 'calendar_activity_delete', 'calendar_activity_permission_http'];
 
 
 // Use a dedicated per-run QA database so parallel runs cannot reset each other.
@@ -287,7 +286,7 @@ register_shutdown_function(static function () use ($mysqlBin, $dbHost, $dbPort, 
     if (!is_array($history)) { $history = []; }
     $totalDuration = 0;
     foreach ($GLOBALS['runRegressionJunitResults'] ?? [] as $jr) { $totalDuration += (int) ($jr['duration'] ?? 0); }
-    $history[] = ['failed_tests' => $GLOBALS['runRegressionFailedNames'] ?? [], 'retried_tests' => $GLOBALS['retriedTests'] ?? [], 'duration_ms' => $totalDuration, 'passed' => $GLOBALS['runRegressionPassed'] ?? 0, 'failed' => $GLOBALS['runRegressionFailed'] ?? 0, 'timestamp' => date('c'), 'leak_count' => $leakCount, 'shard' => getenv('CRM_SHARD_INDEX') ?? '0', 'shard_total' => getenv('CRM_SHARD_TOTAL') ?? '4'];
+    $history[] = ['failed_tests' => $GLOBALS['runRegressionFailedNames'] ?? [], 'retried_tests' => [], 'duration_ms' => $totalDuration, 'passed' => $GLOBALS['runRegressionPassed'] ?? 0, 'failed' => $GLOBALS['runRegressionFailed'] ?? 0, 'timestamp' => date('c'), 'leak_count' => $leakCount, 'shard' => getenv('CRM_SHARD_INDEX') ?? '0', 'shard_total' => getenv('CRM_SHARD_TOTAL') ?? '4'];
     @file_put_contents($historyFile, json_encode($history, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE), LOCK_EX);
 });
 if (function_exists('qaProvisionDatabase') && !qaProvisionDatabase($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $dbUser, $qaDb)) {
@@ -413,13 +412,11 @@ $passed = 0;
 $failed = 0;
 $failedNames = [];
 $junitResults = [];
-$retryNeeded = false;
 // Expose to shutdown function for history persistence across early exits.
 $GLOBALS['runRegressionPassed'] = &$passed;
 $GLOBALS['runRegressionFailed'] = &$failed;
 $GLOBALS['runRegressionFailedNames'] = &$failedNames;
 $GLOBALS['runRegressionJunitResults'] = &$junitResults;
-$GLOBALS['runRegressionRetryNeeded'] = &$retryNeeded;
 
 $recordFailure = static function (string $name, string $message, float $duration = 0) use (&$failed, &$failedNames, &$junitResults): void {
     echo "[FAIL] {$message}\n";
@@ -513,43 +510,16 @@ foreach (array_keys($selected) as $name) {
         continue;
     }
 
-    // Retry-once for flaky tests that failed and appear in history.
-    if ($exitCode !== 0 && in_array($name, $flakyTests, true)) {
-        echo "[RETRY] {$name} testi ilk calisma basarisiz, bir kez deneme yapiliyor...
+    if ($exitCode === 0) {
+        echo "[OK] {$name} testi gecti.
 
 ";
-        $retryOut = [];
-        exec($command . ' 2>&1', $retryOut, $retryExitCode);
-        $retryOutput = implode("
-", $retryOut);
-        if (trim($retryOutput) !== '') {
-            echo $retryOutput . "
-";
-        }
-        if ($retryExitCode === 0) {
-            echo "[RETRY WARNING] {$name} testi denemede gecti ama flakili gosterilmek icin build durduruluyor.
-
-";
-            $GLOBALS['retriedTests'][] = ['name' => $name, 'result' => 'warning'];
-            $retryNeeded = true;
-        } else {
-            $GLOBALS['retriedTests'][] = ['name' => $name, 'result' => 'fail'];
-            $recordFailure($name, "{$name} testi deneme sonunda basarisiz (cikis kodu: {$retryExitCode})", microtime(true) - $testStart);
-            echo "
-";
-        }
+        $passed++;
+        $junitResults[] = ['name' => $name, 'passed' => true, 'duration' => round((microtime(true) - $testStart) * 1000, 1)];
     } else {
-        if ($exitCode === 0) {
-            echo "[OK] {$name} testi gecti.
-
+        $recordFailure($name, "{$name} testi basarisiz (cikis kodu: {$exitCode})", microtime(true) - $testStart);
+        echo "
 ";
-            $passed++;
-            $junitResults[] = ['name' => $name, 'passed' => true, 'duration' => round((microtime(true) - $testStart) * 1000, 1)];
-        } else {
-            $recordFailure($name, "{$name} testi basarisiz (cikis kodu: {$exitCode})", microtime(true) - $testStart);
-            echo "
-";
-        }
     }
 
 }
@@ -579,4 +549,4 @@ if ($failedNames) { echo "Başarısız: " . implode(", ", $failedNames) . "
 
 // History persistence is handled by the shutdown function above.
 
-exit(($failed > 0 || $retryNeeded) ? 1 : 0);
+exit(($failed > 0) ? 1 : 0);
