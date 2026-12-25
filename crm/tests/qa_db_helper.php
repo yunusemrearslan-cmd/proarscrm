@@ -1,8 +1,4 @@
 <?php
-// Minimal QA helper: cleanup wrapper only.
-// Baseline DB is imported from crm/sql/proars_crm_baseline.sql before each test
-// by crm/tests/run_tests.sh (or the CI workflow).
-
 function qaCleanup(PDO $pdo, callable $cleanupFn): void
 {
     try {
@@ -21,4 +17,3 @@ function qaCleanup(PDO $pdo, callable $cleanupFn): void
         qa_http_cleanup($pdo);
     }
 }
-PHP
