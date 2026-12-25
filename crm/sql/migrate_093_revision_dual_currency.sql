@@ -3,5 +3,5 @@
 -- ============================================================
 
 ALTER TABLE `quote_revisions`
-    ADD COLUMN `second_currency` VARCHAR(5) NULL AFTER `currency`,
-    ADD COLUMN `exchange_rate` DECIMAL(18,6) NOT NULL DEFAULT 1 AFTER `second_currency`;
+    ADD COLUMN IF NOT EXISTS `second_currency` VARCHAR(5) NULL AFTER `currency`,
+    ADD COLUMN IF NOT EXISTS `exchange_rate` DECIMAL(18,6) NOT NULL DEFAULT 1 AFTER `second_currency`;
