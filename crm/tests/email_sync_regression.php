@@ -60,15 +60,16 @@ $_SESSION['user_role'] = 'admin';
     $adminPass = 'QaSyncPass123!';
     $stmt = $pdo->prepare("INSERT INTO users (username, email, password, full_name, role, is_active) VALUES (?, ?, ?, ?, 'admin', 1)");
     $stmt->execute([$adminUser, "admin-{$suffix}@test.com", $adminPass, 'QA Admin']);
-    $createdUserIds[] = (int)$pdo->lastInsertId();
+    $adminId = (int)$pdo->lastInsertId();
+    $createdUserIds[] = $adminId;
     $createdUsernames[] = $adminUser;
 
     $pdo->prepare("INSERT INTO user_module_permissions (user_id, module_key, access) VALUES (?, 'crm.email', 'view')
         ON DUPLICATE KEY UPDATE access = VALUES(access)")
-        ->execute([(int)$pdo->lastInsertId()]);
+        ->execute([$adminId]);
 
     $stmt = $pdo->prepare("INSERT INTO mail_accounts (user_id, username, smtp_host, smtp_port, smtp_encryption, smtp_username, smtp_password, is_active, last_checked_at) VALUES (?, ?, '127.0.0.1', 25, NULL, '', '', 1, NULL)");
-    $stmt->execute([(int)$pdo->lastInsertId(), 'qa-sync-admin-' . $suffix]);
+    $stmt->execute([$adminId, 'qa-sync-admin-' . $suffix]);
     $createdAccountIds[] = (int)$pdo->lastInsertId();
 
     // Normal kullanıcı
@@ -76,15 +77,16 @@ $_SESSION['user_role'] = 'admin';
     $pass2 = 'QaSyncPass456!';
     $stmt = $pdo->prepare("INSERT INTO users (username, email, password, full_name, role, is_active) VALUES (?, ?, ?, ?, 'user', 1)");
     $stmt->execute([$user2, "user2-{$suffix}@test.com", $pass2, 'QA User 2']);
-    $createdUserIds[] = (int)$pdo->lastInsertId();
+    $user2Id = (int)$pdo->lastInsertId();
+    $createdUserIds[] = $user2Id;
     $createdUsernames[] = $user2;
 
     $pdo->prepare("INSERT INTO user_module_permissions (user_id, module_key, access) VALUES (?, 'crm.email', 'view')
         ON DUPLICATE KEY UPDATE access = VALUES(access)")
-        ->execute([(int)$pdo->lastInsertId()]);
+        ->execute([$user2Id]);
 
     $stmt = $pdo->prepare("INSERT INTO mail_accounts (user_id, username, smtp_host, smtp_port, smtp_encryption, smtp_username, smtp_password, is_active, last_checked_at) VALUES (?, ?, '127.0.0.1', 25, NULL, '', '', 1, NULL)");
-    $stmt->execute([(int)$pdo->lastInsertId(), 'qa-sync-user2-' . $suffix]);
+    $stmt->execute([$user2Id, 'qa-sync-user2-' . $suffix]);
     $createdAccountIds[] = (int)$pdo->lastInsertId();
 
     // Session ayarla (admin olarak)
