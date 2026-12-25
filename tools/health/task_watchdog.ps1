@@ -17,6 +17,25 @@ $watch = @(
 
 Import-LogHelper $PSScriptRoot
 
+# E-posta uyarisi icin SMTP mailerini kullan; SMTP password yoksa atlar.
+function Send-MailAlert {
+    param([string]$Text)
+    if ([string]::IsNullOrEmpty($env:SMTP_PASSWORD)) { return }
+    if ([string]::IsNullOrEmpty($env:SMTP_HOST) -or [string]::IsNullOrEmpty($env:ALERT_TO) -or [string]::IsNullOrEmpty($env:MAIL_FROM)) { return }
+    $smtp = New-Object System.Net.Mail.SmtpClient
+    $smtp.Host = $env:SMTP_HOST
+    $port = 587
+    if (-not [string]::IsNullOrEmpty($env:SMTP_PORT)) { $port = [int]$env:SMTP_PORT }
+    $smtp.Port = $port
+    $smtp.Credentials = New-Object System.Net.NetworkCredential($env:SMTP_USER, $env:SMTP_PASSWORD)
+    $mail = New-Object System.Net.Mail.MailMessage
+    $mail.From = New-Object System.Net.Mail.MailAddress($env:MAIL_FROM)
+    $mail.To.Add($env:ALERT_TO)
+    $mail.Subject = 'Proars CRM gorev uyarisi'
+    $mail.Body = $Text
+    $smtp.Send($mail)
+}
+
 $problems = @()
 foreach ($w in $watch) {
     $task = Get-ScheduledTask -TaskName $w.name -ErrorAction SilentlyContinue
@@ -39,6 +58,21 @@ foreach ($w in $watch) {
     }
 }
 
+# Offsite durumunu WARN olarak logla; $problems'a eklenmez.
+$offsiteTask = Get-ScheduledTask -TaskName 'Proars CRM Ikinci Yedek Konum Kontrolu' -ErrorAction SilentlyContinue
+if (-not $offsiteTask) {
+    Write-LogEntry $logFile 'WARN' 'offsite gorevi yok'
+} else {
+    $offInfo = Get-ScheduledTaskInfo -TaskName 'Proars CRM Ikinci Yedek Konum Kontrolu'
+    $offCode = $offInfo.LastTaskResult
+    $offLast = $offInfo.LastRunTime
+    if ($null -eq $offLast -or $offLast.Year -lt 2000) {
+        Write-LogEntry $logFile 'WARN' 'offsite gorevi hic calismadi'
+    } elseif ($offCode -ne 0) {
+        Write-LogEntry $logFile 'WARN' "offsite gorevi sonucu $offCode"
+    }
+}
+
 Write-LogEntry $logFile 'INFO' ('denetlendi: ' + (($watch | ForEach-Object { $_.name }) -join ', '))
 
 if ($problems.Count -eq 0) {
@@ -56,5 +90,6 @@ $msgText = $text -replace '&', 've'
 if ($LASTEXITCODE -ne 0) {
     Set-Content -LiteralPath $alertFile -Value "$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss') $text" -Encoding UTF8
 }
+Send-MailAlert -Text $text
 Trim-LogFile $logFile
 exit 1

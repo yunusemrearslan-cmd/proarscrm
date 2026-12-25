@@ -30,7 +30,7 @@ function qa_mail_cleanup(PDO $pdo): void
 {
     global $createdUserIds, $createdAccountIds, $cleanupErrors;
     if (!$createdUserIds && !$createdAccountIds) { return; }
-    qaCleanup($pdo, function (PDO $pdo) use ($createdUserIds) {
+    if ($createdUserIds) {
         $inU = qa_http_in_list($createdUserIds);
         $pdo->prepare("DELETE FROM login_attempts WHERE username IN ($inU)")->execute($createdUserIds);
         $pdo->prepare("DELETE FROM users WHERE id IN ($inU)")->execute($createdUserIds);
@@ -38,12 +38,12 @@ function qa_mail_cleanup(PDO $pdo): void
         $pdo->prepare("DELETE FROM mail_links WHERE created_by IN ($inU)")->execute($createdUserIds);
         $pdo->prepare("DELETE FROM user_module_permissions WHERE user_id IN ($inU)")->execute($createdUserIds);
         $pdo->prepare("DELETE FROM audit_log WHERE user_id IN ($inU)")->execute($createdUserIds);
-    });
-    qaCleanup($pdo, function (PDO $pdo) use ($createdAccountIds) {
+    }
+    if ($createdAccountIds) {
         $inA = qa_http_in_list($createdAccountIds);
         $pdo->prepare("DELETE FROM mail_accounts WHERE id IN ($inA)")->execute($createdAccountIds);
         $pdo->prepare("DELETE FROM mail_messages WHERE account_id IN ($inA)")->execute($createdAccountIds);
-    });
+    }
 }
 
 $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
