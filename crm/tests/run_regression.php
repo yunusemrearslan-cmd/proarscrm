@@ -262,10 +262,10 @@ $startServer = static function (int $port) use (&$serverProc, $serverHost, $proj
         $serverProc = null;
         return false;
     }
-    $fp = @fsockopen($serverHost, $port, $errno, $errstr, 0.5);
+    $fp = @fsockopen($serverHost, $port, $errno, $errstr, 1.0);
     if ($fp) { fclose($fp); return true; }
-    usleep(500000);
-    $fp = @fsockopen($serverHost, $port, $errno, $errstr, 0.5);
+    usleep(3000000);
+    $fp = @fsockopen($serverHost, $port, $errno, $errstr, 1.0);
     if ($fp) { fclose($fp); return true; }
     proc_terminate($serverProc);
     proc_close($serverProc);
