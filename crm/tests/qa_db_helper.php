@@ -20,7 +20,9 @@ function qaProvisionDatabase(string $mysqlBin, string $dbHost, string $dbPort, s
     $appPass = getenv('CRM_DB_PASS') ?: 'proars_app';
     $sql = 'CREATE DATABASE `' . $qaDb . '` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci; '
         . "CREATE USER IF NOT EXISTS '" . $grantUser . "'@'%' IDENTIFIED BY '" . $appPass . "'; "
-        . "GRANT ALL PRIVILEGES ON `" . $qaDb . "`.* TO '" . $grantUser . "'@'%'; FLUSH PRIVILEGES;";
+        . "CREATE USER IF NOT EXISTS '" . $grantUser . "'@'localhost' IDENTIFIED BY '" . $appPass . "'; "
+        . "GRANT ALL PRIVILEGES ON `" . $qaDb . "`.* TO '" . $grantUser . "'@'%'; "
+        . "GRANT ALL PRIVILEGES ON `" . $qaDb . "`.* TO '" . $grantUser . "'@'localhost'; FLUSH PRIVILEGES;";
     [$rc, $out] = qaMysqlExec($mysqlBin, $dbHost, $dbPort, $adminUser, $opt, $sql);
     @unlink($opt);
     if ($rc !== 0) {
