@@ -9,4 +9,4 @@
 --   or: php crm/sql/run_migration.php crm/sql/migrate_051_purchase_exchange_rate.sql
 -- -----------------------------------------------------------
 ALTER TABLE purchase_orders
-    ADD COLUMN exchange_rate decimal(10,6) NULL DEFAULT NULL AFTER currency;
+    ADD COLUMN IF NOT EXISTS exchange_rate decimal(10,6) NULL DEFAULT NULL AFTER currency;
