@@ -112,6 +112,10 @@ final class FakeAriEventConnector implements AriEventConnectorInterface
 }
 
 $pdo = getDBConnection();
+
+register_shutdown_function(static function () use ($pdo): void {
+    qa_cleanup_qa_rows($pdo);
+});
 // Seed an active user for call activity creation.
 $existingAdmin = qa_seed_admin($pdo);
 $pdo->exec("DELETE FROM call_participants WHERE call_id IN (SELECT id FROM calls WHERE provider = 'asterisk')");
