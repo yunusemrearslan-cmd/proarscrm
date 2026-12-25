@@ -964,6 +964,7 @@ CREATE TABLE `portal_users` (
   `email` varchar(150) NOT NULL,
   `password_hash` varchar(255) NOT NULL,
   `full_name` varchar(150) DEFAULT NULL,
+  `role` varchar(30) NOT NULL DEFAULT 'editor',
   `totp_secret` varchar(32) DEFAULT NULL,
   `totp_verified_at` datetime DEFAULT NULL,
   `totp_failed_attempts` int(10) unsigned NOT NULL DEFAULT 0,
