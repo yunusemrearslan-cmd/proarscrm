@@ -236,7 +236,7 @@ CREATE INDEX IF NOT EXISTS idx_outstanding_pos ON purchase_orders(status, order_
 -- "CREATE INDEX" destekler: tek ifade, yeniden çalıştırılabilir,
 -- FK'ye dokunmaz. (Bu dosyanın ilk sürümündeki information_schema +
 -- PREPARE/EXECUTE koruması gereksizdi.)
-CREATE INDEX idx_payment_history ON invoices(order_id, status, issue_date);
+CREATE INDEX IF NOT EXISTS idx_payment_history ON invoices(order_id, status, issue_date);
 
 
 -- ------------------------------------------------------------
