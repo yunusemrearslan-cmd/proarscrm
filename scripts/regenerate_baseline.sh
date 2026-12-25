@@ -23,8 +23,6 @@ fi
 if [ -z "${CRM_MYSQLDUMP_BIN:-}" ]; then
     if [ -x "/c/xampp/mysql/bin/mysqldump.exe" ]; then
         CRM_MYSQLDUMP_BIN="/c/xampp/mysql/bin/mysqldump.exe"
-    elif command -v mysqldump >/dev/null 2>&1; then
-        CRM_MYSQLDUMP_BIN="mysqldump"
     else
         CRM_MYSQLDUMP_BIN="mysqldump"
     fi

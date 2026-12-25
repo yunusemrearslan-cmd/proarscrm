@@ -397,7 +397,8 @@ check('no duplicate API route cases', $routeDupes === [], $routeDupes ? implode(
 // 5d) Baseline dump exists and is non-empty
 $baselineDumpPath = 'crm/sql/proars_crm_baseline.sql';
 $baselineDumpOk = is_file($baselineDumpPath) && filesize($baselineDumpPath) > 10000;
-check('baseline dump exists and is non-empty', $baselineDumpOk, $baselineDumpOk ? number_format(filesize($baselineDumpPath)) . ' bytes' : 'missing or too small');
+$baselineHasTables = $baselineDumpOk && strpos((string)file_get_contents($baselineDumpPath), 'CREATE TABLE') !== false;
+check('baseline dump exists and is valid', $baselineDumpOk && $baselineHasTables, $baselineDumpOk ? number_format(filesize($baselineDumpPath)) . ' bytes' : 'missing or too small');
 
 // ---------------------------------------------------------------------
 // Summary
