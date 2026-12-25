@@ -176,7 +176,7 @@ jobs:
 
       - name: Import fresh schema
         run: |
-          mysql -h 127.0.0.1 -P 3307 -u root -proot proars_crm < crm/sql/proars_crm_schema_fresh.sql
+          mysql -h 127.0.0.1 -P 3307 -u ${{ env.CRM_DB_ADMIN_USER }} -p'${{ env.CRM_DB_ADMIN_PASS }}' proars_crm < crm/sql/proars_crm_schema_fresh.sql
 
       - name: Run migrations
         env:

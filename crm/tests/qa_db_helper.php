@@ -120,17 +120,17 @@ function qaBuildBaseline(string $mysqlBin, string $dbHost, string $dbPort, strin
     if (!qaResetDatabase($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $dbUser, $dbPass, $qaDb)) {
         return false;
     }
-    $opt = qaMysqlCredentialsFile($dbPass);
-    if ($opt === false) {
-        fwrite(STDERR, "QA DB credentials temp file could not be written.\n");
+    $adminOpt = qaMysqlCredentialsFile($adminPass);
+    if ($adminOpt === false) {
+        fwrite(STDERR, "QA DB admin credentials temp file could not be written.\n");
         return false;
     }
     try {
         // Run a mysql import from a SQL file, capture all output, and report failures.
-        $runSqlFile = static function (string $label, string $sqlFile) use ($mysqlBin, $opt, $dbHost, $dbPort, $dbUser, $qaDb): bool {
+        $runSqlFile = static function (string $label, string $sqlFile) use ($mysqlBin, $adminOpt, $dbHost, $dbPort, $adminUser, $qaDb): bool {
             $log = tempnam(sys_get_temp_dir(), 'qa_import_');
             $proc = proc_open(
-                [$mysqlBin, '--defaults-extra-file=' . $opt, '-h', $dbHost, '-P', $dbPort, '-u', $dbUser, $qaDb],
+                [$mysqlBin, '--defaults-extra-file=' . $adminOpt, '-h', $dbHost, '-P', $dbPort, '-u', $adminUser, $qaDb],
                 [0 => ['file', $sqlFile, 'r'], 1 => ['file', $log, 'w'], 2 => ['file', $log, 'a']],
                 $pipes
             );
@@ -157,15 +157,15 @@ function qaBuildBaseline(string $mysqlBin, string $dbHost, string $dbPort, strin
                 . "(SELECT COUNT(*) FROM information_schema.columns WHERE table_schema='" . $qaDb . "' AND table_name='portal_users' AND column_name='totp_secret') AS portal_totp_columns";
             [$verifyRc, $verifyOut] = qaMysqlExec($mysqlBin, $dbHost, $dbPort, $dbUser, $opt, $verifyQuery, ' -N -B');
             $v = preg_split('/\s+/', trim((string)($verifyOut[0] ?? '')));
-            // Expected after migrations: 116 tables (67 in schema_fresh.sql + 49 created by migrations).
+            // Expected after migrations: 117 tables (67 in schema_fresh.sql + 50 created by migrations).
             $ok = $verifyRc === 0
                 && is_array($v) && count($v) === 4
-                && (int)$v[0] === 116
+                && (int)$v[0] === 117
                 && (int)$v[1] >= 30
                 && (int)$v[2] === 4
                 && (int)$v[3] === 1;
             if (!$ok) {
-                fwrite(STDERR, "QA DB verification failed (expected 116 tables and portal_users.totp_secret after migrations): " . trim((string)($verifyOut[0] ?? '')) . "\n");
+                fwrite(STDERR, "QA DB verification failed (expected 117 tables and portal_users.totp_secret after migrations): " . trim((string)($verifyOut[0] ?? '')) . "\n");
             }
             return $ok;
         };
