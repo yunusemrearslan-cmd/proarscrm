@@ -60,6 +60,9 @@ jobs:
           php-version: '8.3'
           coverage: none
 
+      - name: Install Composer dependencies
+        run: composer install --no-interaction --prefer-dist
+
       - name: Build source database
         env:
           CRM_DB_ADMIN_USER: root
@@ -116,6 +119,9 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: '20'
+
+      - name: Install Composer dependencies
+        run: composer install --no-interaction --prefer-dist
 
       - name: Import schema
         env:
@@ -179,6 +185,9 @@ jobs:
         with:
           php-version: '8.3'
           coverage: none
+
+      - name: Install Composer dependencies
+        run: composer install --no-interaction --prefer-dist
 
       - name: Import fresh schema
         env:
