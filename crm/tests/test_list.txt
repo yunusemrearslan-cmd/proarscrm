@@ -54,7 +54,6 @@ portal_seed_defaults
 portal_stale_permissions
 portal_ticket_object_access_http
 portal_viewer_ticket_object_access_http
-run
 run_migration_ledger
 save_permission_http
 secret_rotation
