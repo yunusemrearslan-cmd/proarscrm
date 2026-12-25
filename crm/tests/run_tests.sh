@@ -24,7 +24,7 @@ TEST_DIR="$ROOT_DIR/crm/tests"
 TEST_LIST_FILE="$TEST_DIR/test_list.txt"
 
 [ -f "$TEST_LIST_FILE" ] || { echo "ERROR: test_list.txt not found." >&2; exit 1; }
-mapfile -t ALL_TESTS < "$TEST_LIST_FILE"
+mapfile -t ALL_TESTS < <(grep -v "^[[:space:]]*$" "$TEST_LIST_FILE")
 
 POSITIONAL=("$@")
 
@@ -128,8 +128,7 @@ reset_db() {
 
 SERVER_PORT="${CRM_TEST_PORT:-8099}"
 SERVER_LOG="/tmp/proars_server_$$.log"
-for attempt in $(seq 0 10); do
-    php -r "exit(@fsockopen('127.0.0.1', $SERVER_PORT) ? 1 : 0);" 2>/dev/null || break
+while php -r "exit(@fsockopen('127.0.0.1', $SERVER_PORT) ? 0 : 1);" 2>/dev/null; do
     SERVER_PORT=$((SERVER_PORT + 1))
 done
 CRM_TEST_BASE_URL="http://127.0.0.1:$SERVER_PORT/crm/"
