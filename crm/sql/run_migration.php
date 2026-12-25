@@ -113,7 +113,9 @@ function crm_exec_migration_statements(PDO $pdo, array $statements, string $pref
             if (stripos($msg, 'Duplicate column name') !== false
                 || stripos($msg, 'Duplicate key name') !== false
                 || stripos($msg, 'Duplicate index name') !== false
-                || stripos($msg, 'already exists') !== false) {
+                || stripos($msg, 'already exists') !== false
+                || stripos($msg, 'Unknown key') !== false
+                || stripos($msg, "Can't DROP") !== false) {
                 printf("[skip] [%02d] %s
 ", $no, $msg);
                 $ok++;
