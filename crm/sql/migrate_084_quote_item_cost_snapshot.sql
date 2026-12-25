@@ -7,4 +7,4 @@
 -- ============================================================
 
 ALTER TABLE `quote_items`
-    ADD COLUMN `cost_price` DECIMAL(12,2) NULL AFTER `unit_price_base`;
+    ADD COLUMN IF NOT EXISTS `cost_price` DECIMAL(12,2) NULL AFTER `unit_price_base`;
