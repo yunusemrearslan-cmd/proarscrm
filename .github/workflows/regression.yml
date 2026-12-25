@@ -108,7 +108,7 @@ jobs:
           CRM_DB_PASS: proars_app
           CRM_DB_ADMIN_USER: root
           CRM_DB_ADMIN_PASS: root
-          CRM_TEST_PORT: 8099
+          CRM_TEST_PORT: 8099${{ matrix.shard }}
           CRM_JUNIT_FILE: /tmp/proars_regression_junit.xml
           CRM_SHARD_INDEX: ${{ matrix.shard }}
           CRM_SHARD_TOTAL: 4

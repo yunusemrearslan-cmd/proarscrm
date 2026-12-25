@@ -7,7 +7,7 @@
 -- ============================================================
 
 -- portal_roles tablosu (115'ten bağımsız, fresh install için)
-CREATE TABLE `portal_roles` (
+CREATE TABLE IF NOT EXISTS `portal_roles` (
     `role_key`    VARCHAR(30) NOT NULL PRIMARY KEY,
     `label`       VARCHAR(100) NOT NULL,
     `description` VARCHAR(255) NULL DEFAULT NULL,
@@ -22,7 +22,7 @@ INSERT IGNORE INTO `portal_roles` (`role_key`, `label`, `description`, `sort_ord
     ('viewer', 'Görüntüleme',      'Bölümleri yalnızca görüntüler, değişiklik yapamaz.',           30, 0);
 
 -- portal_role_capabilities tablosu (fresh install için)
-CREATE TABLE `portal_role_capabilities` (
+CREATE TABLE IF NOT EXISTS `portal_role_capabilities` (
     `role_key`       VARCHAR(30) NOT NULL,
     `module_key`     VARCHAR(40) NOT NULL,
     `capability_key` VARCHAR(30) NOT NULL,
