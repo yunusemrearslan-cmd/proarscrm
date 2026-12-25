@@ -182,7 +182,7 @@ Farklı sunucu adresi için:
 ```bash
 CRM_TEST_BASE_URL="http://localhost:8080/crm/" \
   .localphp/php82/php.exe -c .localphp/php82/php.ini \
-  crm/tests/run_regression.php email
+  crm/tests/run_tests.sh email
 ```
 
 ### Composer (Composer ve doğru PHP PATH'teyse)
@@ -212,11 +212,11 @@ CRM_DB_NAME=proars_crm_qa php -S 127.0.0.1:8091 -t "C:/dev/Proars CRM" > /tmp/ph
 ### Run Regression Suite
 
 ```bash
-CRM_TEST_BASE_URL=http://127.0.0.1:8091/crm/ CRM_DB_NAME=proars_crm_qa php crm/tests/run_regression.php
+CRM_TEST_BASE_URL=http://127.0.0.1:8091/crm/ CRM_DB_NAME=proars_crm_qa php crm/tests/run_tests.sh
 ```
 
 ### Notes
-- `run_regression.php` defaults `CRM_DB_NAME` to `proars_crm_qa` if not set
+- `run_tests.sh` defaults `CRM_DB_NAME` to `proars_crm_qa` if not set
 - The PHP server must also have `CRM_DB_NAME=proars_crm_qa` set (via env var)
 - `app_modules` flips (crm.calls, itsm.calls) now happen on the QA database only
 - The QA database was cloned from `proars_crm` schema; data is not shared
