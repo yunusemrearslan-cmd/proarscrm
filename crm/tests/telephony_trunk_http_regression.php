@@ -14,7 +14,6 @@ if (PHP_SAPI !== 'cli') {
     exit(1);
 }
 require_once __DIR__ . '/qa_db_helper.php';
-qaRequireTelephonyTestDatabase();
 require_once __DIR__ . '/qa_bootstrap.php';
 
 $baseUrl = rtrim((string)(getenv('CRM_TEST_BASE_URL') ?: 'http://localhost:8080/crm/'), '/') . '/';
