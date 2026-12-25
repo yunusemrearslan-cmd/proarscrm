@@ -570,4 +570,25 @@ if ($failedNames) { echo "Başarısız: " . implode(", ", $failedNames) . "
 
 // History persistence is handled by the shutdown function above.
 
+// Update qa_test_history.json with flaky test tracking.
+$historyFile = getenv("CRM_TEST_HISTORY_FILE") ?: (sys_get_temp_dir() . "/qa_test_history.json");
+if (is_file($historyFile)) {
+    $history = json_decode(file_get_contents($historyFile), true);
+    // Add current run's flaky tests (tests that passed on retry).
+    $runData = [
+        "failed_tests" => $flakyTests,
+        "duration_ms" => round((microtime(true) - $suiteStart) * 1000, 1),
+        "passed" => $passed,
+        "failed" => $failed,
+        "timestamp" => date("Y-m-d\TH:i:sP"),
+        "leak_count" => $leakCount
+    ];
+    $history[] = $runData;
+    // Keep only last 30 runs to avoid unbounded growth.
+    if (count($history) > 30) {
+        $history = array_slice($history, -30);
+    }
+    @file_put_contents($historyFile, json_encode($history, JSON_PRETTY_PRINT));
+}
+
 exit($failed > 0 ? 1 : 0);
