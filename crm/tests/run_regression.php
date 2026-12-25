@@ -175,7 +175,7 @@ if (is_file($historyFile)) {
 }
 
 
-// Use a dedicated per-run QA database so parallel runs cannot reset each other.
+// Use a dedicated per-run QA database so concurrent runs cannot reset each other.
 $baseDb = getenv('CRM_DB_NAME') ?: 'proars_crm_qa';
 $qaDb = $baseDb . '_' . getmypid();
 putenv('CRM_DB_NAME=' . $qaDb);
