@@ -15,6 +15,9 @@ if (!defined('CALLS_NOTE_GRACE_SECONDS')) {
     define('CALLS_NOTE_GRACE_SECONDS', 600);
 }
 
+// Ensure consistent timezone for grace period calculations
+date_default_timezone_set('Europe/Istanbul');
+
 if (!function_exists('callsCsrfToken')) {
     /** Çağrı API'si için ana form jetonundan bağımsız, tüketilmeyen CSRF jetonu. */
     function callsCsrfToken(bool $refresh = false): string
