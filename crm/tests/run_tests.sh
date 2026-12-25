@@ -63,6 +63,15 @@ reset_db() {
         echo "ERROR: baseline import failed or database is empty ($TABLE_COUNT tables)" >&2
         return 1
     fi
+    # Verify core tables exist (so new migrations do not silently break verification).
+    for core_table in users customers quotes orders products activities tickets app_modules; do
+        EXISTS=$("$CRM_MYSQL_BIN" --defaults-extra-file="$CRED_FILE" -N -B -e \
+            "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='$CRM_DB_NAME' AND table_name='$core_table'" 2>/dev/null)
+        if [ "$EXISTS" != "1" ]; then
+            echo "ERROR: core table '$core_table' missing after baseline import" >&2
+            return 1
+        fi
+    done
 }
 
 PASSED=0
