@@ -154,7 +154,7 @@ CREATE TABLE `audit_log` (
   `user_agent` varchar(255) DEFAULT NULL,
   `new_values` text DEFAULT NULL,
   `old_values` text DEFAULT NULL,
-  `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
+  `created_at` datetime NOT NULL DEFAULT current_timestamp(),
   PRIMARY KEY (`id`),
   KEY `idx_audit_user` (`user_id`),
   KEY `idx_audit_module` (`module_key`),
