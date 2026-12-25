@@ -9,9 +9,9 @@
 -- -----------------------------------------------------------
 
 ALTER TABLE `mail_messages`
-    ADD COLUMN IF NOT EXISTS `thread_id` BIGINT(20) UNSIGNED NULL DEFAULT NULL AFTER `refs`,
-    ADD COLUMN IF NOT EXISTS `is_answered` TINYINT(1) NOT NULL DEFAULT 0 AFTER `is_starred`,
-    ADD COLUMN IF NOT EXISTS `is_forwarded` TINYINT(1) NOT NULL DEFAULT 0 AFTER `is_answered`,
+    ADD COLUMN `thread_id` BIGINT(20) UNSIGNED NULL DEFAULT NULL AFTER `refs`,
+    ADD COLUMN `is_answered` TINYINT(1) NOT NULL DEFAULT 0 AFTER `is_starred`,
+    ADD COLUMN `is_forwarded` TINYINT(1) NOT NULL DEFAULT 0 AFTER `is_answered`,
     ADD KEY IF NOT EXISTS `idx_mail_thread` (`user_id`, `thread_id`),
     ADD KEY IF NOT EXISTS `idx_mail_starred` (`user_id`, `is_starred`);
 
@@ -32,15 +32,15 @@ EXECUTE stmt_mail_messages_send_status_modify;
 DEALLOCATE PREPARE stmt_mail_messages_send_status_modify;
 
 ALTER TABLE `mail_accounts`
-    ADD COLUMN IF NOT EXISTS `signature_html` TEXT NULL DEFAULT NULL AFTER `smtp_from_email`,
-    ADD COLUMN IF NOT EXISTS `auth_type` ENUM('password','oauth') NOT NULL DEFAULT 'password' AFTER `signature_html`,
-    ADD COLUMN IF NOT EXISTS `oauth_provider` VARCHAR(20) NULL DEFAULT NULL AFTER `auth_type`,
-    ADD COLUMN IF NOT EXISTS `oauth_client_id` VARCHAR(190) NULL DEFAULT NULL AFTER `oauth_provider`,
-    ADD COLUMN IF NOT EXISTS `oauth_client_secret` VARCHAR(255) NULL DEFAULT NULL AFTER `oauth_client_id`,
-    ADD COLUMN IF NOT EXISTS `oauth_refresh_token` VARCHAR(512) NULL DEFAULT NULL AFTER `oauth_client_secret`,
-    ADD COLUMN IF NOT EXISTS `oauth_access_token` VARCHAR(512) NULL DEFAULT NULL AFTER `oauth_refresh_token`,
-    ADD COLUMN IF NOT EXISTS `oauth_expires_at` DATETIME NULL DEFAULT NULL AFTER `oauth_access_token`,
-    ADD COLUMN IF NOT EXISTS `oauth_scope` VARCHAR(255) NULL DEFAULT NULL AFTER `oauth_expires_at`;
+    ADD COLUMN `signature_html` TEXT NULL DEFAULT NULL AFTER `smtp_from_email`,
+    ADD COLUMN `auth_type` ENUM('password','oauth') NOT NULL DEFAULT 'password' AFTER `signature_html`,
+    ADD COLUMN `oauth_provider` VARCHAR(20) NULL DEFAULT NULL AFTER `auth_type`,
+    ADD COLUMN `oauth_client_id` VARCHAR(190) NULL DEFAULT NULL AFTER `oauth_provider`,
+    ADD COLUMN `oauth_client_secret` VARCHAR(255) NULL DEFAULT NULL AFTER `oauth_client_id`,
+    ADD COLUMN `oauth_refresh_token` VARCHAR(512) NULL DEFAULT NULL AFTER `oauth_client_secret`,
+    ADD COLUMN `oauth_access_token` VARCHAR(512) NULL DEFAULT NULL AFTER `oauth_refresh_token`,
+    ADD COLUMN `oauth_expires_at` DATETIME NULL DEFAULT NULL AFTER `oauth_access_token`,
+    ADD COLUMN `oauth_scope` VARCHAR(255) NULL DEFAULT NULL AFTER `oauth_expires_at`;
 
 CREATE TABLE `mail_send_queue` (
     `id` BIGINT(20) UNSIGNED NOT NULL AUTO_INCREMENT,

@@ -4,16 +4,16 @@
 -- ============================================================
 
 -- Preferred vendor (linked to vendors table via vendor_name from summary view)
-ALTER TABLE products ADD COLUMN IF NOT EXISTS preferred_vendor_name VARCHAR(100) AFTER reorder_point;
+ALTER TABLE products ADD COLUMN preferred_vendor_name VARCHAR(100) AFTER reorder_point;
 
 -- Lead time in days - how long typically takes to receive after order
-ALTER TABLE products ADD COLUMN IF NOT EXISTS lead_time_days INT UNSIGNED DEFAULT 0 AFTER preferred_vendor_name;
+ALTER TABLE products ADD COLUMN lead_time_days INT UNSIGNED DEFAULT 0 AFTER preferred_vendor_name;
 
 -- Last purchase price - the last paid unit price from a PO
-ALTER TABLE products ADD COLUMN IF NOT EXISTS last_purchase_price DECIMAL(12,2) DEFAULT 0.00 AFTER lead_time_days;
+ALTER TABLE products ADD COLUMN last_purchase_price DECIMAL(12,2) DEFAULT 0.00 AFTER lead_time_days;
 
 -- Index for vendor lookups
-CREATE INDEX IF NOT EXISTS idx_products_preferred_vendor ON products(preferred_vendor_name);
+CREATE INDEX idx_products_preferred_vendor ON products(preferred_vendor_name);
 
 -- Update last_purchase_price from purchase_order_items when a PO is received
 -- This trigger fires after PO items are inserted/received
