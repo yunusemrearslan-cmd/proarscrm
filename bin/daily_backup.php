@@ -106,7 +106,7 @@ $command = escapeshellarg($dumpBinary)
     . ' --host=' . escapeshellarg($dbHost)
     . ' --port=' . escapeshellarg($dbPort)
     . ' --user=' . escapeshellarg($dbUser)
-    . ' --default-character-set=utf8mb4 --single-transaction --routines --events'
+    . ' --default-character-set=utf8mb4 --single-transaction --skip-lock-tables --routines --events'
     . ' ' . escapeshellarg($dbName)
     . ' > ' . escapeshellarg($dumpFile)
     . ' 2> ' . escapeshellarg($errorFile);
