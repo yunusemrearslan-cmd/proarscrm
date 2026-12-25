@@ -34,6 +34,7 @@ jobs:
           --health-interval=10s
           --health-timeout=5s
           --health-retries=5
+        command: mysqld --skip-log-bin --sql-mode=""
     steps:
       - uses: actions/checkout@v4
       - uses: shivammathur/setup-php@v2
@@ -135,46 +136,3 @@ jobs:
             /tmp/qa_test_history.json
           retention-days: 30
 
-  report-regressions:
-    needs: regression
-    runs-on: ubuntu-latest
-    if: always()
-    steps:
-      - name: Check out code
-        uses: actions/checkout@v4
-
-      - name: Set up PHP
-        uses: shivammathur/setup-php@v2
-        with:
-          php-version: '8.3'
-          coverage: none
-
-      - name: Download all shard artifacts
-        uses: actions/download-artifact@v4
-        with:
-          pattern: regression-results-*-${{ github.sha }}
-          path: /tmp/shard-artifacts
-          merge-multiple: true
-
-      - name: Merge test history from all shards
-        run: |
-          php -r '
-            $files = glob("/tmp/shard-artifacts/qa_test_history.json");
-            $merged = [];
-            $seen = [];
-            foreach ($files as $f) {
-              $data = json_decode(file_get_contents($f), true);
-              if (!is_array($data)) continue;
-              foreach ($data as $entry) {
-                $key = ($entry["timestamp"] ?? "") . "|" . ($entry["shard"] ?? "");
-                if (isset($seen[$key])) continue;
-                $seen[$key] = true;
-                $merged[] = $entry;
-              }
-            }
-            usort($merged, function($a, $b) {
-              return strcmp($a["timestamp"] ?? "", $b["timestamp"] ?? "");
-            });
-            file_put_contents("qa_test_history.json", json_encode($merged, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE));
-            echo "Merged " . count($merged) . " history entries.\n";
-          '

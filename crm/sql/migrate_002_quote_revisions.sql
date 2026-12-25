@@ -7,10 +7,10 @@
 -- quotes: güncel revizyon numarası
 -- MariaDB 10.4+ destekler; information_schema/PREPARE koruması gerekmez.
 ALTER TABLE `quotes`
-    ADD COLUMN `revision_no` INT UNSIGNED NOT NULL DEFAULT 0;
+    ADD COLUMN IF NOT EXISTS `revision_no` INT UNSIGNED NOT NULL DEFAULT 0;
 
 -- Revizyon anlık görüntüleri (snapshot JSON)
-CREATE TABLE `quote_revisions` (
+CREATE TABLE IF NOT EXISTS `quote_revisions` (
     `id` INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
     `quote_id` INT UNSIGNED NOT NULL,
     `revision_no` INT UNSIGNED NOT NULL,

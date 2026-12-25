@@ -105,20 +105,14 @@ $tests = [
     'portal_profile_update_order' => ['label' => 'Portal profil güncellemede e-posta doğrulama sırası', 'script' => 'portal_profile_update_order_regression.php'],
 ];
 $args = array_slice($argv, 1);
-$analyze = false;
-if (in_array("--analyze", $argv, true)) { $analyze = true; }
-
-$analyze = false;
-if (in_array("--analyze", $argv, true)) { $analyze = true; }
+$analyze = in_array("--analyze", $argv, true);
 // Analyze mode: parse qa_test_history.json and show per-test failure rates
 if ($analyze) {
     $historyFile = null;
-    if (in_array("--analyze", $argv, true)) {
-        foreach ($args as $idx => $arg) {
-            if ($arg === "--analyze" && isset($args[$idx+1])) {
-                $historyFile = $args[$idx+1];
-                break;
-            }
+    foreach ($args as $idx => $arg) {
+        if ($arg === "--analyze" && isset($args[$idx+1])) {
+            $historyFile = $args[$idx+1];
+            break;
         }
     }
     $historyFile = $historyFile ?: (getenv("CRM_TEST_HISTORY_FILE") ?: sys_get_temp_dir() . "/qa_test_history.json");
@@ -177,7 +171,6 @@ if (in_array('--list', $args, true) || in_array('-h', $args, true)) {
 }
 
 // Filter out flags.
-$failFast = in_array('--fail-fast', $argv, true);
 $args = array_values(array_filter($args, function ($a) {
     return strpos($a, '--') !== 0;
 }));
@@ -196,19 +189,18 @@ if (!$selected) {
 }
 
 // Apply shard filtering if CRM_SHARD_INDEX and CRM_SHARD_TOTAL are set (4-shard matrix)
-$shardIndex = getenv('CRM_SHARD_INDEX') ?: 0;
-$shardTotal = getenv('CRM_SHARD_TOTAL') ?: 1;
+$shardIndex = (int)(getenv('CRM_SHARD_INDEX') ?: 0);
+$shardTotal = (int)(getenv('CRM_SHARD_TOTAL') ?: 1);
 if ($shardTotal > 1) {
-    $shard = ($shardIndex % $shardTotal) + 1; // 1-based shard number
     $shardTests = [];
-    foreach ($selected as $name => $_) {
-        // Distribute tests shard-by-shard using hash of test key
-        $hash = abs(hash($name) % $shardTotal) + 1;
-        if ($hash === $shard) {
+    foreach (array_keys($selected) as $name) {
+        if (crc32($name) % $shardTotal === $shardIndex) {
             $shardTests[$name] = true;
         }
     }
-    $selected = $shardTests ?: $selected;
+    if ($shardTests !== []) {
+        $selected = $shardTests;
+    }
 }
 
 // Verify selected test scripts exist before any setup or test runs.
@@ -306,6 +298,9 @@ register_shutdown_function(static function () use ($mysqlBin, $dbHost, $dbPort, 
     $totalDuration = 0;
     foreach ($GLOBALS['runRegressionJunitResults'] ?? [] as $jr) { $totalDuration += (int) ($jr['duration'] ?? 0); }
     $history[] = ['failed_tests' => $GLOBALS['runRegressionFailedNames'] ?? [], 'duration_ms' => $totalDuration, 'passed' => $GLOBALS['runRegressionPassed'] ?? 0, 'failed' => $GLOBALS['runRegressionFailed'] ?? 0, 'timestamp' => date('c'), 'leak_count' => $leakCount, 'shard' => getenv('CRM_SHARD_INDEX') ?? '0', 'shard_total' => getenv('CRM_SHARD_TOTAL') ?? '4'];
+    if (count($history) > 30) {
+        $history = array_slice($history, -30);
+    }
     @file_put_contents($historyFile, json_encode($history, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE), LOCK_EX);
 });
 if (!qaProvisionDatabase($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $dbUser, $qaDb)) {
@@ -423,9 +418,6 @@ $ensureFakeImap = static function () use (&$fakeImapProc, &$fakeImapReady, $fake
     }
     return false;
 };
-if (isset($selected['email_sync_save_failure'])) {
-    $ensureFakeImap();
-}
 
 $passed = 0;
 $failed = 0;
@@ -444,6 +436,43 @@ $recordFailure = static function (string $name, string $message, float $duration
     $junitResults[] = ['name' => $name, 'passed' => false, 'duration' => round($duration * 1000, 1)];
 };
 $cwd = dirname(__DIR__, 2);
+
+// Run a child process with a timeout; return its exit code.
+$runProc = static function (array $command, array $env, string $outLog, string $cwd, int $timeout): int {
+    $descriptors = [0 => ['pipe', 'r'], 1 => ['file', $outLog, 'w'], 2 => ['file', $outLog, 'a']];
+    $pipes = [];
+    $proc = proc_open($command, $descriptors, $pipes, $cwd, $env);
+    if (!is_resource($proc)) {
+        return 127;
+    }
+    if (isset($pipes[0]) && is_resource($pipes[0])) {
+        fclose($pipes[0]);
+    }
+    $start = time();
+    $exitCode = null;
+    while (true) {
+        $status = proc_get_status($proc);
+        if (!$status['running']) {
+            $exitCode = $status['exitcode'];
+            break;
+        }
+        if (time() - $start >= $timeout) {
+            proc_terminate($proc);
+            usleep(200000);
+            $status = proc_get_status($proc);
+            if ($status['running']) {
+                proc_terminate($proc, 9);
+            }
+            $exitCode = 124;
+            break;
+        }
+        usleep(200000);
+    }
+    if (is_resource($proc)) {
+        proc_close($proc);
+    }
+    return (int)$exitCode;
+};
 
 foreach (array_keys($selected) as $name) {
     $test = $tests[$name];
@@ -469,46 +498,10 @@ foreach (array_keys($selected) as $name) {
 
     $testStart = microtime(true);
     $outLog = sys_get_temp_dir() . '/qa_test_' . $name . '_' . getmypid() . '.log';
-    $descriptors = [0 => ['pipe', 'r'], 1 => ['file', $outLog, 'w'], 2 => ['file', $outLog, 'a']];
     $testEnv = getenv() ?: [];
     $testEnv['CRM_DB_NAME'] = $qaDb;
     $testEnv['CRM_TEST_BASE_URL'] = $baseUrl;
-    $proc = proc_open($command, $descriptors, $pipes, $cwd, $testEnv);
-    if (!is_resource($proc)) {
-        $recordFailure($name, "Test başlatılamadı: {$name}");
-        continue;
-    }
-
-    if (isset($pipes[0]) && is_resource($pipes[0])) {
-        fclose($pipes[0]);
-
-    }
-
-    // Wait for the child with a per-test timeout so one hang/crash cannot stall the suite.
-    $timeout = 180;
-    $start = time();
-    $exitCode = null;
-    while (true) {
-        $status = proc_get_status($proc);
-        if (!$status['running']) {
-            $exitCode = $status['exitcode'];
-            break;
-        }
-        if (time() - $start >= $timeout) {
-            proc_terminate($proc);
-            usleep(200000);
-            $status = proc_get_status($proc);
-            if ($status['running']) {
-                proc_terminate($proc, 9);
-            }
-            $exitCode = 124;
-            break;
-        }
-        usleep(200000);
-    }
-    if (is_resource($proc)) {
-        proc_close($proc);
-    }
+    $exitCode = $runProc($command, $testEnv, $outLog, $cwd, 180);
 
     // Echo captured child output so failures are visible.
     if (is_file($outLog)) {
@@ -534,59 +527,23 @@ foreach (array_keys($selected) as $name) {
         echo "[RETRY] {$name} testi ilk calisma basarisiz, bir kez deneme yapiliyor...
 
 ";
-        $retryPipes = [];
-        $retryProc = proc_open($command, [0 => ['pipe', 'r'], 1 => ['file', $outLog, 'w'], 2 => ['file', $outLog, 'a']], $retryPipes, $cwd, $testEnv);
-        if (is_resource($retryProc)) {
-            if (isset($retryPipes[0]) && is_resource($retryPipes[0])) {
-                fclose($retryPipes[0]);
-            }
-            $retryTimeout = 180;
-            $retryStart = time();
-            $retryExitCode = null;
-            while (true) {
-                $retryStatus = proc_get_status($retryProc);
-                if (!$retryStatus['running']) {
-                    $retryExitCode = $retryStatus['exitcode'];
-                    break;
-                }
-                if (time() - $retryStart >= $retryTimeout) {
-                    proc_terminate($retryProc);
-                    usleep(200000);
-                    $retryStatus = proc_get_status($retryProc);
-                    if ($retryStatus['running']) {
-                        proc_terminate($retryProc, 9);
-                    }
-                    $retryExitCode = 124;
-                    break;
-                }
-                usleep(200000);
-            }
-            if (is_resource($retryProc)) {
-                proc_close($retryProc);
-            }
-            if (is_file($outLog)) {
-                $retryOut = file_get_contents($outLog);
-                if (is_string($retryOut) && trim($retryOut) !== '') {
-                    echo $retryOut;
-                    if (!str_ends_with($retryOut, "
+        $retryExitCode = $runProc($command, $testEnv, $outLog, $cwd, 180);
+        $retryOut = is_file($outLog) ? (string)file_get_contents($outLog) : '';
+        if (trim($retryOut) !== '') {
+            echo $retryOut;
+            if (!str_ends_with($retryOut, "
 ")) { echo "
 "; }
-                }
-                @unlink($outLog);
-            }
-            if ($retryExitCode === 0) {
-                echo "[RETRY OK] {$name} testi denemede gecti.
+        }
+        @unlink($outLog);
+        if ($retryExitCode === 0) {
+            echo "[RETRY OK] {$name} testi denemede gecti.
 
 ";
-                $passed++;
-                $junitResults[] = ['name' => $name, 'passed' => true, 'duration' => round((microtime(true) - $testStart) * 1000, 1)];
-            } else {
-                $recordFailure($name, "{$name} testi deneme sonunda basarisiz (cikis kodu: {$retryExitCode})", microtime(true) - $testStart);
-                echo "
-";
-            }
+            $passed++;
+            $junitResults[] = ['name' => $name, 'passed' => true, 'duration' => round((microtime(true) - $testStart) * 1000, 1)];
         } else {
-            $recordFailure($name, "{$name} testi basarisiz (cikis kodu: {$exitCode})", microtime(true) - $testStart);
+            $recordFailure($name, "{$name} testi deneme sonunda basarisiz (cikis kodu: {$retryExitCode})", microtime(true) - $testStart);
             echo "
 ";
         }
@@ -603,7 +560,6 @@ foreach (array_keys($selected) as $name) {
 ";
         }
     }
-    if ($failFast && isset($exitCode) && $exitCode !== 0) { break; }
 }
 
 // Emit JUnit XML for CI test reporters when CRM_JUNIT_FILE is set.
@@ -630,26 +586,5 @@ if ($failedNames) { echo "Başarısız: " . implode(", ", $failedNames) . "
 "; }
 
 // History persistence is handled by the shutdown function above.
-
-// Update qa_test_history.json with flaky test tracking.
-$historyFile = getenv("CRM_TEST_HISTORY_FILE") ?: (sys_get_temp_dir() . "/qa_test_history.json");
-if (is_file($historyFile)) {
-    $history = json_decode(file_get_contents($historyFile), true);
-    // Add current run's flaky tests (tests that passed on retry).
-    $runData = [
-        "failed_tests" => $flakyTests,
-        "duration_ms" => round((microtime(true) - $suiteStart) * 1000, 1),
-        "passed" => $passed,
-        "failed" => $failed,
-        "timestamp" => date("Y-m-d\TH:i:sP"),
-        "leak_count" => $leakCount
-    ];
-    $history[] = $runData;
-    // Keep only last 30 runs to avoid unbounded growth.
-    if (count($history) > 30) {
-        $history = array_slice($history, -30);
-    }
-    @file_put_contents($historyFile, json_encode($history, JSON_PRETTY_PRINT));
-}
 
 exit($failed > 0 ? 1 : 0);
