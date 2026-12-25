@@ -297,16 +297,6 @@ try {
     qa_http_check('Atanmamış çağrı havuzda görünür', $poolId > 0 && $r['status'] === 200 && (int)($r['json']['call']['id'] ?? 0) === $poolId);
     $r = apiPost($hManage, $apiUrl, ['action' => 'claim', 'call_id' => $poolId], $pageToken);
     qa_http_check('Ajan atanmamış çağrıyı üstlenir', $r['status'] === 200 && (int)($r['json']['call']['agent_user_id'] ?? 0) === $manage['id']);
-    // Wait for first claim to persist to database before testing second claim (409).
-    $claimPersisted = false;
-    for ($i = 0; $i < 20; $i++) {
-        $claimedCheck = callsGet($pdo, $poolId);
-        if (($claimedCheck['agent_user_id'] ?? 0) === $manage['id']) {
-            $claimPersisted = true;
-            break;
-        }
-        usleep(100000);
-    }
     $r = apiPost($hManage2, $apiUrl, ['action' => 'claim', 'call_id' => $poolId], $token2);
     qa_http_check('Başka ajan üstlenilmiş çağrıyı alamaz (409)', $r['status'] === 409, "HTTP {$r['status']}");
     $r = apiPost($hManage, $apiUrl, ['action' => 'end', 'call_id' => $poolId], $pageToken);
