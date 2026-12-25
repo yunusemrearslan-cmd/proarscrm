@@ -131,22 +131,10 @@ define('DEMO_STATUSES', [
 ]);
 
 
+// No-op: DB is rebuilt per-test by run_tests.sh.
 if (!function_exists('qaCleanup')) {
     function qaCleanup(PDO $pdo, callable $cleanupFn): void
     {
-        try {
-            $pdo->exec('SET FOREIGN_KEY_CHECKS = 0');
-            $cleanupFn($pdo);
-        } catch (Throwable $e) {
-            fwrite(STDERR, 'Temizlik hatasi: ' . $e->getMessage() . "
-");
-        } finally {
-            try {
-                $pdo->exec('SET FOREIGN_KEY_CHECKS = 1');
-            } catch (Throwable $e) {
-                fwrite(STDERR, 'FK restore hatasi: ' . $e->getMessage() . "
-");
-            }
-        }
+        // Cleanup handled by per-test DB rebuild.
     }
 }

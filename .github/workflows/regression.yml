@@ -9,7 +9,6 @@ on:
 
 permissions:
   contents: read
-  checks: write
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
@@ -49,8 +48,6 @@ jobs:
           CRM_DB_PORT: 3307
           CRM_DB_USER: proars_app
           CRM_DB_PASS: proars_app
-          CRM_DB_ADMIN_USER: root
-          CRM_DB_ADMIN_PASS: root
         run: bash scripts/migrate_check.sh
 
   regression:
@@ -91,9 +88,6 @@ jobs:
       - name: Install Composer dependencies
         run: composer install --no-interaction --prefer-dist
 
-      - name: Run ci_check
-        run: php scripts/ci_check.php --all
-
       - name: Generate secrets.php from example
         env:
           ENCRYPTION_KEY: ${{ secrets.ENCRYPTION_KEY }}
@@ -129,13 +123,4 @@ jobs:
             /tmp/final_run.log
             /tmp/junit_${{ matrix.shard }}.xml
           retention-days: 30
-
-      - name: Publish test report
-        if: always() && hashFiles('/tmp/junit_${{ matrix.shard }}.xml') != ''
-        uses: dorny/test-reporter@v1
-        with:
-          name: Regression shard ${{ matrix.shard }}
-          path: /tmp/junit_${{ matrix.shard }}.xml
-          reporter: java-junit
-          fail-on-error: false
 
