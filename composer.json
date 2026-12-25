@@ -16,8 +16,8 @@
         ]
     },
     "scripts": {
-        "test": "php crm/tests/run_regression.php",
-        "test:email": "php crm/tests/run_regression.php email"
+        "test": "bash crm/tests/run_tests.sh",
+        "test:email": "bash crm/tests/run_tests.sh email"
     },
     "config": {
         "vendor-dir": "crm/vendor"
