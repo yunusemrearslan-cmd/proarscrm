@@ -105,62 +105,6 @@ $tests = [
     'portal_profile_update_order' => ['label' => 'Portal profil güncellemede e-posta doğrulama sırası', 'script' => 'portal_profile_update_order_regression.php'],
 ];
 $args = array_slice($argv, 1);
-$analyze = in_array("--analyze", $argv, true);
-// Analyze mode: parse qa_test_history.json and show per-test failure rates
-if ($analyze) {
-    $historyFile = null;
-    foreach ($args as $idx => $arg) {
-        if ($arg === "--analyze" && isset($args[$idx+1])) {
-            $historyFile = $args[$idx+1];
-            break;
-        }
-    }
-    $defaultHistoryFile = getenv("CRM_TEST_HISTORY_FILE") ?: (sys_get_temp_dir() . "/qa_test_history.json");
-    $historyFile = $historyFile ?: $defaultHistoryFile;
-    if (is_file($historyFile)) {
-        $history = json_decode(file_get_contents($historyFile), true);
-        if (is_array($history) && count($history) > 0) {
-            $testCounts = [];
-            foreach ($history as $run) {
-                if (is_array($run) && isset($run["failed_tests"]) && is_array($run["failed_tests"])) {
-                    foreach ($run["failed_tests"] as $test) {
-                        if (!isset($testCounts[$test])) {
-                            $testCounts[$test] = ["failures" => 0, "total" => 0];
-                        }
-                        $testCounts[$test]["failures"]++;
-                        $testCounts[$test]["total"]++;
-                    }
-                }
-            }
-            $rates = [];
-            foreach ($testCounts as $test => $counts) {
-                $rate = $counts["total"] > 0 ? ($counts["failures"] / $counts["total"] * 100) : 0;
-                $rates[$test] = [
-                    "failures" => $counts["failures"],
-                    "total" => $counts["total"],
-                    "rate" => round($rate, 2)
-                ];
-            }
-            arsort($rates);
-            echo "=== Per-test failure rates (sorted by most intermittent) ===
-";
-            echo sprintf("%-30s %6s %7s %8s
-", "Test", "Fail", "Total", "Rate %");
-            foreach ($rates as $test => $data) {
-                echo sprintf("%-30s %6s %7s %8.2f
-", $test, $data["failures"], $data["total"], $data["rate"]);
-            }
-            echo "
-Total runs analyzed: " . count($history) . "
-";
-            exit(0);
-        } else {
-            echo "No history data found in $historyFile
-";
-            exit(1);
-        }
-    }
-}
 
 // Handle --list / -h early.
 if (in_array('--list', $args, true) || in_array('-h', $args, true)) {
@@ -269,7 +213,7 @@ if ($adminPass === '') {
 }
 
 // Register cleanup + history persistence on shutdown so they survive early exits.
-register_shutdown_function(static function () use ($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $dbUser, $dbPass, $qaDb, &$fakeImapProc, &$serverProc, $defaultHistoryFile): void {
+register_shutdown_function(static function () use ($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $dbUser, $dbPass, $qaDb, &$fakeImapProc, &$serverProc): void {
     $testsRan = isset($GLOBALS['runRegressionPassed']);
     $leakCount = $testsRan ? qaLeakCount($dbHost, $dbPort, $dbUser, (string)$dbPass, $qaDb) : null;
     if (function_exists('qaCleanupDatabase')) { qaCleanupDatabase($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $dbUser, $dbPass, $qaDb); }
@@ -279,15 +223,7 @@ register_shutdown_function(static function () use ($mysqlBin, $dbHost, $dbPort, 
             @proc_close($proc);
         }
     }
-    // Persist run summary to qa_test_history.json for flaky-test monitoring.
-    if (!$testsRan) return;
-    $historyFile = $defaultHistoryFile ?? (getenv("CRM_TEST_HISTORY_FILE") ?: (sys_get_temp_dir() . "/qa_test_history.json"));
-    $history = is_file($historyFile) ? (json_decode(file_get_contents($historyFile), true) ?: []) : [];
-    if (!is_array($history)) { $history = []; }
-    $totalDuration = 0;
-    foreach ($GLOBALS['runRegressionJunitResults'] ?? [] as $jr) { $totalDuration += (int) ($jr['duration'] ?? 0); }
-    $history[] = ['failed_tests' => $GLOBALS['runRegressionFailedNames'] ?? [], 'retried_tests' => [], 'duration_ms' => $totalDuration, 'passed' => $GLOBALS['runRegressionPassed'] ?? 0, 'failed' => $GLOBALS['runRegressionFailed'] ?? 0, 'timestamp' => date('c'), 'leak_count' => $leakCount, 'shard' => getenv('CRM_SHARD_INDEX') ?? '0', 'shard_total' => getenv('CRM_SHARD_TOTAL') ?? '4'];
-    @file_put_contents($historyFile, json_encode($history, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE), LOCK_EX);
+
 });
 if (function_exists('qaProvisionDatabase') && !qaProvisionDatabase($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $dbUser, $qaDb)) {
     fwrite(STDERR, "QA DB provision failed.
