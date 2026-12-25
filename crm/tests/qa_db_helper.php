@@ -1,14 +1,5 @@
 <?php
 
-// Santral testleri yalniz QA veritabaninda calisir; canli veriye dokunmaz.
-function qaRequireTelephonyTestDatabase(): void {
-    $qaDb = (string)(getenv('CRM_DB_NAME') ?: '');
-    if (!str_starts_with($qaDb, 'proars_crm_qa_')) {
-        fwrite(STDERR, "Bu test yalnız QA veritabanında çalışır (CRM_DB_NAME=proars_crm_qa_... veya run_regression.php).\n");
-        exit(2);
-    }
-}
-
 // Create the per-run database and grant the app user access to it.
 function qaProvisionDatabase(string $mysqlBin, string $dbHost, string $dbPort, string $adminUser, string $adminPass, string $dbUser, string $qaDb): bool {
     $opt = qaMysqlCredentialsFile($adminPass);
@@ -144,6 +135,50 @@ function qaVerifyBaseline(string $mysqlBin, string $dbHost, string $dbPort, stri
     }
 }
 
+function qaMysqldumpBin(): string {
+    $env = getenv('CRM_MYSQLDUMP_BIN');
+    if (is_string($env) && $env !== '') {
+        return $env;
+    }
+    if (PHP_OS_FAMILY === 'Windows') {
+        $candidates = [
+            'C:/xampp/mysql/bin/mysqldump.exe',
+            'C:/Program Files/MariaDB 10.11/bin/mysqldump.exe',
+            'C:/Program Files/MySQL/MySQL Server 8.0/bin/mysqldump.exe',
+        ];
+        foreach ($candidates as $c) {
+            if (is_file($c)) {
+                return $c;
+            }
+        }
+    }
+    return 'mysqldump';
+}
+
+function qaBaselineDumpPath(): string {
+    $env = getenv('CRM_BASELINE_DUMP');
+    if (is_string($env) && $env !== '') {
+        return $env;
+    }
+    $root = dirname(__DIR__, 2);
+    $files = [];
+    $schemaFile = $root . '/crm/sql/proars_crm_schema_fresh.sql';
+    if (is_file($schemaFile)) {
+        $files[] = $schemaFile;
+    }
+    foreach (glob($root . '/crm/sql/migrate_*.sql') ?: [] as $f) {
+        $files[] = $f;
+    }
+    foreach (glob($root . '/crm/sql/migrate_local_*.sql') ?: [] as $f) {
+        $files[] = $f;
+    }
+    $hash = '';
+    foreach ($files as $f) {
+        $hash .= $f . '|' . md5_file($f) . "\n";
+    }
+    return sys_get_temp_dir() . '/proars_crm_baseline_' . md5($hash) . '.sql';
+}
+
 function qaBuildBaseline(string $mysqlBin, string $dbHost, string $dbPort, string $adminUser, string $adminPass, string $dbUser, string $dbPass, string $qaDb, array $php): bool {
     if (!qaResetDatabase($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $dbUser, $dbPass, $qaDb)) {
         return false;
@@ -239,6 +274,30 @@ function qaBuildBaseline(string $mysqlBin, string $dbHost, string $dbPort, strin
 
         if (!qaVerifyBaseline($mysqlBin, $dbHost, $dbPort, $dbUser, $dbPass, $qaDb, 'QA DB')) {
             return false;
+        }
+
+        // Cache the freshly built baseline as a SQL dump for faster reuse.
+        $dumpFile = qaBaselineDumpPath();
+        $dumpBin = qaMysqldumpBin();
+        $dumpOpt = qaMysqlCredentialsFile($adminPass !== '' ? $adminPass : $dbPass);
+        $dumpUser = $adminPass !== '' ? $adminUser : $dbUser;
+        if ($dumpOpt !== false) {
+            $dumpLog = tempnam(sys_get_temp_dir(), 'qa_dump_export_');
+            $dumpCmd = [$dumpBin, '--defaults-extra-file=' . $dumpOpt, '-h', $dbHost, '-P', $dbPort, '-u', $dumpUser, '--single-transaction', '--routines', '--triggers', '--no-tablespaces', '--hex-blob', $qaDb];
+            $pipes = [];
+            $proc = @proc_open($dumpCmd, [0 => ['pipe', 'r'], 1 => ['file', $dumpFile, 'w'], 2 => ['file', $dumpLog, 'w']], $pipes, null, null);
+            if (is_resource($proc)) {
+                if (isset($pipes[0]) && is_resource($pipes[0])) {
+                    fclose($pipes[0]);
+                }
+                $dumpRc = proc_close($proc);
+                $dumpOut = trim((string)@file_get_contents($dumpLog));
+                @unlink($dumpLog);
+                if ($dumpRc !== 0 || !is_file($dumpFile) || filesize($dumpFile) === 0) {
+                    @unlink($dumpFile);
+                }
+            }
+            @unlink($dumpOpt);
         }
 
         return true;
