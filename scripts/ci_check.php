@@ -390,24 +390,12 @@ if (is_file($routeFile)) {
 check('no duplicate API route cases', $routeDupes === [], $routeDupes ? implode(', ', $routeDupes) : count($seenRoutes) . ' route(s)');
 
 
-// 5c) Unguarded ALTER TABLE ADD/DROP in migrate_*.sql files
-$changedMigrations = [];
-[$gCode, $gOut] = runGit(['diff', '--name-only', '--diff-filter=ACMR', 'HEAD']);
-if ($gCode === 0) {
-    foreach ($gOut as $gf) {
-        $gf = trim($gf);
-        if (preg_match('#^crm/sql/migrate_.*\.sql$#', $gf) && is_file($gf)) { $changedMigrations[] = $gf; }
-    }
+// 5c) Unguarded ALTER TABLE ADD/DROP in migrate_*.sql files (whole tree)
+$migrationSqlFiles = [];
+foreach (glob('crm/sql/migrate_*.sql') ?: [] as $gf) {
+    if (is_file($gf)) { $migrationSqlFiles[] = $gf; }
 }
-[$gCode2, $gUntracked] = runGit(['ls-files', '--others', '--exclude-standard']);
-if ($gCode2 === 0) {
-    foreach ($gUntracked as $gf) {
-        $gf = trim($gf);
-        if (preg_match('#^crm/sql/migrate_.*\.sql$#', $gf) && is_file($gf)) { $changedMigrations[] = $gf; }
-    }
-}
-$changedMigrations = array_values(array_unique($changedMigrations));
-$migrationSqlFiles = $changedMigrations;
+sort($migrationSqlFiles);
 $unguardedAlterStatements = [];
 foreach ($migrationSqlFiles as $migrationSqlPath) {
     $migrationSqlRaw = (string)file_get_contents($migrationSqlPath);
