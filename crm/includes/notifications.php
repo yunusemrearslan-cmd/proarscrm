@@ -24,7 +24,9 @@ if (!function_exists('notify')) {
             return;
         }
 
-        require_once INCLUDES_PATH . 'mailer.php';
+        if (is_file(INCLUDES_PATH . 'mailer.php')) {
+            require_once INCLUDES_PATH . 'mailer.php';
+        }
 
         if (!function_exists('sendMailWithSettings')) {
             error_log('[notify] mailer unavailable');
