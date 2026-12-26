@@ -99,6 +99,10 @@ function qaCleanupDatabase(string $mysqlBin, string $dbHost, string $dbPort, str
 $tests = [
     'secrets' => ['label' => 'Parola şifreleme ve anahtar sürümleme/rotasyon', 'script' => 'secret_rotation_regression.php'],
     'email' => ['label' => 'E-posta yetki, veri görünürlüğü, CSRF, menü ve İlgili Mailler kartı', 'script' => 'email_security_regression.php'],
+    'email_delete_linked' => ['label' => 'E-posta bağlantılı ek silme', 'script' => 'email_delete_linked_regression.php'],
+    'email_imap_folder' => ['label' => 'E-posta IMAP klasör senkronizasyonu', 'script' => 'email_imap_folder_regression.php'],
+    'email_phase1' => ['label' => 'E-posta faz 1 regresyon', 'script' => 'email_phase1_regression.php'],
+    'email_phase2' => ['label' => 'E-posta faz 2 regresyon', 'script' => 'email_phase2_regression.php'],
     'email_scope' => ['label' => 'E-posta arama kapsamı: klasör/tüm posta sonuçları ve AJAX sayfa parametreleri', 'script' => 'email_scope_regression.php'],
     'email_attachment_cleanup' => ['label' => 'E-posta ek temizliği: kalıcı silmede ek dosyaları temizlenir', 'script' => 'email_attachment_cleanup_regression.php'],
     'email_task' => ['label' => 'E-posta görevi oluşturma yetkisi: manage oluşturur, view kart/form görmez ve POST 403', 'script' => 'email_task_permission_regression.php'],
