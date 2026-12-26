@@ -34,7 +34,7 @@ jobs:
           --health-interval=10s
           --health-timeout=5s
           --health-retries=5
-        command: mysqld --default-authentication-plugin=mysql_native_password --skip-log-bin
+        command: mysqld --default-authentication-plugin=mysql_native_password --skip-name-resolve --skip-log-bin
     steps:
       - uses: actions/checkout@v4
       - uses: shivammathur/setup-php@v2
@@ -76,7 +76,7 @@ jobs:
           --health-interval=10s
           --health-timeout=5s
           --health-retries=5
-        command: mysqld --default-authentication-plugin=mysql_native_password --skip-log-bin
+        command: mysqld --default-authentication-plugin=mysql_native_password --skip-name-resolve --skip-log-bin
 
     steps:
       - name: Check out code
@@ -115,7 +115,7 @@ jobs:
           CRM_DB_PASS: proars_app
           CRM_DB_ADMIN_USER: proars_app
           CRM_DB_ADMIN_PASS: proars_app
-          CRM_TEST_PORT: 8099${{ matrix.shard }}
+          CRM_TEST_PORT: 8099
           CRM_SHARD_INDEX: ${{ matrix.shard }}
           CRM_SHARD_TOTAL: 4
           CRM_JUNIT_FILE: /tmp/junit_${{ matrix.shard }}.xml

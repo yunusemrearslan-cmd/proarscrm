@@ -70,6 +70,7 @@ fi
 for f in "$TEST_DIR"/*_regression.php; do
     [ -f "$f" ] || continue
     base=$(basename "$f" _regression.php)
+    [ "$base" = "run" ] && continue
     if ! grep -qx "$base" "$TEST_LIST_FILE" 2>/dev/null; then
         echo "WARNING: $base not listed in test_list.txt" >&2
     fi
@@ -155,7 +156,7 @@ password=%s
 ensure_template() {
     TT=$("$CRM_MYSQL_BIN" --defaults-extra-file="$CRED_FILE" -N -B -e "SELECT COUNT(*) FROM information_schema.schemata WHERE schema_name='$TEMPLATE_DB'")
     TC=$("$CRM_MYSQL_BIN" --defaults-extra-file="$CRED_FILE" -N -B -e "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='$TEMPLATE_DB' AND table_type='BASE TABLE'")
-    if [ "$TT" != "1" ] || [ "${TC:-0}" -eq 0 ]; then
+    if [ "${TC:-0}" -eq 0 ]; then
         "$CRM_MYSQL_BIN" --defaults-extra-file="$CRED_FILE" -e "DROP DATABASE IF EXISTS \`$TEMPLATE_DB\`;"
         "$CRM_MYSQL_BIN" --defaults-extra-file="$CRED_FILE" -e "CREATE DATABASE \`$TEMPLATE_DB\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;"
         "$CRM_MYSQL_BIN" --defaults-extra-file="$CRED_FILE" "$TEMPLATE_DB" < "$ROOT_DIR/$CRM_BASELINE_DUMP"

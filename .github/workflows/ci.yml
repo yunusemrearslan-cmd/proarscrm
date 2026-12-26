@@ -129,6 +129,11 @@ jobs:
         env:
           CRM_DB_ADMIN_USER: root
           CRM_DB_ADMIN_PASS: root
+          CRM_DB_NAME: proars_crm
+          CRM_DB_HOST: 127.0.0.1
+          CRM_DB_PORT: 3307
+          CRM_DB_USER: proars_app
+          CRM_DB_PASS: proars_app
         run: |
           mysql -h 127.0.0.1 -P 3307 -u ${{ env.CRM_DB_ADMIN_USER }} -p'${{ env.CRM_DB_ADMIN_PASS }}' proars_crm < crm/sql/proars_crm_schema_fresh.sql
           php crm/sql/run_migration.php --all             --skip=migrate_026_email_snooze.sql             --skip=migrate_070_purchase_demo_seed.sql
@@ -145,9 +150,24 @@ jobs:
           npx playwright install chromium
 
       - name: Start web server
+        env:
+          CRM_TEST_BASE_URL: http://127.0.0.1:8080/crm/
+          CRM_DB_NAME: proars_crm
+          CRM_DB_HOST: 127.0.0.1
+          CRM_DB_PORT: 3307
+          CRM_DB_USER: proars_app
+          CRM_DB_PASS: proars_app
         run: |
           php -S 127.0.0.1:8080 -t . > /tmp/server.log 2>&1 &
-          sleep 2
+          for i in $(seq 1 40); do
+            curl -s http://127.0.0.1:8080/crm/index.php > /dev/null 2>&1 && break
+            sleep 0.5
+          done
+          if ! curl -s http://127.0.0.1:8080/crm/index.php | grep -q 'name="username"' ; then
+            echo "ERROR: PHP development server or login page failed to start." >&2
+            cat /tmp/server.log >&2
+            exit 1
+          fi
 
       - name: Run E2E smoke tests
         env:

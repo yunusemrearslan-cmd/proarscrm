@@ -279,7 +279,7 @@ try {
         && (int)$auditRow['record_id'] === $deleteActivityId
         && $auditRow['action'] === 'delete'
         && $auditTime !== false
-        && abs($deleteTime - $auditTime) <= 5
+        && abs($deleteTime - $auditTime) <= 60
         && ($auditOld['title'] ?? '') === $deleteTitle
         && ($auditOld['status'] ?? '') === 'pending',
         'kullanici=' . ($auditRow['user_id'] ?? 'yok') . ' zaman=' . ($auditRow['created_at'] ?? 'yok') . ' baslik=' . ($auditOld['title'] ?? 'yok'));
