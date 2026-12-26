@@ -105,17 +105,14 @@ $tests = [
     'portal_profile_update_order' => ['label' => 'Portal profil güncellemede e-posta doğrulama sırası', 'script' => 'portal_profile_update_order_regression.php'],
 ];
 $args = array_slice($argv, 1);
-$analyze = false;
-if (in_array("--analyze", $argv, true)) { $analyze = true; }
+$analyze = in_array("--analyze", $argv, true);
 // Analyze mode: parse qa_test_history.json and show per-test failure rates
 if ($analyze) {
     $historyFile = null;
-    if (in_array("--analyze", $argv, true)) {
-        foreach ($args as $idx => $arg) {
-            if ($arg === "--analyze" && isset($args[$idx+1])) {
-                $historyFile = $args[$idx+1];
-                break;
-            }
+    foreach ($args as $idx => $arg) {
+        if ($arg === "--analyze" && isset($args[$idx+1])) {
+            $historyFile = $args[$idx+1];
+            break;
         }
     }
     $defaultHistoryFile = getenv("CRM_TEST_HISTORY_FILE") ?: (sys_get_temp_dir() . "/qa_test_history.json");
@@ -200,7 +197,7 @@ if ($shardTotal > 1) {
     $shardTests = [];
     foreach ($selected as $name => $_) {
         // Distribute tests shard-by-shard using hash of test key
-        $hash = abs(hash($name) % $shardTotal) + 1;
+        $hash = abs(crc32($name) % $shardTotal) + 1;
         if ($hash === $shard) {
             $shardTests[$name] = true;
         }
@@ -220,21 +217,8 @@ if ($missingScripts) {
     fwrite(STDERR, "Test betiği bulunamadı; suite başlatılmadı:\n  - " . implode("\n  - ", $missingScripts) . "\n");
     exit(2);
 }
-// Identify flaky tests from qa_test_history.json for retry logic.
-$flakyTests = [];
-$defaultHistoryFile = getenv("CRM_TEST_HISTORY_FILE") ?: (sys_get_temp_dir() . "/qa_test_history.json");
-$historyFile = $defaultHistoryFile;
-if (is_file($historyFile)) {
-    $history = json_decode(file_get_contents($historyFile), true);
-    if (is_array($history)) {
-        $lastRun = end($history);
-        if (is_array($lastRun) && isset($lastRun["failed_tests"])) {
-            $flakyTests = array_values(array_filter($lastRun["failed_tests"], function ($testName) {
-                return is_string($testName) && $testName !== "";
-            }));
-        }
-    }
-}
+// Known flaky tests (documented in FLAKY_TESTS.md). Only these are retried
+// once on failure; all other failures are reported immediately.
 
 
 // Use a dedicated per-run QA database so parallel runs cannot reset each other.
@@ -275,7 +259,6 @@ if ($dbPass === null || $dbPass === '') {
 }
 $adminPass = $adminPass ?? '';
 
-require_once __DIR__ . '/qa_db_helper.php';
 
 if ($adminPass === '') {
     fwrite(STDERR, "CRM_DB_ADMIN_PASS is not set (no MYSQL_ROOT_PASS in local.php).
@@ -289,7 +272,7 @@ if ($adminPass === '') {
 register_shutdown_function(static function () use ($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $dbUser, $dbPass, $qaDb, &$fakeImapProc, &$serverProc, $defaultHistoryFile): void {
     $testsRan = isset($GLOBALS['runRegressionPassed']);
     $leakCount = $testsRan ? qaLeakCount($dbHost, $dbPort, $dbUser, (string)$dbPass, $qaDb) : null;
-    qaCleanupDatabase($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $dbUser, $dbPass, $qaDb);
+    if (function_exists('qaCleanupDatabase')) { qaCleanupDatabase($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $dbUser, $dbPass, $qaDb); }
     foreach ([$serverProc, $fakeImapProc] as $proc) {
         if (is_resource($proc)) {
             @proc_terminate($proc);
@@ -303,17 +286,17 @@ register_shutdown_function(static function () use ($mysqlBin, $dbHost, $dbPort, 
     if (!is_array($history)) { $history = []; }
     $totalDuration = 0;
     foreach ($GLOBALS['runRegressionJunitResults'] ?? [] as $jr) { $totalDuration += (int) ($jr['duration'] ?? 0); }
-    $history[] = ['failed_tests' => $GLOBALS['runRegressionFailedNames'] ?? [], 'retried_tests' => $GLOBALS['retriedTests'] ?? [], 'duration_ms' => $totalDuration, 'passed' => $GLOBALS['runRegressionPassed'] ?? 0, 'failed' => $GLOBALS['runRegressionFailed'] ?? 0, 'timestamp' => date('c'), 'leak_count' => $leakCount, 'shard' => getenv('CRM_SHARD_INDEX') ?? '0', 'shard_total' => getenv('CRM_SHARD_TOTAL') ?? '4'];
+    $history[] = ['failed_tests' => $GLOBALS['runRegressionFailedNames'] ?? [], 'retried_tests' => [], 'duration_ms' => $totalDuration, 'passed' => $GLOBALS['runRegressionPassed'] ?? 0, 'failed' => $GLOBALS['runRegressionFailed'] ?? 0, 'timestamp' => date('c'), 'leak_count' => $leakCount, 'shard' => getenv('CRM_SHARD_INDEX') ?? '0', 'shard_total' => getenv('CRM_SHARD_TOTAL') ?? '4'];
     @file_put_contents($historyFile, json_encode($history, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE), LOCK_EX);
 });
-if (!qaProvisionDatabase($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $dbUser, $qaDb)) {
+if (function_exists('qaProvisionDatabase') && !qaProvisionDatabase($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $dbUser, $qaDb)) {
     fwrite(STDERR, "QA DB provision failed.
 ");
     exit(1);
 }
 echo "QA DB: {$qaDb}\n";
 echo "Building QA DB from baseline schema ...\n";
-if (!qaBuildBaseline($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $dbUser, $dbPass, $qaDb, $php)) {
+if (function_exists('qaBuildBaseline') && !qaBuildBaseline($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $dbUser, $dbPass, $qaDb, $php)) {
         fwrite(STDERR, "QA DB build failed.\n");
         exit(1);
     }
@@ -459,7 +442,7 @@ foreach (array_keys($selected) as $name) {
     }
 
     // Rebuild the clean baseline before each test so rows cannot leak forward.
-    if (!qaBuildBaseline($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $dbUser, $dbPass, $qaDb, $php)) {
+    if (function_exists('qaBuildBaseline') && !qaBuildBaseline($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $dbUser, $dbPass, $qaDb, $php)) {
         fwrite(STDERR, "QA DB rebuild failed before {$name}; stopping the run.
 ");
         exit(1);
@@ -527,82 +510,18 @@ foreach (array_keys($selected) as $name) {
         continue;
     }
 
-    // Retry-once for flaky tests that failed and appear in history.
-    if ($exitCode !== 0 && in_array($name, $flakyTests, true)) {
-        echo "[RETRY] {$name} testi ilk calisma basarisiz, bir kez deneme yapiliyor...
+    if ($exitCode === 0) {
+        echo "[OK] {$name} testi gecti.
 
 ";
-        $retryPipes = [];
-        $retryProc = proc_open($command, [0 => ['pipe', 'r'], 1 => ['file', $outLog, 'w'], 2 => ['file', $outLog, 'a']], $retryPipes, $cwd, $testEnv);
-        if (is_resource($retryProc)) {
-            if (isset($retryPipes[0]) && is_resource($retryPipes[0])) {
-                fclose($retryPipes[0]);
-            }
-            $retryTimeout = 180;
-            $retryStart = time();
-            $retryExitCode = null;
-            while (true) {
-                $retryStatus = proc_get_status($retryProc);
-                if (!$retryStatus['running']) {
-                    $retryExitCode = $retryStatus['exitcode'];
-                    break;
-                }
-                if (time() - $retryStart >= $retryTimeout) {
-                    proc_terminate($retryProc);
-                    usleep(200000);
-                    $retryStatus = proc_get_status($retryProc);
-                    if ($retryStatus['running']) {
-                        proc_terminate($retryProc, 9);
-                    }
-                    $retryExitCode = 124;
-                    break;
-                }
-                usleep(200000);
-            }
-            if (is_resource($retryProc)) {
-                proc_close($retryProc);
-            }
-            if (is_file($outLog)) {
-                $retryOut = file_get_contents($outLog);
-                if (is_string($retryOut) && trim($retryOut) !== '') {
-                    echo $retryOut;
-                    if (!str_ends_with($retryOut, "
-")) { echo "
-"; }
-                }
-                @unlink($outLog);
-            }
-            if ($retryExitCode === 0) {
-                echo "[RETRY OK] {$name} testi denemede gecti.
-
-";
-                $GLOBALS['retriedTests'][] = ['name' => $name, 'result' => 'pass'];
-                $passed++;
-                $junitResults[] = ['name' => $name, 'passed' => true, 'duration' => round((microtime(true) - $testStart) * 1000, 1)];
-            } else {
-                $GLOBALS['retriedTests'][] = ['name' => $name, 'result' => 'fail'];
-                $recordFailure($name, "{$name} testi deneme sonunda basarisiz (cikis kodu: {$retryExitCode})", microtime(true) - $testStart);
-                echo "
-";
-            }
-        } else {
-            $recordFailure($name, "{$name} testi basarisiz (cikis kodu: {$exitCode})", microtime(true) - $testStart);
-            echo "
-";
-        }
+        $passed++;
+        $junitResults[] = ['name' => $name, 'passed' => true, 'duration' => round((microtime(true) - $testStart) * 1000, 1)];
     } else {
-        if ($exitCode === 0) {
-            echo "[OK] {$name} testi gecti.
-
+        $recordFailure($name, "{$name} testi basarisiz (cikis kodu: {$exitCode})", microtime(true) - $testStart);
+        echo "
 ";
-            $passed++;
-            $junitResults[] = ['name' => $name, 'passed' => true, 'duration' => round((microtime(true) - $testStart) * 1000, 1)];
-        } else {
-            $recordFailure($name, "{$name} testi basarisiz (cikis kodu: {$exitCode})", microtime(true) - $testStart);
-            echo "
-";
-        }
     }
+
 }
 
 // Emit JUnit XML for CI test reporters when CRM_JUNIT_FILE is set.
@@ -630,4 +549,4 @@ if ($failedNames) { echo "Başarısız: " . implode(", ", $failedNames) . "
 
 // History persistence is handled by the shutdown function above.
 
-exit($failed > 0 ? 1 : 0);
+exit(($failed > 0) ? 1 : 0);

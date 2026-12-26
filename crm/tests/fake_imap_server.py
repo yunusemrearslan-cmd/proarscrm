@@ -248,7 +248,7 @@ class Server(socketserver.ThreadingTCPServer):
 
 
 if __name__ == "__main__":
-    port = int(sys.argv[1]) if len(sys.argv) > 1 else 9143
+    port = int(sys.argv[1]) if len(sys.argv) > 1 else 9145
     with Server(("127.0.0.1", port), Handler) as server:
         print(f"fake IMAP on 127.0.0.1:{port}", flush=True)
         server.serve_forever()

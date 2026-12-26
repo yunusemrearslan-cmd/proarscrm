@@ -34,7 +34,7 @@ jobs:
           --health-interval=10s
           --health-timeout=5s
           --health-retries=5
-        command: mysqld --skip-log-bin
+        command: mysqld --default-authentication-plugin=mysql_native_password --skip-log-bin
     steps:
       - uses: actions/checkout@v4
       - uses: shivammathur/setup-php@v2
@@ -76,7 +76,7 @@ jobs:
           --health-interval=10s
           --health-timeout=5s
           --health-retries=5
-        command: mysqld --skip-log-bin
+        command: mysqld --default-authentication-plugin=mysql_native_password --skip-log-bin
 
     steps:
       - name: Check out code

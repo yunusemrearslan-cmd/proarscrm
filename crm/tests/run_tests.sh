@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -uo pipefail
 
-CRM_DB_HOST="${CRM_DB_HOST:-127.0.0.1}"
+CRM_DB_HOST="${CRM_DB_HOST:-localhost}"
 CRM_DB_PORT="${CRM_DB_PORT:-3307}"
 if [ -z "${CRM_DB_NAME:-}" ]; then CRM_DB_NAME="proars_crm_qa_$$"; fi
 CRM_DB_USER="${CRM_DB_USER:-proars_app}"

@@ -566,7 +566,8 @@ $pdo->prepare("INSERT INTO orders (customer_id, quote_id, order_no, status, tota
 
 $openTicketNo = 'QT-O-' . $suffixFilter;
 $closedTicketNo = 'QT-C-' . $suffixFilter;
-$pdo->prepare("INSERT INTO tickets (ticket_no, customer_id, subject, description, channel, priority, status, assigned_user_id, created_by, created_at, updated_at) VALUES (?, ?, ?, ?, 'portal', 'normal', 'assigned', NULL, ?, NOW(), NOW())")->execute([$openTicketNo, $adminCustomerId, 'QA filter open', 'body', $adminPortalUserId]);
+$qaTicketDate = date('Y-m-d');
+$pdo->prepare("INSERT INTO tickets (ticket_no, customer_id, subject, description, channel, priority, status, assigned_user_id, created_by, created_at, updated_at) VALUES (?, ?, ?, ?, 'portal', 'normal', 'assigned', NULL, ?, ?, ?)")->execute([$openTicketNo, $adminCustomerId, 'QA filter open', 'body', $adminPortalUserId, $qaTicketDate . ' 12:00:00', $qaTicketDate . ' 12:00:00']);
 $pdo->prepare("INSERT INTO tickets (ticket_no, customer_id, subject, description, channel, priority, status, assigned_user_id, created_by, created_at, updated_at) VALUES (?, ?, ?, ?, 'portal', 'normal', 'closed', NULL, ?, '2020-01-01 10:00:00', '2020-01-01 10:00:00')")->execute([$closedTicketNo, $adminCustomerId, 'QA filter closed', 'body', $adminPortalUserId]);
 
 $res = $adminClient->request('GET', 'profile.php?order_status=pending');
@@ -590,7 +591,7 @@ qa_http_check(
     'status=' . $res['status']
 );
 
-$res = $adminClient->request('GET', 'profile.php?ticket_date_from=' . date('Y-m-d') . '&ticket_date_to=' . date('Y-m-d'));
+$res = $adminClient->request('GET', 'profile.php?ticket_date_from=' . $qaTicketDate . '&ticket_date_to=' . $qaTicketDate);
 qa_http_check(
     '[admin] ticket tarih filtresi yalnız eşleşen ticketi gösterir',
     str_contains($res['body'], $openTicketNo) && !str_contains($res['body'], $closedTicketNo),
