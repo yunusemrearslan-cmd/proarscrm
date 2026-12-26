@@ -1,4 +1,5 @@
-# Prevent OneDrive from syncing migration and generated files
-crm/migrations/** export-ignore
-crm/sql/** export-ignore
-*.sql export-ignore
+*.sh text eol=lf
+test_list.txt text eol=lf
+*.php text eol=lf
+*.sql text eol=lf
+.gitattributes text eol=lf

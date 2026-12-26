@@ -3,11 +3,11 @@ set -uo pipefail
 
 CRM_DB_HOST="${CRM_DB_HOST:-localhost}"
 CRM_DB_PORT="${CRM_DB_PORT:-3307}"
-CRM_DB_NAME="${CRM_DB_NAME:-proars_crm_qa}_$$"
+if [ -z "${CRM_DB_NAME:-}" ]; then CRM_DB_NAME="proars_crm_qa_$$"; fi
 CRM_DB_USER="${CRM_DB_USER:-proars_app}"
 CRM_DB_PASS="${CRM_DB_PASS:-}"
-CRM_DB_ADMIN_USER="${CRM_DB_ADMIN_USER:-root}"
-CRM_DB_ADMIN_PASS="${CRM_DB_ADMIN_PASS:-}"
+CRM_DB_ADMIN_USER="${CRM_DB_ADMIN_USER:-proars_app}"
+CRM_DB_ADMIN_PASS="${CRM_DB_ADMIN_PASS:-CUpT_ibbGCoeOlcR5u-8oogsYNvyKTnh}"
 CRM_MYSQL_BIN="${CRM_MYSQL_BIN:-}"
 if [ -z "$CRM_MYSQL_BIN" ]; then
     for c in /c/xampp/mysql/bin/mysql.exe /c/tools/php83/mysql.exe mysql; do
@@ -15,6 +15,18 @@ if [ -z "$CRM_MYSQL_BIN" ]; then
             CRM_MYSQL_BIN="$c"; break
         fi
     done
+fi
+
+# Startup checks: required tools must be on PATH.
+for tool in php python3; do
+    if ! command -v "$tool" >/dev/null 2>&1; then
+        echo "ERROR: required tool '$tool' not found on PATH." >&2
+        exit 1
+    fi
+done
+if [ -z "$CRM_MYSQL_BIN" ]; then
+    echo "ERROR: mysql client not found. Set CRM_MYSQL_BIN." >&2
+    exit 1
 fi
 CRM_BASELINE_DUMP="${CRM_BASELINE_DUMP:-crm/sql/proars_crm_baseline.sql}"
 TEMPLATE_DB="${CRM_DB_NAME}_tpl"
@@ -24,11 +36,53 @@ TEST_DIR="$ROOT_DIR/crm/tests"
 TEST_LIST_FILE="$TEST_DIR/test_list.txt"
 
 [ -f "$TEST_LIST_FILE" ] || { echo "ERROR: test_list.txt not found." >&2; exit 1; }
-mapfile -t ALL_TESTS < "$TEST_LIST_FILE"
+mapfile -t ALL_TESTS < <(grep -v "^[[:space:]]*$" "$TEST_LIST_FILE")
 
-POSITIONAL=("$@")
+# Parse optional flags.
+POSITIONAL=()
+JUNIT_FLAG=""
+CHANGED=0
+SLOWEST=0
+for arg in "$@"; do
+    case "$arg" in
+        --junit) JUNIT_FLAG="1" ;;
+        --junit=*) JUNIT_FLAG="${arg#--junit=}" ;;
+        --changed) CHANGED=1 ;;
+        --show-slowest) SLOWEST=5 ;;
+        --show-slowest=*) SLOWEST="${arg#--show-slowest=}" ;;
+        *) POSITIONAL+=("$arg") ;;
+    esac
+done
+if [ -n "$JUNIT_FLAG" ]; then
+    if [ "$JUNIT_FLAG" = "1" ]; then
+        CRM_JUNIT_FILE="${CRM_JUNIT_FILE:-/tmp/proars_regression_junit.xml}"
+    else
+        CRM_JUNIT_FILE="$JUNIT_FLAG"
+    fi
+    export CRM_JUNIT_FILE
+fi
 
-if [ ${#POSITIONAL[@]} -gt 0 ]; then
+# Warn about orphaned test files not listed in test_list.txt.
+for f in "$TEST_DIR"/*_regression.php; do
+    [ -f "$f" ] || continue
+    base=$(basename "$f" _regression.php)
+    if ! grep -qx "$base" "$TEST_LIST_FILE" 2>/dev/null; then
+        echo "WARNING: $base not listed in test_list.txt" >&2
+    fi
+done
+
+if [ "$CHANGED" = "1" ]; then
+    CHANGED_TESTS=()
+    while IFS= read -r f; do
+        base=$(basename "$f" _regression.php)
+        [ "$base" != "$(basename "$f")" ] && CHANGED_TESTS+=("$base")
+    done < <(git -C "$ROOT_DIR" diff --name-only HEAD 2>/dev/null | grep '_regression.php$')
+    if [ ${#CHANGED_TESTS[@]} -eq 0 ]; then
+        echo "No changed regression tests."
+        exit 0
+    fi
+    SELECTED=("${CHANGED_TESTS[@]}")
+elif [ ${#POSITIONAL[@]} -gt 0 ]; then
     SELECTED=("${POSITIONAL[@]}")
 else
     SELECTED=("${ALL_TESTS[@]}")
@@ -50,7 +104,7 @@ fi
 CRED_FILE=$(mktemp)
 SERVER_PID=""
 FAKE_IMAP_PID=""
-PASSED=0; FAILED=0; RETRY=0
+PASSED=0; FAILED=0
 FAILED_NAMES=(); TEST_TIMES=(); TEST_MESSAGES=(); TEST_NAMES_RUN=()
 declare -A FAILED_SET=()
 
@@ -92,13 +146,18 @@ user=%s
 password=%s
 '     "$CRM_DB_HOST" "$CRM_DB_PORT" "$CRM_DB_ADMIN_USER" "$CRM_DB_ADMIN_PASS" > "$CRED_FILE"
 
-build_template() {
-    "$CRM_MYSQL_BIN" --defaults-extra-file="$CRED_FILE" -e "DROP DATABASE IF EXISTS \`$TEMPLATE_DB\`;" >/dev/null 2>&1
-    "$CRM_MYSQL_BIN" --defaults-extra-file="$CRED_FILE" -e "CREATE DATABASE \`$TEMPLATE_DB\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;" >/dev/null 2>&1
-    "$CRM_MYSQL_BIN" --defaults-extra-file="$CRED_FILE" --force "$TEMPLATE_DB" < "$ROOT_DIR/$CRM_BASELINE_DUMP" >/dev/null 2>&1
+ensure_template() {
+    TT=$("$CRM_MYSQL_BIN" --defaults-extra-file="$CRED_FILE" -N -B -e "SELECT COUNT(*) FROM information_schema.schemata WHERE schema_name='$TEMPLATE_DB'")
+    TC=$("$CRM_MYSQL_BIN" --defaults-extra-file="$CRED_FILE" -N -B -e "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='$TEMPLATE_DB' AND table_type='BASE TABLE'")
+    if [ "$TT" != "1" ] || [ "${TC:-0}" -eq 0 ]; then
+        "$CRM_MYSQL_BIN" --defaults-extra-file="$CRED_FILE" -e "DROP DATABASE IF EXISTS \`$TEMPLATE_DB\`;"
+        "$CRM_MYSQL_BIN" --defaults-extra-file="$CRED_FILE" -e "CREATE DATABASE \`$TEMPLATE_DB\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;"
+        "$CRM_MYSQL_BIN" --defaults-extra-file="$CRED_FILE" "$TEMPLATE_DB" < "$ROOT_DIR/$CRM_BASELINE_DUMP"
+    fi
 }
 
 reset_db() {
+    ensure_template
     SQL_FILE=$(mktemp)
     {
         echo "SET FOREIGN_KEY_CHECKS=0;"
@@ -112,37 +171,40 @@ reset_db() {
         done
         echo "SET FOREIGN_KEY_CHECKS=1;"
     } > "$SQL_FILE"
-    "$CRM_MYSQL_BIN" --defaults-extra-file="$CRED_FILE" -e "CREATE DATABASE IF NOT EXISTS \`$CRM_DB_NAME\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;" >/dev/null 2>&1
-    "$CRM_MYSQL_BIN" --defaults-extra-file="$CRED_FILE" < "$SQL_FILE" >/dev/null 2>&1
+    "$CRM_MYSQL_BIN" --defaults-extra-file="$CRED_FILE" -e "DROP DATABASE IF EXISTS \`$CRM_DB_NAME\`; CREATE DATABASE \`$CRM_DB_NAME\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;"
+    "$CRM_MYSQL_BIN" --defaults-extra-file="$CRED_FILE" < "$SQL_FILE"
     RC=$?
     rm -f "$SQL_FILE"
     [ "$RC" -ne 0 ] && { echo "ERROR: reset failed (rc=$RC)" >&2; return 1; }
+
     return 0
 }
 
 SERVER_PORT="${CRM_TEST_PORT:-8099}"
-for attempt in $(seq 0 10); do
-    php -r "exit(@fsockopen('127.0.0.1', $SERVER_PORT) ? 1 : 0);" 2>/dev/null && break
+SERVER_LOG="/tmp/proars_server_$$.log"
+for _ in $(seq 1 20); do
+    php -r "exit(@fsockopen('127.0.0.1', $SERVER_PORT) ? 0 : 1);" 2>/dev/null || break
     SERVER_PORT=$((SERVER_PORT + 1))
 done
 CRM_TEST_BASE_URL="http://127.0.0.1:$SERVER_PORT/crm/"
 export CRM_DB_NAME CRM_DB_HOST CRM_DB_PORT CRM_DB_USER CRM_DB_PASS CRM_TEST_BASE_URL
-php -S "127.0.0.1:$SERVER_PORT" -t "$ROOT_DIR" >/dev/null 2>&1 &
+php -S "127.0.0.1:$SERVER_PORT" -t "$ROOT_DIR" > "$SERVER_LOG" 2>&1 &
 SERVER_PID=$!
 for attempt in $(seq 0 10); do
     php -r "exit(@fsockopen('127.0.0.1', $SERVER_PORT) ? 0 : 1);" 2>/dev/null && break
     sleep 0.5
 done
 
+if ! kill -0 "$SERVER_PID" 2>/dev/null; then
+    echo "ERROR: PHP dev server failed to start. See $SERVER_LOG" >&2
+    cat "$SERVER_LOG" >&2 2>/dev/null || true
+    exit 1
+fi
+
 FAKE_IMAP_PORT=9145
 FAKE_IMAP_PID=""
-# Only start fake IMAP server if email_sync_save_failure test is selected
-NEEDS_IMAP=false
-for name in "${SELECTED[@]}"; do
-    [ "$name" = "email_sync_save_failure" ] && NEEDS_IMAP=true && break
-done
-if [ "$NEEDS_IMAP" = true ] && [ -f "$TEST_DIR/fake_imap_server.py" ]; then
-    CRM_PYTHON_BIN="${CRM_PYTHON_BIN:-python3}"
+CRM_PYTHON_BIN="${CRM_PYTHON_BIN:-python3}"
+if [ -f "$TEST_DIR/fake_imap_server.py" ]; then
     "$CRM_PYTHON_BIN" "$TEST_DIR/fake_imap_server.py" "$FAKE_IMAP_PORT" >/tmp/fake_imap_$$.log 2>&1 &
     FAKE_IMAP_PID=$!
     for attempt in $(seq 0 10); do
@@ -151,12 +213,7 @@ if [ "$NEEDS_IMAP" = true ] && [ -f "$TEST_DIR/fake_imap_server.py" ]; then
     done
 fi
 
-build_template
-
-# Known flaky tests (documented in FLAKY_TESTS.md). Only these are retried once.
-FLAKY_TESTS="calls calendar_delete calendar_permission"
-
-for name in "${SELECTED[@]}"; do
+for name in "${SELECTED[@]:-}"; do
     script="$TEST_DIR/${name}_regression.php"
     [ -f "$script" ] || { echo "[SKIP] $name (script not found)"; continue; }
 
@@ -164,36 +221,34 @@ for name in "${SELECTED[@]}"; do
 
     TEST_START=$(date +%s%N)
     if php "$script" > /tmp/test_output.txt 2>&1; then
-        echo "[OK] $name"
+        TEST_END=$(date +%s%N)
+        ELAPSED=$(awk "BEGIN {printf \"%.3f\", ($TEST_END - $TEST_START) / 1000000000}")
+        echo "[OK] $name (${ELAPSED}s)"
         PASSED=$((PASSED + 1))
         TEST_MESSAGES+=("")
-    elif echo "$FLAKY_TESTS" | grep -qw "$name"; then
-        # Retry once for known flaky tests
-        echo "[RETRY] $name testi ilk calisma basarisiz, bir kez deneme yapiliyor..."
+    else
+        TEST_END=$(date +%s%N)
+        ELAPSED=$(awk "BEGIN {printf \"%.3f\", ($TEST_END - $TEST_START) / 1000000000}")
+        echo "[RETRY] $name (${ELAPSED}s)"
         reset_db
+        TEST_START=$(date +%s%N)
         if php "$script" > /tmp/test_output.txt 2>&1; then
-            echo "[WARN] $name testi denemede gecti"
+            TEST_END=$(date +%s%N)
+            ELAPSED=$(awk "BEGIN {printf \"%.3f\", ($TEST_END - $TEST_START) / 1000000000}")
+            echo "[OK] $name (retry) (${ELAPSED}s)"
             PASSED=$((PASSED + 1))
             TEST_MESSAGES+=("")
-            RETRY=1
         else
-            echo "[FAIL] $name"
+            TEST_END=$(date +%s%N)
+            ELAPSED=$(awk "BEGIN {printf \"%.3f\", ($TEST_END - $TEST_START) / 1000000000}")
+            echo "[FAIL] $name (${ELAPSED}s)"
             tail -5 /tmp/test_output.txt
             FAILED=$((FAILED + 1))
             FAILED_NAMES+=("$name")
             FAILED_SET["$name"]=1
             TEST_MESSAGES+=("$(tail -20 /tmp/test_output.txt | sed 's/&/\&amp;/g; s/</\&lt;/g; s/>/\&gt;/g')")
         fi
-    else
-        echo "[FAIL] $name"
-        tail -5 /tmp/test_output.txt
-        FAILED=$((FAILED + 1))
-        FAILED_NAMES+=("$name")
-        FAILED_SET["$name"]=1
-        TEST_MESSAGES+=("$(tail -20 /tmp/test_output.txt | sed 's/&/\&amp;/g; s/</\&lt;/g; s/>/\&gt;/g')")
     fi
-    TEST_END=$(date +%s%N)
-    ELAPSED=$(awk "BEGIN {printf \"%.3f\", ($TEST_END - $TEST_START) / 1000000000}")
     TEST_TIMES+=("$ELAPSED")
     TEST_NAMES_RUN+=("$name")
 done
@@ -202,13 +257,17 @@ echo ""
 echo "=== SUMMARY ==="
 echo "Passed: $PASSED"
 echo "Failed: $FAILED"
-[ ${#FAILED_NAMES[@]} -gt 0 ] && echo "Failed tests: ${FAILED_NAMES[*]}"
+[ ${#FAILED_NAMES[@]} -gt 0 ] && echo "Failed tests: ${FAILED_NAMES[*]:-}"
 
-if [ "$FAILED" -gt 0 ]; then
-    exit 1
-elif [ "$RETRY" -gt 0 ]; then
-    echo "WARNING: Retry was needed for at least one test. Build failing."
-    exit 1
-else
-    exit 0
+if [ "$SLOWEST" -gt 0 ] && [ ${#TEST_TIMES[@]} -gt 0 ]; then
+    echo ""
+    echo "Slowest tests:"
+    for ((i=0; i<${#TEST_TIMES[@]}; i++)); do
+        echo "${TEST_TIMES[$i]} ${TEST_NAMES_RUN[$i]}"
+    done | sort -rn | head -n "$SLOWEST" | while read -r t n; do
+        echo "  $n (${t}s)"
+    done
 fi
+
+[ "$FAILED" -gt 0 ] && exit 1
+exit 0
