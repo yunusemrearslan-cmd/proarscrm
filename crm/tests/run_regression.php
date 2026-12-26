@@ -42,6 +42,44 @@ function qaLeakCount(string $dbHost, string $dbPort, string $dbUser, string $dbP
     }
 }
 
+function qaProvisionDatabase(string $mysqlBin, string $dbHost, string $dbPort, string $adminUser, string $adminPass, string $dbUser, string $qaDb): bool
+{
+    $cmd = escapeshellarg($mysqlBin)
+        . ' -h' . escapeshellarg($dbHost)
+        . ' -P' . escapeshellarg($dbPort)
+        . ' -u' . escapeshellarg($adminUser)
+        . ' -p' . $adminPass
+        . ' -e ' . escapeshellarg("CREATE DATABASE IF NOT EXISTS `{$qaDb}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci; GRANT ALL PRIVILEGES ON `{$qaDb}`.* TO '{$dbUser}'@'127.0.0.1'; FLUSH PRIVILEGES;");
+    exec($cmd . ' 2>&1', $out, $rc);
+    return $rc === 0;
+}
+
+function qaBuildBaseline(string $mysqlBin, string $dbHost, string $dbPort, string $adminUser, string $adminPass, string $dbUser, string $dbPass, string $qaDb, $php): bool
+{
+    $baseline = dirname(__DIR__, 2) . '/crm/sql/proars_crm_baseline.sql';
+    if (!is_file($baseline)) { return false; }
+    $cmd = escapeshellarg($mysqlBin)
+        . ' -h' . escapeshellarg($dbHost)
+        . ' -P' . escapeshellarg($dbPort)
+        . ' -u' . escapeshellarg($adminUser)
+        . ' -p' . $adminPass
+        . ' ' . escapeshellarg($qaDb)
+        . ' < ' . escapeshellarg($baseline);
+    exec($cmd . ' 2>&1', $out, $rc);
+    return $rc === 0;
+}
+
+function qaCleanupDatabase(string $mysqlBin, string $dbHost, string $dbPort, string $adminUser, string $adminPass, string $dbUser, string $dbPass, string $qaDb): void
+{
+    $cmd = escapeshellarg($mysqlBin)
+        . ' -h' . escapeshellarg($dbHost)
+        . ' -P' . escapeshellarg($dbPort)
+        . ' -u' . escapeshellarg($adminUser)
+        . ' -p' . $adminPass
+        . ' -e ' . escapeshellarg("DROP DATABASE IF EXISTS `{$qaDb}`;");
+    exec($cmd . ' 2>&1');
+}
+
 $tests = [
     'secrets' => ['label' => 'Parola şifreleme ve anahtar sürümleme/rotasyon', 'script' => 'secret_rotation_regression.php'],
     'email' => ['label' => 'E-posta yetki, veri görünürlüğü, CSRF, menü ve İlgili Mailler kartı', 'script' => 'email_security_regression.php'],
