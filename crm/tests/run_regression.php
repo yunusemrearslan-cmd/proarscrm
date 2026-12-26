@@ -46,11 +46,13 @@ function qaLeakCount(string $dbHost, string $dbPort, string $dbUser, string $dbP
 
 function qaMysqlBase(string $mysqlBin, string $dbHost, string $dbPort, string $adminUser, string $adminPass): string
 {
+    // Pass the password via the MYSQL_PWD env var instead of --password=,
+    // so shell-special characters in the password are not mangled by cmd.exe.
+    putenv('MYSQL_PWD=' . $adminPass);
     return escapeshellarg($mysqlBin)
         . ' -h' . escapeshellarg($dbHost)
         . ' -P' . escapeshellarg($dbPort)
-        . ' -u' . escapeshellarg($adminUser)
-        . ' --password=' . escapeshellarg($adminPass);
+        . ' -u' . escapeshellarg($adminUser);
 }
 
 function qaProvisionDatabase(string $mysqlBin, string $dbHost, string $dbPort, string $adminUser, string $adminPass, string $dbUser, string $dbPass, string $qaDb): bool
@@ -77,9 +79,6 @@ function qaBuildBaseline(string $mysqlBin, string $dbHost, string $dbPort, strin
     $cmd = qaMysqlBase($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass)
         . ' ' . escapeshellarg($qaDb)
         . ' < ' . escapeshellarg($baseline);
-    if (PHP_OS_FAMILY === 'Windows') {
-        $cmd = 'cmd /c "' . $cmd . '"';
-    }
     exec($cmd . ' 2>&1', $out, $rc);
     if ($rc !== 0) {
         fwrite(STDERR, "qaBuildBaseline failed (rc=$rc):
@@ -343,11 +342,7 @@ if (!qaBuildBaseline($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $qaDb)
         exit(1);
     }
 // Clear any stale login attempts (e.g. from a crashed previous run).
-$cleanupCmd = escapeshellarg($mysqlBin)
-    . ' -h' . escapeshellarg($dbHost)
-    . ' -P' . escapeshellarg($dbPort)
-    . ' -u' . escapeshellarg($adminUser)
-    . ' --password=' . escapeshellarg($adminPass)
+$cleanupCmd = qaMysqlBase($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass)
     . ' ' . escapeshellarg($qaDb)
     . ' -e ' . escapeshellarg('DELETE FROM login_attempts;');
 exec($cleanupCmd . ' 2>&1');
@@ -507,7 +502,12 @@ $flakyTests = ['calls', 'calendar_delete', 'calendar_permission'];
 foreach (array_keys($selected) as $name) {
     $test = $tests[$name];
     $script = $cwd . '/crm/tests/' . $test['script'];
-    // Per-test rebuild disabled: rely on per-test cleanup instead.
+    // Rebuild the clean baseline before each test so rows cannot leak forward.
+    if (!qaBuildBaseline($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $qaDb)) {
+        fwrite(STDERR, "QA DB rebuild failed before {$name}; stopping the run.
+");
+        exit(1);
+    }
     // Clear login attempts so the IP/username throttle does not carry
     // over between tests (each test runs in its own process).
     $clearAttempts = qaMysqlBase($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass)
