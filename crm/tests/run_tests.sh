@@ -16,6 +16,18 @@ if [ -z "$CRM_MYSQL_BIN" ]; then
         fi
     done
 fi
+
+# Startup checks: required tools must be on PATH.
+for tool in php python3; do
+    if ! command -v "$tool" >/dev/null 2>&1; then
+        echo "ERROR: required tool '$tool' not found on PATH." >&2
+        exit 1
+    fi
+done
+if [ -z "$CRM_MYSQL_BIN" ]; then
+    echo "ERROR: mysql client not found. Set CRM_MYSQL_BIN." >&2
+    exit 1
+fi
 CRM_BASELINE_DUMP="${CRM_BASELINE_DUMP:-crm/sql/proars_crm_baseline.sql}"
 TEMPLATE_DB="${CRM_DB_NAME}_tpl"
 
