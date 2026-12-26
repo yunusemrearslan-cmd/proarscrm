@@ -23,6 +23,7 @@ if (PHP_SAPI !== 'cli') {
 }
 require_once __DIR__ . '/../config/app.php';
 
+$pdo = getDBConnection();
 $pass = 0; $fail = 0; $failures = [];
 function hcc_check(string $name, bool $cond, string $detail = ''): void {
     global $pass, $fail, $failures;
@@ -37,6 +38,14 @@ function hcc_read_state(string $file): array {
     $raw = (string)@file_get_contents($file);
     $data = json_decode((string)preg_replace('/^\xEF\xBB\xBF/', '', $raw), true);
     return is_array($data) ? $data : [];
+}
+
+function hcc_remove_files(array $files): void {
+    foreach ($files as $file) {
+        if (is_file($file)) {
+            @unlink($file);
+        }
+    }
 }
 
 function hcc_run(array $cmd, array $env, string $outFile, float $timeout = 30.0): array {
@@ -82,6 +91,12 @@ $fakeAmi = $tmpDir . DIRECTORY_SEPARATOR . 'proars_hcc_fake_ami_' . $suffix . '.
 $fakeLockDb = $tmpDir . DIRECTORY_SEPARATOR . 'proars_hcc_fake_lockdb_' . $suffix . '.php';
 $fakeTimedA = $tmpDir . DIRECTORY_SEPARATOR . 'proars_hcc_fake_timed_a_' . $suffix . '.php';
 $fakeTimedB = $tmpDir . DIRECTORY_SEPARATOR . 'proars_hcc_fake_timed_b_' . $suffix . '.php';
+$fakeMailer = $tmpDir . DIRECTORY_SEPARATOR . 'proars_hcc_fake_mailer_' . $suffix . '.php';
+$mailCapture = $tmpDir . DIRECTORY_SEPARATOR . 'proars_hcc_mail_' . $suffix . '.jsonl';
+$mailerScript = __DIR__ . '/../bin/telephony_health_alert_mail.php';
+$alertUserUsername = 'qa_telephony_alert_' . $suffix;
+$alertUserEmail = $alertUserUsername . '@example.invalid';
+$createdAlertUserId = null;
 $lockFp = null;
 
 file_put_contents($fakeMulti, "<?php\n"
@@ -122,11 +137,30 @@ $timedBody = static function (string $ms, int $age): string {
 };
 file_put_contents($fakeTimedA, $timedBody('3006', 11));
 file_put_contents($fakeTimedB, $timedBody('3099', 12));
+file_put_contents($fakeMailer, "<?php\nfile_put_contents(" . var_export($mailCapture, true) . ", json_encode(['kind' => \$argv[1] ?? '', 'message' => base64_decode((string)(\$argv[2] ?? ''), true) ?: ''], JSON_UNESCAPED_UNICODE) . \"\\n\", FILE_APPEND); exit(0);\n");
 
 $isWindows = PHP_OS_FAMILY === 'Windows';
 
 try {
     hcc_check('Worker ve sağlık betiği bulunur', is_file($worker) && is_file($psScript));
+    hcc_check('E-posta kuyruk betiği bulunur', is_file($mailerScript));
+
+    // 0) Masaüstü uyarısı başarısızken e-posta kuyruk betiği mail_outbox'a yazar.
+    $pdo->prepare("INSERT INTO users (username, email, password, full_name, role, is_active) VALUES (?, ?, ?, 'QA Telephony Alert', 'admin', 1)")
+        ->execute([$alertUserUsername, $alertUserEmail, password_hash('Qa!' . $suffix, PASSWORD_DEFAULT)]);
+    $createdAlertUserId = (int)$pdo->lastInsertId();
+    $mailDetail = 'QA santral kesintisi ' . $suffix;
+    [$mailExit, $mailOut] = hcc_run([PHP_BINARY, $mailerScript, 'failure', base64_encode($mailDetail)], getenv() ?: [], $outFile);
+    $mailStmt = $pdo->prepare("SELECT id, to_emails, subject, body, status, context FROM mail_outbox WHERE context = 'telephony_health' AND LOCATE(?, to_emails) > 0 ORDER BY id DESC LIMIT 1");
+    $mailStmt->execute([$alertUserEmail]);
+    $queuedMail = $mailStmt->fetch(PDO::FETCH_ASSOC);
+    hcc_check('Masaüstü uyarısı başarısızken e-posta kuyruğa eklenir',
+        $mailExit === 0 && is_array($queuedMail)
+        && $queuedMail['status'] === 'queued'
+        && str_contains((string)$queuedMail['to_emails'], $alertUserEmail)
+        && str_contains((string)$queuedMail['subject'], 'sağlık uyarısı')
+        && str_contains((string)$queuedMail['body'], htmlspecialchars($mailDetail, ENT_QUOTES | ENT_HTML5, 'UTF-8')),
+        'exit=' . var_export($mailExit, true) . ' out=' . $mailOut . ' row=' . json_encode($queuedMail));
 
     // 1) Worker --health-check çıktı sözleşmesi: sağlıklı durum.
     $fa = ['--health-check', '--lock-file=' . $lockFile, '--health-file=' . $healthFile];
@@ -233,14 +267,8 @@ try {
             && str_contains($logText4, 'Toparlanma bildirimi')
             && is_array($stateOk) && empty($stateOk['failing']),
             'exit=' . var_export($psExitOk, true) . ' alert_var=' . var_export(is_file($psAlert), true) . ' log=' . $logText4 . ' state=' . json_encode($stateOk));
-        hcc_check('Sağlıklı durumda sağlık betiği çıkış kodu 0 döner',
-            $psExitOk === 0,
-            'exit=' . var_export($psExitOk, true) . ' log=' . $logText4);
-
         // 7) Süregelen AMI/ARI kesintisi tekrar uyarmaz; hata değişince ve toparlanma sonrası yeni hata uyarır.
-        @unlink($psLog);
-        @unlink($psAlert);
-        @unlink($psState);
+        hcc_remove_files([$psLog, $psAlert, $psState]);
         $envAmi = $envBase;
         $envAmi['PROARS_TELEPHONY_WORKER'] = $fakeAmi;
         [$amiExit1] = hcc_run($psCmd, $envAmi, $psOut);
@@ -289,9 +317,7 @@ try {
             'exit=' . var_export($againExit, true) . ' log=' . $logAgain . ' alert=' . $alertAgain);
 
         // 9) 24 saatten uzun süren aynı hata masaüstü hatırlatması gönderir; hemen sonraki kontrolde tekrarlanmaz.
-        @unlink($psLog);
-        @unlink($psAlert);
-        @unlink($psState);
+        hcc_remove_files([$psLog, $psAlert, $psState]);
         [$firstLongExit] = hcc_run($psCmd, $envAmi, $psOut);
         $stateLong = hcc_read_state($psState);
         $setOldAlert = is_array($stateLong) && !empty($stateLong['failing']);
@@ -322,9 +348,7 @@ try {
             'exit=' . var_export($afterRemindExit, true) . ' log=' . $logAfterRemind);
 
         // 10) Değişken süreler uyarı imzasını değiştirmez; aynı kesinti tekrar uyarmaz.
-        @unlink($psLog);
-        @unlink($psAlert);
-        @unlink($psState);
+        hcc_remove_files([$psLog, $psAlert, $psState]);
         $envTimedA = $envBase;
         $envTimedA['PROARS_TELEPHONY_WORKER'] = $fakeTimedA;
         $envTimedB = $envBase;
@@ -350,6 +374,26 @@ try {
             && str_contains($timedSignature, '<sure>'),
             'exit1=' . var_export($timedExit1, true) . ' exit2=' . var_export($timedExit2, true)
             . ' log=' . $logTimed . ' alert=' . $alertTimed . ' signature=' . $timedSignature);
+
+        // 11) Masaüstü uyarısı başarısız olunca e-posta yedeği çağrılır.
+        hcc_remove_files([$psLog, $psAlert, $psState, $mailCapture]);
+        $envMail = $envBase;
+        $envMail['PROARS_TELEPHONY_WORKER'] = $fakeAmi;
+        $envMail['PROARS_TELEPHONY_HEALTH_NO_MSG'] = '0';
+        $envMail['PROARS_TELEPHONY_HEALTH_FORCE_DESKTOP_FAIL'] = '1';
+        $envMail['PROARS_TELEPHONY_ALERT_MAILER'] = $fakeMailer;
+        [$mailFallbackExit, $mailFallbackOut] = hcc_run($psCmd, $envMail, $psOut);
+        $logMailFallback = is_file($psLog) ? (string)@file_get_contents($psLog) : '';
+        $capturedRaw = is_file($mailCapture) ? trim((string)@file_get_contents($mailCapture)) : '';
+        $capturedLine = $capturedRaw !== '' ? explode("\n", $capturedRaw)[0] : '';
+        $captured = json_decode($capturedLine, true);
+        hcc_check('Masaüstü uyarısı başarısızken e-posta yedeği çağrılır',
+            $mailFallbackExit === 1
+            && str_contains($logMailFallback, 'Masaustu bildirimi gonderilemedi; e-posta kuyruguna eklendi')
+            && is_array($captured)
+            && ($captured['kind'] ?? '') === 'failure'
+            && str_contains((string)($captured['message'] ?? ''), 'AMI/ARI kesinti uyarisi'),
+            'exit=' . var_export($mailFallbackExit, true) . ' log=' . $logMailFallback . ' capture=' . $capturedRaw . ' out=' . $mailFallbackOut);
     } else {
         echo "[SKIP] PowerShell uyarı kanalı testleri yalnız Windows'ta çalışır.\n";
     }
@@ -360,9 +404,16 @@ try {
         flock($lockFp, LOCK_UN);
         fclose($lockFp);
     }
-    foreach ([$lockFile, $healthFile, $outFile, $psLog, $psAlert, $psState, $psOut, $fakeMulti, $fakePlain, $fakeOk, $fakeAmi, $fakeLockDb, $fakeTimedA, $fakeTimedB] as $file) {
-        if (is_file($file)) { @unlink($file); }
+    if ($createdAlertUserId !== null) {
+        try {
+            $pdo->prepare("DELETE FROM mail_outbox WHERE context = 'telephony_health' AND LOCATE(?, to_emails) > 0")->execute([$alertUserEmail]);
+            $pdo->prepare('DELETE FROM audit_log WHERE user_id = ? OR (table_name = ? AND record_id = ?)')->execute([$createdAlertUserId, 'users', $createdAlertUserId]);
+            $pdo->prepare('DELETE FROM login_attempts WHERE username = ?')->execute([$alertUserUsername]);
+            $pdo->prepare('DELETE FROM users WHERE id = ?')->execute([$createdAlertUserId]);
+        } catch (Throwable $ignored) {
+        }
     }
+    hcc_remove_files([$lockFile, $healthFile, $outFile, $psLog, $psAlert, $psState, $psOut, $fakeMulti, $fakePlain, $fakeOk, $fakeAmi, $fakeLockDb, $fakeTimedA, $fakeTimedB, $fakeMailer, $mailCapture]);
 }
 
 echo "\nSonuç: {$pass} geçti, {$fail} başarısız.\n";

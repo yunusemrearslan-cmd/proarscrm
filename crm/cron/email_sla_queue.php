@@ -227,30 +227,31 @@ try {
     cronTrackFailure("[email_sla_queue] SLA breach check fatal error: " . $e->getMessage());
 }
 
-// === 5. Kuyruktaki SLA e-postalarını gönder (breach tespitinden sonra çalışır) ===
+// === 5. Kuyruktaki SLA ve santral sağlık e-postalarını gönder ===
 try {
     if ($dryRun) {
-        error_log("[sla_email_queue] DRY RUN: Would send queued SLA emails");
+        error_log("[sla_email_queue] DRY RUN: Would send queued SLA/telephony emails");
     } else {
-        $queuedStmt = $pdo->prepare("SELECT id, to_emails, subject, body FROM mail_outbox WHERE status = 'queued' AND context = 'itsm' ORDER BY created_at ASC LIMIT 10");
+        $queuedStmt = $pdo->prepare("SELECT id, to_emails, subject, body, context, related_type, related_id, user_id FROM mail_outbox WHERE status = 'queued' AND context IN ('itsm', 'telephony_health') ORDER BY created_at ASC LIMIT 10");
         $queuedStmt->execute();
         $queuedEmails = $queuedStmt->fetchAll(PDO::FETCH_ASSOC);
         foreach ($queuedEmails as $qe) {
             try {
+                $context = (string)($qe['context'] ?? 'itsm');
                 $sent = sendMailWithSettings($pdo, [
                     'to'              => $qe['to_emails'],
                     'subject'         => $qe['subject'],
                     'body'            => $qe['body'],
-                    'context'         => 'itsm',
-                    'related_type'    => 'ticket',
-                    'related_id'      => 0,
-                    'user_id'         => 0,
+                    'context'         => $context,
+                    'related_type'    => (string)($qe['related_type'] ?? ($context === 'itsm' ? 'ticket' : '')),
+                    'related_id'      => (int)($qe['related_id'] ?? 0),
+                    'user_id'         => (int)($qe['user_id'] ?? 0),
                     'resend_outbox_id' => (int)$qe['id'],
                     'account_id'      => mailResolveDefaultAccountId($pdo),
                 ]);
-                error_log("[sla_email_queue] " . ($sent ? 'Sent' : 'Failed') . " queued SLA email id=" . $qe['id']);
+                error_log("[sla_email_queue] " . ($sent ? 'Sent' : 'Failed') . " queued " . $context . " email id=" . $qe['id']);
             } catch (Throwable $e) {
-                error_log("[sla_email_queue] Error sending queued SLA email id=" . $qe['id'] . ": " . $e->getMessage());
+                error_log("[sla_email_queue] Error sending queued email id=" . $qe['id'] . ": " . $e->getMessage());
             }
         }
     }
