@@ -46,14 +46,9 @@ if ($status === 'approved') {
     $customerId = (int)$custStmt->fetchColumn();
     if ($customerId > 0) {
         $recipients = portalRecipientsForCustomer($pdo, $customerId);
-        foreach ($recipients as &$r) {
-            $r['recipient_name'] = $r['name'];
-        }
-        unset($r);
         notify('quote.approved', [
             'id' => $id,
             'quote_no' => $quoteRow['quote_no'],
-            'recipient_name' => '',
         ], $recipients);
     }
 }
