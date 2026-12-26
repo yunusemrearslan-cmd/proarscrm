@@ -44,15 +44,24 @@ function qaLeakCount(string $dbHost, string $dbPort, string $dbUser, string $dbP
     }
 }
 
-function qaProvisionDatabase(string $mysqlBin, string $dbHost, string $dbPort, string $adminUser, string $adminPass, string $dbUser, string $qaDb): bool
+function qaProvisionDatabase(string $mysqlBin, string $dbHost, string $dbPort, string $adminUser, string $adminPass, string $dbUser, string $dbPass, string $qaDb): bool
 {
+    $safePass = str_replace("'", "''", $dbPass);
+    $sql = "CREATE DATABASE IF NOT EXISTS `{$qaDb}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;"
+        . " CREATE USER IF NOT EXISTS '{$dbUser}'@'{$dbHost}' IDENTIFIED BY '{$safePass}';"
+        . " CREATE USER IF NOT EXISTS '{$dbUser}'@'localhost' IDENTIFIED BY '{$safePass}';"
+        . " GRANT ALL PRIVILEGES ON `{$qaDb}`.* TO '{$dbUser}'@'{$dbHost}';"
+        . " GRANT ALL PRIVILEGES ON `{$qaDb}`.* TO '{$dbUser}'@'localhost';";
     $cmd = escapeshellarg($mysqlBin)
         . ' -h' . escapeshellarg($dbHost)
         . ' -P' . escapeshellarg($dbPort)
         . ' -u' . escapeshellarg($adminUser)
         . ' --password=' . escapeshellarg($adminPass)
-        . ' -e ' . escapeshellarg("CREATE DATABASE IF NOT EXISTS `{$qaDb}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci; GRANT ALL PRIVILEGES ON `{$qaDb}`.* TO '{$dbUser}'@'{$dbHost}'; GRANT ALL PRIVILEGES ON `{$qaDb}`.* TO '{$dbUser}'@'localhost';");
+        . ' -e ' . escapeshellarg($sql);
     exec($cmd . ' 2>&1', $out, $rc);
+    if ($rc !== 0) {
+        fwrite(STDERR, "QA DB provision failed:\n" . implode("\n", $out) . "\n");
+    }
     return $rc === 0;
 }
 
@@ -294,7 +303,7 @@ register_shutdown_function(static function () use ($mysqlBin, $dbHost, $dbPort, 
         }
     }
 });
-if (!qaProvisionDatabase($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $dbUser, $qaDb)) {
+if (!qaProvisionDatabase($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $dbUser, $dbPass, $qaDb)) {
     fwrite(STDERR, "QA DB provision failed.
 ");
     exit(1);
