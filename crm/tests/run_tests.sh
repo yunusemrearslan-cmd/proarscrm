@@ -129,8 +129,12 @@ ensure_template() {
 reset_db() {
     ensure_template
     "$CRM_MYSQL_BIN" --defaults-extra-file="$CRED_FILE" -e "DROP DATABASE IF EXISTS \`$CRM_DB_NAME\`; CREATE DATABASE \`$CRM_DB_NAME\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;" >/dev/null 2>&1 || return 1
-    "$CRM_MYSQLDUMP_BIN" --defaults-extra-file="$CRED_FILE" --single-transaction --routines --triggers --events "$TEMPLATE_DB" \
-        | "$CRM_MYSQL_BIN" --defaults-extra-file="$CRED_FILE" "$CRM_DB_NAME" >/dev/null 2>&1
+    "$CRM_MYSQLDUMP_BIN" --defaults-extra-file="$CRED_FILE" --single-transaction --routines --triggers --events "$TEMPLATE_DB" | "$CRM_MYSQL_BIN" --defaults-extra-file="$CRED_FILE" "$CRM_DB_NAME" >/dev/null 2>&1
+    MISSING=$("$CRM_MYSQL_BIN" --defaults-extra-file="$CRED_FILE" -N -B -e "SELECT GROUP_CONCAT(t.tname) FROM (SELECT 'users' AS tname UNION ALL SELECT 'customers' UNION ALL SELECT 'quotes' UNION ALL SELECT 'orders' UNION ALL SELECT 'products' UNION ALL SELECT 'activities' UNION ALL SELECT 'tickets' UNION ALL SELECT 'app_modules') t LEFT JOIN information_schema.tables i ON i.table_schema='$CRM_DB_NAME' AND i.table_name=t.tname WHERE i.table_name IS NULL" 2>/dev/null)
+    if [ -n "$MISSING" ] && [ "$MISSING" != "NULL" ]; then
+        echo "ERROR: core tables missing after reset: $MISSING" >&2
+        return 1
+    fi
 }
 
 SERVER_PORT="${CRM_TEST_PORT:-8099}"
