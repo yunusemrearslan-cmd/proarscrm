@@ -26,6 +26,11 @@ if (!function_exists('notify')) {
 
         require_once INCLUDES_PATH . 'mailer.php';
 
+        if (!function_exists('sendMailWithSettings')) {
+            error_log('[notify] mailer unavailable');
+            return;
+        }
+
         try {
             $pdo = getDBConnection();
         } catch (Throwable $e) {
