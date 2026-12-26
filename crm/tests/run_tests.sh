@@ -197,7 +197,7 @@ if [ -f "$TEST_DIR/fake_imap_server.py" ]; then
     done
 fi
 
-for name in "${SELECTED[@]}"; do
+for name in "${SELECTED[@]:-}"; do
     script="$TEST_DIR/${name}_regression.php"
     [ -f "$script" ] || { echo "[SKIP] $name (script not found)"; continue; }
 
@@ -234,7 +234,7 @@ echo ""
 echo "=== SUMMARY ==="
 echo "Passed: $PASSED"
 echo "Failed: $FAILED"
-[ ${#FAILED_NAMES[@]} -gt 0 ] && echo "Failed tests: ${FAILED_NAMES[*]}"
+[ ${#FAILED_NAMES[@]} -gt 0 ] && echo "Failed tests: ${FAILED_NAMES[*]:-}"
 
 [ "$FAILED" -gt 0 ] && exit 1
 exit 0
