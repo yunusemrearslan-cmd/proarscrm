@@ -50,7 +50,7 @@ fi
 CRED_FILE=$(mktemp)
 SERVER_PID=""
 FAKE_IMAP_PID=""
-PASSED=0; FAILED=0; RETRY_NEEDED=0
+PASSED=0; FAILED=0; RETRY=0
 FAILED_NAMES=(); TEST_TIMES=(); TEST_MESSAGES=(); TEST_NAMES_RUN=()
 declare -A FAILED_SET=()
 
@@ -172,10 +172,10 @@ for name in "${SELECTED[@]}"; do
         echo "[RETRY] $name testi ilk calisma basarisiz, bir kez deneme yapiliyor..."
         reset_db
         if php "$script" > /tmp/test_output.txt 2>&1; then
-            echo "[WARN] $name testi denemede gecti ama flakili gosterilmek icin build durduruluyor."
+            echo "[WARN] $name testi denemede gecti"
             PASSED=$((PASSED + 1))
             TEST_MESSAGES+=("")
-            RETRY_NEEDED=1
+            RETRY=1
         else
             echo "[FAIL] $name"
             tail -5 /tmp/test_output.txt
@@ -204,5 +204,10 @@ echo "Passed: $PASSED"
 echo "Failed: $FAILED"
 [ ${#FAILED_NAMES[@]} -gt 0 ] && echo "Failed tests: ${FAILED_NAMES[*]}"
 
-[ "$FAILED" -gt 0 ] || [ "$RETRY_NEEDED" -gt 0 ] && exit 1
-exit 0
+if [ "$FAILED" -gt 0 ]; then
+    exit 1
+elif [ "$RETRY" -gt 0 ]; then
+    exit 2
+else
+    exit 0
+fi
