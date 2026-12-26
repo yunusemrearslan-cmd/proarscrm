@@ -93,7 +93,7 @@ $readLockPid = static function () use ($lockPath): ?int {
 
 if ($healthCheck) {
     $issues = [];
-    $pendingTelephonyIssues = [];
+    $pendingTelephonyIssue = '';
     $teleIssueAdded = false;
     $healthRecord = $readWorkerHealth();
     $lockRunning = false;
@@ -133,7 +133,7 @@ if ($healthCheck) {
                     continue;
                 }
                 if (is_array($issue) && ($issue['code'] ?? '') === 'telephony') {
-                    $pendingTelephonyIssues[] = $issueMsg;
+                    $pendingTelephonyIssue = $issueMsg;
                 } else {
                     $issues[] = $issueMsg;
                 }
@@ -176,10 +176,8 @@ if ($healthCheck) {
             $teleIssueAdded = true;
         }
     }
-    if (!$teleIssueAdded) {
-        foreach ($pendingTelephonyIssues as $issueMsg) {
-            $issues[] = $issueMsg;
-        }
+    if (!$teleIssueAdded && $pendingTelephonyIssue !== '') {
+        $issues[] = $pendingTelephonyIssue;
     }
     echo 'Çağrı İşçisi Sağlık Kontrolü' . PHP_EOL;
     echo 'Zaman: ' . date('c') . PHP_EOL;
