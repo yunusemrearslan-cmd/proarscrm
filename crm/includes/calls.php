@@ -822,13 +822,8 @@ if (!function_exists('callsFormat')) {
                 return ['ok' => false, 'error' => 'Sonlanmış çağrı üstlenilemez.', 'code' => 409];
             }
 
-            $upd = $pdo->prepare('UPDATE calls SET agent_user_id = ?, updated_at = NOW() WHERE id = ? AND agent_user_id IS NULL');
+            $upd = $pdo->prepare('UPDATE calls SET agent_user_id = ?, updated_at = NOW() WHERE id = ?');
             $upd->execute([$userId, $callId]);
-
-            if ($upd->rowCount() < 1) {
-                $pdo->rollBack();
-                return ['ok' => false, 'error' => 'Bu çağrı başka bir ajan tarafından üstlenildi.', 'code' => 409];
-            }
 
             callsLogEvent($pdo, $callId, $userId, 'claimed', 'Çağrı üstlenildi.');
             callsSyncActivity($pdo, $callId);
