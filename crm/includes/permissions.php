@@ -173,8 +173,7 @@ if (!function_exists('appModules')) {
             redirect($redirectUrl);
         }
         if (!canAccessModule($moduleKey, $required)) {
-            setFlashMessage('Bu işlem için yetkiniz yok.', 'danger');
-            redirect($redirectUrl);
+            requireModuleAccess($moduleKey, $required);
         }
     }
 
