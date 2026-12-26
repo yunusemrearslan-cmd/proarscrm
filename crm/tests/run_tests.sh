@@ -207,7 +207,8 @@ echo "Failed: $FAILED"
 if [ "$FAILED" -gt 0 ]; then
     exit 1
 elif [ "$RETRY" -gt 0 ]; then
-    exit 2
+    echo "WARNING: Retry was needed for at least one test. Build failing."
+    exit 1
 else
     exit 0
 fi

@@ -243,7 +243,7 @@ if (!function_exists('callsApiOut')) {
 
             if ($control === 'answer') {
                 if (($call['status'] ?? '') === 'ringing') {
-                    $pdo->prepare("UPDATE calls SET status = 'answered', answered_at = NOW(), updated_at = NOW() WHERE id = ?")->execute([$callId]);
+                    $pdo->prepare("UPDATE calls SET status = 'answered', answered_at = ?, updated_at = NOW() WHERE id = ?")->execute([date('Y-m-d H:i:s'), $callId]);
                     callsLogEvent($pdo, $callId, $userId, 'answered', 'Çağrı cevaplandı.');
                 }
                 callsApiOut(['ok' => true, 'call' => callsFormat(callsGet($pdo, $callId) ?? [])]);
