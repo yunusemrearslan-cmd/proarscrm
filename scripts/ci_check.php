@@ -78,6 +78,11 @@ function validGitRef(string $ref): bool
 function changedPhpFiles(bool $all, string $baseRef): array
 {
     $files = [];
+    if ($baseRef !== '' && !validGitRef($baseRef) && $baseRef[0] !== '-') {
+        echo "WARN  CI base ref not found ({$baseRef}); linting every tracked PHP file.\n";
+        $all = true;
+    }
+
     if ($all) {
         [$code, $out] = runGit(['ls-files', '--', '*.php']);
         $files = $code === 0 ? $out : [];
@@ -89,17 +94,11 @@ function changedPhpFiles(bool $all, string $baseRef): array
         }
         $files = $code === 0 ? $out : [];
     } else {
-        if ($baseRef !== '' && !preg_match('/^0+$/', $baseRef)) {
-            echo "WARN  CI base ref not found ({$baseRef}); linting every tracked PHP file.\n";
-            [, $tracked] = runGit(['ls-files', '--', '*.php']);
-            $files = $tracked;
-        } else {
-            [$code, $out] = runGit(['diff', '--name-only', '--diff-filter=ACMR', 'HEAD', '--', '*.php']);
-            $files = $code === 0 ? $out : [];
-            [$code, $untracked] = runGit(['ls-files', '--others', '--exclude-standard', '--', '*.php']);
-            if ($code === 0) {
-                $files = array_merge($files, $untracked);
-            }
+        [$code, $out] = runGit(['diff', '--name-only', '--diff-filter=ACMR', 'HEAD', '--', '*.php']);
+        $files = $code === 0 ? $out : [];
+        [$code, $untracked] = runGit(['ls-files', '--others', '--exclude-standard', '--', '*.php']);
+        if ($code === 0) {
+            $files = array_merge($files, $untracked);
         }
     }
 
