@@ -93,6 +93,8 @@ $readLockPid = static function () use ($lockPath): ?int {
 
 if ($healthCheck) {
     $issues = [];
+    $pendingTelephonyIssues = [];
+    $teleIssueAdded = false;
     $healthRecord = $readWorkerHealth();
     $lockRunning = false;
     $lockPid = null;
@@ -127,7 +129,12 @@ if ($healthCheck) {
             }
             foreach ((array)($healthRecord['issues'] ?? []) as $issue) {
                 $issueMsg = is_array($issue) ? $sanitizeHealthText((string)($issue['message'] ?? '')) : '';
-                if ($issueMsg !== '') {
+                if ($issueMsg === '') {
+                    continue;
+                }
+                if (is_array($issue) && ($issue['code'] ?? '') === 'telephony') {
+                    $pendingTelephonyIssues[] = $issueMsg;
+                } else {
                     $issues[] = $issueMsg;
                 }
             }
@@ -164,9 +171,14 @@ if ($healthCheck) {
             $teleError = $sanitizeHealthText($e->getMessage());
         }
         if ($teleError) {
-            $teleError = $teleError ?: 'AMI/ARI bağlantısı kurulamadı.';
             $teleLine = 'asterisk — hata — ' . $teleError;
             $issues[] = 'AMI/ARI erişimi başarısız: ' . $teleError;
+            $teleIssueAdded = true;
+        }
+    }
+    if (!$teleIssueAdded) {
+        foreach ($pendingTelephonyIssues as $issueMsg) {
+            $issues[] = $issueMsg;
         }
     }
     echo 'Çağrı İşçisi Sağlık Kontrolü' . PHP_EOL;
