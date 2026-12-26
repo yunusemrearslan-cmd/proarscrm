@@ -49,8 +49,8 @@ jobs:
           CRM_DB_PORT: 3307
           CRM_DB_USER: proars_app
           CRM_DB_PASS: proars_app
-          CRM_DB_ADMIN_USER: root
-          CRM_DB_ADMIN_PASS: root
+          CRM_DB_ADMIN_USER: proars_app
+          CRM_DB_ADMIN_PASS: proars_app
         run: bash scripts/migrate_check.sh
 
   regression:
@@ -110,8 +110,8 @@ jobs:
           CRM_DB_PORT: 3307
           CRM_DB_USER: proars_app
           CRM_DB_PASS: proars_app
-          CRM_DB_ADMIN_USER: root
-          CRM_DB_ADMIN_PASS: root
+          CRM_DB_ADMIN_USER: proars_app
+          CRM_DB_ADMIN_PASS: proars_app
           CRM_TEST_PORT: 8099${{ matrix.shard }}
           CRM_SHARD_INDEX: ${{ matrix.shard }}
           CRM_SHARD_TOTAL: 4

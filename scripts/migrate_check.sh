@@ -7,8 +7,8 @@ CRM_DB_PORT="${CRM_DB_PORT:-3307}"
 CRM_DB_NAME="${CRM_DB_NAME:-proars_crm}"
 CRM_DB_USER="${CRM_DB_USER:-proars_app}"
 CRM_DB_PASS="${CRM_DB_PASS:-proars_app}"
-CRM_DB_ADMIN_USER="${CRM_DB_ADMIN_USER:-root}"
-CRM_DB_ADMIN_PASS="${CRM_DB_ADMIN_PASS:-root}"
+CRM_DB_ADMIN_USER="${CRM_DB_ADMIN_USER:-proars_app}"
+CRM_DB_ADMIN_PASS="${CRM_DB_ADMIN_PASS:-CUpT_ibbGCoeOlcR5u-8oogsYNvyKTnh}"
 
 php -r '
   $s = file_get_contents("crm/sql/proars_crm_schema_fresh.sql");
