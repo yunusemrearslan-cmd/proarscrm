@@ -25,6 +25,8 @@ TEST_LIST_FILE="$TEST_DIR/test_list.txt"
 
 [ -f "$TEST_LIST_FILE" ] || { echo "ERROR: test_list.txt not found." >&2; exit 1; }
 mapfile -t ALL_TESTS < "$TEST_LIST_FILE"
+CR=$'\r'
+ALL_TESTS=("${ALL_TESTS[@]%$CR}")
 
 POSITIONAL=("$@")
 
@@ -47,10 +49,20 @@ if [ "$SHARD_TOTAL" -gt 1 ]; then
     SELECTED=("${SHARDED[@]}")
 fi
 
+# Parallel shards need their own port and database.
+if [ "$SHARD_TOTAL" -gt 1 ]; then
+    if [ "${CRM_TEST_PORT:-8099}" = "8099" ]; then
+        CRM_TEST_PORT=$((8099 + SHARD_INDEX))
+    fi
+    CRM_DB_NAME="${CRM_DB_NAME}_s${SHARD_INDEX}"
+    TEMPLATE_DB="${CRM_DB_NAME}_tpl"
+fi
+
 CRED_FILE=$(mktemp)
 SERVER_PID=""
 FAKE_IMAP_PID=""
 PASSED=0; FAILED=0
+TEST_OUTPUT="/tmp/test_output_$$.txt"
 FAILED_NAMES=(); TEST_TIMES=(); TEST_MESSAGES=(); TEST_NAMES_RUN=()
 declare -A FAILED_SET=()
 
@@ -58,7 +70,7 @@ cleanup() {
     "$CRM_MYSQL_BIN" --defaults-extra-file="$CRED_FILE" -e "DROP DATABASE IF EXISTS \`$CRM_DB_NAME\`; DROP DATABASE IF EXISTS \`$TEMPLATE_DB\`;" >/dev/null 2>&1
     [ -n "${SERVER_PID:-}" ] && kill "$SERVER_PID" 2>/dev/null || true
     [ -n "${FAKE_IMAP_PID:-}" ] && kill "$FAKE_IMAP_PID" 2>/dev/null || true
-    rm -f "$CRED_FILE"
+    rm -f "$CRED_FILE" "$TEST_OUTPUT"
 
     JUNIT_FILE="${CRM_JUNIT_FILE:-/tmp/proars_regression_junit.xml}"
     mkdir -p "$(dirname "$JUNIT_FILE")" 2>/dev/null || true
@@ -105,43 +117,61 @@ ensure_template() {
 
 reset_db() {
     ensure_template
-    SQL_FILE=$(mktemp)
-    {
-        echo "SET FOREIGN_KEY_CHECKS=0;"
-        TABLES=$("$CRM_MYSQL_BIN" --defaults-extra-file="$CRED_FILE" -N -B -e "SELECT table_name FROM information_schema.tables WHERE table_schema='$TEMPLATE_DB' AND table_type='BASE TABLE'")
-        for t in $TABLES; do
-            echo "CREATE TABLE IF NOT EXISTS \`$CRM_DB_NAME\`.\`$t\` LIKE \`$TEMPLATE_DB\`.\`$t\`;"
-            echo "TRUNCATE TABLE \`$CRM_DB_NAME\`.\`$t\`;"
-        done
-        for t in $TABLES; do
-            echo "INSERT INTO \`$CRM_DB_NAME\`.\`$t\` SELECT * FROM \`$TEMPLATE_DB\`.\`$t\`;"
-        done
-        echo "SET FOREIGN_KEY_CHECKS=1;"
-    } > "$SQL_FILE"
-    "$CRM_MYSQL_BIN" --defaults-extra-file="$CRED_FILE" -e "CREATE DATABASE IF NOT EXISTS \`$CRM_DB_NAME\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;" >/dev/null 2>&1
-    "$CRM_MYSQL_BIN" --defaults-extra-file="$CRED_FILE" < "$SQL_FILE" >/dev/null 2>&1
-    RC=$?
-    rm -f "$SQL_FILE"
-    [ "$RC" -ne 0 ] && { echo "ERROR: reset failed (rc=$RC)" >&2; return 1; }
-    return 0
+    for try in 1 2 3; do
+        SQL_FILE=$(mktemp)
+        {
+            echo "SET FOREIGN_KEY_CHECKS=0;"
+            TABLES=$("$CRM_MYSQL_BIN" --defaults-extra-file="$CRED_FILE" -N -B -e "SELECT table_name FROM information_schema.tables WHERE table_schema='$TEMPLATE_DB' AND table_type='BASE TABLE'")
+            for t in $TABLES; do
+                echo "CREATE TABLE IF NOT EXISTS \`$CRM_DB_NAME\`.\`$t\` LIKE \`$TEMPLATE_DB\`.\`$t\`;"
+                echo "TRUNCATE TABLE \`$CRM_DB_NAME\`.\`$t\`;"
+            done
+            for t in $TABLES; do
+                echo "INSERT INTO \`$CRM_DB_NAME\`.\`$t\` SELECT * FROM \`$TEMPLATE_DB\`.\`$t\`;"
+            done
+            echo "SET FOREIGN_KEY_CHECKS=1;"
+        } > "$SQL_FILE"
+        "$CRM_MYSQL_BIN" --defaults-extra-file="$CRED_FILE" -e "CREATE DATABASE IF NOT EXISTS \`$CRM_DB_NAME\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;" >/dev/null 2>&1
+        ERR_FILE=$(mktemp)
+        "$CRM_MYSQL_BIN" --defaults-extra-file="$CRED_FILE" < "$SQL_FILE" >/dev/null 2>"$ERR_FILE"
+        RC=$?
+        rm -f "$SQL_FILE"
+        if [ "$RC" -eq 0 ]; then
+            rm -f "$ERR_FILE"
+            return 0
+        fi
+        RESET_ERR="$(head -3 "$ERR_FILE" | tr '\n' ' ')"
+        rm -f "$ERR_FILE"
+        echo "WARN: reset failed (rc=$RC, try $try/3): $RESET_ERR" >&2
+        sleep 2
+    done
+    return 1
 }
 
 SERVER_PORT="${CRM_TEST_PORT:-8099}"
 SERVER_LOG="/tmp/proars_server_$$.log"
+SERVER_PID=""
+# Start our own server and confirm the child is the one that answered,
+# so two shards can never share a port by accident.
+start_server() {
+    php -S "127.0.0.1:$1" -t "$ROOT_DIR" > "$SERVER_LOG" 2>&1 &
+    SERVER_PID=$!
+    for _ in $(seq 0 20); do
+        kill -0 "$SERVER_PID" 2>/dev/null || return 1
+        php -r "exit(@fsockopen('127.0.0.1', $1) ? 0 : 1);" 2>/dev/null && return 0
+        sleep 0.1
+    done
+    return 1
+}
 for attempt in $(seq 0 10); do
-    php -r "exit(@fsockopen('127.0.0.1', $SERVER_PORT) ? 1 : 0);" 2>/dev/null && break
+    if start_server "$SERVER_PORT"; then break; fi
     SERVER_PORT=$((SERVER_PORT + 1))
 done
 CRM_TEST_BASE_URL="http://127.0.0.1:$SERVER_PORT/crm/"
 export CRM_DB_NAME CRM_DB_HOST CRM_DB_PORT CRM_DB_USER CRM_DB_PASS CRM_TEST_BASE_URL
-php -S "127.0.0.1:$SERVER_PORT" -t "$ROOT_DIR" > "$SERVER_LOG" 2>&1 &
-SERVER_PID=$!
-for attempt in $(seq 0 10); do
-    php -r "exit(@fsockopen('127.0.0.1', $SERVER_PORT) ? 0 : 1);" 2>/dev/null && break
-    sleep 0.5
-done
 
-FAKE_IMAP_PORT=9145
+FAKE_IMAP_PORT="${CRM_FAKE_IMAP_PORT:-$((SERVER_PORT + 1000))}"
+export CRM_FAKE_IMAP_PORT="$FAKE_IMAP_PORT"
 FAKE_IMAP_PID=""
 CRM_PYTHON_BIN="${CRM_PYTHON_BIN:-python3}"
 if [ -f "$TEST_DIR/fake_imap_server.py" ]; then
@@ -159,27 +189,45 @@ for name in "${SELECTED[@]}"; do
     script="$TEST_DIR/${name}_regression.php"
     [ -f "$script" ] || { echo "[SKIP] $name (script not found)"; continue; }
 
-    reset_db || continue
+    if ! reset_db; then
+        echo "[FAIL] $name (database reset failed)"
+        FAILED=$((FAILED + 1))
+        FAILED_NAMES+=("$name")
+        FAILED_SET["$name"]=1
+        TEST_MESSAGES+=("database reset failed")
+        TEST_TIMES+=("0")
+        TEST_NAMES_RUN+=("$name")
+        continue
+    fi
 
     TEST_START=$(date +%s%N)
-    if php "$script" > /tmp/test_output.txt 2>&1; then
+    if php "$script" > "$TEST_OUTPUT" 2>&1; then
         echo "[OK] $name"
         PASSED=$((PASSED + 1))
         TEST_MESSAGES+=("")
     else
         echo "[RETRY] $name"
-        reset_db
-        if php "$script" > /tmp/test_output.txt 2>&1; then
+        if ! reset_db; then
+            echo "[FAIL] $name (database reset failed)"
+            FAILED=$((FAILED + 1))
+            FAILED_NAMES+=("$name")
+            FAILED_SET["$name"]=1
+            TEST_MESSAGES+=("database reset failed")
+            TEST_TIMES+=("0")
+            TEST_NAMES_RUN+=("$name")
+            continue
+        fi
+        if php "$script" > "$TEST_OUTPUT" 2>&1; then
             echo "[OK] $name (retry)"
             PASSED=$((PASSED + 1))
             TEST_MESSAGES+=("")
         else
             echo "[FAIL] $name"
-            tail -5 /tmp/test_output.txt
+            tail -5 "$TEST_OUTPUT"
             FAILED=$((FAILED + 1))
             FAILED_NAMES+=("$name")
             FAILED_SET["$name"]=1
-            TEST_MESSAGES+=("$(tail -20 /tmp/test_output.txt | sed 's/&/\&amp;/g; s/</\&lt;/g; s/>/\&gt;/g')")
+            TEST_MESSAGES+=("$(tail -20 "$TEST_OUTPUT" | sed 's/&/\&amp;/g; s/</\&lt;/g; s/>/\&gt;/g')")
         fi
     fi
     TEST_END=$(date +%s%N)

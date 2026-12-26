@@ -21,7 +21,7 @@ test:
 	bash crm/tests/run_tests.sh
 
 test-shard:
-	CRM_SHARD_INDEX=$(N) CRM_SHARD_TOTAL=$(CRM_SHARD_TOTAL) bash crm/tests/run_tests.sh
+	CRM_SHARD_INDEX=$(N) CRM_SHARD_TOTAL=$(CRM_SHARD_TOTAL) CRM_TEST_PORT=$$(($(CRM_TEST_PORT) + $(N))) bash crm/tests/run_tests.sh
 
 migrate-check:
 	bash scripts/migrate_check.sh
