@@ -3681,7 +3681,7 @@ CREATE TABLE `service_forms` (
   `reported_issue` text DEFAULT NULL,
   `diagnosis` text DEFAULT NULL,
   `work_done` text DEFAULT NULL,
-  `parts_used` text NOT NULL DEFAULT '[]',
+  `parts_used` text DEFAULT NULL,
   `parts_cost` decimal(12,2) NOT NULL DEFAULT 0.00,
   `is_warranty` tinyint(1) NOT NULL DEFAULT 0,
   `labor_hours` decimal(6,2) NOT NULL DEFAULT 0.00,
