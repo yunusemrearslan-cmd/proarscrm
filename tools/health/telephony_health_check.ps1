@@ -14,6 +14,7 @@ $noDesktop = ($env:PROARS_TELEPHONY_HEALTH_NO_MSG -eq '1')
 $phpExe    = if ($env:PROARS_PHP_EXE) { $env:PROARS_PHP_EXE } else { 'C:\xampp\php\php.exe' }
 $worker    = if ($env:PROARS_TELEPHONY_WORKER) { $env:PROARS_TELEPHONY_WORKER } else { 'C:\xampp\htdocs\crm\crm\bin\telephony_worker.php' }
 $alertMailer = if ($env:PROARS_TELEPHONY_ALERT_MAILER) { $env:PROARS_TELEPHONY_ALERT_MAILER } else { Join-Path (Split-Path -Parent $worker) 'telephony_health_alert_mail.php' }
+$msgExe    = if ($env:PROARS_TELEPHONY_HEALTH_MSG_EXE) { $env:PROARS_TELEPHONY_HEALTH_MSG_EXE } else { 'msg.exe' }
 
 . "$PSScriptRoot\..\common\load-log.ps1"
 
@@ -25,7 +26,7 @@ function Send-Desktop([string]$text) {
     $line = ($text -replace '\s+', ' ').Trim()
     if ($line.Length -gt 240) { $line = $line.Substring(0, 240) }
     try {
-        & msg.exe * /TIME:300 $line 2>$null | Out-Null
+        & $msgExe * /TIME:300 $line 2>$null | Out-Null
         return ($LASTEXITCODE -eq 0)
     } catch {
         return $false
