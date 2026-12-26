@@ -109,27 +109,21 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $statusLabels[$oldStatus] ?? $oldStatus, $statusLabels[$newStatus]);
             $pdo->commit();
 
-            // Portal kullanıcılarına e-posta bildirimi (bilet durumu değiştiğinde)
-            require_once CRM_PATH . 'includes/mailer.php';
-            $puStmt = $pdo->prepare('SELECT pu.email, pu.full_name FROM portal_users pu JOIN customers c ON c.id = pu.customer_id WHERE c.id = (SELECT customer_id FROM tickets WHERE id = ?) AND pu.is_active = 1');
-            $puStmt->execute([$id]);
-            foreach ($puStmt->fetchAll(PDO::FETCH_ASSOC) as $pu) {
-                $email = trim((string)($pu['email'] ?? ''));
-                if ($email === '') continue;
-                $name = trim((string)($pu['full_name'] ?? ''));
-                $subject = 'Biletiniz güncellendi: #' . $id;
-                $body = '<p>Sayın ' . htmlspecialchars($name) . ',</p>'
-                    . '<p><strong>#' . (int)$id . '</strong> numaralı biletinizin durumu güncellendi: '
-                    . htmlspecialchars($statusLabels[$newStatus] ?? $newStatus) . '</p>'
-                    . '<p>Detaylar için portalınıza giriş yapabilirsiniz.</p>';
-                sendMailWithSettings($pdo, [
-                    'to' => $email,
-                    'subject' => $subject,
-                    'body' => $body,
-                    'context' => 'ticket',
-                    'related_type' => 'ticket',
-                    'related_id' => $id,
-                ]);
+            // Portal kullanıcılarına bildirim (bilet durumu değiştiğinde)
+            require_once CRM_PATH . 'includes/notifications.php';
+            $custStmt = $pdo->prepare('SELECT customer_id FROM tickets WHERE id = ? LIMIT 1');
+            $custStmt->execute([$id]);
+            $customerId = (int)$custStmt->fetchColumn();
+            if ($customerId > 0) {
+                $recipients = portalRecipientsForCustomer($pdo, $customerId);
+                foreach ($recipients as &$r) {
+                    $r['recipient_name'] = $r['name'];
+                }
+                unset($r);
+                notify('ticket.updated', [
+                    'id' => $id,
+                    'status' => $statusLabels[$newStatus] ?? $newStatus,
+                ], $recipients);
             }
 
             // Audit log
