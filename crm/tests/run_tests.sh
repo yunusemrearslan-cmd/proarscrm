@@ -3,7 +3,7 @@ set -uo pipefail
 
 CRM_DB_HOST="${CRM_DB_HOST:-127.0.0.1}"
 CRM_DB_PORT="${CRM_DB_PORT:-3307}"
-CRM_DB_NAME="${CRM_DB_NAME:-proars_crm_qa}_$$"
+if [ -z "${CRM_DB_NAME:-}" ]; then CRM_DB_NAME="proars_crm_qa_$$"; fi
 CRM_DB_USER="${CRM_DB_USER:-proars_app}"
 CRM_DB_PASS="${CRM_DB_PASS:-}"
 CRM_DB_ADMIN_USER="${CRM_DB_ADMIN_USER:-root}"
@@ -155,7 +155,8 @@ reset_db() {
 
 SERVER_PORT="${CRM_TEST_PORT:-8099}"
 SERVER_LOG="/tmp/proars_server_$$.log"
-while php -r "exit(@fsockopen('127.0.0.1', $SERVER_PORT) ? 0 : 1);" 2>/dev/null; do
+for _ in $(seq 1 20); do
+    php -r "exit(@fsockopen('127.0.0.1', $SERVER_PORT) ? 0 : 1);" 2>/dev/null || break
     SERVER_PORT=$((SERVER_PORT + 1))
 done
 CRM_TEST_BASE_URL="http://127.0.0.1:$SERVER_PORT/crm/"
