@@ -145,7 +145,7 @@ reset_db() {
     # Copy view definitions from the template DB so tests that reference views work.
     VIEWS=$("$CRM_MYSQL_BIN" --defaults-extra-file="$CRED_FILE" -N -B -e "SELECT table_name FROM information_schema.tables WHERE table_schema='$TEMPLATE_DB' AND table_type='VIEW'" 2>/dev/null)
     for v in $VIEWS; do
-        CREATE_STMT=$("$CRM_MYSQL_BIN" --defaults-extra-file="$CRED_FILE" -N -B -e "SHOW CREATE VIEW \`$TEMPLATE_DB\`.\`$v\`" 2>/dev/null | cut -f2-)
+        CREATE_STMT=$("$CRM_MYSQL_BIN" --defaults-extra-file="$CRED_FILE" -N -B -e "SHOW CREATE VIEW \`$TEMPLATE_DB\`.\`$v\`" 2>/dev/null | cut -f2)
         [ -z "$CREATE_STMT" ] && continue
         { echo "DROP VIEW IF EXISTS \`$CRM_DB_NAME\`.\`$v\`;"; printf '%s;
 ' "$CREATE_STMT"; } | "$CRM_MYSQL_BIN" --defaults-extra-file="$CRED_FILE" "$CRM_DB_NAME" || true
