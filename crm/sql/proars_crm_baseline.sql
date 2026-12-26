@@ -1,7 +1,7 @@
 /*M!999999\- enable the sandbox mode */ 
 -- MariaDB dump 10.19  Distrib 10.11.16-MariaDB, for Win64 (AMD64)
 --
--- Host: 127.0.0.1    Database: proars_crm_qa
+-- Host: 127.0.0.1    Database: proars_crm_baseline_gen
 -- ------------------------------------------------------
 -- Server version	10.11.16-MariaDB
 
@@ -25,14 +25,14 @@ DROP TABLE IF EXISTS `activities`;
 /*!40101 SET character_set_client = utf8mb4 */;
 CREATE TABLE `activities` (
   `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
-  `activity_no` varchar(30) NOT NULL,
+  `activity_no` varchar(30) NOT NULL DEFAULT '',
   `activity_type` enum('call','meeting','email','note','follow_up','reminder') NOT NULL DEFAULT 'call',
-  `title` varchar(255) NOT NULL,
+  `title` varchar(255) NOT NULL DEFAULT '',
   `description` text DEFAULT NULL,
   `linked_type` enum('quote','order','customer','product','purchase_order','manual','ticket') NOT NULL DEFAULT 'manual',
   `linked_id` int(10) unsigned DEFAULT NULL,
   `call_id` int(10) unsigned DEFAULT NULL,
-  `user_id` int(10) unsigned NOT NULL,
+  `user_id` int(10) unsigned NOT NULL DEFAULT 0,
   `customer_id` int(10) unsigned DEFAULT NULL,
   `project_id` int(10) unsigned DEFAULT NULL,
   `billable` tinyint(1) NOT NULL DEFAULT 0,
@@ -64,17 +64,15 @@ CREATE TABLE `activities` (
   CONSTRAINT `fk_activity_customer` FOREIGN KEY (`customer_id`) REFERENCES `customers` (`id`) ON DELETE SET NULL ON UPDATE CASCADE,
   CONSTRAINT `fk_activity_project` FOREIGN KEY (`project_id`) REFERENCES `projects` (`id`) ON DELETE SET NULL ON UPDATE CASCADE,
   CONSTRAINT `fk_activity_user` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON UPDATE CASCADE
-) ENGINE=InnoDB AUTO_INCREMENT=175 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_turkish_ci;
+) ENGINE=InnoDB AUTO_INCREMENT=129 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_turkish_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 
 --
 -- Dumping data for table `activities`
 --
 
-LOCK TABLES `activities` WRITE;
 /*!40000 ALTER TABLE `activities` DISABLE KEYS */;
 /*!40000 ALTER TABLE `activities` ENABLE KEYS */;
-UNLOCK TABLES;
 
 --
 -- Table structure for table `app_modules`
@@ -84,8 +82,8 @@ DROP TABLE IF EXISTS `app_modules`;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
 /*!40101 SET character_set_client = utf8mb4 */;
 CREATE TABLE `app_modules` (
-  `module_key` varchar(50) NOT NULL,
-  `label` varchar(100) NOT NULL,
+  `module_key` varchar(50) NOT NULL DEFAULT '',
+  `label` varchar(100) NOT NULL DEFAULT '',
   `scope` enum('crm','itsm') NOT NULL DEFAULT 'crm',
   `sort_order` int(11) NOT NULL DEFAULT 0,
   `is_enabled` tinyint(1) NOT NULL DEFAULT 1,
@@ -97,14 +95,12 @@ CREATE TABLE `app_modules` (
 -- Dumping data for table `app_modules`
 --
 
-LOCK TABLES `app_modules` WRITE;
 /*!40000 ALTER TABLE `app_modules` DISABLE KEYS */;
 INSERT INTO `app_modules` VALUES
 ('crm.activities','CRM · Aktiviteler','crm',55,1),
 ('crm.audit','CRM · Yetki & Denetim','crm',95,1),
 ('crm.calendar','CRM · Takvim','crm',76,1),
 ('crm.calls','CRM · Çağrı Merkezi','crm',56,1),
-('crm.commission','CRM · Hedef & Prim','crm',65,1),
 ('crm.contracts','CRM · Sözleşmeler','crm',45,1),
 ('crm.customers','CRM · Müşteriler','crm',30,1),
 ('crm.dashboard','CRM · Panel','crm',10,1),
@@ -121,7 +117,6 @@ INSERT INTO `app_modules` VALUES
 ('crm.settings','CRM · Ayarlar','crm',90,1),
 ('crm.softphone','CRM · WebRTC Telefon','crm',57,1),
 ('crm.users','CRM · Kullanıcılar','crm',80,1),
-('email_module','E-posta Modülü','crm',50,1),
 ('itsm.calls','IT SM · Çağrı Merkezi','itsm',122,1),
 ('itsm.changes','IT SM · Değişiklik Yönetimi','itsm',150,1),
 ('itsm.cmdb','IT SM · CMDB','itsm',160,1),
@@ -134,7 +129,6 @@ INSERT INTO `app_modules` VALUES
 ('itsm.settings','IT SM · SLA & AI Ayarları','itsm',180,1),
 ('itsm.tickets','IT SM · Çağrılar','itsm',120,1);
 /*!40000 ALTER TABLE `app_modules` ENABLE KEYS */;
-UNLOCK TABLES;
 
 --
 -- Table structure for table `audit_log`
@@ -147,9 +141,9 @@ CREATE TABLE `audit_log` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `user_id` int(10) unsigned DEFAULT NULL,
   `module_key` varchar(50) DEFAULT NULL,
-  `table_name` varchar(100) NOT NULL,
-  `record_id` int(11) NOT NULL,
-  `action` varchar(50) NOT NULL,
+  `table_name` varchar(100) NOT NULL DEFAULT '',
+  `record_id` int(11) NOT NULL DEFAULT 0,
+  `action` varchar(50) NOT NULL DEFAULT '',
   `ip_address` varchar(45) DEFAULT NULL,
   `user_agent` varchar(255) DEFAULT NULL,
   `new_values` text DEFAULT NULL,
@@ -160,60 +154,15 @@ CREATE TABLE `audit_log` (
   KEY `idx_audit_module` (`module_key`),
   KEY `idx_audit_created` (`created_at`),
   KEY `idx_audit_record` (`table_name`,`record_id`)
-) ENGINE=InnoDB AUTO_INCREMENT=364 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_turkish_ci;
+) ENGINE=InnoDB AUTO_INCREMENT=322 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_turkish_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 
 --
 -- Dumping data for table `audit_log`
 --
 
-LOCK TABLES `audit_log` WRITE;
 /*!40000 ALTER TABLE `audit_log` DISABLE KEYS */;
-INSERT INTO `audit_log` VALUES
-(322,NULL,'crm.auth','users',0,'login_failed','127.0.0.1','ProarsCRM-QA-HttpRegression/1.0','{\"username\":\"qa_healthseeddash_d535c0f0\"}',NULL,'2026-12-23 19:59:49'),
-(323,82,'crm.auth','users',82,'login','127.0.0.1','Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Freebuff/0.0.212 Chrome/156.0.8078.109 Electron/45.5.0 Safari/537.36','{\"username\":\"qa_ui_view_browser\",\"role\":\"user\"}',NULL,'2026-12-23 20:36:18'),
-(324,82,'crm.auth','users',82,'logout','127.0.0.1','Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Freebuff/0.0.212 Chrome/156.0.8078.109 Electron/45.5.0 Safari/537.36','{\"username\":\"qa_ui_view_browser\"}',NULL,'2026-12-23 20:37:18'),
-(325,81,'crm.auth','users',81,'login','127.0.0.1','Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Freebuff/0.0.212 Chrome/156.0.8078.109 Electron/45.5.0 Safari/537.36','{\"username\":\"qa_ui_manage_browser\",\"role\":\"user\"}',NULL,'2026-12-23 20:37:30'),
-(326,0,'crm.calls','calls',1,'create',NULL,NULL,'{\"direction\":\"inbound\",\"provider\":\"asterisk\",\"provider_call_id\":\"qa-pjsip-4bbeff\",\"provider_uniqueid\":null,\"agent_channel_id\":null,\"from_number\":\"05322389107\",\"to_number\":\"101\",\"extension\":\"101\",\"agent_user_id\":null,\"customer_id\":47,\"contact_id\":null,\"status\":\"ringing\"}',NULL,'2026-12-24 05:27:09'),
-(327,0,'crm.calls','calls',2,'create',NULL,NULL,'{\"direction\":\"inbound\",\"provider\":\"asterisk\",\"provider_call_id\":\"PJSIP/trunk-qa-4bbeff\",\"provider_uniqueid\":\"qa-link-4bbeff.1\",\"agent_channel_id\":\"PJSIP/101-qa-4bbeff\",\"from_number\":\"05321234567\",\"to_number\":\"101\",\"extension\":\"101\",\"agent_user_id\":null,\"customer_id\":null,\"contact_id\":null,\"status\":\"ringing\"}',NULL,'2026-12-24 05:27:11'),
-(328,0,'crm.calls','calls',3,'create',NULL,NULL,'{\"direction\":\"outbound\",\"provider\":\"asterisk\",\"provider_uniqueid\":\"qa-ambiguous-4bbeff\",\"agent_user_id\":null,\"status\":\"ringing\"}',NULL,'2026-12-24 05:27:11'),
-(329,0,'crm.calls','calls',4,'create',NULL,NULL,'{\"direction\":\"inbound\",\"provider\":\"asterisk\",\"provider_call_id\":\"PJSIP/trunk-ambiguous-4bbeff\",\"provider_uniqueid\":\"qa-ambiguous-4bbeff.1\",\"agent_channel_id\":\"PJSIP/101-ambiguous-4bbeff\",\"from_number\":\"00000000000\",\"to_number\":\"101\",\"extension\":\"101\",\"agent_user_id\":null,\"customer_id\":null,\"contact_id\":null,\"status\":\"ringing\"}',NULL,'2026-12-24 05:27:11'),
-(330,0,'crm.calls','calls',5,'create',NULL,NULL,'{\"direction\":\"inbound\",\"provider\":\"asterisk\",\"provider_call_id\":\"PJSIP/trunk-dedup-a-4bbeff\",\"provider_uniqueid\":\"qa-inbound-dedup-4bbeff.1\",\"agent_channel_id\":\"PJSIP/101-dedup-4bbeff\",\"from_number\":\"00000000001\",\"to_number\":\"101\",\"extension\":\"101\",\"agent_user_id\":null,\"customer_id\":null,\"contact_id\":null,\"status\":\"ringing\"}',NULL,'2026-12-24 05:27:11'),
-(331,0,'crm.calls','calls',6,'create',NULL,NULL,'{\"direction\":\"outbound\",\"provider\":\"asterisk\",\"to_number\":\"05327770001\",\"status\":\"ringing\"}',NULL,'2026-12-24 05:27:11'),
-(332,0,'crm.calls','calls',7,'create',NULL,NULL,'{\"direction\":\"outbound\",\"provider\":\"asterisk\",\"to_number\":\"05327770002\",\"status\":\"ringing\"}',NULL,'2026-12-24 05:27:11'),
-(333,0,'crm.calls','calls',8,'create',NULL,NULL,'{\"direction\":\"outbound\",\"provider\":\"asterisk\",\"to_number\":\"05327770003\",\"provider_call_id\":\"PJSIP/trunk-race-4bbeff\",\"agent_channel_id\":\"PJSIP/101-race-4bbeff\",\"provider_uniqueid\":\"race-uid-4bbeff\",\"originate_action_id\":\"race-action-4bbeff\",\"status\":\"ringing\"}',NULL,'2026-12-24 05:27:11'),
-(334,0,'crm.calls','calls',9,'create',NULL,NULL,'{\"direction\":\"outbound\",\"provider\":\"asterisk\",\"to_number\":\"05328880001\",\"agent_channel_id\":\"cust-ari-4bbeff\",\"provider_call_id\":\"cust-ari-4bbeff\",\"provider_uniqueid\":\"ari-4bbeff\",\"status\":\"answered\"}',NULL,'2026-12-24 05:27:11'),
-(335,0,'crm.calls','calls',10,'create',NULL,NULL,'{\"direction\":\"outbound\",\"provider\":\"asterisk\",\"provider_call_id\":\"missing-ch-4bbeff\",\"to_number\":\"05329990001\",\"status\":\"answered\"}',NULL,'2026-12-24 05:27:12'),
-(336,0,'crm.calls','calls',11,'create',NULL,NULL,'{\"direction\":\"outbound\",\"provider\":\"asterisk\",\"provider_call_id\":\"active-ch-4bbeff\",\"to_number\":\"05329990002\",\"status\":\"answered\"}',NULL,'2026-12-24 05:27:12'),
-(337,0,'crm.calls','calls',12,'create',NULL,NULL,'{\"direction\":\"outbound\",\"provider\":\"asterisk\",\"provider_call_id\":\"recent-ch-4bbeff\",\"to_number\":\"05329990003\",\"status\":\"ringing\"}',NULL,'2026-12-24 05:27:12'),
-(338,0,'crm.calls','calls',13,'create',NULL,NULL,'{\"direction\":\"outbound\",\"provider\":\"asterisk\",\"agent_channel_id\":\"active-agent-4bbeff\",\"provider_call_id\":null,\"to_number\":\"05329990004\",\"status\":\"answered\"}',NULL,'2026-12-24 05:27:12'),
-(339,0,'crm.calls','calls',14,'create',NULL,NULL,'{\"direction\":\"outbound\",\"provider\":\"asterisk\",\"provider_call_id\":\"mock-recovery-ch-4bbeff\",\"to_number\":\"05329990005\",\"status\":\"answered\"}',NULL,'2026-12-24 05:27:12'),
-(340,0,'crm.calls','calls',15,'create',NULL,NULL,'{\"direction\":\"outbound\",\"provider\":\"mock\",\"provider_call_id\":\"mock-noworker-4bbeff\",\"to_number\":\"05329990010\",\"status\":\"answered\"}',NULL,'2026-12-24 05:27:12'),
-(341,0,'crm.calls','calls',16,'create',NULL,NULL,'{\"direction\":\"outbound\",\"provider\":\"mock\",\"provider_call_id\":\"mock-orphan-4bbeff\",\"to_number\":\"05329990015\",\"status\":\"answered\"}',NULL,'2026-12-24 05:27:12'),
-(342,0,'crm.calls','calls',17,'create',NULL,NULL,'{\"direction\":\"outbound\",\"provider\":\"asterisk\",\"provider_call_id\":\"fail-ch-4bbeff\",\"to_number\":\"05329990011\",\"status\":\"answered\"}',NULL,'2026-12-24 05:27:12'),
-(343,0,'crm.calls','calls',18,'create',NULL,NULL,'{\"direction\":\"outbound\",\"provider\":\"asterisk\",\"provider_call_id\":\"throw-ch-4bbeff\",\"to_number\":\"05329990012\",\"status\":\"answered\"}',NULL,'2026-12-24 05:27:12'),
-(344,0,'crm.calls','calls',19,'create',NULL,NULL,'{\"direction\":\"outbound\",\"provider\":\"mock\",\"provider_call_id\":null,\"to_number\":\"05329990013\",\"status\":\"ringing\"}',NULL,'2026-12-24 05:27:12'),
-(345,0,'crm.calls','calls',20,'create',NULL,NULL,'{\"direction\":\"outbound\",\"provider\":\"mock\",\"provider_call_id\":null,\"to_number\":\"05329990013\",\"status\":\"answered\"}',NULL,'2026-12-24 05:27:12'),
-(346,0,'crm.calls','calls',21,'create',NULL,NULL,'{\"direction\":\"outbound\",\"provider\":\"mock\",\"provider_call_id\":null,\"to_number\":\"05329990013\",\"status\":\"held\"}',NULL,'2026-12-24 05:27:12'),
-(347,0,'crm.calls','calls',22,'create',NULL,NULL,'{\"direction\":\"outbound\",\"provider\":\"mock\",\"provider_call_id\":null,\"to_number\":\"05329990014\",\"status\":\"ringing\"}',NULL,'2026-12-24 05:27:12'),
-(348,0,'crm.calls','calls',23,'create',NULL,NULL,'{\"direction\":\"outbound\",\"provider\":\"mock\",\"to_number\":\"05320000000\",\"status\":\"ringing\"}',NULL,'2026-12-24 05:27:12'),
-(349,0,'crm.calls','calls',25,'create',NULL,NULL,'{\"direction\":\"outbound\",\"provider\":\"mock\",\"to_number\":\"05320000000\",\"status\":\"ringing\"}',NULL,'2026-12-24 05:27:12'),
-(350,0,'crm.calls','calls',26,'create',NULL,NULL,'{\"direction\":\"outbound\",\"provider\":\"mock\",\"to_number\":\"05320000000\",\"status\":\"ringing\"}',NULL,'2026-12-24 05:27:12'),
-(351,0,'crm.calls','calls',27,'create',NULL,NULL,'{\"direction\":\"outbound\",\"provider\":\"mock\",\"to_number\":\"05320000000\",\"status\":\"ringing\"}',NULL,'2026-12-24 05:27:12'),
-(352,0,'crm.calls','calls',31,'create',NULL,NULL,'{\"direction\":\"outbound\",\"provider\":\"mock\",\"to_number\":\"05320000000\",\"status\":\"ringing\"}',NULL,'2026-12-24 05:27:12'),
-(353,0,'crm.calls','calls',32,'create',NULL,NULL,'{\"direction\":\"outbound\",\"provider\":\"mock\",\"to_number\":\"05320000000\",\"status\":\"ringing\"}',NULL,'2026-12-24 05:27:12'),
-(354,0,'crm.calls','calls',33,'create',NULL,NULL,'{\"direction\":\"outbound\",\"provider\":\"mock\",\"to_number\":\"05320000000\",\"status\":\"ringing\"}',NULL,'2026-12-24 05:27:12'),
-(355,0,'crm.calls','calls',29,'create',NULL,NULL,'{\"direction\":\"outbound\",\"provider\":\"mock\",\"to_number\":\"05320000000\",\"status\":\"ringing\"}',NULL,'2026-12-24 05:27:12'),
-(356,0,'crm.calls','calls',34,'create',NULL,NULL,'{\"direction\":\"outbound\",\"provider\":\"mock\",\"to_number\":\"05320000000\",\"status\":\"ringing\"}',NULL,'2026-12-24 05:27:12'),
-(357,0,'crm.calls','calls',35,'create',NULL,NULL,'{\"direction\":\"outbound\",\"provider\":\"mock\",\"to_number\":\"05320000000\",\"status\":\"ringing\"}',NULL,'2026-12-24 05:27:12'),
-(358,0,'crm.calls','calls',36,'create',NULL,NULL,'{\"direction\":\"outbound\",\"provider\":\"mock\",\"to_number\":\"05320000000\",\"status\":\"ringing\"}',NULL,'2026-12-24 05:27:12'),
-(359,0,'crm.calls','calls',37,'create',NULL,NULL,'{\"direction\":\"outbound\",\"provider\":\"mock\",\"to_number\":\"05320000000\",\"status\":\"ringing\"}',NULL,'2026-12-24 05:27:12'),
-(360,0,'crm.calls','calls',38,'create',NULL,NULL,'{\"direction\":\"outbound\",\"provider\":\"mock\",\"to_number\":\"05320000000\",\"status\":\"ringing\"}',NULL,'2026-12-24 05:27:12'),
-(361,0,'crm.calls','calls',30,'create',NULL,NULL,'{\"direction\":\"outbound\",\"provider\":\"mock\",\"to_number\":\"05320000000\",\"status\":\"ringing\"}',NULL,'2026-12-24 05:27:12'),
-(362,0,'crm.calls','calls',39,'create',NULL,NULL,'{\"direction\":\"outbound\",\"provider\":\"mock\",\"to_number\":\"05320000000\",\"status\":\"ringing\"}',NULL,'2026-12-24 05:27:12'),
-(363,0,'crm.calls','calls',40,'create',NULL,NULL,'{\"direction\":\"outbound\",\"provider\":\"mock\",\"to_number\":\"05320000000\",\"status\":\"ringing\"}',NULL,'2026-12-24 05:27:12');
 /*!40000 ALTER TABLE `audit_log` ENABLE KEYS */;
-UNLOCK TABLES;
 
 --
 -- Table structure for table `backups`
@@ -224,7 +173,7 @@ DROP TABLE IF EXISTS `backups`;
 /*!40101 SET character_set_client = utf8mb4 */;
 CREATE TABLE `backups` (
   `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
-  `filename` varchar(190) NOT NULL,
+  `filename` varchar(190) NOT NULL DEFAULT '',
   `size_bytes` bigint(20) unsigned NOT NULL DEFAULT 0,
   `checksum_sha256` char(64) DEFAULT NULL,
   `status` enum('success','failed') NOT NULL DEFAULT 'success',
@@ -242,10 +191,8 @@ CREATE TABLE `backups` (
 -- Dumping data for table `backups`
 --
 
-LOCK TABLES `backups` WRITE;
 /*!40000 ALTER TABLE `backups` DISABLE KEYS */;
 /*!40000 ALTER TABLE `backups` ENABLE KEYS */;
-UNLOCK TABLES;
 
 --
 -- Table structure for table `bank_accounts`
@@ -269,10 +216,8 @@ CREATE TABLE `bank_accounts` (
 -- Dumping data for table `bank_accounts`
 --
 
-LOCK TABLES `bank_accounts` WRITE;
 /*!40000 ALTER TABLE `bank_accounts` DISABLE KEYS */;
 /*!40000 ALTER TABLE `bank_accounts` ENABLE KEYS */;
-UNLOCK TABLES;
 
 --
 -- Table structure for table `calendar_subscriptions`
@@ -283,8 +228,8 @@ DROP TABLE IF EXISTS `calendar_subscriptions`;
 /*!40101 SET character_set_client = utf8mb4 */;
 CREATE TABLE `calendar_subscriptions` (
   `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
-  `user_id` int(10) unsigned NOT NULL,
-  `token` varbinary(64) NOT NULL,
+  `user_id` int(10) unsigned NOT NULL DEFAULT 0,
+  `token` varbinary(64) NOT NULL DEFAULT '',
   `label` varchar(255) DEFAULT NULL,
   `allowed_type` enum('activities','pos','both') NOT NULL DEFAULT 'both',
   `last_used_at` datetime DEFAULT NULL,
@@ -301,10 +246,8 @@ CREATE TABLE `calendar_subscriptions` (
 -- Dumping data for table `calendar_subscriptions`
 --
 
-LOCK TABLES `calendar_subscriptions` WRITE;
 /*!40000 ALTER TABLE `calendar_subscriptions` DISABLE KEYS */;
 /*!40000 ALTER TABLE `calendar_subscriptions` ENABLE KEYS */;
-UNLOCK TABLES;
 
 --
 -- Table structure for table `call_events`
@@ -323,17 +266,15 @@ CREATE TABLE `call_events` (
   `created_at` datetime NOT NULL DEFAULT current_timestamp(),
   PRIMARY KEY (`id`),
   KEY `idx_call_events_call` (`call_id`)
-) ENGINE=InnoDB AUTO_INCREMENT=61 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_turkish_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_turkish_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 
 --
 -- Dumping data for table `call_events`
 --
 
-LOCK TABLES `call_events` WRITE;
 /*!40000 ALTER TABLE `call_events` DISABLE KEYS */;
 /*!40000 ALTER TABLE `call_events` ENABLE KEYS */;
-UNLOCK TABLES;
 
 --
 -- Table structure for table `call_notes`
@@ -359,10 +300,8 @@ CREATE TABLE `call_notes` (
 -- Dumping data for table `call_notes`
 --
 
-LOCK TABLES `call_notes` WRITE;
 /*!40000 ALTER TABLE `call_notes` DISABLE KEYS */;
 /*!40000 ALTER TABLE `call_notes` ENABLE KEYS */;
-UNLOCK TABLES;
 
 --
 -- Table structure for table `call_outcomes`
@@ -383,23 +322,21 @@ CREATE TABLE `call_outcomes` (
   `updated_at` datetime NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
   PRIMARY KEY (`id`),
   UNIQUE KEY `uq_call_outcomes_code` (`code`)
-) ENGINE=InnoDB AUTO_INCREMENT=11 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_turkish_ci;
+) ENGINE=InnoDB AUTO_INCREMENT=6 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_turkish_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 
 --
 -- Dumping data for table `call_outcomes`
 --
 
-LOCK TABLES `call_outcomes` WRITE;
 /*!40000 ALTER TABLE `call_outcomes` DISABLE KEYS */;
 INSERT INTO `call_outcomes` VALUES
-(1,'reached','Ulaşıldı','success',10,1,1,'2026-12-23 02:29:59','2026-12-23 02:29:59'),
-(2,'unreached','Ulaşılmadı','danger',20,1,1,'2026-12-23 02:29:59','2026-12-23 02:29:59'),
-(3,'unavailable','Müsaitliği olmadığı için görüşülemedi','warning',30,1,1,'2026-12-23 02:29:59','2026-12-23 02:29:59'),
-(4,'wrong_number','Yanlış numara','dark',40,1,1,'2026-12-23 02:29:59','2026-12-23 02:29:59'),
-(5,'callback_requested','Geri arama istendi','info',50,1,1,'2026-12-23 02:29:59','2026-12-23 02:29:59');
+(1,'reached','Ulaşıldı','success',10,1,1,'2026-12-26 04:26:45','2026-12-26 04:26:45'),
+(2,'unreached','Ulaşılmadı','danger',20,1,1,'2026-12-26 04:26:45','2026-12-26 04:26:45'),
+(3,'unavailable','Müsaitliği olmadığı için görüşülemedi','warning',30,1,1,'2026-12-26 04:26:45','2026-12-26 04:26:45'),
+(4,'wrong_number','Yanlış numara','dark',40,1,1,'2026-12-26 04:26:45','2026-12-26 04:26:45'),
+(5,'callback_requested','Geri arama istendi','info',50,1,1,'2026-12-26 04:26:45','2026-12-26 04:26:45');
 /*!40000 ALTER TABLE `call_outcomes` ENABLE KEYS */;
-UNLOCK TABLES;
 
 --
 -- Table structure for table `call_participants`
@@ -427,10 +364,8 @@ CREATE TABLE `call_participants` (
 -- Dumping data for table `call_participants`
 --
 
-LOCK TABLES `call_participants` WRITE;
 /*!40000 ALTER TABLE `call_participants` DISABLE KEYS */;
 /*!40000 ALTER TABLE `call_participants` ENABLE KEYS */;
-UNLOCK TABLES;
 
 --
 -- Table structure for table `calls`
@@ -481,17 +416,15 @@ CREATE TABLE `calls` (
   KEY `idx_calls_originate_action` (`originate_action_id`),
   KEY `idx_calls_call_no` (`call_no`),
   KEY `idx_call_deleted` (`deleted_at`)
-) ENGINE=InnoDB AUTO_INCREMENT=42 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_turkish_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_turkish_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 
 --
 -- Dumping data for table `calls`
 --
 
-LOCK TABLES `calls` WRITE;
 /*!40000 ALTER TABLE `calls` DISABLE KEYS */;
 /*!40000 ALTER TABLE `calls` ENABLE KEYS */;
-UNLOCK TABLES;
 
 --
 -- Table structure for table `change_cmdb_items`
@@ -516,10 +449,8 @@ CREATE TABLE `change_cmdb_items` (
 -- Dumping data for table `change_cmdb_items`
 --
 
-LOCK TABLES `change_cmdb_items` WRITE;
 /*!40000 ALTER TABLE `change_cmdb_items` DISABLE KEYS */;
 /*!40000 ALTER TABLE `change_cmdb_items` ENABLE KEYS */;
-UNLOCK TABLES;
 
 --
 -- Table structure for table `changes`
@@ -564,10 +495,8 @@ CREATE TABLE `changes` (
 -- Dumping data for table `changes`
 --
 
-LOCK TABLES `changes` WRITE;
 /*!40000 ALTER TABLE `changes` DISABLE KEYS */;
 /*!40000 ALTER TABLE `changes` ENABLE KEYS */;
-UNLOCK TABLES;
 
 --
 -- Table structure for table `cmdb_items`
@@ -608,10 +537,8 @@ CREATE TABLE `cmdb_items` (
 -- Dumping data for table `cmdb_items`
 --
 
-LOCK TABLES `cmdb_items` WRITE;
 /*!40000 ALTER TABLE `cmdb_items` DISABLE KEYS */;
 /*!40000 ALTER TABLE `cmdb_items` ENABLE KEYS */;
-UNLOCK TABLES;
 
 --
 -- Table structure for table `contract_documents`
@@ -639,10 +566,8 @@ CREATE TABLE `contract_documents` (
 -- Dumping data for table `contract_documents`
 --
 
-LOCK TABLES `contract_documents` WRITE;
 /*!40000 ALTER TABLE `contract_documents` DISABLE KEYS */;
 /*!40000 ALTER TABLE `contract_documents` ENABLE KEYS */;
-UNLOCK TABLES;
 
 --
 -- Table structure for table `contracts`
@@ -653,12 +578,12 @@ DROP TABLE IF EXISTS `contracts`;
 /*!40101 SET character_set_client = utf8mb4 */;
 CREATE TABLE `contracts` (
   `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
-  `contract_no` varchar(40) NOT NULL,
-  `customer_id` int(10) unsigned NOT NULL,
-  `title` varchar(200) NOT NULL,
+  `contract_no` varchar(40) NOT NULL DEFAULT '',
+  `customer_id` int(10) unsigned NOT NULL DEFAULT 0,
+  `title` varchar(200) NOT NULL DEFAULT '',
   `contract_type` enum('bakim','hosting','lisans','hizmet','diger') NOT NULL DEFAULT 'hizmet',
-  `start_date` date NOT NULL,
-  `end_date` date NOT NULL,
+  `start_date` date DEFAULT NULL,
+  `end_date` date DEFAULT NULL,
   `renewal_months` tinyint(3) unsigned NOT NULL DEFAULT 12,
   `amount` decimal(12,2) NOT NULL DEFAULT 0.00,
   `currency` varchar(3) NOT NULL DEFAULT 'TRY',
@@ -681,10 +606,8 @@ CREATE TABLE `contracts` (
 -- Dumping data for table `contracts`
 --
 
-LOCK TABLES `contracts` WRITE;
 /*!40000 ALTER TABLE `contracts` DISABLE KEYS */;
 /*!40000 ALTER TABLE `contracts` ENABLE KEYS */;
-UNLOCK TABLES;
 
 --
 -- Table structure for table `customer_contacts`
@@ -695,8 +618,8 @@ DROP TABLE IF EXISTS `customer_contacts`;
 /*!40101 SET character_set_client = utf8mb4 */;
 CREATE TABLE `customer_contacts` (
   `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
-  `customer_id` int(10) unsigned NOT NULL,
-  `name_surname` varchar(150) NOT NULL,
+  `customer_id` int(10) unsigned NOT NULL DEFAULT 0,
+  `name_surname` varchar(150) NOT NULL DEFAULT '',
   `title` varchar(100) DEFAULT NULL,
   `email` varchar(150) DEFAULT NULL,
   `phone` varchar(30) DEFAULT NULL,
@@ -704,17 +627,15 @@ CREATE TABLE `customer_contacts` (
   PRIMARY KEY (`id`),
   KEY `fk_cc_customer` (`customer_id`),
   CONSTRAINT `fk_cc_customer` FOREIGN KEY (`customer_id`) REFERENCES `customers` (`id`) ON DELETE CASCADE
-) ENGINE=InnoDB AUTO_INCREMENT=3 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_turkish_ci;
+) ENGINE=InnoDB AUTO_INCREMENT=2 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_turkish_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 
 --
 -- Dumping data for table `customer_contacts`
 --
 
-LOCK TABLES `customer_contacts` WRITE;
 /*!40000 ALTER TABLE `customer_contacts` DISABLE KEYS */;
 /*!40000 ALTER TABLE `customer_contacts` ENABLE KEYS */;
-UNLOCK TABLES;
 
 --
 -- Table structure for table `customer_devices`
@@ -725,7 +646,7 @@ DROP TABLE IF EXISTS `customer_devices`;
 /*!40101 SET character_set_client = utf8mb4 */;
 CREATE TABLE `customer_devices` (
   `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
-  `customer_id` int(10) unsigned NOT NULL,
+  `customer_id` int(10) unsigned NOT NULL DEFAULT 0,
   `product_id` int(10) unsigned DEFAULT NULL,
   `device_type` enum('server','pc','laptop','printer','network','ups','other') NOT NULL DEFAULT 'other',
   `brand` varchar(80) DEFAULT NULL,
@@ -755,10 +676,8 @@ CREATE TABLE `customer_devices` (
 -- Dumping data for table `customer_devices`
 --
 
-LOCK TABLES `customer_devices` WRITE;
 /*!40000 ALTER TABLE `customer_devices` DISABLE KEYS */;
 /*!40000 ALTER TABLE `customer_devices` ENABLE KEYS */;
-UNLOCK TABLES;
 
 --
 -- Table structure for table `customers`
@@ -796,17 +715,15 @@ CREATE TABLE `customers` (
   KEY `idx_customers_first_name` (`first_name`),
   KEY `idx_customers_last_name` (`last_name`),
   KEY `idx_customer_deleted` (`deleted_at`)
-) ENGINE=InnoDB AUTO_INCREMENT=56 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_turkish_ci;
+) ENGINE=InnoDB AUTO_INCREMENT=39 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_turkish_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 
 --
 -- Dumping data for table `customers`
 --
 
-LOCK TABLES `customers` WRITE;
 /*!40000 ALTER TABLE `customers` DISABLE KEYS */;
 /*!40000 ALTER TABLE `customers` ENABLE KEYS */;
-UNLOCK TABLES;
 /*!50003 SET @saved_cs_client      = @@character_set_client */ ;
 /*!50003 SET @saved_cs_results     = @@character_set_results */ ;
 /*!50003 SET @saved_col_connection = @@collation_connection */ ;
@@ -816,7 +733,7 @@ UNLOCK TABLES;
 /*!50003 SET @saved_sql_mode       = @@sql_mode */ ;
 /*!50003 SET sql_mode              = 'NO_ZERO_IN_DATE,NO_ZERO_DATE,NO_ENGINE_SUBSTITUTION' */ ;
 DELIMITER ;;
-/*!50003 CREATE*/ /*!50017 DEFINER=`root`@`localhost`*/ /*!50003 TRIGGER tr_vendor_info_after_update
+/*!50003 CREATE*/ /*!50017 DEFINER=`proars_app`@`localhost`*/ /*!50003 TRIGGER tr_vendor_info_after_update
 AFTER UPDATE ON customers
 FOR EACH ROW
 INSERT INTO audit_log (table_name, record_id, action, new_values, created_at)
@@ -837,10 +754,10 @@ DROP TABLE IF EXISTS `demo_tracking`;
 /*!40101 SET character_set_client = utf8mb4 */;
 CREATE TABLE `demo_tracking` (
   `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
-  `quote_id` int(10) unsigned NOT NULL,
-  `user_id` int(10) unsigned NOT NULL,
-  `demo_date` date NOT NULL,
-  `demo_end_date` date NOT NULL,
+  `quote_id` int(10) unsigned NOT NULL DEFAULT 0,
+  `user_id` int(10) unsigned NOT NULL DEFAULT 0,
+  `demo_date` date DEFAULT NULL,
+  `demo_end_date` date DEFAULT NULL,
   `status` varchar(30) NOT NULL DEFAULT 'teslim_edildi',
   `notes` text DEFAULT NULL,
   `created_at` datetime NOT NULL DEFAULT current_timestamp(),
@@ -854,10 +771,8 @@ CREATE TABLE `demo_tracking` (
 -- Dumping data for table `demo_tracking`
 --
 
-LOCK TABLES `demo_tracking` WRITE;
 /*!40000 ALTER TABLE `demo_tracking` DISABLE KEYS */;
 /*!40000 ALTER TABLE `demo_tracking` ENABLE KEYS */;
-UNLOCK TABLES;
 
 --
 -- Table structure for table `demo_tracking_item_serials`
@@ -868,8 +783,8 @@ DROP TABLE IF EXISTS `demo_tracking_item_serials`;
 /*!40101 SET character_set_client = utf8mb4 */;
 CREATE TABLE `demo_tracking_item_serials` (
   `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
-  `demo_tracking_item_id` int(10) unsigned NOT NULL,
-  `serial_no` varchar(100) NOT NULL,
+  `demo_tracking_item_id` int(10) unsigned NOT NULL DEFAULT 0,
+  `serial_no` varchar(100) NOT NULL DEFAULT '',
   PRIMARY KEY (`id`),
   KEY `fk_dtis_item` (`demo_tracking_item_id`),
   CONSTRAINT `fk_dtis_item` FOREIGN KEY (`demo_tracking_item_id`) REFERENCES `demo_tracking_items` (`id`) ON DELETE CASCADE
@@ -880,10 +795,8 @@ CREATE TABLE `demo_tracking_item_serials` (
 -- Dumping data for table `demo_tracking_item_serials`
 --
 
-LOCK TABLES `demo_tracking_item_serials` WRITE;
 /*!40000 ALTER TABLE `demo_tracking_item_serials` DISABLE KEYS */;
 /*!40000 ALTER TABLE `demo_tracking_item_serials` ENABLE KEYS */;
-UNLOCK TABLES;
 
 --
 -- Table structure for table `demo_tracking_items`
@@ -894,10 +807,10 @@ DROP TABLE IF EXISTS `demo_tracking_items`;
 /*!40101 SET character_set_client = utf8mb4 */;
 CREATE TABLE `demo_tracking_items` (
   `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
-  `demo_tracking_id` int(10) unsigned NOT NULL,
+  `demo_tracking_id` int(10) unsigned NOT NULL DEFAULT 0,
   `quote_item_id` int(10) unsigned DEFAULT NULL,
   `product_id` int(10) unsigned DEFAULT NULL,
-  `product_name` varchar(255) NOT NULL,
+  `product_name` varchar(255) NOT NULL DEFAULT '',
   `quantity` int(11) NOT NULL DEFAULT 1,
   `quote_quantity_at_save` int(11) DEFAULT NULL,
   PRIMARY KEY (`id`),
@@ -910,10 +823,8 @@ CREATE TABLE `demo_tracking_items` (
 -- Dumping data for table `demo_tracking_items`
 --
 
-LOCK TABLES `demo_tracking_items` WRITE;
 /*!40000 ALTER TABLE `demo_tracking_items` DISABLE KEYS */;
 /*!40000 ALTER TABLE `demo_tracking_items` ENABLE KEYS */;
-UNLOCK TABLES;
 
 --
 -- Table structure for table `departments`
@@ -924,7 +835,7 @@ DROP TABLE IF EXISTS `departments`;
 /*!40101 SET character_set_client = utf8mb4 */;
 CREATE TABLE `departments` (
   `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
-  `name` varchar(120) NOT NULL,
+  `name` varchar(120) NOT NULL DEFAULT '',
   `code` varchar(40) NOT NULL DEFAULT '',
   `description` varchar(255) DEFAULT NULL,
   `is_active` tinyint(1) NOT NULL DEFAULT 1,
@@ -940,12 +851,10 @@ CREATE TABLE `departments` (
 -- Dumping data for table `departments`
 --
 
-LOCK TABLES `departments` WRITE;
 /*!40000 ALTER TABLE `departments` DISABLE KEYS */;
 INSERT INTO `departments` VALUES
-(2,'IT Destek','IT','IT destek ve servis ekibi',1,'2026-12-23 02:29:58','2026-12-23 02:29:58');
+(2,'IT Destek','IT','IT destek ve servis ekibi',1,'2026-12-26 04:26:44','2026-12-26 04:26:44');
 /*!40000 ALTER TABLE `departments` ENABLE KEYS */;
-UNLOCK TABLES;
 
 --
 -- Table structure for table `document_sequences`
@@ -955,7 +864,7 @@ DROP TABLE IF EXISTS `document_sequences`;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
 /*!40101 SET character_set_client = utf8mb4 */;
 CREATE TABLE `document_sequences` (
-  `sequence_key` varchar(64) NOT NULL,
+  `sequence_key` varchar(64) NOT NULL DEFAULT '',
   `last_number` int(10) unsigned NOT NULL DEFAULT 0,
   `updated_at` timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
   PRIMARY KEY (`sequence_key`)
@@ -966,10 +875,8 @@ CREATE TABLE `document_sequences` (
 -- Dumping data for table `document_sequences`
 --
 
-LOCK TABLES `document_sequences` WRITE;
 /*!40000 ALTER TABLE `document_sequences` DISABLE KEYS */;
 /*!40000 ALTER TABLE `document_sequences` ENABLE KEYS */;
-UNLOCK TABLES;
 
 --
 -- Table structure for table `documents`
@@ -980,7 +887,7 @@ DROP TABLE IF EXISTS `documents`;
 /*!40101 SET character_set_client = utf8mb4 */;
 CREATE TABLE `documents` (
   `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
-  `title` varchar(255) NOT NULL,
+  `title` varchar(255) NOT NULL DEFAULT '',
   `description` text DEFAULT NULL,
   `file_name` varchar(255) DEFAULT NULL,
   `created_at` datetime NOT NULL DEFAULT current_timestamp(),
@@ -993,10 +900,8 @@ CREATE TABLE `documents` (
 -- Dumping data for table `documents`
 --
 
-LOCK TABLES `documents` WRITE;
 /*!40000 ALTER TABLE `documents` DISABLE KEYS */;
 /*!40000 ALTER TABLE `documents` ENABLE KEYS */;
-UNLOCK TABLES;
 
 --
 -- Table structure for table `field_jobs`
@@ -1007,9 +912,9 @@ DROP TABLE IF EXISTS `field_jobs`;
 /*!40101 SET character_set_client = utf8mb4 */;
 CREATE TABLE `field_jobs` (
   `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
-  `job_no` varchar(30) NOT NULL,
+  `job_no` varchar(30) NOT NULL DEFAULT '',
   `ticket_id` int(10) unsigned DEFAULT NULL,
-  `customer_id` int(10) unsigned NOT NULL,
+  `customer_id` int(10) unsigned NOT NULL DEFAULT 0,
   `device_id` int(10) unsigned DEFAULT NULL,
   `assigned_user_id` int(10) unsigned DEFAULT NULL,
   `planned_start` datetime DEFAULT NULL,
@@ -1042,10 +947,8 @@ CREATE TABLE `field_jobs` (
 -- Dumping data for table `field_jobs`
 --
 
-LOCK TABLES `field_jobs` WRITE;
 /*!40000 ALTER TABLE `field_jobs` DISABLE KEYS */;
 /*!40000 ALTER TABLE `field_jobs` ENABLE KEYS */;
-UNLOCK TABLES;
 
 --
 -- Table structure for table `footnotes`
@@ -1056,7 +959,7 @@ DROP TABLE IF EXISTS `footnotes`;
 /*!40101 SET character_set_client = utf8mb4 */;
 CREATE TABLE `footnotes` (
   `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
-  `title` varchar(255) NOT NULL,
+  `title` varchar(255) NOT NULL DEFAULT '',
   `content` text DEFAULT NULL,
   `is_active` tinyint(1) NOT NULL DEFAULT 1,
   `sort_order` int(11) NOT NULL DEFAULT 0,
@@ -1069,10 +972,8 @@ CREATE TABLE `footnotes` (
 -- Dumping data for table `footnotes`
 --
 
-LOCK TABLES `footnotes` WRITE;
 /*!40000 ALTER TABLE `footnotes` DISABLE KEYS */;
 /*!40000 ALTER TABLE `footnotes` ENABLE KEYS */;
-UNLOCK TABLES;
 
 --
 -- Table structure for table `frontpages`
@@ -1083,7 +984,7 @@ DROP TABLE IF EXISTS `frontpages`;
 /*!40101 SET character_set_client = utf8mb4 */;
 CREATE TABLE `frontpages` (
   `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
-  `title` varchar(255) NOT NULL,
+  `title` varchar(255) NOT NULL DEFAULT '',
   `content` text DEFAULT NULL,
   `is_active` tinyint(1) NOT NULL DEFAULT 1,
   `is_default` tinyint(1) NOT NULL DEFAULT 0,
@@ -1097,10 +998,8 @@ CREATE TABLE `frontpages` (
 -- Dumping data for table `frontpages`
 --
 
-LOCK TABLES `frontpages` WRITE;
 /*!40000 ALTER TABLE `frontpages` DISABLE KEYS */;
 /*!40000 ALTER TABLE `frontpages` ENABLE KEYS */;
-UNLOCK TABLES;
 
 --
 -- Table structure for table `integration_deliveries`
@@ -1111,12 +1010,12 @@ DROP TABLE IF EXISTS `integration_deliveries`;
 /*!40101 SET character_set_client = utf8mb4 */;
 CREATE TABLE `integration_deliveries` (
   `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
-  `integration_id` int(10) unsigned NOT NULL,
-  `event` varchar(60) NOT NULL,
+  `integration_id` int(10) unsigned NOT NULL DEFAULT 0,
+  `event` varchar(60) NOT NULL DEFAULT '',
   `payload` mediumtext DEFAULT NULL,
   `response_code` smallint(6) DEFAULT NULL,
   `response_body` varchar(1000) DEFAULT NULL,
-  `status` enum('success','failed') NOT NULL,
+  `status` enum('success','failed') DEFAULT NULL,
   `duration_ms` int(10) unsigned DEFAULT NULL,
   `created_at` datetime NOT NULL DEFAULT current_timestamp(),
   PRIMARY KEY (`id`),
@@ -1129,10 +1028,8 @@ CREATE TABLE `integration_deliveries` (
 -- Dumping data for table `integration_deliveries`
 --
 
-LOCK TABLES `integration_deliveries` WRITE;
 /*!40000 ALTER TABLE `integration_deliveries` DISABLE KEYS */;
 /*!40000 ALTER TABLE `integration_deliveries` ENABLE KEYS */;
-UNLOCK TABLES;
 
 --
 -- Table structure for table `integrations`
@@ -1143,9 +1040,9 @@ DROP TABLE IF EXISTS `integrations`;
 /*!40101 SET character_set_client = utf8mb4 */;
 CREATE TABLE `integrations` (
   `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
-  `name` varchar(100) NOT NULL,
+  `name` varchar(100) NOT NULL DEFAULT '',
   `type` enum('webhook','slack','teams') NOT NULL DEFAULT 'webhook',
-  `endpoint_url` varchar(500) NOT NULL,
+  `endpoint_url` varchar(500) NOT NULL DEFAULT '',
   `secret` varchar(255) DEFAULT NULL,
   `events` text DEFAULT NULL,
   `is_active` tinyint(1) NOT NULL DEFAULT 1,
@@ -1162,10 +1059,8 @@ CREATE TABLE `integrations` (
 -- Dumping data for table `integrations`
 --
 
-LOCK TABLES `integrations` WRITE;
 /*!40000 ALTER TABLE `integrations` DISABLE KEYS */;
 /*!40000 ALTER TABLE `integrations` ENABLE KEYS */;
-UNLOCK TABLES;
 
 --
 -- Table structure for table `invoice_duplicates`
@@ -1211,10 +1106,8 @@ CREATE TABLE `invoice_duplicates` (
 -- Dumping data for table `invoice_duplicates`
 --
 
-LOCK TABLES `invoice_duplicates` WRITE;
 /*!40000 ALTER TABLE `invoice_duplicates` DISABLE KEYS */;
 /*!40000 ALTER TABLE `invoice_duplicates` ENABLE KEYS */;
-UNLOCK TABLES;
 
 --
 -- Table structure for table `invoice_items`
@@ -1229,7 +1122,7 @@ CREATE TABLE `invoice_items` (
   `po_item_id` int(10) unsigned DEFAULT NULL,
   `product_id` int(10) unsigned DEFAULT NULL,
   `stock_code` varchar(50) DEFAULT NULL,
-  `product_name` varchar(255) NOT NULL,
+  `product_name` varchar(255) NOT NULL DEFAULT '',
   `ordered_quantity` int(11) NOT NULL DEFAULT 1,
   `ordered_unit_price` decimal(12,2) NOT NULL DEFAULT 0.00,
   `ordered_currency` varchar(5) NOT NULL DEFAULT 'TRY',
@@ -1249,17 +1142,15 @@ CREATE TABLE `invoice_items` (
   KEY `idx_invoice_item_match` (`match_status`),
   CONSTRAINT `fk_invoice_item_inv` FOREIGN KEY (`invoice_id`) REFERENCES `invoices` (`id`) ON DELETE CASCADE ON UPDATE CASCADE,
   CONSTRAINT `fk_invoice_item_po_item` FOREIGN KEY (`po_item_id`) REFERENCES `purchase_order_items` (`id`) ON DELETE SET NULL ON UPDATE CASCADE
-) ENGINE=InnoDB AUTO_INCREMENT=243 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_turkish_ci;
+) ENGINE=InnoDB AUTO_INCREMENT=222 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_turkish_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 
 --
 -- Dumping data for table `invoice_items`
 --
 
-LOCK TABLES `invoice_items` WRITE;
 /*!40000 ALTER TABLE `invoice_items` DISABLE KEYS */;
 /*!40000 ALTER TABLE `invoice_items` ENABLE KEYS */;
-UNLOCK TABLES;
 
 --
 -- Table structure for table `invoice_payment_exceptions`
@@ -1294,10 +1185,8 @@ CREATE TABLE `invoice_payment_exceptions` (
 -- Dumping data for table `invoice_payment_exceptions`
 --
 
-LOCK TABLES `invoice_payment_exceptions` WRITE;
 /*!40000 ALTER TABLE `invoice_payment_exceptions` DISABLE KEYS */;
 /*!40000 ALTER TABLE `invoice_payment_exceptions` ENABLE KEYS */;
-UNLOCK TABLES;
 
 --
 -- Table structure for table `invoice_payment_releases`
@@ -1324,10 +1213,8 @@ CREATE TABLE `invoice_payment_releases` (
 -- Dumping data for table `invoice_payment_releases`
 --
 
-LOCK TABLES `invoice_payment_releases` WRITE;
 /*!40000 ALTER TABLE `invoice_payment_releases` DISABLE KEYS */;
 /*!40000 ALTER TABLE `invoice_payment_releases` ENABLE KEYS */;
-UNLOCK TABLES;
 
 --
 -- Table structure for table `invoices`
@@ -1338,7 +1225,7 @@ DROP TABLE IF EXISTS `invoices`;
 /*!40101 SET character_set_client = utf8mb4 */;
 CREATE TABLE `invoices` (
   `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
-  `invoice_no` varchar(20) NOT NULL,
+  `invoice_no` varchar(20) NOT NULL DEFAULT '',
   `order_id` int(10) unsigned DEFAULT NULL,
   `po_id` int(10) unsigned DEFAULT NULL,
   `customer_id` int(10) unsigned DEFAULT NULL,
@@ -1355,11 +1242,10 @@ CREATE TABLE `invoices` (
   `second_currency_doc` varchar(5) DEFAULT NULL,
   `exchange_rate_doc` decimal(18,6) NOT NULL DEFAULT 1.000000,
   `exchange_rate` decimal(18,6) NOT NULL DEFAULT 1.000000,
-  `issue_date` date NOT NULL,
-  `invoice_date` date NOT NULL,
+  `issue_date` date DEFAULT NULL,
+  `invoice_date` date DEFAULT NULL,
   `due_date` date DEFAULT NULL,
   `paid_at` date DEFAULT NULL,
-  `payment_method` varchar(50) DEFAULT NULL,
   `released_by` int(10) unsigned DEFAULT NULL,
   `released_at` datetime DEFAULT NULL,
   `release_reason` varchar(100) DEFAULT NULL,
@@ -1376,20 +1262,15 @@ CREATE TABLE `invoices` (
   KEY `idx_grand_total` (`grand_total`),
   CONSTRAINT `invoices_ibfk_1` FOREIGN KEY (`order_id`) REFERENCES `orders` (`id`) ON DELETE CASCADE,
   CONSTRAINT `invoices_ibfk_2` FOREIGN KEY (`customer_id`) REFERENCES `customers` (`id`)
-) ENGINE=InnoDB AUTO_INCREMENT=10000 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_turkish_ci;
+) ENGINE=InnoDB AUTO_INCREMENT=9320 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_turkish_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 
 --
 -- Dumping data for table `invoices`
 --
 
-LOCK TABLES `invoices` WRITE;
 /*!40000 ALTER TABLE `invoices` DISABLE KEYS */;
-INSERT INTO `invoices` VALUES
-(9998,'INV-2026-001',NULL,9999,NULL,'paid',NULL,'pending',178800.00,29800.00,0.00,0.00,'TRY',NULL,'TRY',NULL,1.000000,1.000000,'2026-01-01','2026-01-01','2026-02-15','2026-01-22','bank transfer',NULL,NULL,NULL,'Laptop ve monitor seti fatürası',NULL,'2026-01-20 07:00:00','2026-01-25 11:30:00'),
-(9999,'INV-2026-002',NULL,10000,NULL,'',NULL,'pending',12960.00,2160.00,0.00,0.00,'TRY',NULL,'TRY',NULL,1.000000,1.000000,'2026-01-01','2026-01-01','2026-03-15',NULL,'credit card',NULL,NULL,NULL,'Sunucu ve depolama çözümü fatürası - hâlâ bekliyor',NULL,'2026-02-15 11:30:00','2026-02-15 11:30:00');
 /*!40000 ALTER TABLE `invoices` ENABLE KEYS */;
-UNLOCK TABLES;
 
 --
 -- Table structure for table `itsm_ai_logs`
@@ -1417,10 +1298,8 @@ CREATE TABLE `itsm_ai_logs` (
 -- Dumping data for table `itsm_ai_logs`
 --
 
-LOCK TABLES `itsm_ai_logs` WRITE;
 /*!40000 ALTER TABLE `itsm_ai_logs` DISABLE KEYS */;
 /*!40000 ALTER TABLE `itsm_ai_logs` ENABLE KEYS */;
-UNLOCK TABLES;
 
 --
 -- Table structure for table `itsm_priority_matrix`
@@ -1443,7 +1322,6 @@ CREATE TABLE `itsm_priority_matrix` (
 -- Dumping data for table `itsm_priority_matrix`
 --
 
-LOCK TABLES `itsm_priority_matrix` WRITE;
 /*!40000 ALTER TABLE `itsm_priority_matrix` DISABLE KEYS */;
 INSERT INTO `itsm_priority_matrix` VALUES
 (1,3,3,'critical'),
@@ -1456,7 +1334,6 @@ INSERT INTO `itsm_priority_matrix` VALUES
 (8,1,2,'low'),
 (9,1,1,'low');
 /*!40000 ALTER TABLE `itsm_priority_matrix` ENABLE KEYS */;
-UNLOCK TABLES;
 
 --
 -- Table structure for table `kb_articles`
@@ -1492,10 +1369,8 @@ CREATE TABLE `kb_articles` (
 -- Dumping data for table `kb_articles`
 --
 
-LOCK TABLES `kb_articles` WRITE;
 /*!40000 ALTER TABLE `kb_articles` DISABLE KEYS */;
 /*!40000 ALTER TABLE `kb_articles` ENABLE KEYS */;
-UNLOCK TABLES;
 
 --
 -- Table structure for table `kb_links`
@@ -1523,10 +1398,8 @@ CREATE TABLE `kb_links` (
 -- Dumping data for table `kb_links`
 --
 
-LOCK TABLES `kb_links` WRITE;
 /*!40000 ALTER TABLE `kb_links` DISABLE KEYS */;
 /*!40000 ALTER TABLE `kb_links` ENABLE KEYS */;
-UNLOCK TABLES;
 
 --
 -- Table structure for table `kvkk_consents`
@@ -1538,12 +1411,12 @@ DROP TABLE IF EXISTS `kvkk_consents`;
 CREATE TABLE `kvkk_consents` (
   `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
   `customer_id` int(10) unsigned DEFAULT NULL,
-  `subject_name` varchar(150) NOT NULL,
+  `subject_name` varchar(150) NOT NULL DEFAULT '',
   `subject_email` varchar(150) DEFAULT NULL,
-  `purpose` varchar(200) NOT NULL,
+  `purpose` varchar(200) NOT NULL DEFAULT '',
   `legal_basis` enum('consent','contract','legal_obligation','legitimate_interest') NOT NULL DEFAULT 'consent',
   `channel` enum('email','phone','web','in_person','other') NOT NULL DEFAULT 'web',
-  `granted_at` date NOT NULL,
+  `granted_at` date DEFAULT NULL,
   `withdrawn_at` date DEFAULT NULL,
   `status` enum('active','withdrawn') NOT NULL DEFAULT 'active',
   `document_no` varchar(100) DEFAULT NULL,
@@ -1561,10 +1434,8 @@ CREATE TABLE `kvkk_consents` (
 -- Dumping data for table `kvkk_consents`
 --
 
-LOCK TABLES `kvkk_consents` WRITE;
 /*!40000 ALTER TABLE `kvkk_consents` DISABLE KEYS */;
 /*!40000 ALTER TABLE `kvkk_consents` ENABLE KEYS */;
-UNLOCK TABLES;
 
 --
 -- Table structure for table `kvkk_requests`
@@ -1576,12 +1447,12 @@ DROP TABLE IF EXISTS `kvkk_requests`;
 CREATE TABLE `kvkk_requests` (
   `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
   `customer_id` int(10) unsigned DEFAULT NULL,
-  `subject_name` varchar(150) NOT NULL,
+  `subject_name` varchar(150) NOT NULL DEFAULT '',
   `subject_email` varchar(150) DEFAULT NULL,
   `request_type` enum('access','correction','deletion','objection','portability','other') NOT NULL DEFAULT 'access',
   `channel` enum('email','phone','web','in_person','other') NOT NULL DEFAULT 'email',
-  `received_at` date NOT NULL,
-  `due_at` date NOT NULL COMMENT 'received_at + 30 gün',
+  `received_at` date DEFAULT NULL,
+  `due_at` date DEFAULT NULL COMMENT 'received_at + 30 gün',
   `status` enum('open','in_progress','done','rejected') NOT NULL DEFAULT 'open',
   `resolution` text DEFAULT NULL,
   `closed_at` datetime DEFAULT NULL,
@@ -1599,10 +1470,8 @@ CREATE TABLE `kvkk_requests` (
 -- Dumping data for table `kvkk_requests`
 --
 
-LOCK TABLES `kvkk_requests` WRITE;
 /*!40000 ALTER TABLE `kvkk_requests` DISABLE KEYS */;
 /*!40000 ALTER TABLE `kvkk_requests` ENABLE KEYS */;
-UNLOCK TABLES;
 
 --
 -- Table structure for table `login_attempts`
@@ -1621,17 +1490,15 @@ CREATE TABLE `login_attempts` (
   KEY `idx_login_ip_created` (`ip_address`,`created_at`),
   KEY `idx_login_created` (`created_at`),
   KEY `idx_login_username_created` (`username`,`created_at`)
-) ENGINE=InnoDB AUTO_INCREMENT=30 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_turkish_ci;
+) ENGINE=InnoDB AUTO_INCREMENT=29 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_turkish_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 
 --
 -- Dumping data for table `login_attempts`
 --
 
-LOCK TABLES `login_attempts` WRITE;
 /*!40000 ALTER TABLE `login_attempts` DISABLE KEYS */;
 /*!40000 ALTER TABLE `login_attempts` ENABLE KEYS */;
-UNLOCK TABLES;
 
 --
 -- Table structure for table `mail_accounts`
@@ -1643,12 +1510,12 @@ DROP TABLE IF EXISTS `mail_accounts`;
 CREATE TABLE `mail_accounts` (
   `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
   `user_id` int(10) unsigned DEFAULT NULL,
-  `name` varchar(100) NOT NULL,
-  `host` varchar(190) NOT NULL,
+  `name` varchar(100) NOT NULL DEFAULT '',
+  `host` varchar(190) NOT NULL DEFAULT '',
   `port` smallint(5) unsigned NOT NULL DEFAULT 993,
   `encryption` enum('ssl','tls','none') NOT NULL DEFAULT 'ssl',
-  `username` varchar(190) NOT NULL,
-  `password` varchar(255) NOT NULL,
+  `username` varchar(190) NOT NULL DEFAULT '',
+  `password` varchar(255) NOT NULL DEFAULT '',
   `folder` varchar(100) NOT NULL DEFAULT 'INBOX',
   `sent_folder` varchar(100) NOT NULL DEFAULT 'Sent',
   `sync_sent` tinyint(1) NOT NULL DEFAULT 1,
@@ -1682,17 +1549,15 @@ CREATE TABLE `mail_accounts` (
   `created_at` datetime NOT NULL DEFAULT current_timestamp(),
   `updated_at` datetime DEFAULT NULL,
   PRIMARY KEY (`id`)
-) ENGINE=InnoDB AUTO_INCREMENT=27 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB AUTO_INCREMENT=15 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 
 --
 -- Dumping data for table `mail_accounts`
 --
 
-LOCK TABLES `mail_accounts` WRITE;
 /*!40000 ALTER TABLE `mail_accounts` DISABLE KEYS */;
 /*!40000 ALTER TABLE `mail_accounts` ENABLE KEYS */;
-UNLOCK TABLES;
 
 --
 -- Table structure for table `mail_attachments`
@@ -1714,17 +1579,15 @@ CREATE TABLE `mail_attachments` (
   `created_at` datetime NOT NULL DEFAULT current_timestamp(),
   PRIMARY KEY (`id`),
   KEY `idx_mail_att_message` (`message_id`)
-) ENGINE=InnoDB AUTO_INCREMENT=13 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_turkish_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_turkish_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 
 --
 -- Dumping data for table `mail_attachments`
 --
 
-LOCK TABLES `mail_attachments` WRITE;
 /*!40000 ALTER TABLE `mail_attachments` DISABLE KEYS */;
 /*!40000 ALTER TABLE `mail_attachments` ENABLE KEYS */;
-UNLOCK TABLES;
 
 --
 -- Table structure for table `mail_copies`
@@ -1764,10 +1627,8 @@ CREATE TABLE `mail_copies` (
 -- Dumping data for table `mail_copies`
 --
 
-LOCK TABLES `mail_copies` WRITE;
 /*!40000 ALTER TABLE `mail_copies` DISABLE KEYS */;
 /*!40000 ALTER TABLE `mail_copies` ENABLE KEYS */;
-UNLOCK TABLES;
 
 --
 -- Table structure for table `mail_copy_attachments`
@@ -1794,10 +1655,8 @@ CREATE TABLE `mail_copy_attachments` (
 -- Dumping data for table `mail_copy_attachments`
 --
 
-LOCK TABLES `mail_copy_attachments` WRITE;
 /*!40000 ALTER TABLE `mail_copy_attachments` DISABLE KEYS */;
 /*!40000 ALTER TABLE `mail_copy_attachments` ENABLE KEYS */;
-UNLOCK TABLES;
 
 --
 -- Table structure for table `mail_entity_attachments`
@@ -1827,10 +1686,8 @@ CREATE TABLE `mail_entity_attachments` (
 -- Dumping data for table `mail_entity_attachments`
 --
 
-LOCK TABLES `mail_entity_attachments` WRITE;
 /*!40000 ALTER TABLE `mail_entity_attachments` DISABLE KEYS */;
 /*!40000 ALTER TABLE `mail_entity_attachments` ENABLE KEYS */;
-UNLOCK TABLES;
 
 --
 -- Table structure for table `mail_folders`
@@ -1854,10 +1711,8 @@ CREATE TABLE `mail_folders` (
 -- Dumping data for table `mail_folders`
 --
 
-LOCK TABLES `mail_folders` WRITE;
 /*!40000 ALTER TABLE `mail_folders` DISABLE KEYS */;
 /*!40000 ALTER TABLE `mail_folders` ENABLE KEYS */;
-UNLOCK TABLES;
 
 --
 -- Table structure for table `mail_links`
@@ -1876,17 +1731,15 @@ CREATE TABLE `mail_links` (
   PRIMARY KEY (`id`),
   UNIQUE KEY `uq_mail_link` (`message_id`,`entity_type`,`entity_id`),
   KEY `idx_mail_link_entity` (`entity_type`,`entity_id`)
-) ENGINE=InnoDB AUTO_INCREMENT=5 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_turkish_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_turkish_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 
 --
 -- Dumping data for table `mail_links`
 --
 
-LOCK TABLES `mail_links` WRITE;
 /*!40000 ALTER TABLE `mail_links` DISABLE KEYS */;
 /*!40000 ALTER TABLE `mail_links` ENABLE KEYS */;
-UNLOCK TABLES;
 
 --
 -- Table structure for table `mail_messages`
@@ -1902,7 +1755,6 @@ CREATE TABLE `mail_messages` (
   `folder` enum('inbox','sent','drafts','trash') NOT NULL DEFAULT 'inbox',
   `custom_folder` varchar(100) DEFAULT NULL,
   `folder_before_trash` varchar(100) DEFAULT NULL,
-  `snooze_until` datetime DEFAULT NULL,
   `direction` enum('in','out') NOT NULL DEFAULT 'in',
   `imap_uid` bigint(20) unsigned DEFAULT NULL,
   `imap_folder` varchar(100) DEFAULT NULL,
@@ -1940,19 +1792,16 @@ CREATE TABLE `mail_messages` (
   KEY `idx_mail_starred` (`user_id`,`is_starred`),
   KEY `idx_mail_list` (`user_id`,`folder`,`deleted_at`,`created_at`),
   KEY `idx_mail_star` (`user_id`,`is_starred`,`deleted_at`),
-  KEY `idx_mail_received` (`user_id`,`received_at`),
-  KEY `idx_mail_messages_snooze` (`snooze_until`)
-) ENGINE=InnoDB AUTO_INCREMENT=55 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_turkish_ci;
+  KEY `idx_mail_received` (`user_id`,`received_at`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_turkish_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 
 --
 -- Dumping data for table `mail_messages`
 --
 
-LOCK TABLES `mail_messages` WRITE;
 /*!40000 ALTER TABLE `mail_messages` DISABLE KEYS */;
 /*!40000 ALTER TABLE `mail_messages` ENABLE KEYS */;
-UNLOCK TABLES;
 
 --
 -- Table structure for table `mail_outbox`
@@ -1963,9 +1812,9 @@ DROP TABLE IF EXISTS `mail_outbox`;
 /*!40101 SET character_set_client = utf8mb4 */;
 CREATE TABLE `mail_outbox` (
   `id` bigint(20) unsigned NOT NULL AUTO_INCREMENT,
-  `to_emails` varchar(1000) NOT NULL,
+  `to_emails` varchar(1000) NOT NULL DEFAULT '',
   `cc_emails` varchar(1000) DEFAULT NULL,
-  `subject` varchar(255) NOT NULL,
+  `subject` varchar(255) NOT NULL DEFAULT '',
   `body` mediumtext DEFAULT NULL,
   `status` enum('sent','failed','skipped','queued') NOT NULL DEFAULT 'queued',
   `error_message` text DEFAULT NULL,
@@ -1979,19 +1828,15 @@ CREATE TABLE `mail_outbox` (
   KEY `idx_mail_outbox_created` (`created_at`),
   KEY `idx_mail_outbox_status` (`status`),
   KEY `idx_mail_outbox_related` (`related_type`,`related_id`)
-) ENGINE=InnoDB AUTO_INCREMENT=72 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+) ENGINE=InnoDB AUTO_INCREMENT=69 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 
 --
 -- Dumping data for table `mail_outbox`
 --
 
-LOCK TABLES `mail_outbox` WRITE;
 /*!40000 ALTER TABLE `mail_outbox` DISABLE KEYS */;
-INSERT INTO `mail_outbox` VALUES
-(71,'qa-alici-0@example.invalid',NULL,'QA retry test 3fce10','','skipped','SMTP yapılandırılmadı; gönderim simüle edildi.','email_module',NULL,NULL,103,'2026-12-25 01:29:55',NULL);
 /*!40000 ALTER TABLE `mail_outbox` ENABLE KEYS */;
-UNLOCK TABLES;
 
 --
 -- Table structure for table `mail_outbox_archive`
@@ -2026,10 +1871,8 @@ CREATE TABLE `mail_outbox_archive` (
 -- Dumping data for table `mail_outbox_archive`
 --
 
-LOCK TABLES `mail_outbox_archive` WRITE;
 /*!40000 ALTER TABLE `mail_outbox_archive` DISABLE KEYS */;
 /*!40000 ALTER TABLE `mail_outbox_archive` ENABLE KEYS */;
-UNLOCK TABLES;
 
 --
 -- Table structure for table `mail_pending_import`
@@ -2058,10 +1901,8 @@ CREATE TABLE `mail_pending_import` (
 -- Dumping data for table `mail_pending_import`
 --
 
-LOCK TABLES `mail_pending_import` WRITE;
 /*!40000 ALTER TABLE `mail_pending_import` DISABLE KEYS */;
 /*!40000 ALTER TABLE `mail_pending_import` ENABLE KEYS */;
-UNLOCK TABLES;
 
 --
 -- Table structure for table `mail_saved_searches`
@@ -2086,10 +1927,8 @@ CREATE TABLE `mail_saved_searches` (
 -- Dumping data for table `mail_saved_searches`
 --
 
-LOCK TABLES `mail_saved_searches` WRITE;
 /*!40000 ALTER TABLE `mail_saved_searches` DISABLE KEYS */;
 /*!40000 ALTER TABLE `mail_saved_searches` ENABLE KEYS */;
-UNLOCK TABLES;
 
 --
 -- Table structure for table `mail_send_queue`
@@ -2115,17 +1954,15 @@ CREATE TABLE `mail_send_queue` (
   UNIQUE KEY `uniq_queue_message` (`message_id`),
   KEY `idx_queue_due` (`status`,`send_after`),
   KEY `idx_queue_user` (`user_id`,`status`)
-) ENGINE=InnoDB AUTO_INCREMENT=6 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 
 --
 -- Dumping data for table `mail_send_queue`
 --
 
-LOCK TABLES `mail_send_queue` WRITE;
 /*!40000 ALTER TABLE `mail_send_queue` DISABLE KEYS */;
 /*!40000 ALTER TABLE `mail_send_queue` ENABLE KEYS */;
-UNLOCK TABLES;
 
 --
 -- Table structure for table `migrations`
@@ -2135,8 +1972,8 @@ DROP TABLE IF EXISTS `migrations`;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
 /*!40101 SET character_set_client = utf8mb4 */;
 CREATE TABLE `migrations` (
-  `filename` varchar(255) NOT NULL,
-  `checksum` varchar(64) NOT NULL,
+  `filename` varchar(255) NOT NULL DEFAULT '',
+  `checksum` varchar(64) NOT NULL DEFAULT '',
   `applied_at` timestamp NULL DEFAULT current_timestamp(),
   PRIMARY KEY (`filename`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_turkish_ci;
@@ -2146,10 +1983,8 @@ CREATE TABLE `migrations` (
 -- Dumping data for table `migrations`
 --
 
-LOCK TABLES `migrations` WRITE;
 /*!40000 ALTER TABLE `migrations` DISABLE KEYS */;
 /*!40000 ALTER TABLE `migrations` ENABLE KEYS */;
-UNLOCK TABLES;
 
 --
 -- Table structure for table `order_items`
@@ -2160,10 +1995,10 @@ DROP TABLE IF EXISTS `order_items`;
 /*!40101 SET character_set_client = utf8mb4 */;
 CREATE TABLE `order_items` (
   `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
-  `order_id` int(10) unsigned NOT NULL,
+  `order_id` int(10) unsigned NOT NULL DEFAULT 0,
   `quote_item_id` int(10) unsigned DEFAULT NULL,
   `product_id` int(10) unsigned DEFAULT NULL,
-  `product_name` varchar(200) NOT NULL,
+  `product_name` varchar(200) NOT NULL DEFAULT '',
   `product_code` varchar(50) DEFAULT NULL,
   `quantity` decimal(10,2) NOT NULL DEFAULT 1.00,
   `delivered_quantity` decimal(10,2) NOT NULL DEFAULT 0.00,
@@ -2194,10 +2029,8 @@ CREATE TABLE `order_items` (
 -- Dumping data for table `order_items`
 --
 
-LOCK TABLES `order_items` WRITE;
 /*!40000 ALTER TABLE `order_items` DISABLE KEYS */;
 /*!40000 ALTER TABLE `order_items` ENABLE KEYS */;
-UNLOCK TABLES;
 
 --
 -- Table structure for table `orders`
@@ -2208,9 +2041,9 @@ DROP TABLE IF EXISTS `orders`;
 /*!40101 SET character_set_client = utf8mb4 */;
 CREATE TABLE `orders` (
   `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
-  `order_no` varchar(20) NOT NULL,
-  `quote_id` int(10) unsigned NOT NULL,
-  `customer_id` int(10) unsigned NOT NULL,
+  `order_no` varchar(20) NOT NULL DEFAULT '',
+  `quote_id` int(10) unsigned NOT NULL DEFAULT 0,
+  `customer_id` int(10) unsigned NOT NULL DEFAULT 0,
   `status` enum('pending','confirmed','shipped','delivered','cancelled') DEFAULT 'pending',
   `total_amount` decimal(14,2) NOT NULL DEFAULT 0.00,
   `total_vat` decimal(14,2) NOT NULL DEFAULT 0.00,
@@ -2225,7 +2058,7 @@ CREATE TABLE `orders` (
   `total_vat_second` decimal(14,2) NOT NULL DEFAULT 0.00,
   `grand_total` decimal(14,2) NOT NULL DEFAULT 0.00,
   `grand_total_second` decimal(14,2) NOT NULL DEFAULT 0.00,
-  `order_date` date NOT NULL,
+  `order_date` date DEFAULT NULL,
   `due_date` date DEFAULT NULL,
   `notes` text DEFAULT NULL,
   `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
@@ -2239,17 +2072,15 @@ CREATE TABLE `orders` (
   KEY `idx_order_deleted` (`deleted_at`),
   CONSTRAINT `orders_ibfk_1` FOREIGN KEY (`quote_id`) REFERENCES `quotes` (`id`) ON DELETE CASCADE,
   CONSTRAINT `orders_ibfk_2` FOREIGN KEY (`customer_id`) REFERENCES `customers` (`id`)
-) ENGINE=InnoDB AUTO_INCREMENT=147 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_turkish_ci;
+) ENGINE=InnoDB AUTO_INCREMENT=145 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_turkish_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 
 --
 -- Dumping data for table `orders`
 --
 
-LOCK TABLES `orders` WRITE;
 /*!40000 ALTER TABLE `orders` DISABLE KEYS */;
 /*!40000 ALTER TABLE `orders` ENABLE KEYS */;
-UNLOCK TABLES;
 /*!50003 SET @saved_cs_client      = @@character_set_client */ ;
 /*!50003 SET @saved_cs_results     = @@character_set_results */ ;
 /*!50003 SET @saved_col_connection = @@collation_connection */ ;
@@ -2304,7 +2135,7 @@ DROP TABLE IF EXISTS `password_reset_requests`;
 /*!40101 SET character_set_client = utf8mb4 */;
 CREATE TABLE `password_reset_requests` (
   `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
-  `user_id` int(10) unsigned NOT NULL,
+  `user_id` int(10) unsigned NOT NULL DEFAULT 0,
   `ip_address` varchar(45) DEFAULT NULL,
   `created_at` datetime NOT NULL DEFAULT current_timestamp(),
   PRIMARY KEY (`id`),
@@ -2317,10 +2148,8 @@ CREATE TABLE `password_reset_requests` (
 -- Dumping data for table `password_reset_requests`
 --
 
-LOCK TABLES `password_reset_requests` WRITE;
 /*!40000 ALTER TABLE `password_reset_requests` DISABLE KEYS */;
 /*!40000 ALTER TABLE `password_reset_requests` ENABLE KEYS */;
-UNLOCK TABLES;
 
 --
 -- Table structure for table `password_resets`
@@ -2331,9 +2160,9 @@ DROP TABLE IF EXISTS `password_resets`;
 /*!40101 SET character_set_client = utf8mb4 */;
 CREATE TABLE `password_resets` (
   `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
-  `user_id` int(10) unsigned NOT NULL,
-  `token_hash` char(64) NOT NULL,
-  `expires_at` datetime NOT NULL,
+  `user_id` int(10) unsigned NOT NULL DEFAULT 0,
+  `token_hash` char(64) NOT NULL DEFAULT '',
+  `expires_at` datetime DEFAULT NULL,
   `used_at` datetime DEFAULT NULL,
   `created_at` datetime NOT NULL DEFAULT current_timestamp(),
   PRIMARY KEY (`id`),
@@ -2347,10 +2176,8 @@ CREATE TABLE `password_resets` (
 -- Dumping data for table `password_resets`
 --
 
-LOCK TABLES `password_resets` WRITE;
 /*!40000 ALTER TABLE `password_resets` DISABLE KEYS */;
 /*!40000 ALTER TABLE `password_resets` ENABLE KEYS */;
-UNLOCK TABLES;
 
 --
 -- Table structure for table `payments`
@@ -2361,10 +2188,10 @@ DROP TABLE IF EXISTS `payments`;
 /*!40101 SET character_set_client = utf8mb4 */;
 CREATE TABLE `payments` (
   `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
-  `invoice_id` int(10) unsigned NOT NULL,
+  `invoice_id` int(10) unsigned NOT NULL DEFAULT 0,
   `amount` decimal(14,2) NOT NULL DEFAULT 0.00,
   `amount_currency` varchar(5) NOT NULL DEFAULT 'TRY',
-  `payment_date` date NOT NULL,
+  `payment_date` date DEFAULT NULL,
   `payment_method` varchar(50) DEFAULT NULL,
   `reference` varchar(100) DEFAULT NULL,
   `notes` text DEFAULT NULL,
@@ -2380,10 +2207,8 @@ CREATE TABLE `payments` (
 -- Dumping data for table `payments`
 --
 
-LOCK TABLES `payments` WRITE;
 /*!40000 ALTER TABLE `payments` DISABLE KEYS */;
 /*!40000 ALTER TABLE `payments` ENABLE KEYS */;
-UNLOCK TABLES;
 
 --
 -- Table structure for table `po_send_log`
@@ -2408,10 +2233,8 @@ CREATE TABLE `po_send_log` (
 -- Dumping data for table `po_send_log`
 --
 
-LOCK TABLES `po_send_log` WRITE;
 /*!40000 ALTER TABLE `po_send_log` DISABLE KEYS */;
 /*!40000 ALTER TABLE `po_send_log` ENABLE KEYS */;
-UNLOCK TABLES;
 
 --
 -- Table structure for table `portal_rbac_history`
@@ -2448,10 +2271,8 @@ CREATE TABLE `portal_rbac_history` (
 -- Dumping data for table `portal_rbac_history`
 --
 
-LOCK TABLES `portal_rbac_history` WRITE;
 /*!40000 ALTER TABLE `portal_rbac_history` DISABLE KEYS */;
 /*!40000 ALTER TABLE `portal_rbac_history` ENABLE KEYS */;
-UNLOCK TABLES;
 
 --
 -- Table structure for table `portal_role_capabilities`
@@ -2475,50 +2296,48 @@ CREATE TABLE `portal_role_capabilities` (
 -- Dumping data for table `portal_role_capabilities`
 --
 
-LOCK TABLES `portal_role_capabilities` WRITE;
 /*!40000 ALTER TABLE `portal_role_capabilities` DISABLE KEYS */;
 INSERT INTO `portal_role_capabilities` VALUES
-('admin','contracts','view',1,'2026-12-23 16:07:40'),
-('admin','dashboard','view',1,'2026-12-23 16:07:40'),
-('admin','orders','approve',1,'2026-12-23 16:07:40'),
-('admin','orders','manage',1,'2026-12-23 16:07:40'),
-('admin','orders','update',1,'2026-12-23 16:07:40'),
-('admin','orders','view',1,'2026-12-23 16:07:40'),
-('admin','profile','update',1,'2026-12-23 16:07:40'),
-('admin','profile','view',1,'2026-12-23 16:07:40'),
-('admin','quotes','view',1,'2026-12-23 16:07:40'),
-('admin','tickets','create',1,'2026-12-23 16:07:40'),
-('admin','tickets','manage',1,'2026-12-23 16:07:40'),
-('admin','tickets','update',1,'2026-12-23 16:07:40'),
-('admin','tickets','view',1,'2026-12-23 16:07:40'),
-('editor','contracts','view',1,'2026-12-23 16:07:40'),
-('editor','dashboard','view',1,'2026-12-23 16:07:40'),
-('editor','orders','approve',0,'2026-12-23 16:07:40'),
-('editor','orders','manage',0,'2026-12-23 16:07:40'),
-('editor','orders','update',0,'2026-12-23 16:07:40'),
-('editor','orders','view',1,'2026-12-23 16:07:40'),
-('editor','profile','update',1,'2026-12-23 16:07:40'),
-('editor','profile','view',1,'2026-12-23 16:07:40'),
-('editor','quotes','view',1,'2026-12-23 16:07:40'),
-('editor','tickets','create',1,'2026-12-23 16:07:40'),
-('editor','tickets','manage',0,'2026-12-23 16:07:40'),
-('editor','tickets','update',1,'2026-12-23 16:07:40'),
-('editor','tickets','view',1,'2026-12-23 16:07:40'),
-('viewer','contracts','view',1,'2026-12-23 16:07:40'),
-('viewer','dashboard','view',1,'2026-12-23 16:07:40'),
-('viewer','orders','approve',0,'2026-12-23 16:07:40'),
-('viewer','orders','manage',0,'2026-12-23 16:07:40'),
-('viewer','orders','update',0,'2026-12-23 16:07:40'),
-('viewer','orders','view',1,'2026-12-23 16:07:40'),
-('viewer','profile','update',0,'2026-12-23 16:07:40'),
-('viewer','profile','view',1,'2026-12-23 16:07:40'),
-('viewer','quotes','view',1,'2026-12-23 16:07:40'),
-('viewer','tickets','create',0,'2026-12-23 16:07:40'),
-('viewer','tickets','manage',0,'2026-12-23 16:07:40'),
-('viewer','tickets','update',0,'2026-12-23 16:07:40'),
-('viewer','tickets','view',1,'2026-12-23 16:07:40');
+('admin','contracts','view',1,'2026-12-26 04:26:44'),
+('admin','dashboard','view',1,'2026-12-26 04:26:44'),
+('admin','orders','approve',1,'2026-12-26 04:26:44'),
+('admin','orders','manage',1,'2026-12-26 04:26:44'),
+('admin','orders','update',1,'2026-12-26 04:26:44'),
+('admin','orders','view',1,'2026-12-26 04:26:44'),
+('admin','profile','update',1,'2026-12-26 04:26:44'),
+('admin','profile','view',1,'2026-12-26 04:26:44'),
+('admin','quotes','view',1,'2026-12-26 04:26:44'),
+('admin','tickets','create',1,'2026-12-26 04:26:44'),
+('admin','tickets','manage',1,'2026-12-26 04:26:44'),
+('admin','tickets','update',1,'2026-12-26 04:26:44'),
+('admin','tickets','view',1,'2026-12-26 04:26:44'),
+('editor','contracts','view',1,'2026-12-26 04:26:44'),
+('editor','dashboard','view',1,'2026-12-26 04:26:44'),
+('editor','orders','approve',0,'2026-12-26 04:26:44'),
+('editor','orders','manage',0,'2026-12-26 04:26:44'),
+('editor','orders','update',0,'2026-12-26 04:26:44'),
+('editor','orders','view',1,'2026-12-26 04:26:44'),
+('editor','profile','update',1,'2026-12-26 04:26:44'),
+('editor','profile','view',1,'2026-12-26 04:26:44'),
+('editor','quotes','view',1,'2026-12-26 04:26:44'),
+('editor','tickets','create',1,'2026-12-26 04:26:44'),
+('editor','tickets','manage',0,'2026-12-26 04:26:44'),
+('editor','tickets','update',1,'2026-12-26 04:26:44'),
+('editor','tickets','view',1,'2026-12-26 04:26:44'),
+('viewer','contracts','view',1,'2026-12-26 04:26:44'),
+('viewer','dashboard','view',1,'2026-12-26 04:26:44'),
+('viewer','orders','approve',0,'2026-12-26 04:26:44'),
+('viewer','orders','manage',0,'2026-12-26 04:26:44'),
+('viewer','orders','update',0,'2026-12-26 04:26:44'),
+('viewer','orders','view',1,'2026-12-26 04:26:44'),
+('viewer','profile','update',0,'2026-12-26 04:26:44'),
+('viewer','profile','view',1,'2026-12-26 04:26:44'),
+('viewer','quotes','view',1,'2026-12-26 04:26:44'),
+('viewer','tickets','create',0,'2026-12-26 04:26:44'),
+('viewer','tickets','manage',0,'2026-12-26 04:26:44'),
+('viewer','tickets','update',0,'2026-12-26 04:26:44'),
+('viewer','tickets','view',1,'2026-12-26 04:26:44');
 /*!40000 ALTER TABLE `portal_role_capabilities` ENABLE KEYS */;
-UNLOCK TABLES;
 
 --
 -- Table structure for table `portal_role_permissions`
@@ -2541,29 +2360,27 @@ CREATE TABLE `portal_role_permissions` (
 -- Dumping data for table `portal_role_permissions`
 --
 
-LOCK TABLES `portal_role_permissions` WRITE;
 /*!40000 ALTER TABLE `portal_role_permissions` DISABLE KEYS */;
 INSERT INTO `portal_role_permissions` VALUES
-('admin','contracts','manage','2026-12-23 02:29:59'),
-('admin','dashboard','manage','2026-12-23 02:29:59'),
-('admin','orders','manage','2026-12-23 02:29:59'),
-('admin','profile','manage','2026-12-23 02:29:59'),
-('admin','quotes','manage','2026-12-23 02:29:59'),
-('admin','tickets','manage','2026-12-23 02:29:59'),
-('editor','contracts','view','2026-12-23 02:29:59'),
-('editor','dashboard','view','2026-12-23 02:29:59'),
-('editor','orders','view','2026-12-23 02:29:59'),
-('editor','profile','manage','2026-12-23 02:29:59'),
-('editor','quotes','view','2026-12-23 02:29:59'),
-('editor','tickets','manage','2026-12-23 02:29:59'),
-('viewer','contracts','view','2026-12-23 02:29:59'),
-('viewer','dashboard','view','2026-12-23 02:29:59'),
-('viewer','orders','view','2026-12-23 02:29:59'),
-('viewer','profile','view','2026-12-23 02:29:59'),
-('viewer','quotes','view','2026-12-23 02:29:59'),
-('viewer','tickets','view','2026-12-23 02:29:59');
+('admin','contracts','manage','2026-12-26 04:26:44'),
+('admin','dashboard','manage','2026-12-26 04:26:44'),
+('admin','orders','manage','2026-12-26 04:26:44'),
+('admin','profile','manage','2026-12-26 04:26:44'),
+('admin','quotes','manage','2026-12-26 04:26:44'),
+('admin','tickets','manage','2026-12-26 04:26:44'),
+('editor','contracts','view','2026-12-26 04:26:44'),
+('editor','dashboard','view','2026-12-26 04:26:44'),
+('editor','orders','view','2026-12-26 04:26:44'),
+('editor','profile','manage','2026-12-26 04:26:44'),
+('editor','quotes','view','2026-12-26 04:26:44'),
+('editor','tickets','manage','2026-12-26 04:26:44'),
+('viewer','contracts','view','2026-12-26 04:26:44'),
+('viewer','dashboard','view','2026-12-26 04:26:44'),
+('viewer','orders','view','2026-12-26 04:26:44'),
+('viewer','profile','view','2026-12-26 04:26:44'),
+('viewer','quotes','view','2026-12-26 04:26:44'),
+('viewer','tickets','view','2026-12-26 04:26:44');
 /*!40000 ALTER TABLE `portal_role_permissions` ENABLE KEYS */;
-UNLOCK TABLES;
 
 --
 -- Table structure for table `portal_roles`
@@ -2586,14 +2403,12 @@ CREATE TABLE `portal_roles` (
 -- Dumping data for table `portal_roles`
 --
 
-LOCK TABLES `portal_roles` WRITE;
 /*!40000 ALTER TABLE `portal_roles` DISABLE KEYS */;
 INSERT INTO `portal_roles` VALUES
 ('admin','Yönetici','Tüm portal bölümlerini ve işlemlerini yönetebilir.',10,1),
 ('editor','Yetkili Kullanıcı','Bölümleri görüntüler; destek taleplerini ve profilini yönetir.',20,1),
 ('viewer','Görüntüleme','Bölümleri yalnızca görüntüler, değişiklik yapamaz.',30,1);
 /*!40000 ALTER TABLE `portal_roles` ENABLE KEYS */;
-UNLOCK TABLES;
 
 --
 -- Table structure for table `portal_users`
@@ -2604,9 +2419,9 @@ DROP TABLE IF EXISTS `portal_users`;
 /*!40101 SET character_set_client = utf8mb4 */;
 CREATE TABLE `portal_users` (
   `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
-  `customer_id` int(10) unsigned NOT NULL,
-  `email` varchar(150) NOT NULL,
-  `password_hash` varchar(255) NOT NULL,
+  `customer_id` int(10) unsigned NOT NULL DEFAULT 0,
+  `email` varchar(150) NOT NULL DEFAULT '',
+  `password_hash` varchar(255) NOT NULL DEFAULT '',
   `full_name` varchar(150) DEFAULT NULL,
   `role` varchar(30) NOT NULL DEFAULT 'viewer',
   `totp_secret` varchar(32) DEFAULT NULL,
@@ -2622,17 +2437,15 @@ CREATE TABLE `portal_users` (
   UNIQUE KEY `uq_portal_email` (`email`),
   UNIQUE KEY `uq_portal_customer` (`customer_id`),
   CONSTRAINT `fk_portal_customer` FOREIGN KEY (`customer_id`) REFERENCES `customers` (`id`) ON DELETE CASCADE
-) ENGINE=InnoDB AUTO_INCREMENT=17 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
+) ENGINE=InnoDB AUTO_INCREMENT=9 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_general_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 
 --
 -- Dumping data for table `portal_users`
 --
 
-LOCK TABLES `portal_users` WRITE;
 /*!40000 ALTER TABLE `portal_users` DISABLE KEYS */;
 /*!40000 ALTER TABLE `portal_users` ENABLE KEYS */;
-UNLOCK TABLES;
 
 --
 -- Table structure for table `problem_tickets`
@@ -2657,10 +2470,8 @@ CREATE TABLE `problem_tickets` (
 -- Dumping data for table `problem_tickets`
 --
 
-LOCK TABLES `problem_tickets` WRITE;
 /*!40000 ALTER TABLE `problem_tickets` DISABLE KEYS */;
 /*!40000 ALTER TABLE `problem_tickets` ENABLE KEYS */;
-UNLOCK TABLES;
 
 --
 -- Table structure for table `problems`
@@ -2701,10 +2512,8 @@ CREATE TABLE `problems` (
 -- Dumping data for table `problems`
 --
 
-LOCK TABLES `problems` WRITE;
 /*!40000 ALTER TABLE `problems` DISABLE KEYS */;
 /*!40000 ALTER TABLE `problems` ENABLE KEYS */;
-UNLOCK TABLES;
 
 --
 -- Table structure for table `product_images`
@@ -2729,10 +2538,8 @@ CREATE TABLE `product_images` (
 -- Dumping data for table `product_images`
 --
 
-LOCK TABLES `product_images` WRITE;
 /*!40000 ALTER TABLE `product_images` DISABLE KEYS */;
 /*!40000 ALTER TABLE `product_images` ENABLE KEYS */;
-UNLOCK TABLES;
 
 --
 -- Table structure for table `products`
@@ -2743,8 +2550,8 @@ DROP TABLE IF EXISTS `products`;
 /*!40101 SET character_set_client = utf8mb4 */;
 CREATE TABLE `products` (
   `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
-  `stock_code` varchar(50) NOT NULL,
-  `name` varchar(255) NOT NULL,
+  `stock_code` varchar(50) NOT NULL DEFAULT '',
+  `name` varchar(255) NOT NULL DEFAULT '',
   `description` text DEFAULT NULL,
   `image` varchar(255) DEFAULT NULL,
   `unit_price` decimal(12,2) NOT NULL DEFAULT 0.00,
@@ -2771,17 +2578,15 @@ CREATE TABLE `products` (
   KEY `idx_products_preferred_vendor` (`preferred_vendor_name`),
   KEY `idx_product_reserved` (`reserved_quantity`),
   CONSTRAINT `fk_product_vat` FOREIGN KEY (`vat_rate_id`) REFERENCES `vat_rates` (`id`) ON DELETE SET NULL ON UPDATE CASCADE
-) ENGINE=InnoDB AUTO_INCREMENT=63 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_turkish_ci;
+) ENGINE=InnoDB AUTO_INCREMENT=41 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_turkish_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 
 --
 -- Dumping data for table `products`
 --
 
-LOCK TABLES `products` WRITE;
 /*!40000 ALTER TABLE `products` DISABLE KEYS */;
 /*!40000 ALTER TABLE `products` ENABLE KEYS */;
-UNLOCK TABLES;
 
 --
 -- Table structure for table `projects`
@@ -2792,9 +2597,9 @@ DROP TABLE IF EXISTS `projects`;
 /*!40101 SET character_set_client = utf8mb4 */;
 CREATE TABLE `projects` (
   `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
-  `project_no` varchar(30) NOT NULL,
-  `name` varchar(255) NOT NULL,
-  `customer_id` int(10) unsigned NOT NULL,
+  `project_no` varchar(30) NOT NULL DEFAULT '',
+  `name` varchar(255) NOT NULL DEFAULT '',
+  `customer_id` int(10) unsigned NOT NULL DEFAULT 0,
   `description` text DEFAULT NULL,
   `status` enum('active','completed','on_hold') NOT NULL DEFAULT 'active',
   `budget_total` decimal(14,2) NOT NULL DEFAULT 0.00,
@@ -2814,10 +2619,8 @@ CREATE TABLE `projects` (
 -- Dumping data for table `projects`
 --
 
-LOCK TABLES `projects` WRITE;
 /*!40000 ALTER TABLE `projects` DISABLE KEYS */;
 /*!40000 ALTER TABLE `projects` ENABLE KEYS */;
-UNLOCK TABLES;
 
 --
 -- Table structure for table `purchase_order_items`
@@ -2828,9 +2631,9 @@ DROP TABLE IF EXISTS `purchase_order_items`;
 /*!40101 SET character_set_client = utf8mb4 */;
 CREATE TABLE `purchase_order_items` (
   `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
-  `po_id` int(10) unsigned NOT NULL,
+  `po_id` int(10) unsigned NOT NULL DEFAULT 0,
   `product_id` int(10) unsigned DEFAULT NULL,
-  `product_name` varchar(255) NOT NULL,
+  `product_name` varchar(255) NOT NULL DEFAULT '',
   `stock_code` varchar(50) DEFAULT NULL,
   `quantity` int(11) NOT NULL DEFAULT 1,
   `received_quantity` int(11) NOT NULL DEFAULT 0,
@@ -2848,51 +2651,15 @@ CREATE TABLE `purchase_order_items` (
   KEY `idx_po_item_product` (`product_id`),
   CONSTRAINT `fk_po_item_po` FOREIGN KEY (`po_id`) REFERENCES `purchase_orders` (`id`) ON DELETE CASCADE ON UPDATE CASCADE,
   CONSTRAINT `fk_po_item_product` FOREIGN KEY (`product_id`) REFERENCES `products` (`id`) ON DELETE SET NULL ON UPDATE CASCADE
-) ENGINE=InnoDB AUTO_INCREMENT=9723 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_turkish_ci;
+) ENGINE=InnoDB AUTO_INCREMENT=9606 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_turkish_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 
 --
 -- Dumping data for table `purchase_order_items`
 --
 
-LOCK TABLES `purchase_order_items` WRITE;
 /*!40000 ALTER TABLE `purchase_order_items` DISABLE KEYS */;
-INSERT INTO `purchase_order_items` VALUES
-(9635,9999,NULL,'Laptop gaming',NULL,2,0,45000.00,'TRY',0.00,0.00,0.00,0.00,0.00,90000.00,1),
-(9636,9999,NULL,'Monitor 24 inch',NULL,1,0,24000.00,'TRY',0.00,0.00,0.00,0.00,0.00,24000.00,2),
-(9637,9999,NULL,'Mouse ergonomik',NULL,3,0,1500.00,'TRY',0.00,0.00,0.00,0.00,0.00,4500.00,3),
-(9643,9999,NULL,'Laptop gaming',NULL,2,0,45000.00,'TRY',0.00,0.00,0.00,0.00,0.00,90000.00,1),
-(9644,9999,NULL,'Monitor 24 inch',NULL,1,0,24000.00,'TRY',0.00,0.00,0.00,0.00,0.00,24000.00,2),
-(9645,9999,NULL,'Mouse ergonomik',NULL,3,0,1500.00,'TRY',0.00,0.00,0.00,0.00,0.00,4500.00,3),
-(9651,9999,NULL,'Laptop gaming',NULL,2,0,45000.00,'TRY',0.00,0.00,0.00,0.00,0.00,90000.00,1),
-(9652,9999,NULL,'Monitor 24 inch',NULL,1,0,24000.00,'TRY',0.00,0.00,0.00,0.00,0.00,24000.00,2),
-(9653,9999,NULL,'Mouse ergonomik',NULL,3,0,1500.00,'TRY',0.00,0.00,0.00,0.00,0.00,4500.00,3),
-(9659,9999,NULL,'Laptop gaming',NULL,2,0,45000.00,'TRY',0.00,0.00,0.00,0.00,0.00,90000.00,1),
-(9660,9999,NULL,'Monitor 24 inch',NULL,1,0,24000.00,'TRY',0.00,0.00,0.00,0.00,0.00,24000.00,2),
-(9661,9999,NULL,'Mouse ergonomik',NULL,3,0,1500.00,'TRY',0.00,0.00,0.00,0.00,0.00,4500.00,3),
-(9667,9999,NULL,'Laptop gaming',NULL,2,0,45000.00,'TRY',0.00,0.00,0.00,0.00,0.00,90000.00,1),
-(9668,9999,NULL,'Monitor 24 inch',NULL,1,0,24000.00,'TRY',0.00,0.00,0.00,0.00,0.00,24000.00,2),
-(9669,9999,NULL,'Mouse ergonomik',NULL,3,0,1500.00,'TRY',0.00,0.00,0.00,0.00,0.00,4500.00,3),
-(9675,9999,NULL,'Laptop gaming',NULL,2,0,45000.00,'TRY',0.00,0.00,0.00,0.00,0.00,90000.00,1),
-(9676,9999,NULL,'Monitor 24 inch',NULL,1,0,24000.00,'TRY',0.00,0.00,0.00,0.00,0.00,24000.00,2),
-(9677,9999,NULL,'Mouse ergonomik',NULL,3,0,1500.00,'TRY',0.00,0.00,0.00,0.00,0.00,4500.00,3),
-(9683,9999,NULL,'Laptop gaming',NULL,2,0,45000.00,'TRY',0.00,0.00,0.00,0.00,0.00,90000.00,1),
-(9684,9999,NULL,'Monitor 24 inch',NULL,1,0,24000.00,'TRY',0.00,0.00,0.00,0.00,0.00,24000.00,2),
-(9685,9999,NULL,'Mouse ergonomik',NULL,3,0,1500.00,'TRY',0.00,0.00,0.00,0.00,0.00,4500.00,3),
-(9691,9999,NULL,'Laptop gaming',NULL,2,0,45000.00,'TRY',0.00,0.00,0.00,0.00,0.00,90000.00,1),
-(9692,9999,NULL,'Monitor 24 inch',NULL,1,0,24000.00,'TRY',0.00,0.00,0.00,0.00,0.00,24000.00,2),
-(9693,9999,NULL,'Mouse ergonomik',NULL,3,0,1500.00,'TRY',0.00,0.00,0.00,0.00,0.00,4500.00,3),
-(9699,9999,NULL,'Laptop gaming',NULL,2,0,45000.00,'TRY',0.00,0.00,0.00,0.00,0.00,90000.00,1),
-(9700,9999,NULL,'Monitor 24 inch',NULL,1,0,24000.00,'TRY',0.00,0.00,0.00,0.00,0.00,24000.00,2),
-(9701,9999,NULL,'Mouse ergonomik',NULL,3,0,1500.00,'TRY',0.00,0.00,0.00,0.00,0.00,4500.00,3),
-(9707,9999,NULL,'Laptop gaming',NULL,2,0,45000.00,'TRY',0.00,0.00,0.00,0.00,0.00,90000.00,1),
-(9708,9999,NULL,'Monitor 24 inch',NULL,1,0,24000.00,'TRY',0.00,0.00,0.00,0.00,0.00,24000.00,2),
-(9709,9999,NULL,'Mouse ergonomik',NULL,3,0,1500.00,'TRY',0.00,0.00,0.00,0.00,0.00,4500.00,3),
-(9715,9999,NULL,'Laptop gaming',NULL,2,0,45000.00,'TRY',0.00,0.00,0.00,0.00,0.00,90000.00,1),
-(9716,9999,NULL,'Monitor 24 inch',NULL,1,0,24000.00,'TRY',0.00,0.00,0.00,0.00,0.00,24000.00,2),
-(9717,9999,NULL,'Mouse ergonomik',NULL,3,0,1500.00,'TRY',0.00,0.00,0.00,0.00,0.00,4500.00,3);
 /*!40000 ALTER TABLE `purchase_order_items` ENABLE KEYS */;
-UNLOCK TABLES;
 /*!50003 SET @saved_cs_client      = @@character_set_client */ ;
 /*!50003 SET @saved_cs_results     = @@character_set_results */ ;
 /*!50003 SET @saved_col_connection = @@collation_connection */ ;
@@ -2900,13 +2667,13 @@ UNLOCK TABLES;
 /*!50003 SET character_set_results = utf8mb4 */ ;
 /*!50003 SET collation_connection  = utf8mb4_turkish_ci */ ;
 /*!50003 SET @saved_sql_mode       = @@sql_mode */ ;
-/*!50003 SET sql_mode              = 'STRICT_TRANS_TABLES,NO_ENGINE_SUBSTITUTION' */ ;
+/*!50003 SET sql_mode              = 'NO_ZERO_IN_DATE,NO_ZERO_DATE,NO_ENGINE_SUBSTITUTION' */ ;
 DELIMITER ;;
-/*!50003 CREATE*/ /*!50017 DEFINER=`root`@`localhost`*/ /*!50003 TRIGGER tr_products_update_last_price
+/*!50003 CREATE*/ /*!50017 DEFINER=`proars_app`@`localhost`*/ /*!50003 TRIGGER tr_products_update_last_price
 AFTER INSERT ON purchase_order_items
 FOR EACH ROW
 BEGIN
-    
+    -- Only update if the new unit_price is higher than current last_purchase_price
     UPDATE products p
     SET p.last_purchase_price = NEW.unit_price,
         p.updated_at = NOW()
@@ -2923,27 +2690,37 @@ DELIMITER ;
 /*!50003 SET @saved_col_connection = @@collation_connection */ ;
 /*!50003 SET character_set_client  = utf8mb4 */ ;
 /*!50003 SET character_set_results = utf8mb4 */ ;
-/*!50003 SET collation_connection  = utf8mb4_general_ci */ ;
+/*!50003 SET collation_connection  = utf8mb4_turkish_ci */ ;
 /*!50003 SET @saved_sql_mode       = @@sql_mode */ ;
 /*!50003 SET sql_mode              = 'NO_ZERO_IN_DATE,NO_ZERO_DATE,NO_ENGINE_SUBSTITUTION' */ ;
 DELIMITER ;;
-/*!50003 CREATE*/ /*!50017 DEFINER=`root`@`localhost`*/ /*!50003 TRIGGER tr_purchase_order_items_after_receive
+/*!50003 CREATE*/ /*!50017 DEFINER=`proars_app`@`localhost`*/ /*!50003 TRIGGER tr_purchase_order_items_after_receive
 AFTER UPDATE ON purchase_order_items
 FOR EACH ROW
 BEGIN
+    -- Sadece received_quantity artmışsa tetikle (miktar değişmeden
+    -- başka alan güncellendiğinde kayba kaçınmak için)
     IF NEW.received_quantity > OLD.received_quantity THEN
-        UPDATE products
-        SET stock_quantity = stock_quantity + (NEW.received_quantity - OLD.received_quantity),
-            updated_at = CURRENT_TIMESTAMP
-        WHERE id = NEW.product_id;
+        -- Stoku artır: alınan miktar (= received_quantity artışı)
+        UPDATE products p
+        INNER JOIN (
+            SELECT product_id, SUM(NEW.received_quantity - OLD.received_quantity) AS delta_qty
+            FROM purchase_order_items
+            WHERE po_id IS NOT NULL AND product_id IS NOT NULL
+            GROUP BY product_id
+        ) sums ON p.id = sums.product_id
+        SET p.stock_quantity = p.stock_quantity + COALESCE(sums.delta_qty, 0),
+            p.updated_at = CURRENT_TIMESTAMP;
+
+        -- Stock hareket kaydı: giriş (receipt) için
         INSERT INTO stock_movements
             (movement_type, reference_type, reference_id, product_id, stock_code,
              product_name, quantity, unit_cost, total_cost, currency, reason, notes)
-        VALUES ('purchase', 'purchase_order', NEW.po_id, NEW.product_id, NEW.stock_code,
+        SELECT 'purchase', 'purchase_order', NEW.po_id, NEW.product_id, NEW.stock_code,
                NEW.product_name, (NEW.received_quantity - OLD.received_quantity),
                NEW.unit_price, NEW.line_total, NEW.currency,
                'Satınalma teslim alımı (kısmi)',
-               CONCAT('PO #', NEW.po_id, ' - Satır ', NEW.id, ' kısalmi teslim'));
+               CONCAT('PO #', NEW.po_id, ' - Satır ', NEW.id, ' kısalmi teslim');
     END IF;
 END */;;
 DELIMITER ;
@@ -2961,24 +2738,22 @@ DROP TABLE IF EXISTS `purchase_order_receipts`;
 /*!40101 SET character_set_client = utf8mb4 */;
 CREATE TABLE `purchase_order_receipts` (
   `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
-  `po_id` int(10) unsigned NOT NULL,
-  `received_at` datetime NOT NULL,
+  `po_id` int(10) unsigned NOT NULL DEFAULT 0,
+  `received_at` datetime DEFAULT NULL,
   `goods_receipt_no` varchar(64) DEFAULT NULL,
   `received_by` int(10) unsigned DEFAULT NULL,
   PRIMARY KEY (`id`),
   KEY `po_id` (`po_id`),
   CONSTRAINT `purchase_order_receipts_ibfk_1` FOREIGN KEY (`po_id`) REFERENCES `purchase_orders` (`id`) ON DELETE CASCADE
-) ENGINE=InnoDB AUTO_INCREMENT=51 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_turkish_ci;
+) ENGINE=InnoDB AUTO_INCREMENT=30 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_turkish_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 
 --
 -- Dumping data for table `purchase_order_receipts`
 --
 
-LOCK TABLES `purchase_order_receipts` WRITE;
 /*!40000 ALTER TABLE `purchase_order_receipts` DISABLE KEYS */;
 /*!40000 ALTER TABLE `purchase_order_receipts` ENABLE KEYS */;
-UNLOCK TABLES;
 
 --
 -- Table structure for table `purchase_orders`
@@ -2989,14 +2764,14 @@ DROP TABLE IF EXISTS `purchase_orders`;
 /*!40101 SET character_set_client = utf8mb4 */;
 CREATE TABLE `purchase_orders` (
   `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
-  `po_no` varchar(30) NOT NULL,
+  `po_no` varchar(30) NOT NULL DEFAULT '',
   `customer_id` int(10) unsigned DEFAULT NULL,
-  `supplier_name` varchar(255) NOT NULL,
+  `supplier_name` varchar(255) NOT NULL DEFAULT '',
   `supplier_contact` varchar(100) DEFAULT NULL,
   `supplier_phone` varchar(20) DEFAULT NULL,
   `supplier_email` varchar(150) DEFAULT NULL,
   `status` enum('pending','pending_approval','confirmed','received','cancelled') NOT NULL DEFAULT 'pending',
-  `order_date` date NOT NULL,
+  `order_date` date DEFAULT NULL,
   `expected_delivery` date DEFAULT NULL,
   `delivery_address` text DEFAULT NULL,
   `notes` text DEFAULT NULL,
@@ -3034,19 +2809,15 @@ CREATE TABLE `purchase_orders` (
   KEY `idx_purchase_orders_po_no` (`po_no`),
   KEY `idx_purchase_orders_supplier_name` (`supplier_name`),
   CONSTRAINT `fk_po_customer` FOREIGN KEY (`customer_id`) REFERENCES `customers` (`id`) ON DELETE SET NULL ON UPDATE CASCADE
-) ENGINE=InnoDB AUTO_INCREMENT=10082 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_turkish_ci;
+) ENGINE=InnoDB AUTO_INCREMENT=10061 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_turkish_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 
 --
 -- Dumping data for table `purchase_orders`
 --
 
-LOCK TABLES `purchase_orders` WRITE;
 /*!40000 ALTER TABLE `purchase_orders` DISABLE KEYS */;
-INSERT INTO `purchase_orders` VALUES
-(9999,'PO-2026-001',1,'Arena Bilgisayar','Ahmet Yılmaz','555-0101','ahmet@arenabilgisayar.com','received','2026-01-15','2026-01-20','İstanbul, Merter','Laptop ve monitor seti','TRY',NULL,'manual',NULL,0.00,149000.00,29800.00,178800.00,5000.00,'approved',1,'2026-01-15 10:00:00','GR-2026-001','2026-01-15 10:00:00','2026-01-15 10:00:00',NULL,NULL);
 /*!40000 ALTER TABLE `purchase_orders` ENABLE KEYS */;
-UNLOCK TABLES;
 /*!50003 SET @saved_cs_client      = @@character_set_client */ ;
 /*!50003 SET @saved_cs_results     = @@character_set_results */ ;
 /*!50003 SET @saved_col_connection = @@collation_connection */ ;
@@ -3054,13 +2825,13 @@ UNLOCK TABLES;
 /*!50003 SET character_set_results = utf8mb4 */ ;
 /*!50003 SET collation_connection  = utf8mb4_turkish_ci */ ;
 /*!50003 SET @saved_sql_mode       = @@sql_mode */ ;
-/*!50003 SET sql_mode              = 'STRICT_TRANS_TABLES,NO_ENGINE_SUBSTITUTION' */ ;
+/*!50003 SET sql_mode              = 'NO_ZERO_IN_DATE,NO_ZERO_DATE,NO_ENGINE_SUBSTITUTION' */ ;
 DELIMITER ;;
-/*!50003 CREATE*/ /*!50017 DEFINER=`root`@`localhost`*/ /*!50003 TRIGGER tr_products_update_last_price_from_po
+/*!50003 CREATE*/ /*!50017 DEFINER=`proars_app`@`localhost`*/ /*!50003 TRIGGER tr_products_update_last_price_from_po
 AFTER UPDATE ON purchase_orders
 FOR EACH ROW
 BEGIN
-    
+    -- If status changed to 'received', update last purchase price from items
     IF OLD.status != 'received' AND NEW.status = 'received' THEN
         UPDATE products p
         SET p.last_purchase_price = (
@@ -3086,15 +2857,15 @@ DELIMITER ;
 /*!50003 SET character_set_results = utf8mb4 */ ;
 /*!50003 SET collation_connection  = utf8mb4_turkish_ci */ ;
 /*!50003 SET @saved_sql_mode       = @@sql_mode */ ;
-/*!50003 SET sql_mode              = 'STRICT_TRANS_TABLES,NO_ENGINE_SUBSTITUTION' */ ;
+/*!50003 SET sql_mode              = 'NO_ZERO_IN_DATE,NO_ZERO_DATE,NO_ENGINE_SUBSTITUTION' */ ;
 DELIMITER ;;
-/*!50003 CREATE*/ /*!50017 DEFINER=`root`@`localhost`*/ /*!50003 TRIGGER tr_purchase_orders_after_update
+/*!50003 CREATE*/ /*!50017 DEFINER=`proars_app`@`localhost`*/ /*!50003 TRIGGER tr_purchase_orders_after_update
 AFTER UPDATE ON purchase_orders
 FOR EACH ROW
 BEGIN
     IF NEW.status = 'received' AND OLD.status <> 'received' THEN
-        
-        
+        -- Cost price güncelle (ağırlıklı ortalama, manuel ayar korumalı)
+        -- Sadece cost_price = 0 veya NULL ise güncellenir (manuel ayar korunur)
         UPDATE products p
         INNER JOIN (
             SELECT poi.product_id,
@@ -3125,9 +2896,9 @@ DELIMITER ;
 /*!50003 SET character_set_results = utf8mb4 */ ;
 /*!50003 SET collation_connection  = utf8mb4_turkish_ci */ ;
 /*!50003 SET @saved_sql_mode       = @@sql_mode */ ;
-/*!50003 SET sql_mode              = 'STRICT_TRANS_TABLES,NO_ENGINE_SUBSTITUTION' */ ;
+/*!50003 SET sql_mode              = 'NO_ZERO_IN_DATE,NO_ZERO_DATE,NO_ENGINE_SUBSTITUTION' */ ;
 DELIMITER ;;
-/*!50003 CREATE*/ /*!50017 DEFINER=`root`@`localhost`*/ /*!50003 TRIGGER tr_purchase_orders_after_receive
+/*!50003 CREATE*/ /*!50017 DEFINER=`proars_app`@`localhost`*/ /*!50003 TRIGGER tr_purchase_orders_after_receive
 AFTER UPDATE ON purchase_orders
 FOR EACH ROW
 BEGIN
@@ -3156,8 +2927,8 @@ DROP TABLE IF EXISTS `quote_contacts`;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
 /*!40101 SET character_set_client = utf8mb4 */;
 CREATE TABLE `quote_contacts` (
-  `quote_id` int(10) unsigned NOT NULL,
-  `contact_id` int(10) unsigned NOT NULL,
+  `quote_id` int(10) unsigned NOT NULL DEFAULT 0,
+  `contact_id` int(10) unsigned NOT NULL DEFAULT 0,
   PRIMARY KEY (`quote_id`,`contact_id`),
   KEY `fk_qc_contact` (`contact_id`),
   CONSTRAINT `fk_qc_contact` FOREIGN KEY (`contact_id`) REFERENCES `customer_contacts` (`id`) ON DELETE CASCADE,
@@ -3169,10 +2940,8 @@ CREATE TABLE `quote_contacts` (
 -- Dumping data for table `quote_contacts`
 --
 
-LOCK TABLES `quote_contacts` WRITE;
 /*!40000 ALTER TABLE `quote_contacts` DISABLE KEYS */;
 /*!40000 ALTER TABLE `quote_contacts` ENABLE KEYS */;
-UNLOCK TABLES;
 
 --
 -- Table structure for table `quote_documents`
@@ -3182,8 +2951,8 @@ DROP TABLE IF EXISTS `quote_documents`;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
 /*!40101 SET character_set_client = utf8mb4 */;
 CREATE TABLE `quote_documents` (
-  `quote_id` int(10) unsigned NOT NULL,
-  `document_id` int(10) unsigned NOT NULL,
+  `quote_id` int(10) unsigned NOT NULL DEFAULT 0,
+  `document_id` int(10) unsigned NOT NULL DEFAULT 0,
   PRIMARY KEY (`quote_id`,`document_id`),
   KEY `fk_qd_document` (`document_id`),
   CONSTRAINT `fk_qd_document` FOREIGN KEY (`document_id`) REFERENCES `documents` (`id`) ON DELETE CASCADE,
@@ -3195,10 +2964,8 @@ CREATE TABLE `quote_documents` (
 -- Dumping data for table `quote_documents`
 --
 
-LOCK TABLES `quote_documents` WRITE;
 /*!40000 ALTER TABLE `quote_documents` DISABLE KEYS */;
 /*!40000 ALTER TABLE `quote_documents` ENABLE KEYS */;
-UNLOCK TABLES;
 
 --
 -- Table structure for table `quote_email_logs`
@@ -3209,9 +2976,9 @@ DROP TABLE IF EXISTS `quote_email_logs`;
 /*!40101 SET character_set_client = utf8mb4 */;
 CREATE TABLE `quote_email_logs` (
   `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
-  `quote_id` int(10) unsigned NOT NULL,
-  `user_id` int(10) unsigned NOT NULL,
-  `to_emails` text NOT NULL,
+  `quote_id` int(10) unsigned NOT NULL DEFAULT 0,
+  `user_id` int(10) unsigned NOT NULL DEFAULT 0,
+  `to_emails` text DEFAULT NULL,
   `cc_emails` text DEFAULT NULL,
   `subject` varchar(255) DEFAULT NULL,
   `status` varchar(20) DEFAULT 'success',
@@ -3227,10 +2994,8 @@ CREATE TABLE `quote_email_logs` (
 -- Dumping data for table `quote_email_logs`
 --
 
-LOCK TABLES `quote_email_logs` WRITE;
 /*!40000 ALTER TABLE `quote_email_logs` DISABLE KEYS */;
 /*!40000 ALTER TABLE `quote_email_logs` ENABLE KEYS */;
-UNLOCK TABLES;
 
 --
 -- Table structure for table `quote_footnotes`
@@ -3240,8 +3005,8 @@ DROP TABLE IF EXISTS `quote_footnotes`;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
 /*!40101 SET character_set_client = utf8mb4 */;
 CREATE TABLE `quote_footnotes` (
-  `quote_id` int(10) unsigned NOT NULL,
-  `footnote_id` int(10) unsigned NOT NULL,
+  `quote_id` int(10) unsigned NOT NULL DEFAULT 0,
+  `footnote_id` int(10) unsigned NOT NULL DEFAULT 0,
   PRIMARY KEY (`quote_id`,`footnote_id`),
   KEY `fk_qf_footnote` (`footnote_id`),
   CONSTRAINT `fk_qf_footnote` FOREIGN KEY (`footnote_id`) REFERENCES `footnotes` (`id`) ON DELETE CASCADE,
@@ -3253,10 +3018,8 @@ CREATE TABLE `quote_footnotes` (
 -- Dumping data for table `quote_footnotes`
 --
 
-LOCK TABLES `quote_footnotes` WRITE;
 /*!40000 ALTER TABLE `quote_footnotes` DISABLE KEYS */;
 /*!40000 ALTER TABLE `quote_footnotes` ENABLE KEYS */;
-UNLOCK TABLES;
 
 --
 -- Table structure for table `quote_items`
@@ -3267,9 +3030,9 @@ DROP TABLE IF EXISTS `quote_items`;
 /*!40101 SET character_set_client = utf8mb4 */;
 CREATE TABLE `quote_items` (
   `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
-  `quote_id` int(10) unsigned NOT NULL,
+  `quote_id` int(10) unsigned NOT NULL DEFAULT 0,
   `product_id` int(10) unsigned DEFAULT NULL,
-  `product_name` varchar(255) NOT NULL,
+  `product_name` varchar(255) NOT NULL DEFAULT '',
   `product_image` varchar(255) DEFAULT NULL,
   `product_description` text DEFAULT NULL,
   `stock_code` varchar(50) DEFAULT NULL,
@@ -3299,10 +3062,8 @@ CREATE TABLE `quote_items` (
 -- Dumping data for table `quote_items`
 --
 
-LOCK TABLES `quote_items` WRITE;
 /*!40000 ALTER TABLE `quote_items` DISABLE KEYS */;
 /*!40000 ALTER TABLE `quote_items` ENABLE KEYS */;
-UNLOCK TABLES;
 
 --
 -- Table structure for table `quote_revisions`
@@ -3313,8 +3074,8 @@ DROP TABLE IF EXISTS `quote_revisions`;
 /*!40101 SET character_set_client = utf8mb4 */;
 CREATE TABLE `quote_revisions` (
   `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
-  `quote_id` int(10) unsigned NOT NULL,
-  `revision_no` int(10) unsigned NOT NULL,
+  `quote_id` int(10) unsigned NOT NULL DEFAULT 0,
+  `revision_no` int(10) unsigned NOT NULL DEFAULT 0,
   `user_id` int(10) unsigned DEFAULT NULL,
   `status` varchar(50) DEFAULT NULL,
   `currency` varchar(5) DEFAULT NULL,
@@ -3322,7 +3083,7 @@ CREATE TABLE `quote_revisions` (
   `exchange_rate` decimal(18,6) NOT NULL DEFAULT 1.000000,
   `grand_total` decimal(14,2) NOT NULL DEFAULT 0.00,
   `item_count` int(11) NOT NULL DEFAULT 0,
-  `snapshot` longtext NOT NULL,
+  `snapshot` longtext DEFAULT NULL,
   `created_at` datetime NOT NULL DEFAULT current_timestamp(),
   PRIMARY KEY (`id`),
   UNIQUE KEY `uq_quote_revision` (`quote_id`,`revision_no`),
@@ -3335,10 +3096,8 @@ CREATE TABLE `quote_revisions` (
 -- Dumping data for table `quote_revisions`
 --
 
-LOCK TABLES `quote_revisions` WRITE;
 /*!40000 ALTER TABLE `quote_revisions` DISABLE KEYS */;
 /*!40000 ALTER TABLE `quote_revisions` ENABLE KEYS */;
-UNLOCK TABLES;
 
 --
 -- Table structure for table `quote_statuses`
@@ -3349,31 +3108,24 @@ DROP TABLE IF EXISTS `quote_statuses`;
 /*!40101 SET character_set_client = utf8mb4 */;
 CREATE TABLE `quote_statuses` (
   `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
-  `code` varchar(50) NOT NULL,
-  `label` varchar(100) NOT NULL,
+  `code` varchar(50) NOT NULL DEFAULT '',
+  `label` varchar(100) NOT NULL DEFAULT '',
   `badge` varchar(20) NOT NULL DEFAULT 'secondary',
   `icon` varchar(50) NOT NULL DEFAULT 'bi-circle',
   `sort_order` int(11) NOT NULL DEFAULT 0,
   PRIMARY KEY (`id`),
   UNIQUE KEY `code` (`code`)
-) ENGINE=InnoDB AUTO_INCREMENT=12 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_turkish_ci;
+) ENGINE=InnoDB AUTO_INCREMENT=7 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_turkish_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 
 --
 -- Dumping data for table `quote_statuses`
 --
 
-LOCK TABLES `quote_statuses` WRITE;
 /*!40000 ALTER TABLE `quote_statuses` DISABLE KEYS */;
 INSERT INTO `quote_statuses` VALUES
-(6,'pending_approval','Kâr Kontrolü için Onay Bekliyor','warning','bi-hourglass-half',6),
-(7,'pending','Beklemede','warning','bi-clock',1),
-(8,'sözlü_onay_alındı','Sözlü Onay Alındı','info','bi-telephone-inbound',2),
-(9,'approved','Onaylandı','success','bi-check-circle',3),
-(10,'rejected','Reddedildi','danger','bi-x-circle',4),
-(11,'cancelled','İptal','secondary','bi-slash-circle',5);
+(6,'pending_approval','Kâr Kontrolü için Onay Bekliyor','warning','bi-hourglass-half',6);
 /*!40000 ALTER TABLE `quote_statuses` ENABLE KEYS */;
-UNLOCK TABLES;
 
 --
 -- Table structure for table `quotes`
@@ -3384,10 +3136,10 @@ DROP TABLE IF EXISTS `quotes`;
 /*!40101 SET character_set_client = utf8mb4 */;
 CREATE TABLE `quotes` (
   `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
-  `quote_no` varchar(30) NOT NULL,
-  `customer_id` int(10) unsigned NOT NULL,
-  `user_id` int(10) unsigned NOT NULL,
-  `quote_date` date NOT NULL,
+  `quote_no` varchar(30) NOT NULL DEFAULT '',
+  `customer_id` int(10) unsigned NOT NULL DEFAULT 0,
+  `user_id` int(10) unsigned NOT NULL DEFAULT 0,
+  `quote_date` date DEFAULT NULL,
   `validity_date` date DEFAULT NULL,
   `status` varchar(50) NOT NULL DEFAULT 'pending',
   `subtotal` decimal(14,2) NOT NULL DEFAULT 0.00,
@@ -3422,17 +3174,15 @@ CREATE TABLE `quotes` (
   KEY `idx_quotes_quote_no` (`quote_no`),
   CONSTRAINT `fk_quote_customer` FOREIGN KEY (`customer_id`) REFERENCES `customers` (`id`) ON UPDATE CASCADE,
   CONSTRAINT `fk_quote_user` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON UPDATE CASCADE
-) ENGINE=InnoDB AUTO_INCREMENT=142 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_turkish_ci;
+) ENGINE=InnoDB AUTO_INCREMENT=138 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_turkish_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 
 --
 -- Dumping data for table `quotes`
 --
 
-LOCK TABLES `quotes` WRITE;
 /*!40000 ALTER TABLE `quotes` DISABLE KEYS */;
 /*!40000 ALTER TABLE `quotes` ENABLE KEYS */;
-UNLOCK TABLES;
 
 --
 -- Table structure for table `sales_targets`
@@ -3443,8 +3193,8 @@ DROP TABLE IF EXISTS `sales_targets`;
 /*!40101 SET character_set_client = utf8mb4 */;
 CREATE TABLE `sales_targets` (
   `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
-  `user_id` int(10) unsigned NOT NULL,
-  `period` char(7) NOT NULL COMMENT 'YYYY-MM',
+  `user_id` int(10) unsigned NOT NULL DEFAULT 0,
+  `period` char(7) NOT NULL DEFAULT '' COMMENT 'YYYY-MM',
   `target_amount` decimal(14,2) NOT NULL DEFAULT 0.00,
   `commission_rate` decimal(5,2) NOT NULL DEFAULT 0.00 COMMENT 'Gerçekleşen ciro üzerinden %',
   `bonus_amount` decimal(14,2) NOT NULL DEFAULT 0.00 COMMENT 'Hedef aşılınca ödenen sabit prim',
@@ -3465,10 +3215,8 @@ CREATE TABLE `sales_targets` (
 -- Dumping data for table `sales_targets`
 --
 
-LOCK TABLES `sales_targets` WRITE;
 /*!40000 ALTER TABLE `sales_targets` DISABLE KEYS */;
 /*!40000 ALTER TABLE `sales_targets` ENABLE KEYS */;
-UNLOCK TABLES;
 
 --
 -- Table structure for table `schema_migrations`
@@ -3489,149 +3237,143 @@ CREATE TABLE `schema_migrations` (
 -- Dumping data for table `schema_migrations`
 --
 
-LOCK TABLES `schema_migrations` WRITE;
 /*!40000 ALTER TABLE `schema_migrations` DISABLE KEYS */;
 INSERT INTO `schema_migrations` VALUES
-('migrate_002_quote_revisions.sql','cefaaee1c039bfb95541404d55dbf79e','2026-12-22 23:29:57'),
-('migrate_003_blue_theme.sql','b0b7b6fd539a377059035eb93ebbaa83','2026-12-22 23:29:57'),
-('migrate_004_password_resets.sql','f11559272a78173e7c3fd0b31f19d83a','2026-12-22 23:29:57'),
-('migrate_005_settings_cache_version.sql','fb3291f113f73ffe37ad64616c52ab1e','2026-12-22 23:29:57'),
-('migrate_006_password_reset_requests.sql','79471b1ca3297ab4454fed7445b595f9','2026-12-22 23:29:57'),
-('migrate_007_quote_dual_currency.sql','47004c4d45e92e4e7e7aff40888e7cd1','2026-12-22 23:29:57'),
-('migrate_008_itsm_core.sql','cb2eaf03c14c3dcdcd3bb5287b4d17a1','2026-12-22 23:29:57'),
-('migrate_009_itsm_field_service.sql','7a502911fb63d029287d8b72a9dd5d78','2026-12-22 23:29:57'),
-('migrate_011_stock_procurement.sql','6e5a9f84625822a4edf6742ba2bf80f1','2026-12-22 23:29:57'),
-('migrate_012_activities.sql','fd9df9ff5a6028967a792e21556789fd','2026-12-22 23:29:57'),
-('migrate_013_purchasing_analytics.sql','a8760435f70a0d2cfd9fce793c64afcf','2026-12-22 23:29:57'),
-('migrate_014_vendor_management.sql','8a66ae5011af6fecfe846f75d70ffd2b','2026-12-22 23:29:57'),
-('migrate_015_purchase_invoice_matching.sql','5c1dea0e6d33a1d1b3e0f8d5e095a8eb','2026-12-22 23:29:57'),
-('migrate_016_stock_audit_triggers.sql','4a9f85de45859d7da05584f1d3a72abf','2026-12-22 23:29:57'),
-('migrate_017_partial_receive_stock.sql','6bdce703e6998dcd76059dbfcfe427ec','2026-12-22 23:29:57'),
-('migrate_017_po_goods_receipt.sql','6ecb9a21ca87f27455d61acf47b85e18','2026-12-22 23:29:57'),
-('migrate_018_invoice_match_fields.sql','22c2c2093825cf72cf136ff33b2a24c4','2026-12-22 23:29:57'),
-('migrate_019_bulk_actions_soft_delete.sql','4868d609609a5a73fb3057c77242ed82','2026-12-22 23:29:57'),
-('migrate_020_po_approval_workflow.sql','b18dd3a04ef16d6dab5d71535e1e8289','2026-12-22 23:29:57'),
-('migrate_021_po_status_pending_approval.sql','3b2cd9d6d8e6bbfb5cf38e583e193ee6','2026-12-22 23:29:57'),
-('migrate_022_contracts.sql','36a50b9c51e71281cc6cfcb03187ac75','2026-12-22 23:29:57'),
-('migrate_022_purchase_receiving.sql','1f019f4d8805876ad619374c23481b33','2026-12-22 23:29:57'),
-('migrate_023_customer_portal.sql','8d9903d3fd766b6ad6b232a52ac60abb','2026-12-22 23:29:57'),
-('migrate_023_mail_outbox.sql','06b828117f1aa762fae4465146ca3e9f','2026-12-22 23:29:57'),
-('migrate_024_mail_to_ticket.sql','70a99a6373ee0a614ac1c8ad337852ab','2026-12-22 23:29:57'),
-('migrate_025_audit_trail.sql','01e2f36a79a4c19d2392dbb35243d4b4','2026-12-22 23:29:57'),
-('migrate_025_purchase_receiving_columns.sql','6fba1a650a5fac50fdb6fff5238e3b96','2026-12-22 23:29:57'),
-('migrate_026_email_snooze.sql','22a32d18e76ac020acbbf718d2c693d4','2026-12-23 23:55:56'),
-('migrate_026_integrations.sql','aea87de97e3d2ed0a0d76296284b7c73','2026-12-22 23:29:57'),
-('migrate_026_purchase_receiving_columns.sql','af5dbd2360880c5c70bc15e4ccb5e92f','2026-12-22 23:29:57'),
-('migrate_028_kvkk_backup.sql','f821990e0f753a198b5c5ab05bc483c2','2026-12-22 23:29:57'),
-('migrate_029_ticket_escalations.sql','2540967b44332cdd94712fcd37f8b660','2026-12-22 23:29:57'),
-('migrate_030_invoices_po_columns.sql','1d4567202cbadcc3ffafb8da5f40592e','2026-12-22 23:29:57'),
-('migrate_030_mail_pending_import.sql','034d9be9fa258dbacb890e502644d95e','2026-12-23 23:55:56'),
-('migrate_031_supplier_invoice_duplicates_and_bank_change_workflow.sql','69e1e75645fd02232d306053a1e85a71','2026-12-22 23:29:57'),
-('migrate_032_supplier_invoice_duplicates_detection.sql','25ea640b2283668b4405b2cd2864508b','2026-12-23 23:55:56'),
-('migrate_041_calendar_subscriptions.sql','d612f1dc324df94370f22de22201b3f2','2026-12-22 23:29:58'),
-('migrate_042_utf8_repair.sql','0d201df821933a70f9e7f8e0a107f895','2026-12-22 23:29:58'),
-('migrate_043_calendar_subscriptions_revoked_at.sql','cde7ca9f804b6920afb67f4b9646a530','2026-12-22 23:29:58'),
-('migrate_044_smtp_password_external.sql','c0087c5f81c1076da1c22b12e5d5920d','2026-12-22 23:29:58'),
-('migrate_045_vw_recent_purchase_orders.sql','70dc5e0625b6e2145301da7a5c06fc33','2026-12-23 23:55:56'),
-('migrate_046_vw_payment_currency.sql','d971d946a940a8f2e1a288451ca0ce71','2026-12-22 23:29:58'),
-('migrate_047_vendor_risk_payment_component.sql','d924ba347087e91628d76e030624cf47','2026-12-23 23:55:59'),
-('migrate_048_app_module_activities.sql','813826b8f8e1f254086b1ebbb5a7eb64','2026-12-22 23:29:58'),
-('migrate_050_sales_stock_decrement.sql','588e917eb42b6edaac0d7f7402820f84','2026-12-23 23:55:59'),
-('migrate_050_service_parts_catalogue.sql','26fa7c5b9dc3168c22b82ec28c5d0489','2026-12-22 23:29:58'),
-('migrate_051_purchase_exchange_rate.sql','cba09ba658940615f4d6413258a614a0','2026-12-22 23:29:58'),
-('migrate_051_vendor_payment_history_fix.sql','551fe05b6f9cc8f8e66fa4556e2a1232','2026-12-22 23:29:58'),
-('migrate_052_invoices.sql','2d48fe2597e13f80f70acd3f0e799f61','2026-12-23 23:55:59'),
-('migrate_053_product_supplier_mapping.sql','b97bfced1a49477cbde1d3fd8931a45b','2026-12-22 23:29:58'),
-('migrate_055_invoice_release_reversal.sql','c9dc77b0479e416b9fcd26401f6c11b3','2026-12-23 23:55:59'),
-('migrate_056_service_invoice_items.sql','57063c87b2168fe7294a1b8c1a377923','2026-12-23 23:55:59'),
-('migrate_057_ticket_labor.sql','638b8ba75e5551b8b4acbdde1ff1ad33','2026-12-22 23:29:58'),
-('migrate_058_products_warranty.sql','cd2c4c42177d3d4f09c881cb9c2f62d0','2026-12-22 23:29:58'),
-('migrate_059_stock_reservation.sql','328637e2621954f88e21d13ec461035e','2026-12-22 23:29:58'),
-('migrate_061_dashboard_refresh_interval.sql','1f3e7a9fd3bd29c905aac1580b33e0b8','2026-12-22 23:29:58'),
-('migrate_062_dashboard_refresh_interval_seed.sql','a577015c1afe546ec91dda38eb9f6f27','2026-12-22 23:29:58'),
-('migrate_063_dashboard_refresh_min_trigger.sql','296f23eab682361fa747d7d6272b1078','2026-12-22 23:29:58'),
-('migrate_065_dashboard_refresh_interval_purchasing.sql','e9f3d3556db9c3c1d696634f33da6a7a','2026-12-22 23:29:58'),
-('migrate_066_dashboard_refresh_interval_seed_purchasing.sql','7bfc95758f31abb511670c95e9333772','2026-12-22 23:29:58'),
-('migrate_067_unused_settings_cleanup.sql','d54e43556824a23ae937957d038c11f9','2026-12-22 23:29:58'),
-('migrate_068_dashboard_refresh_interval_seed.sql','4cc2286c84b523f583b6e9d6f276d2b9','2026-12-22 23:29:58'),
-('migrate_068_purchase_receipts.sql','81a84eb6826e7b3e7e91b384d6933c3d','2026-12-22 23:29:58'),
-('migrate_069_dashboard_refresh_and_vendor_cleanup.sql','0795bbd109d096981ce02f7e26ffb056','2026-12-22 23:29:58'),
-('migrate_070_purchase_demo_seed.sql','97302ee8b0b86a7d024e791e733a64d6','2026-12-25 00:05:39'),
-('migrate_070_remove_demo_seed.sql','e9c185352be7c2c87444a14c9d3af880','2026-12-22 23:29:58'),
-('migrate_071_vendor_risk_status_currency.sql','6d00b7a3398edad2dcc458077940b57a','2026-12-22 23:29:58'),
-('migrate_072_cost_price_on_receive.sql','4ff331deb508af23f24bd9d0ab7df718','2026-12-22 23:29:58'),
-('migrate_072_vendor_payment_history_split.sql','0ddcc48d46f3d77e7d606d16d53257f6','2026-12-22 23:29:58'),
-('migrate_073_vendor_summary_currency.sql','c48ee272ddecfb4441cdda4964124b3e','2026-12-22 23:29:58'),
-('migrate_074_vendor_performance_currency.sql','976ec25768e7af9922bc73943ec86e0b','2026-12-22 23:29:58'),
-('migrate_075_purchasing_cost_savings_status.sql','095766cb5897b2ac73846fce51028490','2026-12-22 23:29:58'),
-('migrate_076_purchase_received_at.sql','62e5e5e5040c8f8a2fe356570049ff11','2026-12-22 23:29:58'),
-('migrate_077_vendor_summary_decouple.sql','32c0b490a7ecd31c32966d405b5f3d86','2026-12-22 23:29:58'),
-('migrate_078_vendor_name_normalize.sql','39b36dc3d5ff1e5d8e4c4156a124f6aa','2026-12-22 23:29:58'),
-('migrate_079_app_module_purchase.sql','f13b5b94135dc4b364509f686a67017a','2026-12-22 23:29:58'),
-('migrate_080_app_modules_orders_purchase_calendar.sql','a874bdb093a0c84d2b01cabd9397340c','2026-12-22 23:29:58'),
-('migrate_081_document_sequences.sql','6c1bc0f4127277d9aabd16105035c267','2026-12-22 23:29:58'),
-('migrate_082_quote_soft_delete.sql','8ee7456d99fd8d0d91f00899c5184074','2026-12-22 23:29:58'),
-('migrate_083_login_attempts.sql','bc009e2780f56cac3cd222ff2ac3de9b','2026-12-22 23:29:58'),
-('migrate_084_quote_item_cost_snapshot.sql','aee8eb8269e01b25b11f26be195b4a1c','2026-12-22 23:29:58'),
-('migrate_085_order_item_delivered_quantity.sql','ba6a325c83d4d3db7ebc8188b20fa6ce','2026-12-22 23:29:58'),
-('migrate_086_single_match_source.sql','a460f8933d06a027266e9cf07c50f0ea','2026-12-22 23:29:58'),
-('migrate_087_departments_and_escalation_roles.sql','7149124aee75d7dce588b4f3532dcb71','2026-12-22 23:29:58'),
-('migrate_088_escalation_fixed_recipients.sql','8cb38a3d5ab5f2123b7632b3ab3c07cd','2026-12-22 23:29:58'),
-('migrate_089_itsm_permission_rows.sql','63ac5eb96d5b5b90a1dede99c281c9fc','2026-12-22 23:29:58'),
-('migrate_090_sla_escalation_role_recipients.sql','a664fb41d186d41af466be01652fc208','2026-12-22 23:29:58'),
-('migrate_091_ticket_sla_pause.sql','b6a84d42e204ef8e632ee975517a54e5','2026-12-22 23:29:58'),
-('migrate_092_login_attempts_username_index.sql','2d1737f6c5544f092b6c354b965b135f','2026-12-22 23:29:58'),
-('migrate_093_revision_dual_currency.sql','f18a761c1ff982ca720fd7e04cd72476','2026-12-22 23:29:58'),
-('migrate_094_activity_duration.sql','ed5d3f30d5d3b545363eb99bca4baed0','2026-12-22 23:29:58'),
-('migrate_095_po_send_log.sql','f2941737d00f4e7a2ec25a17379b9bbc','2026-12-22 23:29:58'),
-('migrate_096_purchase_rate_snapshot.sql','2fdba9f4d2eb73c8db0ad1a058b7ae9f','2026-12-22 23:29:58'),
-('migrate_098_live_schema_tables.sql','82d45528c8d0a2ebddd1c1518b2baeca','2026-12-22 23:29:58'),
-('migrate_100_recreate_views_without_prefix.sql','d9b1ed6f67a1241aba9db464c5a8b05d','2026-12-23 23:55:59'),
-('migrate_101_invoice_release_controls.sql','f11903557642ab21aefbcc0a93f98296','2026-12-23 23:55:59'),
-('migrate_102_order_invoice_dual_snapshot.sql','f5060af0c530f087f47a4e9a54ef855a','2026-12-22 23:29:58'),
-('migrate_103_mail_outbox_resent_at.sql','04c8f6723514670b19c715723ad92603','2026-12-22 23:29:58'),
-('migrate_104_quote_status_extend.sql','1b8579ff1d23cef27c5648867d7c8e32','2026-12-22 23:29:58'),
-('migrate_105_mail_outbox_archive.sql','1c82a5ea32aa09ed5dacae576aff71cd','2026-12-22 23:29:58'),
-('migrate_106_product_images.sql','18ed0abb94106ee8cbcbfc10762b1085','2026-12-22 23:29:58'),
-('migrate_107_contract_documents.sql','51684f993df53f5465554500de8994fb','2026-12-22 23:29:58'),
-('migrate_108_itsm_fixes.sql','7d69d98f115747f5c670f2bbba8d1416','2026-12-22 23:29:58'),
-('migrate_109_itsm_core_sla_ai.sql','6e204a4b6cf8b8dc654315c80356a368','2026-12-22 23:29:59'),
-('migrate_110_activity_times.sql','a35ff76aa4acf7549609104526c59c2b','2026-12-22 23:29:59'),
-('migrate_111_email_module.sql','38770924ff5e1ce0efa08a117e606cbf','2026-12-22 23:29:59'),
-('migrate_113_email_module_permission.sql','605e338b01c8e8857d038de8fc702098','2026-12-22 23:29:59'),
-('migrate_115_portal_rbac.sql','99496cffec7a467e5aeac49a0e9691e8','2026-12-22 23:29:59'),
-('migrate_116_portal_module_rbac.sql','2f70e3884cbe5248a17a05abad012884','2026-12-22 23:29:59'),
-('migrate_117_portal_rbac_history.sql','92704cf3bd99089bb69cda6b419ead80','2026-12-22 23:29:59'),
-('migrate_118_portal_order_capabilities.sql','4493192f95c168fb610cf8bd582d128b','2026-12-22 23:29:59'),
-('migrate_119_outlook_mail_client.sql','358847ea751db6397e9aefd425947a89','2026-12-22 23:29:59'),
-('migrate_120_email_phase1.sql','cb32001f48a0adae8a1934ee6112dbf3','2026-12-22 23:29:59'),
-('migrate_120_portal_default_role.sql','704e3d59bb4b7bf065ebc233b1b2d9b6','2026-12-22 23:29:59'),
-('migrate_121_mail_saved_searches.sql','c75c8409223c5c7835bc8dee62a311ee','2026-12-22 23:29:59'),
-('migrate_122_calendar_admin_permission.sql','26e3e757b8cba07f7cd290e72b571461','2026-12-22 23:29:59'),
-('migrate_123_portal_role_default_corrections.sql','4772c78a5e31214605b96dd3eae422d4','2026-12-22 23:29:59'),
-('migrate_124_email_phase2.sql','841ec0daf727849ab2d7a070dbba8919','2026-12-22 23:29:59'),
-('migrate_125_email_phase3.sql','5f01257c37b079558d20ca8018545ade','2026-12-22 23:29:59'),
-('migrate_126_invoices_nullable_order_customer.sql','8d15c7e85af0c23df2c593ea0a698562','2026-12-22 23:29:59'),
-('migrate_126_mail_account_error_count.sql','754d46c5731a23c15b9fd122dcfa0909','2026-12-22 23:29:59'),
-('migrate_128_calls_module.sql','6130e4c4899e1cb0265db03947114e62','2026-12-22 23:29:59'),
-('migrate_129_calls_reliability.sql','1fa328a63d8e834d9267a7c87b389450','2026-12-22 23:29:59'),
-('migrate_130_search_exact_match_indexes.sql','e7107d435a55f0e4e225c2e28f3779e4','2026-12-22 23:29:59'),
-('migrate_131_portal_remove_unused_capabilities.sql','7ad79ad3d460fabd71a4d140773d4105','2026-12-22 23:29:59'),
-('migrate_132_drop_schema_version_table.sql','bae7592d277cfc03af438b0867aeffb5','2026-12-22 23:29:59'),
-('migrate_133_search_log.sql','698fe38cf28bb987b12b9fef9723f899','2026-12-22 23:30:00'),
-('migrate_134_customers_soft_delete.sql','4c2e268e461ae78fc294490542384ecf','2026-12-22 23:30:00'),
-('migrate_135_orders_soft_delete.sql','6ddacf9562c99c70955a506e17042525','2026-12-22 23:30:00'),
-('migrate_136_tickets_soft_delete.sql','8cc293c174ae74b1dba74950d845aeb2','2026-12-22 23:30:00'),
-('migrate_137_calls_soft_delete.sql','dc0d2fb489fcc1f25488de98cd39b491','2026-12-22 23:30:00'),
-('migrate_138_mail_uid_per_folder.sql','00c8a938a1a299d8c133aa0aca04497a','2026-12-22 23:30:00'),
-('migrate_139_views.sql','cb507aedbbfda6f41343ca5c95ad9398','2026-12-22 23:30:00'),
-('migrate_140_softphone.sql','fd6461f97c9ca4d5f8006cdd195ec470','2026-12-22 23:30:00'),
-('migrate_141_contracts_reminder_sent_at.sql','b85bf2d8de2b02a34e1060a38507365f','2026-12-22 23:30:00'),
-('migrate_142_portal_rbac_history_ip.sql','b1a575e8e6467b5a0a330a80a47ad20c','2026-12-22 23:30:00'),
-('migrate_2fa_users.sql','9d175ad2f7f21db085f065f0bb09cc37','2026-12-22 23:29:58'),
-('migrate_local_001_missing_tables.sql','a042e86c40a39d19f7e47534f1aeee88','2026-12-22 23:30:00');
+('migrate_002_quote_revisions.sql','0f3426b8dfc9f648d59f5f03e9ac5421','2026-12-26 01:26:42'),
+('migrate_003_blue_theme.sql','b0b7b6fd539a377059035eb93ebbaa83','2026-12-26 01:26:42'),
+('migrate_004_password_resets.sql','98e2764aa7462f30b9ffcaf65f5d55f3','2026-12-26 01:26:42'),
+('migrate_005_settings_cache_version.sql','fb3291f113f73ffe37ad64616c52ab1e','2026-12-26 01:26:42'),
+('migrate_006_password_reset_requests.sql','6d4fddc76d7c9b984a5666765c62867d','2026-12-26 01:26:42'),
+('migrate_007_quote_dual_currency.sql','f9554e37b5f607d55c952b07ba14213e','2026-12-26 01:26:42'),
+('migrate_008_itsm_core.sql','5efa2700e6bc5b2deb3c09647aad7b5e','2026-12-26 01:26:42'),
+('migrate_009_itsm_field_service.sql','b81b68aad83762902072e7de296ae298','2026-12-26 01:26:42'),
+('migrate_011_stock_procurement.sql','7b1393de1c0071fb696330f0ad87b74a','2026-12-26 01:26:42'),
+('migrate_012_activities.sql','007370ebc4e6b4dd40e387407bb366b8','2026-12-26 01:26:42'),
+('migrate_013_purchasing_analytics.sql','6c76c4419380a705d230f4c4426ba2b6','2026-12-26 01:26:42'),
+('migrate_014_vendor_management.sql','c76929e9e7cf74a8f782861f79151856','2026-12-26 01:26:42'),
+('migrate_015_purchase_invoice_matching.sql','b14d90c74fb885338bdea71fda3589f1','2026-12-26 01:26:42'),
+('migrate_016_stock_audit_triggers.sql','a4c04334ba03fe62472c6d1c17890d3a','2026-12-26 01:26:42'),
+('migrate_017_partial_receive_stock.sql','8b6a170b015e83871e43ac6adf1acc2f','2026-12-26 01:26:43'),
+('migrate_017_po_goods_receipt.sql','54bff1259c94494f1f7d1015fda8f0ba','2026-12-26 01:26:43'),
+('migrate_018_invoice_match_fields.sql','c59a49c58694a74146a4db08e7a3d0cb','2026-12-26 01:26:43'),
+('migrate_019_bulk_actions_soft_delete.sql','a1cc3fedae0ee7cd12a5b4a64ff1e26d','2026-12-26 01:26:43'),
+('migrate_020_po_approval_workflow.sql','1d046c2451dd4b8a11165cb72f9b153d','2026-12-26 01:26:43'),
+('migrate_021_po_status_pending_approval.sql','08f811aa6aeaf3dc856a8808c8024b90','2026-12-26 01:26:43'),
+('migrate_022_contracts.sql','2002e3eaa82d6995127e995cba54692c','2026-12-26 01:26:43'),
+('migrate_022_purchase_receiving.sql','1a8e887ec1e64873ad20f35fdf9ec9d0','2026-12-26 01:26:43'),
+('migrate_023_customer_portal.sql','fa7d35f796b342435bcfc692faea8fb2','2026-12-26 01:26:43'),
+('migrate_023_mail_outbox.sql','69f648b570615d47d65c197c274b175e','2026-12-26 01:26:43'),
+('migrate_024_mail_to_ticket.sql','8ddb36869e95653cc479a1972aa77341','2026-12-26 01:26:43'),
+('migrate_025_audit_trail.sql','a232431de9dedae383eda0ca1a592ed5','2026-12-26 01:26:43'),
+('migrate_025_purchase_receiving_columns.sql','09f340420d1349a8efbae6044458b075','2026-12-26 01:26:43'),
+('migrate_026_integrations.sql','845a67b9fb82a016433538995b1a1b12','2026-12-26 01:26:43'),
+('migrate_026_purchase_receiving_columns.sql','bff096a62ff4f32e8f10838388d685db','2026-12-26 01:26:43'),
+('migrate_028_kvkk_backup.sql','66eec525019c705e7a76a593cf7f6926','2026-12-26 01:26:43'),
+('migrate_029_ticket_escalations.sql','9bb209c22015f961b49f02f3aaf486d3','2026-12-26 01:26:43'),
+('migrate_030_invoices_po_columns.sql','c1b0a8188bb488e33cb29acbd43f80af','2026-12-26 01:26:43'),
+('migrate_030_mail_pending_import.sql','2d1cd813e8b05f2814088376eaf4bf81','2026-12-26 01:26:43'),
+('migrate_031_supplier_invoice_duplicates_and_bank_change_workflow.sql','69e1e75645fd02232d306053a1e85a71','2026-12-26 01:26:43'),
+('migrate_032_supplier_invoice_duplicates_detection.sql','b41295754f382670d991c037d7048138','2026-12-26 01:26:43'),
+('migrate_041_calendar_subscriptions.sql','e6bafd3ace2b9b292d0e5b9a4c409f09','2026-12-26 01:26:43'),
+('migrate_042_utf8_repair.sql','0d201df821933a70f9e7f8e0a107f895','2026-12-26 01:26:43'),
+('migrate_043_calendar_subscriptions_revoked_at.sql','8cae1b8c0719627e32e1e4a0367d035c','2026-12-26 01:26:43'),
+('migrate_044_smtp_password_external.sql','c0087c5f81c1076da1c22b12e5d5920d','2026-12-26 01:26:43'),
+('migrate_045_vw_recent_purchase_orders.sql','cdb7df7a14a9dee599b9b3fe7cf9df30','2026-12-26 01:26:43'),
+('migrate_046_vw_payment_currency.sql','d971d946a940a8f2e1a288451ca0ce71','2026-12-26 01:26:43'),
+('migrate_047_vendor_risk_payment_component.sql','d924ba347087e91628d76e030624cf47','2026-12-26 01:26:43'),
+('migrate_048_app_module_activities.sql','813826b8f8e1f254086b1ebbb5a7eb64','2026-12-26 01:26:43'),
+('migrate_050_sales_stock_decrement.sql','588e917eb42b6edaac0d7f7402820f84','2026-12-26 01:26:43'),
+('migrate_050_service_parts_catalogue.sql','e236cac02299e64f4ee391fad9dc64d6','2026-12-26 01:26:43'),
+('migrate_051_purchase_exchange_rate.sql','f3235bd4e3c88ce5719a8674e20f1184','2026-12-26 01:26:43'),
+('migrate_051_vendor_payment_history_fix.sql','551fe05b6f9cc8f8e66fa4556e2a1232','2026-12-26 01:26:43'),
+('migrate_052_invoices.sql','ab929210b94281dc17ffee895d891fee','2026-12-26 01:26:43'),
+('migrate_053_product_supplier_mapping.sql','a9e22694232708cce5224a1ef20fe1ae','2026-12-26 01:26:43'),
+('migrate_055_invoice_release_reversal.sql','1f934b1f5adfd32b415b24f2d2577672','2026-12-26 01:26:43'),
+('migrate_056_service_invoice_items.sql','be139a31c0064b1a250b9818ce471698','2026-12-26 01:26:43'),
+('migrate_057_ticket_labor.sql','dd82c6626c6b32acb0fd9eda564492e4','2026-12-26 01:26:43'),
+('migrate_058_products_warranty.sql','8a84e46c8a651fbd7ec5083747486a17','2026-12-26 01:26:43'),
+('migrate_059_stock_reservation.sql','4a641140e0b77b9400365ccb48d47306','2026-12-26 01:26:43'),
+('migrate_061_dashboard_refresh_interval.sql','1f3e7a9fd3bd29c905aac1580b33e0b8','2026-12-26 01:26:43'),
+('migrate_062_dashboard_refresh_interval_seed.sql','a577015c1afe546ec91dda38eb9f6f27','2026-12-26 01:26:43'),
+('migrate_063_dashboard_refresh_min_trigger.sql','296f23eab682361fa747d7d6272b1078','2026-12-26 01:26:43'),
+('migrate_065_dashboard_refresh_interval_purchasing.sql','e9f3d3556db9c3c1d696634f33da6a7a','2026-12-26 01:26:43'),
+('migrate_066_dashboard_refresh_interval_seed_purchasing.sql','7bfc95758f31abb511670c95e9333772','2026-12-26 01:26:43'),
+('migrate_067_unused_settings_cleanup.sql','d54e43556824a23ae937957d038c11f9','2026-12-26 01:26:43'),
+('migrate_068_dashboard_refresh_interval_seed.sql','4cc2286c84b523f583b6e9d6f276d2b9','2026-12-26 01:26:43'),
+('migrate_068_purchase_receipts.sql','771340f8eb03c0e7d63040bfcc5ea431','2026-12-26 01:26:43'),
+('migrate_069_dashboard_refresh_and_vendor_cleanup.sql','0795bbd109d096981ce02f7e26ffb056','2026-12-26 01:26:43'),
+('migrate_070_remove_demo_seed.sql','2cf66ba4bf4c216f87210541ecc61e7d','2026-12-26 01:26:43'),
+('migrate_071_vendor_risk_status_currency.sql','6d00b7a3398edad2dcc458077940b57a','2026-12-26 01:26:43'),
+('migrate_072_cost_price_on_receive.sql','4ff331deb508af23f24bd9d0ab7df718','2026-12-26 01:26:43'),
+('migrate_072_vendor_payment_history_split.sql','0ddcc48d46f3d77e7d606d16d53257f6','2026-12-26 01:26:43'),
+('migrate_073_vendor_summary_currency.sql','c48ee272ddecfb4441cdda4964124b3e','2026-12-26 01:26:43'),
+('migrate_074_vendor_performance_currency.sql','976ec25768e7af9922bc73943ec86e0b','2026-12-26 01:26:43'),
+('migrate_075_purchasing_cost_savings_status.sql','095766cb5897b2ac73846fce51028490','2026-12-26 01:26:43'),
+('migrate_076_purchase_received_at.sql','0efe38ca4a76e8a8b1434bab9eabad46','2026-12-26 01:26:43'),
+('migrate_077_vendor_summary_decouple.sql','32c0b490a7ecd31c32966d405b5f3d86','2026-12-26 01:26:43'),
+('migrate_078_vendor_name_normalize.sql','c2061a720141639aec0097ed9c109d5c','2026-12-26 01:26:43'),
+('migrate_079_app_module_purchase.sql','f13b5b94135dc4b364509f686a67017a','2026-12-26 01:26:43'),
+('migrate_080_app_modules_orders_purchase_calendar.sql','a874bdb093a0c84d2b01cabd9397340c','2026-12-26 01:26:43'),
+('migrate_081_document_sequences.sql','de7a16edee9b859072bff4be74e57506','2026-12-26 01:26:43'),
+('migrate_082_quote_soft_delete.sql','0aafb8d8b80699b5034d702e049fba0c','2026-12-26 01:26:43'),
+('migrate_083_login_attempts.sql','cd11821f6b6768271198157d78f5450e','2026-12-26 01:26:43'),
+('migrate_084_quote_item_cost_snapshot.sql','1ce91ff766e8f7a3a8fbc53d1f193421','2026-12-26 01:26:43'),
+('migrate_085_order_item_delivered_quantity.sql','aca7560406364057779ba10bf71d42fe','2026-12-26 01:26:43'),
+('migrate_086_single_match_source.sql','a460f8933d06a027266e9cf07c50f0ea','2026-12-26 01:26:44'),
+('migrate_087_departments_and_escalation_roles.sql','2d856cf8d7b1c1aebc31768f40202519','2026-12-26 01:26:44'),
+('migrate_088_escalation_fixed_recipients.sql','8cb38a3d5ab5f2123b7632b3ab3c07cd','2026-12-26 01:26:44'),
+('migrate_089_itsm_permission_rows.sql','63ac5eb96d5b5b90a1dede99c281c9fc','2026-12-26 01:26:44'),
+('migrate_090_sla_escalation_role_recipients.sql','a664fb41d186d41af466be01652fc208','2026-12-26 01:26:44'),
+('migrate_091_ticket_sla_pause.sql','201a8303ca091e55c008769e14906527','2026-12-26 01:26:44'),
+('migrate_092_login_attempts_username_index.sql','acc6109faa5e988f6ab83b691a28bae8','2026-12-26 01:26:44'),
+('migrate_093_revision_dual_currency.sql','e5c1d0b80e92606e4f82bf5db9058b00','2026-12-26 01:26:44'),
+('migrate_094_activity_duration.sql','739081d16f11eba07f2293e66fd36234','2026-12-26 01:26:44'),
+('migrate_095_po_send_log.sql','e3b797fbfbb1cf8e84af4e06e447919b','2026-12-26 01:26:44'),
+('migrate_096_purchase_rate_snapshot.sql','24222b8bfedf896bdb4642bf857de041','2026-12-26 01:26:44'),
+('migrate_098_live_schema_tables.sql','58259261b2ee16956886ed629a3428ee','2026-12-26 01:26:44'),
+('migrate_100_recreate_views_without_prefix.sql','d9b1ed6f67a1241aba9db464c5a8b05d','2026-12-26 01:26:44'),
+('migrate_101_invoice_release_controls.sql','10db090fa0511fa2de84815a47388b8b','2026-12-26 01:26:44'),
+('migrate_102_order_invoice_dual_snapshot.sql','c31a4e30c34710c40ff2f55c230d07e3','2026-12-26 01:26:44'),
+('migrate_103_mail_outbox_resent_at.sql','fd02cb846a238411e4f0cd42d656dac1','2026-12-26 01:26:44'),
+('migrate_104_quote_status_extend.sql','c837754c482d558d49a534b4b941c0ab','2026-12-26 01:26:44'),
+('migrate_105_mail_outbox_archive.sql','f7d756e2b7098517e4b89a87fefa9af0','2026-12-26 01:26:44'),
+('migrate_106_product_images.sql','e668de66224fc8756e4ae704f1f7f6f6','2026-12-26 01:26:44'),
+('migrate_107_contract_documents.sql','caf883e48b7dc2a07387f6973a7f3afc','2026-12-26 01:26:44'),
+('migrate_108_itsm_fixes.sql','0048df64261c0a472cbdeaf066ea7539','2026-12-26 01:26:44'),
+('migrate_109_itsm_core_sla_ai.sql','4a5cfbdf55e1c51e811ee10116b42fd6','2026-12-26 01:26:44'),
+('migrate_110_activity_times.sql','169f34031ea5498cc40f3d46a60074c8','2026-12-26 01:26:44'),
+('migrate_111_email_module.sql','a90493952f32dc4f2cde8f5e8edf477b','2026-12-26 01:26:44'),
+('migrate_113_email_module_permission.sql','605e338b01c8e8857d038de8fc702098','2026-12-26 01:26:44'),
+('migrate_115_portal_rbac.sql','d4cd2cc93c853ef670b405562956b6b5','2026-12-26 01:26:44'),
+('migrate_116_portal_module_rbac.sql','133d826117b0c21b5488a3b808d2f6a1','2026-12-26 01:26:44'),
+('migrate_117_portal_rbac_history.sql','ea52ed4bce949e8a2ae5b337a622d6c1','2026-12-26 01:26:44'),
+('migrate_118_portal_order_capabilities.sql','4493192f95c168fb610cf8bd582d128b','2026-12-26 01:26:44'),
+('migrate_119_outlook_mail_client.sql','decb5beeaa4588ce0be0fbd629205e92','2026-12-26 01:26:44'),
+('migrate_120_email_phase1.sql','e45627aacf683cf19bbc7993a47e03c2','2026-12-26 01:26:44'),
+('migrate_120_portal_default_role.sql','df95436ccdbea4726ed92820006d28fa','2026-12-26 01:26:45'),
+('migrate_121_mail_saved_searches.sql','8a300e21ea59ddac4d19f65b541f8d74','2026-12-26 01:26:45'),
+('migrate_122_calendar_admin_permission.sql','26e3e757b8cba07f7cd290e72b571461','2026-12-26 01:26:45'),
+('migrate_123_portal_role_default_corrections.sql','4772c78a5e31214605b96dd3eae422d4','2026-12-26 01:26:45'),
+('migrate_124_email_phase2.sql','2e1712bf93fde6f91d3a80945c7a0eb9','2026-12-26 01:26:45'),
+('migrate_125_email_phase3.sql','10aceb2d05775b40999ee61c63daa755','2026-12-26 01:26:45'),
+('migrate_126_invoices_nullable_order_customer.sql','271c0f5f08039ae97101acbbca9da5ef','2026-12-26 01:26:45'),
+('migrate_126_mail_account_error_count.sql','2bf1c1a195beeac2b15d94dd6edb9a70','2026-12-26 01:26:45'),
+('migrate_128_calls_module.sql','df53e017bf283194db6546a3e9d6210a','2026-12-26 01:26:45'),
+('migrate_129_calls_reliability.sql','4e9d0b21ff6408282928e9ac025e4d05','2026-12-26 01:26:45'),
+('migrate_130_search_exact_match_indexes.sql','92d76aaa796ff862149ec89d57fc5f57','2026-12-26 01:26:45'),
+('migrate_131_portal_remove_unused_capabilities.sql','7ad79ad3d460fabd71a4d140773d4105','2026-12-26 01:26:45'),
+('migrate_132_drop_schema_version_table.sql','bae7592d277cfc03af438b0867aeffb5','2026-12-26 01:26:45'),
+('migrate_133_search_log.sql','96702fb627aeae46a38c48039cad95cf','2026-12-26 01:26:45'),
+('migrate_134_customers_soft_delete.sql','e535cf674b24bca4615443a6357298b8','2026-12-26 01:26:45'),
+('migrate_135_orders_soft_delete.sql','2cab6030a2cbf13c91e016d68e3e64ae','2026-12-26 01:26:45'),
+('migrate_136_tickets_soft_delete.sql','27eabed6d3b250345bf4c4d6b5d24c00','2026-12-26 01:26:45'),
+('migrate_137_calls_soft_delete.sql','edd17a4a45fcc9f9357ad1a19ca84574','2026-12-26 01:26:45'),
+('migrate_138_mail_uid_per_folder.sql','4ac162074d42567d2697e60ce802b8a0','2026-12-26 01:26:45'),
+('migrate_140_softphone.sql','4f67f8475cd5ff96c1e63f19fe274348','2026-12-26 01:26:45'),
+('migrate_141_contracts_reminder_sent_at.sql','5208358577378b4de63c77029ccea0d7','2026-12-26 01:26:45'),
+('migrate_142_portal_rbac_history_ip.sql','10a4767df27905ea37f82e86363a444b','2026-12-26 01:26:45'),
+('migrate_2fa_users.sql','bea19c3c48c2413dde727a34f099054d','2026-12-26 01:26:44');
 /*!40000 ALTER TABLE `schema_migrations` ENABLE KEYS */;
-UNLOCK TABLES;
 
 --
 -- Table structure for table `search_log`
@@ -3658,10 +3400,8 @@ CREATE TABLE `search_log` (
 -- Dumping data for table `search_log`
 --
 
-LOCK TABLES `search_log` WRITE;
 /*!40000 ALTER TABLE `search_log` DISABLE KEYS */;
 /*!40000 ALTER TABLE `search_log` ENABLE KEYS */;
-UNLOCK TABLES;
 
 --
 -- Table structure for table `service_forms`
@@ -3672,16 +3412,16 @@ DROP TABLE IF EXISTS `service_forms`;
 /*!40101 SET character_set_client = utf8mb4 */;
 CREATE TABLE `service_forms` (
   `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
-  `form_no` varchar(30) NOT NULL,
+  `form_no` varchar(30) NOT NULL DEFAULT '',
   `type` enum('onsite','remote','workshop') NOT NULL DEFAULT 'onsite',
   `ticket_id` int(10) unsigned DEFAULT NULL,
   `field_job_id` int(10) unsigned DEFAULT NULL,
-  `customer_id` int(10) unsigned NOT NULL,
+  `customer_id` int(10) unsigned NOT NULL DEFAULT 0,
   `device_id` int(10) unsigned DEFAULT NULL,
   `reported_issue` text DEFAULT NULL,
   `diagnosis` text DEFAULT NULL,
   `work_done` text DEFAULT NULL,
-  `parts_used` text NOT NULL DEFAULT '[]',
+  `parts_used` text DEFAULT NULL,
   `parts_cost` decimal(12,2) NOT NULL DEFAULT 0.00,
   `is_warranty` tinyint(1) NOT NULL DEFAULT 0,
   `labor_hours` decimal(6,2) NOT NULL DEFAULT 0.00,
@@ -3710,10 +3450,8 @@ CREATE TABLE `service_forms` (
 -- Dumping data for table `service_forms`
 --
 
-LOCK TABLES `service_forms` WRITE;
 /*!40000 ALTER TABLE `service_forms` DISABLE KEYS */;
 /*!40000 ALTER TABLE `service_forms` ENABLE KEYS */;
-UNLOCK TABLES;
 
 --
 -- Table structure for table `service_invoice_items`
@@ -3748,10 +3486,8 @@ CREATE TABLE `service_invoice_items` (
 -- Dumping data for table `service_invoice_items`
 --
 
-LOCK TABLES `service_invoice_items` WRITE;
 /*!40000 ALTER TABLE `service_invoice_items` DISABLE KEYS */;
 /*!40000 ALTER TABLE `service_invoice_items` ENABLE KEYS */;
-UNLOCK TABLES;
 
 --
 -- Table structure for table `settings`
@@ -3762,41 +3498,36 @@ DROP TABLE IF EXISTS `settings`;
 /*!40101 SET character_set_client = utf8mb4 */;
 CREATE TABLE `settings` (
   `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
-  `setting_key` varchar(100) NOT NULL,
+  `setting_key` varchar(100) NOT NULL DEFAULT '',
   `setting_value` text DEFAULT NULL,
   `setting_group` varchar(50) NOT NULL DEFAULT 'general',
   `updated_at` datetime NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
   PRIMARY KEY (`id`),
   UNIQUE KEY `setting_key` (`setting_key`),
   KEY `idx_settings_group` (`setting_group`)
-) ENGINE=InnoDB AUTO_INCREMENT=868 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_turkish_ci;
+) ENGINE=InnoDB AUTO_INCREMENT=851 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_turkish_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 
 --
 -- Dumping data for table `settings`
 --
 
-LOCK TABLES `settings` WRITE;
 /*!40000 ALTER TABLE `settings` DISABLE KEYS */;
 INSERT INTO `settings` VALUES
-(830,'settings_cache_version','0','system','2026-12-23 02:29:57'),
-(831,'cost_savings_target_pct','15','purchasing','2026-12-23 02:29:57'),
-(832,'dashboard_refresh_interval','300','purchasing','2026-12-23 02:29:57'),
-(833,'contract_warning_days','30','contracts','2026-12-23 02:29:57'),
-(834,'kvkk_backup_retention_days','14','kvkk','2026-12-23 02:29:57'),
-(835,'itsm_sla_escalation_config','{\"enabled\": 1, \"levels\": [{\"level\": 1, \"label\": \"Atanan kişi\", \"recipient\": \"assignee\", \"user_id\": null, \"threshold_pct\": 50}, {\"level\": 2, \"label\": \"Ekip lideri\", \"recipient\": \"team_lead\", \"user_id\": null, \"threshold_pct\": 100}, {\"level\": 3, \"label\": \"Departman yöneticisi\", \"recipient\": \"department_manager\", \"user_id\": null, \"threshold_pct\": 150}]}','itsm','2026-12-23 02:29:58'),
-(836,'bank_change_approval_required','1','vendor_bank','2026-12-23 02:29:57'),
-(837,'bank_change_expiry_grace_days','1','vendor_bank','2026-12-23 02:29:57'),
-(839,'duplicate_detection_enabled','1','invoices','2026-12-23 02:29:58'),
-(840,'duplicate_detection_check_pdf_hash','1','invoices','2026-12-23 02:29:58'),
-(841,'duplicate_detection_check_amounts','1','invoices','2026-12-23 02:29:58'),
-(842,'duplicate_detection_min_amount_delta_pct','2','invoices','2026-12-23 02:29:58'),
-(843,'duplicate_detection_default_check_interval_days','7','invoices','2026-12-23 02:29:58'),
-(851,'backup_restore_drill_last','{\"ok\":true,\"file\":\"proars_crm_2026-12-25_023001.sql\",\"tables\":117,\"source_tables\":117,\"message\":\"Restore succeeded: 117 tables restored from proars_crm_2026-12-25_023001.sql.\",\"ran_at\":\"2026-12-25 02:30:03\",\"duration_s\":8.96}','system','2026-12-25 02:30:12'),
-(852,'backup_daily_last','{\"ok\":true,\"file\":\"proars_crm_2026-12-25_023001.sql\",\"size\":221490,\"restore_tables\":117,\"restore_message\":\"Restore succeeded: 117 tables restored from proars_crm_2026-12-25_023001.sql.\",\"offsite_file\":\"proars_crm_2026-12-25_023001.sql.gz.enc\",\"offsite_sha256\":\"8f569c12840a999dd7b7bd105982ef5f8ff3b0d4c4c20675cf2e6625558db650\",\"ran_at\":\"2026-12-25 02:30:15\"}','system','2026-12-25 02:30:15'),
-(867,'telephony_provider','mock','general','2026-12-25 02:50:06');
+(830,'settings_cache_version','0','system','2026-12-26 04:26:42'),
+(831,'cost_savings_target_pct','15','purchasing','2026-12-26 04:26:42'),
+(832,'dashboard_refresh_interval','300','purchasing','2026-12-26 04:26:42'),
+(833,'contract_warning_days','30','contracts','2026-12-26 04:26:43'),
+(834,'kvkk_backup_retention_days','14','kvkk','2026-12-26 04:26:43'),
+(835,'itsm_sla_escalation_config','{\"enabled\": 1, \"levels\": [{\"level\": 1, \"label\": \"Atanan kişi\", \"recipient\": \"assignee\", \"user_id\": null, \"threshold_pct\": 50}, {\"level\": 2, \"label\": \"Ekip lideri\", \"recipient\": \"team_lead\", \"user_id\": null, \"threshold_pct\": 100}, {\"level\": 3, \"label\": \"Departman yöneticisi\", \"recipient\": \"department_manager\", \"user_id\": null, \"threshold_pct\": 150}]}','itsm','2026-12-26 04:26:44'),
+(836,'bank_change_approval_required','1','vendor_bank','2026-12-26 04:26:43'),
+(837,'bank_change_expiry_grace_days','1','vendor_bank','2026-12-26 04:26:43'),
+(839,'duplicate_detection_enabled','1','invoices','2026-12-26 04:26:43'),
+(840,'duplicate_detection_check_pdf_hash','1','invoices','2026-12-26 04:26:43'),
+(841,'duplicate_detection_check_amounts','1','invoices','2026-12-26 04:26:43'),
+(842,'duplicate_detection_min_amount_delta_pct','2','invoices','2026-12-26 04:26:43'),
+(843,'duplicate_detection_default_check_interval_days','7','invoices','2026-12-26 04:26:43');
 /*!40000 ALTER TABLE `settings` ENABLE KEYS */;
-UNLOCK TABLES;
 /*!50003 SET @saved_cs_client      = @@character_set_client */ ;
 /*!50003 SET @saved_cs_results     = @@character_set_results */ ;
 /*!50003 SET @saved_col_connection = @@collation_connection */ ;
@@ -3804,9 +3535,9 @@ UNLOCK TABLES;
 /*!50003 SET character_set_results = utf8mb4 */ ;
 /*!50003 SET collation_connection  = utf8mb4_turkish_ci */ ;
 /*!50003 SET @saved_sql_mode       = @@sql_mode */ ;
-/*!50003 SET sql_mode              = 'STRICT_TRANS_TABLES,NO_ENGINE_SUBSTITUTION' */ ;
+/*!50003 SET sql_mode              = 'NO_ZERO_IN_DATE,NO_ZERO_DATE,NO_ENGINE_SUBSTITUTION' */ ;
 DELIMITER ;;
-/*!50003 CREATE*/ /*!50017 DEFINER=`root`@`localhost`*/ /*!50003 TRIGGER tr_dashboard_refresh_min
+/*!50003 CREATE*/ /*!50017 DEFINER=`proars_app`@`localhost`*/ /*!50003 TRIGGER tr_dashboard_refresh_min
 BEFORE UPDATE ON `settings`
 FOR EACH ROW
 BEGIN
@@ -3829,9 +3560,9 @@ DROP TABLE IF EXISTS `shipments`;
 /*!40101 SET character_set_client = utf8mb4 */;
 CREATE TABLE `shipments` (
   `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
-  `shipment_no` varchar(20) NOT NULL,
-  `order_id` int(10) unsigned NOT NULL,
-  `customer_id` int(10) unsigned NOT NULL,
+  `shipment_no` varchar(20) NOT NULL DEFAULT '',
+  `order_id` int(10) unsigned NOT NULL DEFAULT 0,
+  `customer_id` int(10) unsigned NOT NULL DEFAULT 0,
   `status` enum('planned','in_transit','delivered','returned','cancelled') DEFAULT 'planned',
   `tracking_number` varchar(100) DEFAULT NULL,
   `carrier` varchar(100) DEFAULT NULL,
@@ -3854,10 +3585,8 @@ CREATE TABLE `shipments` (
 -- Dumping data for table `shipments`
 --
 
-LOCK TABLES `shipments` WRITE;
 /*!40000 ALTER TABLE `shipments` DISABLE KEYS */;
 /*!40000 ALTER TABLE `shipments` ENABLE KEYS */;
-UNLOCK TABLES;
 
 --
 -- Table structure for table `sla_events`
@@ -3883,10 +3612,8 @@ CREATE TABLE `sla_events` (
 -- Dumping data for table `sla_events`
 --
 
-LOCK TABLES `sla_events` WRITE;
 /*!40000 ALTER TABLE `sla_events` DISABLE KEYS */;
 /*!40000 ALTER TABLE `sla_events` ENABLE KEYS */;
-UNLOCK TABLES;
 
 --
 -- Table structure for table `sla_policies`
@@ -3897,7 +3624,7 @@ DROP TABLE IF EXISTS `sla_policies`;
 /*!40101 SET character_set_client = utf8mb4 */;
 CREATE TABLE `sla_policies` (
   `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
-  `priority` enum('low','normal','high','critical') NOT NULL,
+  `priority` enum('low','normal','high','critical') DEFAULT NULL,
   `response_minutes` int(11) NOT NULL DEFAULT 240,
   `resolve_minutes` int(11) NOT NULL DEFAULT 1440,
   PRIMARY KEY (`id`),
@@ -3909,10 +3636,8 @@ CREATE TABLE `sla_policies` (
 -- Dumping data for table `sla_policies`
 --
 
-LOCK TABLES `sla_policies` WRITE;
 /*!40000 ALTER TABLE `sla_policies` DISABLE KEYS */;
 /*!40000 ALTER TABLE `sla_policies` ENABLE KEYS */;
-UNLOCK TABLES;
 
 --
 -- Table structure for table `stock_movements`
@@ -3924,11 +3649,11 @@ DROP TABLE IF EXISTS `stock_movements`;
 CREATE TABLE `stock_movements` (
   `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
   `movement_type` enum('purchase','sale','adjustment','transfer','return') NOT NULL DEFAULT 'purchase',
-  `reference_type` enum('purchase_order','order','adjustment','transfer','return') NOT NULL,
-  `reference_id` int(10) unsigned NOT NULL,
-  `product_id` int(10) unsigned NOT NULL,
-  `stock_code` varchar(50) NOT NULL,
-  `product_name` varchar(255) NOT NULL,
+  `reference_type` enum('purchase_order','order','adjustment','transfer','return') DEFAULT NULL,
+  `reference_id` int(10) unsigned NOT NULL DEFAULT 0,
+  `product_id` int(10) unsigned NOT NULL DEFAULT 0,
+  `stock_code` varchar(50) NOT NULL DEFAULT '',
+  `product_name` varchar(255) NOT NULL DEFAULT '',
   `quantity` int(11) NOT NULL DEFAULT 0,
   `unit_cost` decimal(12,2) NOT NULL DEFAULT 0.00,
   `total_cost` decimal(14,2) NOT NULL DEFAULT 0.00,
@@ -3941,17 +3666,15 @@ CREATE TABLE `stock_movements` (
   KEY `idx_movement_type` (`movement_type`),
   KEY `idx_movement_reference` (`reference_type`,`reference_id`),
   KEY `idx_movement_created` (`created_at`)
-) ENGINE=InnoDB AUTO_INCREMENT=166 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_turkish_ci;
+) ENGINE=InnoDB AUTO_INCREMENT=145 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_turkish_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 
 --
 -- Dumping data for table `stock_movements`
 --
 
-LOCK TABLES `stock_movements` WRITE;
 /*!40000 ALTER TABLE `stock_movements` DISABLE KEYS */;
 /*!40000 ALTER TABLE `stock_movements` ENABLE KEYS */;
-UNLOCK TABLES;
 
 --
 -- Table structure for table `stock_settings`
@@ -3979,13 +3702,11 @@ CREATE TABLE `stock_settings` (
 -- Dumping data for table `stock_settings`
 --
 
-LOCK TABLES `stock_settings` WRITE;
 /*!40000 ALTER TABLE `stock_settings` DISABLE KEYS */;
 INSERT INTO `stock_settings` VALUES
-(8,NULL,NULL,NULL,NULL,5,1,'TRY','2026-12-23 02:29:57','2026-12-23 02:29:57'),
-(9,NULL,NULL,NULL,NULL,5,1,'TRY','2026-12-23 02:29:57','2026-12-23 02:29:57');
+(8,NULL,NULL,NULL,NULL,5,1,'TRY','2026-12-26 04:26:42','2026-12-26 04:26:42'),
+(9,NULL,NULL,NULL,NULL,5,1,'TRY','2026-12-26 04:26:42','2026-12-26 04:26:42');
 /*!40000 ALTER TABLE `stock_settings` ENABLE KEYS */;
-UNLOCK TABLES;
 /*!50003 SET @saved_cs_client      = @@character_set_client */ ;
 /*!50003 SET @saved_cs_results     = @@character_set_results */ ;
 /*!50003 SET @saved_col_connection = @@collation_connection */ ;
@@ -3995,7 +3716,7 @@ UNLOCK TABLES;
 /*!50003 SET @saved_sql_mode       = @@sql_mode */ ;
 /*!50003 SET sql_mode              = 'NO_ZERO_IN_DATE,NO_ZERO_DATE,NO_ENGINE_SUBSTITUTION' */ ;
 DELIMITER ;;
-/*!50003 CREATE*/ /*!50017 DEFINER=`root`@`localhost`*/ /*!50003 TRIGGER tr_stock_settings_after_update
+/*!50003 CREATE*/ /*!50017 DEFINER=`proars_app`@`localhost`*/ /*!50003 TRIGGER tr_stock_settings_after_update
 AFTER UPDATE ON stock_settings
 FOR EACH ROW
 INSERT INTO audit_log (table_name, record_id, action, new_values, created_at)
@@ -4016,7 +3737,7 @@ DROP TABLE IF EXISTS `ticket_categories`;
 /*!40101 SET character_set_client = utf8mb4 */;
 CREATE TABLE `ticket_categories` (
   `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
-  `name` varchar(100) NOT NULL,
+  `name` varchar(100) NOT NULL DEFAULT '',
   `sort_order` int(11) NOT NULL DEFAULT 0,
   `is_active` tinyint(1) NOT NULL DEFAULT 1,
   PRIMARY KEY (`id`)
@@ -4027,10 +3748,8 @@ CREATE TABLE `ticket_categories` (
 -- Dumping data for table `ticket_categories`
 --
 
-LOCK TABLES `ticket_categories` WRITE;
 /*!40000 ALTER TABLE `ticket_categories` DISABLE KEYS */;
 /*!40000 ALTER TABLE `ticket_categories` ENABLE KEYS */;
-UNLOCK TABLES;
 
 --
 -- Table structure for table `ticket_emails`
@@ -4041,10 +3760,10 @@ DROP TABLE IF EXISTS `ticket_emails`;
 /*!40101 SET character_set_client = utf8mb4 */;
 CREATE TABLE `ticket_emails` (
   `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
-  `ticket_id` int(10) unsigned NOT NULL,
+  `ticket_id` int(10) unsigned NOT NULL DEFAULT 0,
   `account_id` int(10) unsigned DEFAULT NULL,
   `direction` enum('in','out') NOT NULL DEFAULT 'in',
-  `message_id` varchar(255) NOT NULL,
+  `message_id` varchar(255) NOT NULL DEFAULT '',
   `in_reply_to` varchar(255) DEFAULT NULL,
   `from_email` varchar(190) DEFAULT NULL,
   `from_name` varchar(190) DEFAULT NULL,
@@ -4067,10 +3786,8 @@ CREATE TABLE `ticket_emails` (
 -- Dumping data for table `ticket_emails`
 --
 
-LOCK TABLES `ticket_emails` WRITE;
 /*!40000 ALTER TABLE `ticket_emails` DISABLE KEYS */;
 /*!40000 ALTER TABLE `ticket_emails` ENABLE KEYS */;
-UNLOCK TABLES;
 
 --
 -- Table structure for table `ticket_escalations`
@@ -4081,9 +3798,9 @@ DROP TABLE IF EXISTS `ticket_escalations`;
 /*!40101 SET character_set_client = utf8mb4 */;
 CREATE TABLE `ticket_escalations` (
   `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
-  `ticket_id` int(10) unsigned NOT NULL,
-  `level` tinyint(3) unsigned NOT NULL,
-  `level_label` varchar(60) NOT NULL,
+  `ticket_id` int(10) unsigned NOT NULL DEFAULT 0,
+  `level` tinyint(3) unsigned NOT NULL DEFAULT 0,
+  `level_label` varchar(60) NOT NULL DEFAULT '',
   `recipient_user_id` int(10) unsigned DEFAULT NULL,
   `recipient_email` varchar(190) NOT NULL DEFAULT '',
   `status` enum('sent','failed','skipped') NOT NULL DEFAULT 'sent',
@@ -4102,10 +3819,8 @@ CREATE TABLE `ticket_escalations` (
 -- Dumping data for table `ticket_escalations`
 --
 
-LOCK TABLES `ticket_escalations` WRITE;
 /*!40000 ALTER TABLE `ticket_escalations` DISABLE KEYS */;
 /*!40000 ALTER TABLE `ticket_escalations` ENABLE KEYS */;
-UNLOCK TABLES;
 
 --
 -- Table structure for table `ticket_events`
@@ -4116,7 +3831,7 @@ DROP TABLE IF EXISTS `ticket_events`;
 /*!40101 SET character_set_client = utf8mb4 */;
 CREATE TABLE `ticket_events` (
   `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
-  `ticket_id` int(10) unsigned NOT NULL,
+  `ticket_id` int(10) unsigned NOT NULL DEFAULT 0,
   `user_id` int(10) unsigned DEFAULT NULL,
   `type` enum('create','note','status','assign','mail','time','resolve','field','escalation','relation','ai','sla') NOT NULL DEFAULT 'note',
   `message` text DEFAULT NULL,
@@ -4126,17 +3841,15 @@ CREATE TABLE `ticket_events` (
   `created_at` datetime NOT NULL DEFAULT current_timestamp(),
   PRIMARY KEY (`id`),
   KEY `idx_te_ticket` (`ticket_id`,`created_at`)
-) ENGINE=InnoDB AUTO_INCREMENT=91 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_turkish_ci;
+) ENGINE=InnoDB AUTO_INCREMENT=89 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_turkish_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 
 --
 -- Dumping data for table `ticket_events`
 --
 
-LOCK TABLES `ticket_events` WRITE;
 /*!40000 ALTER TABLE `ticket_events` DISABLE KEYS */;
 /*!40000 ALTER TABLE `ticket_events` ENABLE KEYS */;
-UNLOCK TABLES;
 
 --
 -- Table structure for table `ticket_notification_log`
@@ -4162,10 +3875,8 @@ CREATE TABLE `ticket_notification_log` (
 -- Dumping data for table `ticket_notification_log`
 --
 
-LOCK TABLES `ticket_notification_log` WRITE;
 /*!40000 ALTER TABLE `ticket_notification_log` DISABLE KEYS */;
 /*!40000 ALTER TABLE `ticket_notification_log` ENABLE KEYS */;
-UNLOCK TABLES;
 
 --
 -- Table structure for table `tickets`
@@ -4176,11 +3887,11 @@ DROP TABLE IF EXISTS `tickets`;
 /*!40101 SET character_set_client = utf8mb4 */;
 CREATE TABLE `tickets` (
   `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
-  `ticket_no` varchar(30) NOT NULL,
-  `customer_id` int(10) unsigned NOT NULL,
+  `ticket_no` varchar(30) NOT NULL DEFAULT '',
+  `customer_id` int(10) unsigned NOT NULL DEFAULT 0,
   `device_id` int(10) unsigned DEFAULT NULL,
   `contact_id` int(10) unsigned DEFAULT NULL,
-  `subject` varchar(255) NOT NULL,
+  `subject` varchar(255) NOT NULL DEFAULT '',
   `description` text DEFAULT NULL,
   `channel` enum('phone','email','portal','onsite','internal') NOT NULL DEFAULT 'phone',
   `ticket_type` enum('incident','service_request') NOT NULL DEFAULT 'incident',
@@ -4195,7 +3906,7 @@ CREATE TABLE `tickets` (
   `problem_id` int(10) unsigned DEFAULT NULL,
   `change_id` int(10) unsigned DEFAULT NULL,
   `cmdb_item_id` int(10) unsigned DEFAULT NULL,
-  `created_by` int(10) unsigned NOT NULL,
+  `created_by` int(10) unsigned NOT NULL DEFAULT 0,
   `first_response_at` datetime DEFAULT NULL,
   `resolved_at` datetime DEFAULT NULL,
   `closed_at` datetime DEFAULT NULL,
@@ -4230,17 +3941,15 @@ CREATE TABLE `tickets` (
   KEY `idx_tickets_ticket_no` (`ticket_no`),
   KEY `idx_tickets_subject` (`subject`(100)),
   KEY `idx_ticket_deleted` (`deleted_at`)
-) ENGINE=InnoDB AUTO_INCREMENT=63 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_turkish_ci;
+) ENGINE=InnoDB AUTO_INCREMENT=51 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_turkish_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 
 --
 -- Dumping data for table `tickets`
 --
 
-LOCK TABLES `tickets` WRITE;
 /*!40000 ALTER TABLE `tickets` DISABLE KEYS */;
 /*!40000 ALTER TABLE `tickets` ENABLE KEYS */;
-UNLOCK TABLES;
 
 --
 -- Table structure for table `time_entries`
@@ -4253,8 +3962,8 @@ CREATE TABLE `time_entries` (
   `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
   `project_id` int(10) unsigned DEFAULT NULL,
   `activity_id` int(10) unsigned DEFAULT NULL,
-  `user_id` int(10) unsigned NOT NULL,
-  `date` date NOT NULL,
+  `user_id` int(10) unsigned NOT NULL DEFAULT 0,
+  `date` date DEFAULT NULL,
   `hours` decimal(5,2) NOT NULL DEFAULT 0.00,
   `rate` decimal(10,2) NOT NULL DEFAULT 0.00,
   `billable` tinyint(1) NOT NULL DEFAULT 1,
@@ -4277,10 +3986,8 @@ CREATE TABLE `time_entries` (
 -- Dumping data for table `time_entries`
 --
 
-LOCK TABLES `time_entries` WRITE;
 /*!40000 ALTER TABLE `time_entries` DISABLE KEYS */;
 /*!40000 ALTER TABLE `time_entries` ENABLE KEYS */;
-UNLOCK TABLES;
 
 --
 -- Table structure for table `user_module_permissions`
@@ -4290,8 +3997,8 @@ DROP TABLE IF EXISTS `user_module_permissions`;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
 /*!40101 SET character_set_client = utf8mb4 */;
 CREATE TABLE `user_module_permissions` (
-  `user_id` int(10) unsigned NOT NULL,
-  `module_key` varchar(50) NOT NULL,
+  `user_id` int(10) unsigned NOT NULL DEFAULT 0,
+  `module_key` varchar(50) NOT NULL DEFAULT '',
   `access` enum('none','view','manage') NOT NULL DEFAULT 'view',
   `updated_at` datetime NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
   PRIMARY KEY (`user_id`,`module_key`),
@@ -4303,10 +4010,8 @@ CREATE TABLE `user_module_permissions` (
 -- Dumping data for table `user_module_permissions`
 --
 
-LOCK TABLES `user_module_permissions` WRITE;
 /*!40000 ALTER TABLE `user_module_permissions` DISABLE KEYS */;
 /*!40000 ALTER TABLE `user_module_permissions` ENABLE KEYS */;
-UNLOCK TABLES;
 
 --
 -- Table structure for table `user_telephony`
@@ -4330,10 +4035,8 @@ CREATE TABLE `user_telephony` (
 -- Dumping data for table `user_telephony`
 --
 
-LOCK TABLES `user_telephony` WRITE;
 /*!40000 ALTER TABLE `user_telephony` DISABLE KEYS */;
 /*!40000 ALTER TABLE `user_telephony` ENABLE KEYS */;
-UNLOCK TABLES;
 
 --
 -- Table structure for table `users`
@@ -4344,10 +4047,10 @@ DROP TABLE IF EXISTS `users`;
 /*!40101 SET character_set_client = utf8mb4 */;
 CREATE TABLE `users` (
   `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
-  `username` varchar(50) NOT NULL,
-  `email` varchar(150) NOT NULL,
-  `password` varchar(255) NOT NULL,
-  `full_name` varchar(100) NOT NULL,
+  `username` varchar(50) NOT NULL DEFAULT '',
+  `email` varchar(150) NOT NULL DEFAULT '',
+  `password` varchar(255) NOT NULL DEFAULT '',
+  `full_name` varchar(100) NOT NULL DEFAULT '',
   `role` enum('admin','manager','user') NOT NULL DEFAULT 'user',
   `department_id` int(10) unsigned DEFAULT NULL,
   `manager_id` int(10) unsigned DEFAULT NULL,
@@ -4364,23 +4067,15 @@ CREATE TABLE `users` (
   KEY `idx_users_manager` (`manager_id`),
   CONSTRAINT `fk_users_department` FOREIGN KEY (`department_id`) REFERENCES `departments` (`id`) ON DELETE SET NULL,
   CONSTRAINT `fk_users_manager` FOREIGN KEY (`manager_id`) REFERENCES `users` (`id`) ON DELETE SET NULL
-) ENGINE=InnoDB AUTO_INCREMENT=117 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_turkish_ci;
+) ENGINE=InnoDB AUTO_INCREMENT=74 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_turkish_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 
 --
 -- Dumping data for table `users`
 --
 
-LOCK TABLES `users` WRITE;
 /*!40000 ALTER TABLE `users` DISABLE KEYS */;
-INSERT INTO `users` VALUES
-(79,'qa_pm_admin_dbg2','qa_pm_admin_dbg2@example.invalid','$2y$10$/h1hFrGRQCjXG7Uk1.m/vedcbeFUcNVMgmUGdbrXhuB45aT5aYM6e','QA PM Admin dbg2','admin',NULL,NULL,1,NULL,'2026-12-23 16:08:43','2026-12-23 16:08:43'),
-(80,'qa_pm_admin_dbg3','qa_pm_admin_dbg3@example.invalid','$2y$10$wzwEjmDGW16TjqQ9wTAzaORqA83XEcBXQdD/LgxfNwYGEbrxbdh2i','QA PM Admin dbg3','admin',NULL,NULL,1,NULL,'2026-12-23 16:09:20','2026-12-23 16:09:20'),
-(90,'testuser123','testuser123@example.invalid','$2y$10$VzgWb74NQWH/nvXGatl/xuKsgITcN7lBPdaAmXHvdI2cUWEPalvJe','Test User','user',NULL,NULL,1,NULL,'2026-12-24 15:57:04','2026-12-24 15:57:04'),
-(91,'testuser999','testuser999@example.invalid','$2y$10$0D194LasDR.3atdI6eJzO.emfDCB9vfoedlLgw18dAq6H2ZmJFZru','Test User','user',NULL,NULL,1,NULL,'2026-12-24 16:00:04','2026-12-24 16:00:04'),
-(95,'qa_job_outbox_debug123','qa_job_outbox_debug123@example.invalid','$2y$10$QDcL3oHxXEcpFz.XL.Odyu0n.7tyOgNNVng1kSVikeAh5.8Got9om','QA Job Outbox','admin',NULL,NULL,1,NULL,'2026-12-24 23:45:48','2026-12-24 23:45:48');
 /*!40000 ALTER TABLE `users` ENABLE KEYS */;
-UNLOCK TABLES;
 
 --
 -- Table structure for table `vat_rates`
@@ -4391,7 +4086,7 @@ DROP TABLE IF EXISTS `vat_rates`;
 /*!40101 SET character_set_client = utf8mb4 */;
 CREATE TABLE `vat_rates` (
   `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
-  `name` varchar(50) NOT NULL,
+  `name` varchar(50) NOT NULL DEFAULT '',
   `rate` decimal(5,2) NOT NULL DEFAULT 0.00,
   `is_active` tinyint(1) NOT NULL DEFAULT 1,
   `sort_order` int(11) NOT NULL DEFAULT 0,
@@ -4406,10 +4101,8 @@ CREATE TABLE `vat_rates` (
 -- Dumping data for table `vat_rates`
 --
 
-LOCK TABLES `vat_rates` WRITE;
 /*!40000 ALTER TABLE `vat_rates` DISABLE KEYS */;
 /*!40000 ALTER TABLE `vat_rates` ENABLE KEYS */;
-UNLOCK TABLES;
 
 --
 -- Table structure for table `vendor_bank_change_requests`
@@ -4452,10 +4145,8 @@ CREATE TABLE `vendor_bank_change_requests` (
 -- Dumping data for table `vendor_bank_change_requests`
 --
 
-LOCK TABLES `vendor_bank_change_requests` WRITE;
 /*!40000 ALTER TABLE `vendor_bank_change_requests` DISABLE KEYS */;
 /*!40000 ALTER TABLE `vendor_bank_change_requests` ENABLE KEYS */;
-UNLOCK TABLES;
 
 --
 -- Temporary table structure for view `vw_monthly_purchasing_analysis`
@@ -4677,7 +4368,7 @@ SET character_set_client = utf8mb4;
 SET character_set_client = @saved_cs_client;
 
 --
--- Dumping routines for database 'proars_crm_qa'
+-- Dumping routines for database 'proars_crm_baseline_gen'
 --
 
 --
@@ -4887,4 +4578,4 @@ SET character_set_client = @saved_cs_client;
 /*!40101 SET COLLATION_CONNECTION=@OLD_COLLATION_CONNECTION */;
 /*!40111 SET SQL_NOTES=@OLD_SQL_NOTES */;
 
--- Dump completed on 2026-12-25 13:47:20
+-- Dump completed on 2026-12-26  4:26:47

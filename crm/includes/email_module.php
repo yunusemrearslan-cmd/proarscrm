@@ -1601,7 +1601,7 @@ function emailSyncImapFolder(PDO $pdo, ImapMailbox $client, array $account, int 
     $newCount = 0;
     $maxUid = $lastUid;
     $failedCount = 0;
-    $maxSaveAttempts = 3;
+    $maxSaveAttempts = 2;
     $fromEmail = trim((string)($account['smtp_from_email'] ?? '')) ?: (string)($account['username'] ?? '');
 
     while ($newCount < $maxMessages && microtime(true) < ($deadline - 3)) {
@@ -1692,7 +1692,6 @@ function emailSyncImapFolder(PDO $pdo, ImapMailbox $client, array $account, int 
                 error_log('[email/sync] ' . (count($parsed['attachments']) - count($attachments)) . ' büyük ek atlandı, uid=' . $uid);
             }
             $saved = false;
-            $saveErr = null;
             for ($tryNo = 1; $tryNo <= $maxSaveAttempts && !$saved; $tryNo++) {
             $pdo->beginTransaction();
             try {
@@ -1719,7 +1718,6 @@ function emailSyncImapFolder(PDO $pdo, ImapMailbox $client, array $account, int 
                 $saved = true;
             } catch (Throwable $inner) {
                 if ($pdo->inTransaction()) $pdo->rollBack();
-                $saveErr = $inner;
                 error_log('[email/sync] mesaj kaydedilemedi uid=' . $uid . ': ' . $inner->getMessage());
                 if ($tryNo < $maxSaveAttempts) usleep(200000);
             }

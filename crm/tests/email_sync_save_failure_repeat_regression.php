@@ -1,6 +1,6 @@
 <?php
 /**
- * Proars CRM - IMAP senkron: UID 4 üç denemede başarısız olursa atlanır, imleç geri alınmaz
+ * Proars CRM - IMAP senkron: UID 4 iki denemede başarısız olursa atlanır, imleç geri alınmaz
  *
  * Sahte IMAP sunucusu ister (tests/fake_imap_server.py PORT).
  * Kaydetme hatası, QA veritabanındaki geçici CHECK kısıtı ile üretilir:
@@ -95,7 +95,7 @@ try {
         ini_set('error_log', $logFile);
     }
 
-    // 1. koşu: UID 4 üç denemede başarısız, atlanır.
+    // 1. koşu: UID 4 iki denemede başarısız, atlanır.
     $res1 = emailSyncAccount($pdo, $account, $ownerId ?: null, 30);
     $check('1. koşu tamamlandı', !empty($res1['ok']), (string)($res1['error'] ?? ''));
 
@@ -104,7 +104,7 @@ try {
     }
     $logContent = @file_get_contents($logFile);
     $logContent = $logContent === false ? '' : $logContent;
-    $check('3 denemede başarısız logu var', str_contains($logContent, 'denemede başarısız, atlandı'), 'log=' . str_replace("\n", ' | ', $logContent));
+    $check('2 denemede başarısız logu var', str_contains($logContent, 'denemede başarısız, atlandı'), 'log=' . str_replace("\n", ' | ', $logContent));
     $check('Logda UID 4 geçiyor', str_contains($logContent, 'uid=' . $failUid), 'log=' . str_replace("\n", ' | ', $logContent));
 
     // Diğer maillerin kaydedildi.
