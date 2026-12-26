@@ -6,6 +6,7 @@
  */
 
 require_once __DIR__ . '/includes/bootstrap.php';
+require_once INCLUDES_PATH . 'audit.php';
 
 $user = portalRequireAccess('tickets', 'create');
 $pdo = getDBConnection();
@@ -38,6 +39,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $stmt->execute([$ticketNo, $customerId, $form['subject'], $form['description'], (int)$user['id']]);
 
         $ticketId = (int)$pdo->lastInsertId();
+
+        auditLog('portal.tickets', 'tickets', $ticketId, 'create', [
+            'ticket_no' => $ticketNo,
+            'subject' => $form['subject'],
+            'customer_id' => $customerId,
+        ], null, (int)$user['id']);
 
         // Routing and notifications (routing failure must not block ticket creation)
         try {
