@@ -50,8 +50,7 @@ function Save-HealthState($state) {
 }
 
 function Get-FailureSignature([string]$text) {
-    $normalized = $text -replace '(?i)\b\d+(?:[.,]\d+)?\s*(?:milliseconds?|ms|seconds?|secs?|saniye|sn)\b', '<sure>'
-    return ($normalized -replace '\s+', ' ').Trim()
+    return ($text -replace '(?i)\b\d+(?:[.,]\d+)?\s*(?:milliseconds?|ms|seconds?|secs?|saniye|sn)\b', '<sure>')
 }
 
 foreach ($file in @($logFile, $alertFile, $stateFile)) {
