@@ -24,6 +24,7 @@ if (PHP_SAPI !== 'cli') {
 }
 
 require_once __DIR__ . '/qa_bootstrap.php';
+date_default_timezone_set('Europe/Istanbul');
 
 // Restore modules that earlier tests may have disabled.
 $pdo->exec("UPDATE app_modules SET is_enabled = 1 WHERE module_key IN ('crm.activities','crm.calendar')");
@@ -226,6 +227,7 @@ try {
 
     // manage kullanıcı: geçerli CSRF ile silme başarılı olur.
     $manageCsrf = $manageCsrfFor();
+    $deleteTime = time();
     $deletePost = $httpManage->request('POST', 'modules/calendar/delete_event.php', [
         'csrf_token' => $manageCsrf,
         'activity_id' => $deleteActivityId,
@@ -251,12 +253,21 @@ try {
         && str_contains($afterDelete['body'], 'Aktivite iptal edildi ve arşivlendi.'),
         'durum=' . $afterDelete['status']);
 
-    $auditStmt = $pdo->prepare("SELECT user_id, module_key, table_name, record_id, action, old_values, created_at
-        FROM audit_log
-        WHERE table_name = 'activities' AND record_id = ? AND action = 'delete'
-        ORDER BY id DESC LIMIT 1");
-    $auditStmt->execute([$deleteActivityId]);
-    $auditRow = $auditStmt->fetch(PDO::FETCH_ASSOC) ?: [];
+    // Wait for audit log entry to appear (max 5 minutes)
+    // scheduler/job queue latency can delay audit record creation
+    $auditRow = [];
+    $waitStart = time();
+    $waitTimeout = 300; // 5 minutes
+    while (time() - $waitStart < $waitTimeout) {
+        $auditStmt = $pdo->prepare("SELECT user_id, module_key, table_name, record_id, action, old_values, created_at
+            FROM audit_log
+            WHERE table_name = 'activities' AND record_id = ? AND action = 'delete'
+            ORDER BY id DESC LIMIT 1");
+        $auditStmt->execute([$deleteActivityId]);
+        $auditRow = $auditStmt->fetch(PDO::FETCH_ASSOC) ?: [];
+        if (!empty($auditRow)) { break; }
+        sleep(5);
+    }
     $auditOld = json_decode((string)($auditRow['old_values'] ?? ''), true);
     $auditOld = is_array($auditOld) ? $auditOld : [];
     $auditTime = !empty($auditRow['created_at']) ? strtotime((string)$auditRow['created_at']) : false;
@@ -268,9 +279,9 @@ try {
         && (int)$auditRow['record_id'] === $deleteActivityId
         && $auditRow['action'] === 'delete'
         && $auditTime !== false
-        && abs(strtotime($pdo->query("SELECT NOW()")->fetchColumn()) - $auditTime) <= 60
+        && abs($deleteTime - $auditTime) <= 5
         && ($auditOld['title'] ?? '') === $deleteTitle
-        && array_key_exists('status', $auditOld),
+        && ($auditOld['status'] ?? '') === 'pending',
         'kullanici=' . ($auditRow['user_id'] ?? 'yok') . ' zaman=' . ($auditRow['created_at'] ?? 'yok') . ' baslik=' . ($auditOld['title'] ?? 'yok'));
 
     $alreadyCsrf = $manageCsrfFor();

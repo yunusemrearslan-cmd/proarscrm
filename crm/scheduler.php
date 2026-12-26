@@ -8,7 +8,7 @@
  * Günlük     : crm/logs/scheduler.log
  * Kilit      : crm/tmp/scheduler.lock (flock; çift çalışmayı engeller)
  *
- * Yedekleme bu betikte yapılmaz; ayrı görev çalıştırır (tools/backup/crm_backup.ps1).
+ * Yedekleme ayrı bir PowerShell betiğiyle yapılıyordu; dosya kaldırıldı.
  */
 
 if (PHP_SAPI !== 'cli') {

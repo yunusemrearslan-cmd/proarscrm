@@ -62,12 +62,21 @@ try {
 
     # Tablo seti ve satir saylari canli ile karsilastirilir.
     $tables = (Invoke-Sql "SELECT DISTINCT table_name FROM information_schema.tables WHERE table_schema IN ('$live', '$dumpDb') AND table_type='BASE TABLE'") -split "`n" | Where-Object { $_ }
+    $liveTables = (Invoke-Sql "SELECT table_name FROM information_schema.tables WHERE table_schema='$live' AND table_type='BASE TABLE'") -split "`n" | Where-Object { $_ }
+    $restTables = (Invoke-Sql "SELECT table_name FROM information_schema.tables WHERE table_schema='$dumpDb' AND table_type='BASE TABLE'") -split "`n" | Where-Object { $_ }
+    $tLive = $liveTables.Count
+    $tRest = $restTables.Count
+    $rLive = 0
+    $rRest = 0
     foreach ($t in $tables) {
-        $inLive = [int](Invoke-Sql "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='$live' AND table_name='$t'")
-        $inRest = [int](Invoke-Sql "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='$dumpDb' AND table_name='$t'")
-        if ($inLive -ne $inRest) { $problems += "$t tablo $inRest/$inLive"; continue }
+        if ($liveTables -notcontains $t -or $restTables -notcontains $t) {
+            $problems += "$t tablo " + [int]($restTables -contains $t) + "/" + [int]($liveTables -contains $t)
+            continue
+        }
         $a = [int](Invoke-Sql "SELECT COUNT(*) FROM $live.$t")
         $b = [int](Invoke-Sql "SELECT COUNT(*) FROM $dumpDb.$t")
+        $rLive += $a
+        $rRest += $b
         if ($b -ne $a) { $problems += "$t satir $b/$a" }
     }
 
@@ -77,7 +86,7 @@ try {
     if ($vRest -ne $vLive) { $problems += "view $vRest/$vLive" }
 
     $secs = [math]::Round($sw.Elapsed.TotalSeconds, 1)
-    $detail = "arsiv=$($zip.Name) sure=${secs}sn"
+    $detail = "arsiv=$($zip.Name) sure=${secs}sn tablo=$tRest/$tLive view=$vRest/$vLive satir=$rRest/$rLive"
     if ($problems.Count -eq 0) {
         Write-Drill 'OK' "geri yukleme testi gecti: $detail"
     } else {
