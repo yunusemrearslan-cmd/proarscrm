@@ -56,6 +56,8 @@ if (!function_exists('notificationSubject')) {
             'ticket.updated' => 'Biletiniz güncellendi: #' . ($data['id'] ?? ''),
             'quote.approved' => 'Teklifiniz onaylandı: ' . ($data['quote_no'] ?? ''),
             'telephony.health_failed' => 'Telefon sistemi sağlık kontrolü başarısız',
+            'telephony.health_reminder' => 'Telefon sistemi sağlık hatırlatması (24 saat)',
+            'telephony.health_recovery' => 'Telefon sistemi sağlık kontrolü toparlandı',
             default => 'Bildirim: ' . $event,
         };
     }
@@ -80,6 +82,9 @@ if (!function_exists('notificationBody')) {
                 . "<p>Detaylar için portalınıza giriş yapabilirsiniz.</p>",
             'telephony.health_failed' => "<p>Telefon sistemi sağlık kontrolü başarısız oldu.</p>"
                 . "<p>Detay: " . htmlspecialchars((string)($data['detail'] ?? '')) . "</p>",
+            'telephony.health_reminder' => "<p>Telefon sistemi sağlık kontrolü 24 saattir başarısız.</p>"
+                . "<p>Detay: " . htmlspecialchars((string)($data['detail'] ?? '')) . "</p>",
+            'telephony.health_recovery' => "<p>Telefon sistemi sağlık kontrolü toparlandı.</p>",
             default => "<p>Bildirim: " . htmlspecialchars($event) . "</p>",
         };
     }
