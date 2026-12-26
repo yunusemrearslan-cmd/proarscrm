@@ -50,7 +50,7 @@ fi
 CRED_FILE=$(mktemp)
 SERVER_PID=""
 FAKE_IMAP_PID=""
-PASSED=0; FAILED=0
+PASSED=0; FAILED=0; RETRY_NEEDED=0
 FAILED_NAMES=(); TEST_TIMES=(); TEST_MESSAGES=(); TEST_NAMES_RUN=()
 declare -A FAILED_SET=()
 
@@ -98,13 +98,7 @@ build_template() {
     "$CRM_MYSQL_BIN" --defaults-extra-file="$CRED_FILE" --force "$TEMPLATE_DB" < "$ROOT_DIR/$CRM_BASELINE_DUMP" >/dev/null 2>&1
 }
 
-ensure_template() {
-    TT=$("$CRM_MYSQL_BIN" --defaults-extra-file="$CRED_FILE" -N -B -e "SELECT COUNT(*) FROM information_schema.schemata WHERE schema_name='$TEMPLATE_DB'" 2>/dev/null)
-    [ "$TT" = "1" ] || build_template
-}
-
 reset_db() {
-    ensure_template
     SQL_FILE=$(mktemp)
     {
         echo "SET FOREIGN_KEY_CHECKS=0;"
@@ -127,14 +121,13 @@ reset_db() {
 }
 
 SERVER_PORT="${CRM_TEST_PORT:-8099}"
-SERVER_LOG="/tmp/proars_server_$$.log"
 for attempt in $(seq 0 10); do
     php -r "exit(@fsockopen('127.0.0.1', $SERVER_PORT) ? 1 : 0);" 2>/dev/null && break
     SERVER_PORT=$((SERVER_PORT + 1))
 done
 CRM_TEST_BASE_URL="http://127.0.0.1:$SERVER_PORT/crm/"
 export CRM_DB_NAME CRM_DB_HOST CRM_DB_PORT CRM_DB_USER CRM_DB_PASS CRM_TEST_BASE_URL
-php -S "127.0.0.1:$SERVER_PORT" -t "$ROOT_DIR" > "$SERVER_LOG" 2>&1 &
+php -S "127.0.0.1:$SERVER_PORT" -t "$ROOT_DIR" >/dev/null 2>&1 &
 SERVER_PID=$!
 for attempt in $(seq 0 10); do
     php -r "exit(@fsockopen('127.0.0.1', $SERVER_PORT) ? 0 : 1);" 2>/dev/null && break
@@ -143,8 +136,13 @@ done
 
 FAKE_IMAP_PORT=9145
 FAKE_IMAP_PID=""
-CRM_PYTHON_BIN="${CRM_PYTHON_BIN:-python3}"
-if [ -f "$TEST_DIR/fake_imap_server.py" ]; then
+# Only start fake IMAP server if email_sync_save_failure test is selected
+NEEDS_IMAP=false
+for name in "${SELECTED[@]}"; do
+    [ "$name" = "email_sync_save_failure" ] && NEEDS_IMAP=true && break
+done
+if [ "$NEEDS_IMAP" = true ] && [ -f "$TEST_DIR/fake_imap_server.py" ]; then
+    CRM_PYTHON_BIN="${CRM_PYTHON_BIN:-python3}"
     "$CRM_PYTHON_BIN" "$TEST_DIR/fake_imap_server.py" "$FAKE_IMAP_PORT" >/tmp/fake_imap_$$.log 2>&1 &
     FAKE_IMAP_PID=$!
     for attempt in $(seq 0 10); do
@@ -154,6 +152,9 @@ if [ -f "$TEST_DIR/fake_imap_server.py" ]; then
 fi
 
 build_template
+
+# Known flaky tests (documented in FLAKY_TESTS.md). Only these are retried once.
+FLAKY_TESTS="calls calendar_delete calendar_permission"
 
 for name in "${SELECTED[@]}"; do
     script="$TEST_DIR/${name}_regression.php"
@@ -166,13 +167,15 @@ for name in "${SELECTED[@]}"; do
         echo "[OK] $name"
         PASSED=$((PASSED + 1))
         TEST_MESSAGES+=("")
-    else
-        echo "[RETRY] $name"
+    elif echo "$FLAKY_TESTS" | grep -qw "$name"; then
+        # Retry once for known flaky tests
+        echo "[RETRY] $name testi ilk calisma basarisiz, bir kez deneme yapiliyor..."
         reset_db
         if php "$script" > /tmp/test_output.txt 2>&1; then
-            echo "[OK] $name (retry)"
+            echo "[WARN] $name testi denemede gecti ama flakili gosterilmek icin build durduruluyor."
             PASSED=$((PASSED + 1))
             TEST_MESSAGES+=("")
+            RETRY_NEEDED=1
         else
             echo "[FAIL] $name"
             tail -5 /tmp/test_output.txt
@@ -181,6 +184,13 @@ for name in "${SELECTED[@]}"; do
             FAILED_SET["$name"]=1
             TEST_MESSAGES+=("$(tail -20 /tmp/test_output.txt | sed 's/&/\&amp;/g; s/</\&lt;/g; s/>/\&gt;/g')")
         fi
+    else
+        echo "[FAIL] $name"
+        tail -5 /tmp/test_output.txt
+        FAILED=$((FAILED + 1))
+        FAILED_NAMES+=("$name")
+        FAILED_SET["$name"]=1
+        TEST_MESSAGES+=("$(tail -20 /tmp/test_output.txt | sed 's/&/\&amp;/g; s/</\&lt;/g; s/>/\&gt;/g')")
     fi
     TEST_END=$(date +%s%N)
     ELAPSED=$(awk "BEGIN {printf \"%.3f\", ($TEST_END - $TEST_START) / 1000000000}")
@@ -194,5 +204,5 @@ echo "Passed: $PASSED"
 echo "Failed: $FAILED"
 [ ${#FAILED_NAMES[@]} -gt 0 ] && echo "Failed tests: ${FAILED_NAMES[*]}"
 
-[ "$FAILED" -gt 0 ] && exit 1
+[ "$FAILED" -gt 0 ] || [ "$RETRY_NEEDED" -gt 0 ] && exit 1
 exit 0

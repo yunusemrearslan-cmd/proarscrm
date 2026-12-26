@@ -1,6 +1,6 @@
 # Yedek veritabanı kullanıcısı kurulumu (proars_backup)
 
-`tools/backup/crm_backup.ps1` canlı veritabanına root ile bağlanmaz.
+Bu betik kaldırıldı; yedekleme artık bin/daily_backup.php ile yapılır.
 Yalnız okuma yetkisi olan `proars_backup` kullanıcısını kullanır.
 Bu not, yeni bir makinede yedeğin çalışması için gereken adımları verir.
 
@@ -64,7 +64,7 @@ Sayaç dönerse bağlantı hazır. Hata `Access denied` ise parola veya yetki ek
 ## 5. Yedeği çalıştır
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File tools\backup\crm_backup.ps1
+# tools/backup/crm_backup.ps1 kaldırıldı
 ```
 
 Başarılı koşuda log şunu yazar: `Yedek alindi: <tarih>.zip`.
