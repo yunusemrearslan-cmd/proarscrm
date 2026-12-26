@@ -1,5 +1,6 @@
 activities_bulk_cancel
 activities_bulk_ids
+activities_bulk_ui
 asterisk_ami_variables
 audit_cli_user_agent
 calendar_activity_delete
