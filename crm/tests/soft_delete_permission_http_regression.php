@@ -19,6 +19,11 @@ if (PHP_SAPI !== 'cli') {
     exit(1);
 }
 
+set_exception_handler(static function (Throwable $e): void {
+    fwrite(STDERR, "TEST HATA: " . $e->getMessage() . "\n");
+    exit(1);
+});
+
 require_once __DIR__ . '/qa_bootstrap.php';
 
 $baseUrl = rtrim((string)(getenv('CRM_TEST_BASE_URL') ?: 'http://localhost:8080/crm/'), '/') . '/';
@@ -115,7 +120,7 @@ $callId = (int)$pdo->lastInsertId();
 
 // itsm ticket
 $pdo->prepare("INSERT INTO tickets (ticket_no, customer_id, subject, status, priority, created_at) VALUES (?,?,?,?,?,NOW())")
-    ->execute(["T-SD-{$suffix}", $custId, "QA SD Ticket {$suffix}", 'open', 'low']);
+    ->execute(["T-SD-{$suffix}", $custId, "QA SD Ticket {$suffix}", 'new', 'low']);
 $ticketId = (int)$pdo->lastInsertId();
 
 // HTTP clients
