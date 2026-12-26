@@ -51,7 +51,7 @@ function qaProvisionDatabase(string $mysqlBin, string $dbHost, string $dbPort, s
         . ' -P' . escapeshellarg($dbPort)
         . ' -u' . escapeshellarg($adminUser)
         . ' -p' . $adminPass
-        . ' -e ' . escapeshellarg("CREATE DATABASE IF NOT EXISTS `{$qaDb}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci; GRANT ALL PRIVILEGES ON `{$qaDb}`.* TO '{$dbUser}'@'{$dbHost}'; FLUSH PRIVILEGES;");
+        . ' -e ' . escapeshellarg("CREATE DATABASE IF NOT EXISTS `{$qaDb}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci; GRANT ALL PRIVILEGES ON `{$qaDb}`.* TO '{$dbUser}'@'{$dbHost}';");
     exec($cmd . ' 2>&1', $out, $rc);
     return $rc === 0;
 }
