@@ -5,9 +5,11 @@ require_once __DIR__ . '/qa_http_helper.php';
 $pdo = getDBConnection();
 
 // Clear leftover login attempts from previous/crashed runs so the
-// IP-based throttle does not lock out the QA user.
+// IP- and username-based throttle does not lock out the QA user.
+// Clear the whole table: per-IP and per-username counters both persist
+// across tests, and qa_bootstrap runs once per test process.
 try {
-    $pdo->exec("DELETE FROM login_attempts WHERE ip_address IN ('127.0.0.1','::1','0.0.0.0')");
+    $pdo->exec("DELETE FROM login_attempts");
 } catch (Throwable $e) {
     // Table may not exist in all databases - ignore gracefully.
 }

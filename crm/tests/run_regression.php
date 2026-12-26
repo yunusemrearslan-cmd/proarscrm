@@ -316,6 +316,15 @@ if (!qaBuildBaseline($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $dbUse
         fwrite(STDERR, "QA DB build failed.\n");
         exit(1);
     }
+// Clear any stale login attempts (e.g. from a crashed previous run).
+$cleanupCmd = escapeshellarg($mysqlBin)
+    . ' -h' . escapeshellarg($dbHost)
+    . ' -P' . escapeshellarg($dbPort)
+    . ' -u' . escapeshellarg($adminUser)
+    . ' --password=' . escapeshellarg($adminPass)
+    . ' ' . escapeshellarg($qaDb)
+    . ' -e ' . escapeshellarg('DELETE FROM login_attempts;');
+exec($cleanupCmd . ' 2>&1');
 echo "QA DB ready.\n\n";
 
 // Tests must use our own server: an external server may point at another DB.
