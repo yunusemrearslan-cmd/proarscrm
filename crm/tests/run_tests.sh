@@ -32,6 +32,16 @@ CRM_BASELINE_DUMP="${CRM_BASELINE_DUMP:-crm/sql/proars_crm_baseline.sql}"
 TEMPLATE_DB="${CRM_DB_NAME}_tpl"
 
 ROOT_DIR="$(cd "$(dirname "$0")/../.." && pwd)"
+LOCK_FILE="/tmp/proars_regression_${CRM_DB_NAME}.lock"
+if [ -f "$LOCK_FILE" ]; then
+    OLD_PID=$(cat "$LOCK_FILE" 2>/dev/null)
+    if [ -n "$OLD_PID" ] && kill -0 "$OLD_PID" 2>/dev/null; then
+        echo "ERROR: another run is active (PID $OLD_PID)." >&2
+        exit 1
+    fi
+fi
+echo $$ > "$LOCK_FILE"
+trap 'rm -f "$LOCK_FILE"' EXIT INT TERM
 TEST_DIR="$ROOT_DIR/crm/tests"
 TEST_LIST_FILE="$TEST_DIR/test_list.txt"
 
