@@ -85,7 +85,7 @@ try {
     $cookieFiles[] = $client->cookieFile;
     $loginPage = $client->request('GET', 'index.php');
     $loginRes = $client->request('POST', 'index.php', [
-        'csrf_token' => $client->csrfFrom($loginPage['body']),
+        'csrf_token' => $client->csrf($loginPage['body']),
         'username' => $adminUsername,
         'password' => $adminPassword,
     ]);
@@ -97,7 +97,7 @@ try {
     $portalPath = 'modules/customers/portal.php?customer_id=' . $customerId;
 
     $page = $client->request('GET', $portalPath);
-    $csrf = $client->csrfFrom($page['body']);
+    $csrf = $client->csrf($page['body']);
     $createRes = $client->request('POST', $portalPath, [
         'csrf_token' => $csrf,
         'customer_id' => $customerId,
@@ -144,7 +144,7 @@ try {
 
     // Rol güncelleme: editor -> viewer
     $page = $client->request('GET', $portalPath);
-    $csrf = $client->csrfFrom($page['body']);
+    $csrf = $client->csrf($page['body']);
     $updateRes = $client->request('POST', $portalPath, [
         'csrf_token' => $csrf,
         'customer_id' => $customerId,
@@ -211,7 +211,7 @@ try {
         }
     }
     $rolesPage = $client->request('GET', 'modules/settings/portal_roles.php');
-    $csrf = $client->csrfFrom($rolesPage['body']);
+    $csrf = $client->csrf($rolesPage['body']);
     $matrixVersion = preg_match('/name="matrix_version"\s+value="([^"]+)"/', $rolesPage['body'], $mv) === 1
         ? html_entity_decode($mv[1], ENT_QUOTES)
         : '';
@@ -255,7 +255,7 @@ try {
 
     // Geri alma da IP ve eski/yeni değerlerle kaydedilir
     $rolesPage = $client->request('GET', 'modules/settings/portal_roles.php');
-    $csrf = $client->csrfFrom($rolesPage['body']);
+    $csrf = $client->csrf($rolesPage['body']);
     $revertRes = $client->request('POST', 'modules/settings/portal_roles.php', [
         'csrf_token' => $csrf,
         'action' => 'revert',
@@ -291,7 +291,7 @@ try {
 
     // Rol geri alma da aynı alanları doldurur
     $rolesPage = $client->request('GET', 'modules/settings/portal_roles.php');
-    $csrf = $client->csrfFrom($rolesPage['body']);
+    $csrf = $client->csrf($rolesPage['body']);
     $roleRevertRes = $client->request('POST', 'modules/settings/portal_roles.php', [
         'csrf_token' => $csrf,
         'action' => 'revert',

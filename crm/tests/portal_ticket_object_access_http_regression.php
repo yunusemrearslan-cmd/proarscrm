@@ -109,7 +109,7 @@ qa_http_check(
 
 // 2. ticket_detail.php üzerinden not ekleyemez.
 $detailPage = $clientA->request('GET', 'ticket_detail.php?id=' . $ticketB);
-$token = $clientA->csrfFrom($detailPage['body']);
+$token = $clientA->csrf($detailPage['body']);
 $noteMsg = "QA object note {$suffix}";
 $res = $clientA->request('POST', 'ticket_detail.php?id=' . $ticketB, [
     'csrf_token' => $token,
@@ -125,7 +125,7 @@ qa_http_check(
 
 // 3. tickets.php üzerinden başka ticket'a not ekleyemez.
 $ticketsPage = $clientA->request('GET', 'tickets.php');
-$token = $clientA->csrfFrom($ticketsPage['body']);
+$token = $clientA->csrf($ticketsPage['body']);
 $res = $clientA->request('POST', 'tickets.php', [
     'csrf_token' => $token,
     'action' => 'add_note',
@@ -141,7 +141,7 @@ qa_http_check(
 
 // 4. Kendi ticket'ı üzerinde not eklenebildiğini doğrula.
 $ownPage = $clientA->request('GET', 'ticket_detail.php?id=' . $ticketA);
-$token = $clientA->csrfFrom($ownPage['body']);
+$token = $clientA->csrf($ownPage['body']);
 $ownNote = "QA own note {$suffix}";
 $res = $clientA->request('POST', 'ticket_detail.php?id=' . $ticketA, [
     'csrf_token' => $token,
