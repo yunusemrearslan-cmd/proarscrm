@@ -112,18 +112,13 @@ if (!function_exists('notificationMeta')) {
      */
     function notificationMeta(string $event): array
     {
-        $context = match (true) {
-            str_starts_with($event, 'ticket.') => 'ticket',
-            str_starts_with($event, 'quote.') => 'quote',
-            str_starts_with($event, 'telephony.') => 'telephony',
-            default => 'notification',
-        };
-        $related = match (true) {
-            str_starts_with($event, 'ticket.') => 'ticket',
-            str_starts_with($event, 'quote.') => 'quote',
-            default => '',
-        };
-        return [$context, $related];
+    [$context, $related] = match (true) {
+        str_starts_with($event, 'ticket.') => ['ticket', 'ticket'],
+        str_starts_with($event, 'quote.') => ['quote', 'quote'],
+        str_starts_with($event, 'telephony.') => ['telephony', ''],
+        default => ['notification', ''],
+    };
+    return [$context, $related];
     }
 }
 
