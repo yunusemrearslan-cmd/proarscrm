@@ -55,7 +55,7 @@ function qaMysqlBase(string $mysqlBin, string $dbHost, string $dbPort, string $a
 
 function qaProvisionDatabase(string $mysqlBin, string $dbHost, string $dbPort, string $adminUser, string $adminPass, string $dbUser, string $dbPass, string $qaDb): bool
 {
-    $safePass = str_replace("'", "''", $dbPass);
+    $safePass = str_replace(['\\', "'"], ['\\\\', "''"], $dbPass);
     $sql = "CREATE DATABASE IF NOT EXISTS `{$qaDb}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;"
         . " CREATE USER IF NOT EXISTS '{$dbUser}'@'{$dbHost}' IDENTIFIED BY '{$safePass}';"
         . " GRANT ALL PRIVILEGES ON `{$qaDb}`.* TO '{$dbUser}'@'{$dbHost}';"
