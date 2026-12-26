@@ -38,32 +38,23 @@ $stmt = $pdo->prepare("UPDATE quotes SET status = ? WHERE id = ? AND deleted_at 
 $stmt->execute([$status, $id]);
 auditLog('crm.quotes', 'quotes', $id, 'status_change', ['from' => $quoteRow['status'], 'to' => $status]);
 
-// Portal kullanıcılarına e-posta bildirimi (teklif onaylandığında)
+// Portal kullanıcılarına bildirim (teklif onaylandığında)
 if ($status === 'approved') {
-    require_once INCLUDES_PATH . 'mailer.php';
+    require_once INCLUDES_PATH . 'notifications.php';
     $custStmt = $pdo->prepare('SELECT customer_id FROM quotes WHERE id = ? LIMIT 1');
     $custStmt->execute([$id]);
     $customerId = (int)$custStmt->fetchColumn();
     if ($customerId > 0) {
-        $puStmt = $pdo->prepare('SELECT email, full_name FROM portal_users WHERE customer_id = ? AND is_active = 1');
-        $puStmt->execute([$customerId]);
-        foreach ($puStmt->fetchAll(PDO::FETCH_ASSOC) as $pu) {
-            $email = trim((string)($pu['email'] ?? ''));
-            if ($email === '') continue;
-            $name = trim((string)($pu['full_name'] ?? ''));
-            $subject = 'Teklifiniz onaylandı: ' . $quoteRow['quote_no'];
-            $body = '<p>Sayın ' . htmlspecialchars($name) . ',</p>'
-                . '<p><strong>' . htmlspecialchars($quoteRow['quote_no']) . '</strong> numaralı teklifiniz onaylandı.</p>'
-                . '<p>Detaylar için portalınıza giriş yapabilirsiniz.</p>';
-            sendMailWithSettings($pdo, [
-                'to' => $email,
-                'subject' => $subject,
-                'body' => $body,
-                'context' => 'quote',
-                'related_type' => 'quote',
-                'related_id' => $id,
-            ]);
+        $recipients = portalRecipientsForCustomer($pdo, $customerId);
+        foreach ($recipients as &$r) {
+            $r['recipient_name'] = $r['name'];
         }
+        unset($r);
+        notify('quote.approved', [
+            'id' => $id,
+            'quote_no' => $quoteRow['quote_no'],
+            'recipient_name' => '',
+        ], $recipients);
     }
 }
 
