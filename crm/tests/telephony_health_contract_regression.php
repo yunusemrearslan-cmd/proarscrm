@@ -93,6 +93,9 @@ $fakeTimedA = $tmpDir . DIRECTORY_SEPARATOR . 'proars_hcc_fake_timed_a_' . $suff
 $fakeTimedB = $tmpDir . DIRECTORY_SEPARATOR . 'proars_hcc_fake_timed_b_' . $suffix . '.php';
 $fakeMailer = $tmpDir . DIRECTORY_SEPARATOR . 'proars_hcc_fake_mailer_' . $suffix . '.php';
 $mailCapture = $tmpDir . DIRECTORY_SEPARATOR . 'proars_hcc_mail_' . $suffix . '.jsonl';
+$fakeMsg = $tmpDir . DIRECTORY_SEPARATOR . 'proars_hcc_fake_msg_' . $suffix . '.ps1';
+$msgCapture = $tmpDir . DIRECTORY_SEPARATOR . 'proars_hcc_msg_' . $suffix . '.json';
+$missingMsg = $tmpDir . DIRECTORY_SEPARATOR . 'proars_hcc_missing_msg_' . $suffix . '.exe';
 $mailerScript = __DIR__ . '/../bin/telephony_health_alert_mail.php';
 $alertUserUsername = 'qa_telephony_alert_' . $suffix;
 $alertUserEmail = $alertUserUsername . '@example.invalid';
@@ -138,6 +141,7 @@ $timedBody = static function (string $ms, int $age): string {
 file_put_contents($fakeTimedA, $timedBody('3006', 11));
 file_put_contents($fakeTimedB, $timedBody('3099', 12));
 file_put_contents($fakeMailer, "<?php\nfile_put_contents(" . var_export($mailCapture, true) . ", json_encode(['kind' => \$argv[1] ?? '', 'message' => base64_decode((string)(\$argv[2] ?? ''), true) ?: ''], JSON_UNESCAPED_UNICODE) . \"\\n\", FILE_APPEND); exit(0);\n");
+file_put_contents($fakeMsg, "Set-Content -LiteralPath " . var_export($msgCapture, true) . " -Value (ConvertTo-Json -InputObject @(\$args) -Compress) -Encoding UTF8\nexit 1\n");
 
 $isWindows = PHP_OS_FAMILY === 'Windows';
 
@@ -394,6 +398,51 @@ try {
             && ($captured['kind'] ?? '') === 'failure'
             && str_contains((string)($captured['message'] ?? ''), 'AMI/ARI kesinti uyarisi'),
             'exit=' . var_export($mailFallbackExit, true) . ' log=' . $logMailFallback . ' capture=' . $capturedRaw . ' out=' . $mailFallbackOut);
+
+        // 12) Gerçek masaüstü hatası: eksik msg.exe uyarı loglar ve uyarı dosyasını korur.
+        hcc_remove_files([$psLog, $psAlert, $psState, $mailCapture, $msgCapture]);
+        $envMissingMsg = $envBase;
+        $envMissingMsg['PROARS_TELEPHONY_WORKER'] = $fakeAmi;
+        $envMissingMsg['PROARS_TELEPHONY_HEALTH_NO_MSG'] = '0';
+        $envMissingMsg['PROARS_TELEPHONY_ALERT_MAILER'] = $fakeMailer;
+        $envMissingMsg['PROARS_TELEPHONY_HEALTH_MSG_EXE'] = $missingMsg;
+        unset($envMissingMsg['PROARS_TELEPHONY_HEALTH_FORCE_DESKTOP_FAIL']);
+        [$missingMsgExit, $missingMsgOut] = hcc_run($psCmd, $envMissingMsg, $psOut);
+        $logMissingMsg = is_file($psLog) ? (string)@file_get_contents($psLog) : '';
+        $alertMissingMsg = is_file($psAlert) ? (string)@file_get_contents($psAlert) : '';
+        hcc_check('Eksik msg.exe uyarı loglar ve uyarı dosyasını korur',
+            $missingMsgExit === 1
+            && str_contains($logMissingMsg, 'Masaustu bildirimi gonderilemedi; e-posta kuyruguna eklendi')
+            && is_file($psAlert)
+            && str_contains($alertMissingMsg, 'AMI/ARI kesinti uyarisi'),
+            'exit=' . var_export($missingMsgExit, true) . ' log=' . $logMissingMsg . ' alert=' . $alertMissingMsg . ' out=' . $missingMsgOut);
+
+        // 13) Başarısız msg.exe: argüman tek satır olur, satır sonları komutu bozmaz.
+        hcc_remove_files([$psLog, $psAlert, $psState, $mailCapture, $msgCapture]);
+        $envFailMsg = $envMissingMsg;
+        $envFailMsg['PROARS_TELEPHONY_WORKER'] = $fakeMulti;
+        $envFailMsg['PROARS_TELEPHONY_HEALTH_MSG_EXE'] = $fakeMsg;
+        [$failMsgExit, $failMsgOut] = hcc_run($psCmd, $envFailMsg, $psOut);
+        $logFailMsg = is_file($psLog) ? (string)@file_get_contents($psLog) : '';
+        $alertFailMsg = is_file($psAlert) ? (string)@file_get_contents($psAlert) : '';
+        $msgArgs = hcc_read_state($msgCapture);
+        $msgLine = is_array($msgArgs) ? (string)($msgArgs[2] ?? '') : '';
+        hcc_check('Başarısız msg.exe uyarı loglar ve uyarı dosyasını korur',
+            $failMsgExit === 1
+            && str_contains($logFailMsg, 'Masaustu bildirimi gonderilemedi; e-posta kuyruguna eklendi')
+            && is_file($psAlert)
+            && str_contains($alertFailMsg, 'Kilit test uyarisi'),
+            'exit=' . var_export($failMsgExit, true) . ' log=' . $logFailMsg . ' alert=' . $alertFailMsg . ' out=' . $failMsgOut);
+        hcc_check('Worker satır sonları msg.exe argümanını bozmaz',
+            is_array($msgArgs) && count($msgArgs) === 3
+            && ($msgArgs[0] ?? '') === '*'
+            && ($msgArgs[1] ?? '') === '/TIME:300'
+            && str_contains($msgLine, 'Kilit test uyarisi')
+            && str_contains($msgLine, 'Veritabani test uyarisi')
+            && str_contains($msgLine, 'AMI/ARI test uyarisi')
+            && !str_contains($msgLine, "\r")
+            && !str_contains($msgLine, "\n"),
+            'capture=' . json_encode($msgArgs));
     } else {
         echo "[SKIP] PowerShell uyarı kanalı testleri yalnız Windows'ta çalışır.\n";
     }
@@ -413,7 +462,7 @@ try {
         } catch (Throwable $ignored) {
         }
     }
-    hcc_remove_files([$lockFile, $healthFile, $outFile, $psLog, $psAlert, $psState, $psOut, $fakeMulti, $fakePlain, $fakeOk, $fakeAmi, $fakeLockDb, $fakeTimedA, $fakeTimedB, $fakeMailer, $mailCapture]);
+    hcc_remove_files([$lockFile, $healthFile, $outFile, $psLog, $psAlert, $psState, $psOut, $fakeMulti, $fakePlain, $fakeOk, $fakeAmi, $fakeLockDb, $fakeTimedA, $fakeTimedB, $fakeMailer, $mailCapture, $fakeMsg, $msgCapture]);
 }
 
 echo "\nSonuç: {$pass} geçti, {$fail} başarısız.\n";
