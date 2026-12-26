@@ -172,9 +172,7 @@ if (!function_exists('appModules')) {
             setFlashMessage('Güvenlik doğrulaması başarısız.', 'danger');
             redirect($redirectUrl);
         }
-        if (!canAccessModule($moduleKey, $required)) {
-            requireModuleAccess($moduleKey, $required);
-        }
+        requireModuleAccess($moduleKey, $required);
     }
 
     /**
