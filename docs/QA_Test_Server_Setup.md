@@ -181,7 +181,7 @@ Farklı sunucu adresi için:
 
 ```bash
   .localphp/php82/php.exe -c .localphp/php82/php.ini \
-  crm/tests/run_tests.sh email
+  crm/tests/run_regression.php email
 ```
 
 ### Composer (Composer ve doğru PHP PATH'teyse)
@@ -211,11 +211,11 @@ CRM_DB_NAME=proars_crm_qa php -S 127.0.0.1:8091 -t "C:/dev/Proars CRM" > /tmp/ph
 ### Run Regression Suite
 
 ```bash
-CRM_DB_HOST=127.0.0.1 CRM_DB_PORT=3307 CRM_DB_NAME=proars_crm_qa CRM_DB_USER=proars_app CRM_DB_PASS=<app_password> CRM_DB_ADMIN_USER=root CRM_DB_ADMIN_PASS=<admin_password> bash crm/tests/run_tests.sh
+CRM_DB_HOST=127.0.0.1 CRM_DB_PORT=3307 CRM_DB_NAME=proars_crm_qa CRM_DB_USER=proars_app CRM_DB_PASS=<app_password> CRM_DB_ADMIN_USER=root CRM_DB_ADMIN_PASS=<admin_password> bash crm/tests/run_regression.php
 ```
 
 ### Notes
-- `run_tests.sh` builds its template database from `crm/sql/proars_crm_baseline.sql` and resets the QA database before each test.
+- `run_regression.php` builds its template database from `crm/sql/proars_crm_baseline.sql` and resets the QA database before each test.
 - The default `CRM_DB_NAME` is `proars_crm_qa_<shell_pid>`; set it explicitly to reuse a fixed name.
 - The PHP server must use the same `CRM_DB_NAME` as the runner (via env var).
 - `CRM_DB_PASS` and `CRM_DB_ADMIN_PASS` default to empty; set them when the DB requires a password.

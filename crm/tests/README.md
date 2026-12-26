@@ -6,13 +6,13 @@ Shell-based runner that rebuilds the QA database per test from a committed basel
 
 ```bash
 # All tests
-CRM_DB_ADMIN_USER=proars_app CRM_DB_ADMIN_PASS='your-pass' bash crm/tests/run_tests.sh
+CRM_DB_ADMIN_USER=proars_app CRM_DB_ADMIN_PASS='your-pass' bash crm/tests/run_regression.php
 
 # Specific tests
-bash crm/tests/run_tests.sh dashboard calls
+bash crm/tests/run_regression.php dashboard calls
 
 # With JUnit output
-CRM_JUNIT_FILE=/tmp/junit.xml bash crm/tests/run_tests.sh
+CRM_JUNIT_FILE=/tmp/junit.xml bash crm/tests/run_regression.php
 ```
 
 ## Environment variables
@@ -37,7 +37,7 @@ CRM_JUNIT_FILE=/tmp/junit.xml bash crm/tests/run_tests.sh
 
 ```bash
 # Run shard 0 of 4
-CRM_SHARD_INDEX=0 CRM_SHARD_TOTAL=4 bash crm/tests/run_tests.sh
+CRM_SHARD_INDEX=0 CRM_SHARD_TOTAL=4 bash crm/tests/run_regression.php
 ```
 
 ## How it works
