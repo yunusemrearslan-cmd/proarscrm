@@ -297,8 +297,9 @@ The script runs `telephony_worker.php --health-check`. On failure it logs to `C:
 - If the same failure lasts 24 hours since the last alert, one desktop reminder is sent and the reminder time is reset, so repeats happen at most once every 24 hours.
 - A changed failure signature sends a new warning, even during an AMI/ARI outage.
 - A healthy check after a failure sends a `TOPARLANDI` desktop message, removes the alert file, and logs the recovery.
+- If a desktop alert (failure, 24-hour reminder, or recovery) fails, `crm/bin/telephony_health_alert_mail.php` queues an email to active admin/manager users and `mail_admin_email` through `mail_outbox` (`context=telephony_health`). The SLA queue cron sends queued telephony emails.
 - State is kept in `C:\Users\yunemar\logs\telephony_health_state.json` (failing flag, normalized signature, last check, last alert).
-- Test overrides: `PROARS_TELEPHONY_HEALTH_LOG`, `PROARS_TELEPHONY_HEALTH_ALERT`, `PROARS_TELEPHONY_HEALTH_STATE`, and `PROARS_TELEPHONY_HEALTH_NO_MSG=1`.
+- Test overrides: `PROARS_TELEPHONY_HEALTH_LOG`, `PROARS_TELEPHONY_HEALTH_ALERT`, `PROARS_TELEPHONY_HEALTH_STATE`, `PROARS_TELEPHONY_HEALTH_NO_MSG=1`, `PROARS_TELEPHONY_HEALTH_FORCE_DESKTOP_FAIL=1`, and `PROARS_TELEPHONY_ALERT_MAILER`.
 
 The daily task watchdog (`task_watchdog.ps1`) also checks that the `Proars CRM Santral Saglik Kontrolu` task exists and ran within the last hour. It ignores the task exit code, because a PBX outage makes the task exit `1` by design.
 

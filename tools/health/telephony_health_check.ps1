@@ -13,6 +13,7 @@ $stateFile = if ($env:PROARS_TELEPHONY_HEALTH_STATE) { $env:PROARS_TELEPHONY_HEA
 $noDesktop = ($env:PROARS_TELEPHONY_HEALTH_NO_MSG -eq '1')
 $phpExe    = if ($env:PROARS_PHP_EXE) { $env:PROARS_PHP_EXE } else { 'C:\xampp\php\php.exe' }
 $worker    = if ($env:PROARS_TELEPHONY_WORKER) { $env:PROARS_TELEPHONY_WORKER } else { 'C:\xampp\htdocs\crm\crm\bin\telephony_worker.php' }
+$alertMailer = if ($env:PROARS_TELEPHONY_ALERT_MAILER) { $env:PROARS_TELEPHONY_ALERT_MAILER } else { Join-Path (Split-Path -Parent $worker) 'telephony_health_alert_mail.php' }
 
 . "$PSScriptRoot\..\common\load-log.ps1"
 
@@ -20,10 +21,26 @@ function Write-Health($status, $message) { Write-LogEntry $logFile $status $mess
 
 function Send-Desktop([string]$text) {
     if ($noDesktop) { return $false }
+    if ($env:PROARS_TELEPHONY_HEALTH_FORCE_DESKTOP_FAIL -eq '1') { return $false }
     $line = ($text -replace '\s+', ' ').Trim()
     if ($line.Length -gt 240) { $line = $line.Substring(0, 240) }
-    & msg.exe * /TIME:300 $line 2>$null | Out-Null
-    return ($LASTEXITCODE -eq 0)
+    try {
+        & msg.exe * /TIME:300 $line 2>$null | Out-Null
+        return ($LASTEXITCODE -eq 0)
+    } catch {
+        return $false
+    }
+}
+
+function Send-AlertEmail([string]$kind, [string]$text) {
+    if (-not (Test-Path -LiteralPath $alertMailer -PathType Leaf)) { return $false }
+    try {
+        $encoded = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($text))
+        & $phpExe $alertMailer $kind $encoded 2>$null | Out-Null
+        return ($LASTEXITCODE -eq 0)
+    } catch {
+        return $false
+    }
 }
 
 function Read-HealthState {
@@ -98,7 +115,12 @@ if ($problems.Count -eq 0) {
         } elseif ($recovered) {
             Write-Health 'INFO' 'Toparlanma masaustu bildirimi gonderildi.'
         } else {
-            Write-Health 'WARN' 'Toparlanma masaustu bildirimi gonderilemedi.'
+            $mailed = Send-AlertEmail 'recovery' 'Proars CRM santral saglik kontrolu TOPARLANDI: Kilit, veritabani ve AMI/ARI saglikli.'
+            if ($mailed) {
+                Write-Health 'WARN' 'Toparlanma masaustu bildirimi gonderilemedi; e-posta kuyruguna eklendi.'
+            } else {
+                Write-Health 'WARN' 'Toparlanma masaustu bildirimi gonderilemedi; e-posta kuyruguna da eklenemedi.'
+            }
         }
     }
     Remove-Item -LiteralPath $alertFile -Force -ErrorAction SilentlyContinue
@@ -134,7 +156,12 @@ if ($sameFailure) {
         } elseif ($sent) {
             Write-Health 'INFO' "Masaustu hatirlatma penceresi gonderildi; uyari dosyasi: $alertFile"
         } else {
-            Write-Health 'WARN' "Masaustu hatirlatma bildirimi gonderilemedi; uyari dosyasi: $alertFile"
+            $mailed = Send-AlertEmail 'reminder' "Proars CRM santral saglik kontrolu HATIRLATMA (24 saattir suruyor): $cleanDetail"
+            if ($mailed) {
+                Write-Health 'WARN' "Masaustu hatirlatma bildirimi gonderilemedi; e-posta kuyruguna eklendi; uyari dosyasi: $alertFile"
+            } else {
+                Write-Health 'WARN' "Masaustu hatirlatma bildirimi gonderilemedi; e-posta kuyruguna da eklenemedi; uyari dosyasi: $alertFile"
+            }
         }
     } else {
         Write-Health 'INFO' "Ayni hata suruyor; masaustu uyarisi tekrar gonderilmedi: $cleanDetail"
@@ -150,7 +177,12 @@ if ($sameFailure) {
     } elseif ($sent) {
         Write-Health 'INFO' "Masaustu uyari penceresi gonderildi; uyari dosyasi: $alertFile"
     } else {
-        Write-Health 'WARN' "Masaustu bildirimi gonderilemedi; uyari dosyasi: $alertFile"
+        $mailed = Send-AlertEmail 'failure' "Proars CRM santral saglik kontrolu BASARISIZ: $cleanDetail"
+        if ($mailed) {
+            Write-Health 'WARN' "Masaustu bildirimi gonderilemedi; e-posta kuyruguna eklendi; uyari dosyasi: $alertFile"
+        } else {
+            Write-Health 'WARN' "Masaustu bildirimi gonderilemedi; e-posta kuyruguna da eklenemedi; uyari dosyasi: $alertFile"
+        }
     }
 }
 $state.last_check = (Get-Date).ToString('o')
