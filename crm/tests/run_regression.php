@@ -77,6 +77,9 @@ function qaBuildBaseline(string $mysqlBin, string $dbHost, string $dbPort, strin
     $cmd = qaMysqlBase($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass)
         . ' ' . escapeshellarg($qaDb)
         . ' < ' . escapeshellarg($baseline);
+    if (PHP_OS_FAMILY === 'Windows') {
+        $cmd = 'cmd /c "' . $cmd . '"';
+    }
     exec($cmd . ' 2>&1', $out, $rc);
     return $rc === 0;
 }
