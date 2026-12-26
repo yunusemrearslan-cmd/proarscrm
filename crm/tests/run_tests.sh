@@ -185,6 +185,12 @@ for attempt in $(seq 0 10); do
     sleep 0.5
 done
 
+if ! kill -0 "$SERVER_PID" 2>/dev/null; then
+    echo "ERROR: PHP dev server failed to start. See $SERVER_LOG" >&2
+    cat "$SERVER_LOG" >&2 2>/dev/null || true
+    exit 1
+fi
+
 FAKE_IMAP_PORT=9145
 FAKE_IMAP_PID=""
 CRM_PYTHON_BIN="${CRM_PYTHON_BIN:-python3}"
