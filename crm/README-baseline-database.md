@@ -67,7 +67,7 @@ Run the verification query from `scripts/check_schema_counts.php`:
 ### 4. "Table already exists" errors
 - **Cause**: Running setup on database that already has data
 - **Solution**: Use `DROP DATABASE IF EXISTS proars_crm; CREATE DATABASE proars_crm;` for fresh start
-- **Solution**: Or let `run_tests.sh` rebuild the QA database from the baseline before each test.
+- **Solution**: Or let `run_regression.php` rebuild the QA database from the baseline before each test.
 
 ### 5. Character encoding issues
 - **Cause**: Incorrect collation or character set mismatches
@@ -91,11 +91,11 @@ Run the verification query from `scripts/check_schema_counts.php`:
 | `CRM_DB_PASS` | Yes | (empty) | Database password |
 | `CRM_DB_ADMIN_USER` | Yes | `root` | Admin user for provisioning |
 | `CRM_DB_ADMIN_PASS` | Yes | (empty) | Admin password |
-| `CRM_TEST_BASE_URL` | No | (set by runner) | Set automatically by `run_tests.sh`; do not pass it to the runner |
+| `CRM_TEST_BASE_URL` | No | (set by runner) | Set automatically by `run_regression.php`; do not pass it to the runner |
 
 ## Regression Runner Steps (internal)
 
-The `run_tests.sh` performs these steps automatically:
+The `run_regression.php` performs these steps automatically:
 
 1. **Template**: Build a template database once from `crm/sql/proars_crm_baseline.sql`.
 2. **Per-test reset**: Before each test, copy all template tables into the QA database.
@@ -125,7 +125,7 @@ CRM_DB_USER=proars_app \
 CRM_DB_PASS=<password> \
 CRM_DB_ADMIN_USER=root \
 CRM_DB_ADMIN_PASS=<admin_password> \
-bash crm/tests/run_tests.sh
+bash crm/tests/run_regression.php
 ```
 
 ## Maintenance
@@ -142,6 +142,6 @@ bash crm/tests/run_tests.sh
 
 ## Related Files
 - `crm/sql/proars_crm_schema_fresh.sql` - Fresh schema used by `scripts/migrate_check.sh` (106 base tables, 11 views after migrations)
-- `crm/sql/proars_crm_baseline.sql` - Dumped baseline imported by `run_tests.sh`
-- `crm/tests/run_tests.sh` - Shell runner with `build_template()` and `reset_db()`
+- `crm/sql/proars_crm_baseline.sql` - Dumped baseline imported by `run_regression.php`
+- `crm/tests/run_regression.php` - Shell runner with `build_template()` and `reset_db()`
 - `crm/config/local.php` - Local development settings (DB_PASS, MYSQL_ROOT_PASS)

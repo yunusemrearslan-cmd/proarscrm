@@ -18,10 +18,10 @@ export CRM_DB_ADMIN_USER CRM_DB_ADMIN_PASS CRM_TEST_PORT
 .PHONY: test test-shard migrate-check ci-check
 
 test:
-	bash crm/tests/run_tests.sh
+	php crm/tests/run_regression.php
 
 test-shard:
-	CRM_SHARD_INDEX=$(N) CRM_SHARD_TOTAL=$(CRM_SHARD_TOTAL) CRM_TEST_PORT=$$(($(CRM_TEST_PORT) + $(N))) bash crm/tests/run_tests.sh
+	CRM_SHARD_INDEX=$(N) CRM_SHARD_TOTAL=$(CRM_SHARD_TOTAL) CRM_TEST_PORT=$$(($(CRM_TEST_PORT) + $(N))) php crm/tests/run_regression.php
 
 migrate-check:
 	bash scripts/migrate_check.sh
