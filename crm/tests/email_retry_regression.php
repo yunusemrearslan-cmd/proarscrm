@@ -25,8 +25,8 @@ $pdo = getDBConnection();
 register_shutdown_function(static function () use ($pdo): void {
     qa_cleanup_qa_rows($pdo);
 });
-// Seed the user referenced by the queue fixtures.
-$userId = qa_seed_admin($pdo);
+// Seed only the QA user referenced by the queue fixtures.
+$userId = qa_seed_qa_rows($pdo, withCustomer: false, withQuote: false)['user_id'];
 $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
 
 $pass = 0;
@@ -226,8 +226,6 @@ try {
         foreach ($createdMessageIds as $mid) {
             $pdo->prepare("DELETE FROM mail_messages WHERE id = ?")->execute([$mid]);
         }
-        // Remove the seeded QA fixtures so they do not leak between runs.
-        qa_cleanup_qa_rows($pdo);
     } catch (Throwable $e) {
         fwrite(STDERR, "Cleanup error: " . $e->getMessage() . "\n");
     }

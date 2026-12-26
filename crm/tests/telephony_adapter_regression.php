@@ -114,8 +114,8 @@ $pdo = getDBConnection();
 register_shutdown_function(static function () use ($pdo): void {
     qa_cleanup_qa_rows($pdo);
 });
-// Seed an active user for call activity creation.
-$existingAdmin = qa_seed_admin($pdo);
+// Seed only the QA user for call activity creation.
+$existingAdmin = qa_seed_qa_rows($pdo, withCustomer: false, withQuote: false)['user_id'];
 $pdo->exec("DELETE FROM call_participants WHERE call_id IN (SELECT id FROM calls WHERE provider = 'asterisk')");
 $pdo->exec("DELETE FROM call_notes WHERE call_id IN (SELECT id FROM calls WHERE provider = 'asterisk')");
 $pdo->exec("DELETE FROM call_events WHERE call_id IN (SELECT id FROM calls WHERE provider = 'asterisk')");
@@ -804,8 +804,6 @@ PHP
             if ($aid > 0) { $pdo->prepare('DELETE FROM activities WHERE id = ?')->execute([$aid]); }
         }
         if ($customerId > 0) { $pdo->prepare('DELETE FROM customers WHERE id = ?')->execute([$customerId]); }
-        // Remove the seeded QA fixtures so they do not leak between runs.
-        qa_cleanup_qa_rows($pdo);
     } catch (Throwable $e) {
         fwrite(STDERR, 'Temizlik hatası: ' . $e->getMessage() . "\n");
     }

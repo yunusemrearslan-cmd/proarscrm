@@ -16,14 +16,10 @@ $pdo = getDBConnection();
 register_shutdown_function(static function () use ($pdo): void {
     qa_cleanup_qa_rows($pdo);
 });
-// Seed the user and customer used by the ticket fixture.
-$userId = qa_seed_admin($pdo);
-$customerId = (int)$pdo->query("SELECT id FROM customers WHERE email = 'qa1@example.invalid' LIMIT 1")->fetchColumn();
-if ($customerId === 0) {
-    $stmt = $pdo->prepare("INSERT INTO customers (customer_type, first_name, last_name, email, phone, is_active, created_at, updated_at) VALUES ('individual', 'QA', 'Customer1', 'qa1@example.invalid', '05320000001', 1, NOW(), NOW())");
-    $stmt->execute();
-    $customerId = (int)$pdo->lastInsertId();
-}
+// Seed the QA user and customer used by the ticket fixture (no quote needed).
+$seeded = qa_seed_qa_rows($pdo, withQuote: false);
+$userId = $seeded['user_id'];
+$customerId = $seeded['customer_id'];
 $suffix = bin2hex(random_bytes(4));
 if ($userId <= 0 || $customerId <= 0) {
     fwrite(STDERR, "HATA: Test için QA kullanıcısı veya müşterisi bulunamadı.\n");
@@ -117,14 +113,6 @@ try {
     }
 }
 
-// Remove the seeded QA fixtures so they do not leak between runs.
-    try {
-        qa_cleanup_qa_rows($pdo);
-    } catch (Throwable $e) {
-        $cleanupErrors[] = 'foreign_key_checks: ' . $e->getMessage();
-    }
-
-    echo "\nSonuç: {$passed} geçti, {$failed} başarısız.\n";
 echo "\nSonuç: {$passed} geçti, {$failed} başarısız.\n";
 if ($failed > 0) {
     foreach ($failures as $failure) {
