@@ -180,8 +180,6 @@ if [ -f "$TEST_DIR/fake_imap_server.py" ]; then
     done
 fi
 
-build_template
-
 for name in "${SELECTED[@]}"; do
     script="$TEST_DIR/${name}_regression.php"
     [ -f "$script" ] || { echo "[SKIP] $name (script not found)"; continue; }
