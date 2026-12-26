@@ -161,7 +161,8 @@ if (!function_exists('appModules')) {
     }
 
     /**
-     * POST + CSRF + modül yetkisi kontrolü. Başarısızsa redirect eder.
+     * POST + CSRF + modül yetkisi kontrolü. Yetkisiz erişimde 403 döner,
+     * CSRF hatası veya POST olmayan istekte redirect eder.
      */
     function requirePostModuleAccess(string $moduleKey, string $redirectUrl, string $required = 'manage'): void
     {
