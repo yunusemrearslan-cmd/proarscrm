@@ -19,8 +19,10 @@ if (PHP_SAPI !== 'cli') {
     exit(1);
 }
 
-error_reporting(E_ALL);
-ini_set('display_errors', '1');
+set_exception_handler(static function (Throwable $e): void {
+    fwrite(STDERR, "TEST HATA: " . $e->getMessage() . "\n");
+    exit(1);
+});
 
 require_once __DIR__ . '/qa_bootstrap.php';
 
