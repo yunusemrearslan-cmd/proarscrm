@@ -9,8 +9,8 @@ future investigation and may require environment stabilization.
 
 Only three tests are known to be flaky and eligible for retry-once:
 - `calls` (HTTP 409 race condition)
-- `calendar_delete` (audit log timing)
-- `calendar_permission` (audit log timing)
+- `calendar_activity_delete` (audit log timing)
+- `calendar_activity_permission_http` (audit log timing)
 
 All other tests are reported as failures immediately without retry.
 
@@ -32,37 +32,38 @@ calculation when saving notes to already-ended calls. The grace period check in
 If the test fails, re-run once. The retry-once logic in `run_tests.sh` automatically
 handles this: only tests in the narrowed flaky list are re-run once before being reported as failed.
 
-## Test 2: calendar_delete - Audit log timing window
+## Test 2: calendar_activity_delete - Audit log timing window
 
 ### Known Cause
 The audit log timing window depended on HTTP round-trip timing, comparing `audit_log.created_at`
-against `NOW()` with a wide 3600-second window. This made the test environment-sensitive.
+against `NOW()` with a 60-second window. This made the test environment-sensitive and could
+cause false failures due to scheduler/job queue latency.
 
 ### Root Cause Fix (Applied)
 - `crm/tests/calendar_activity_delete_regression.php`: Records `$deleteTime = time()` immediately
   before the delete POST request. Timing comparison changed from `abs(time() - $auditTime) <= 3600`
-  to `abs($deleteTime - $auditTime) <= 5` (5-second window based on delete-time reference).
+  to `abs($deleteTime - $auditTime) <= 60` (60-second window based on delete-time reference).
 - `crm/includes/audit.php`: Uses PHP `date('Y-m-d H:i:s')` instead of MySQL `NOW()`.
 - `crm/sql/proars_crm_baseline.sql`: `audit_log.created_at` changed from `timestamp` to `datetime`
   to eliminate timezone conversion issues.
 
 ### Retry Recommendation
-If the test fails, re-run once. The 5-second window based on delete-time reference eliminates
-HTTP round-trip timing dependency.
+If the test fails, re-run once. The 60-second window based on delete-time reference accommodates
+normal CI scheduling variance while still catching genuine timing issues.
 
-## Test 3: calendar_permission - Audit log timing window
+## Test 3: calendar_activity_permission_http - Audit log timing window
 
 ### Known Cause
-Same as calendar_delete: HTTP round-trip timing dependency in audit log comparison.
+Same as calendar_activity_delete: HTTP round-trip timing dependency in audit log comparison.
 
 ### Root Cause Fix (Applied)
-- `crm/tests/calendar_activity_permission_http_regression.php`: Same timing fix as calendar_delete.
-  Records `$deleteTime = time()` before delete POST. Comparison changed to `abs($deleteTime - $auditTime) <= 5`.
+- `crm/tests/calendar_activity_permission_http_regression.php`: Same timing fix as calendar_activity_delete.
+  Records `$deleteTime = time()` before delete POST. Comparison changed to `abs($deleteTime - $auditTime) <= 60`.
 - Status assertion restored to exact `=== 'pending'` check (was relaxed to `!empty()`).
-- Same audit.php and baseline.sql changes as calendar_delete.
+- Same audit.php and baseline.sql changes as calendar_activity_delete.
 
 ### Retry Recommendation
-Same as calendar_delete. The fixes are identical since both tests check the same audit
+Same as calendar_activity_delete. The fixes are identical since both tests check the same audit
 log entries with the same timing constraints.
 
 ## Summary
@@ -70,8 +71,8 @@ log entries with the same timing constraints.
 | Test | Root Cause Fix | Timing Window | Status Check |
 |------|---------------|---------------|--------------|
 | calls | Timezone sync + usleep(100ms) | DB wait loop | N/A |
-| calendar_delete | PHP date() + deleteTime ref | 5s (was 3600s) | `=== 'pending'` |
-| calendar_permission | Same as calendar_delete | 5s (was 3600s) | `=== 'pending'` |
+| calendar_activity_delete | PHP date() + deleteTime ref | 60s (was 3600s) | `=== 'pending'` |
+| calendar_activity_permission_http | Same as calendar_activity_delete | 60s (was 3600s) | `=== 'pending'` |
 
 ## Retry Logic
 
@@ -80,6 +81,18 @@ The regression runner (`run_tests.sh` and `run_regression.php`) includes automat
 - If retry passes → logged as `[WARN]`, build fails (retry needed flag set)
 - If retry also fails → recorded as failure with exit code
 - All other failures are reported immediately without retry
+
+## Docker Compose Local Setup
+
+Fresh MySQL instance for local development:
+
+1. Run: `docker compose up -d`
+2. Wait for MySQL container to start (port 3307)
+3. Authenticate with:
+   - `root`/`root` via `127.0.0.1:3306`
+   - `proars_app`/`proars_app` via `127.0.0.1:3306`
+4. MySQL uses `mysql_native_password` plugin (required for `skip_name_resolve=ON`)
+5. Init SQL applied automatically from `docker/mysql/init.sql`
 
 ## Migration Path
 
