@@ -49,7 +49,7 @@ $tests = [
     'email_attachment_cleanup' => ['label' => 'E-posta ek temizliği: kalıcı silmede ek dosyaları temizlenir', 'script' => 'email_attachment_cleanup_regression.php'],
     'email_task' => ['label' => 'E-posta görevi oluşturma yetkisi: manage oluşturur, view kart/form görmez ve POST 403', 'script' => 'email_task_permission_regression.php'],
     'email_sync' => ['label' => 'E-posta senkronizasyon regresyon testi (manuel, otomatik, tekrar kayıt, hata UI)', 'script' => 'email_sync_regression.php'],
-    'email_sync_save_failure' => ['label' => 'E-posta senkron kaydetme hatası: CHECK kısıtı ile uid 4 her zaman kaydedilemez; imleç geride kalır (manuel, fake IMAP sunucusu gerekir)', 'script' => 'email_sync_save_failure_regression.php'],
+    'email_sync_save_failure' => ['label' => 'E-posta senkron kaydetme hatası: CHECK kısıtı ile uid 4 her zaman kaydedilemez; imleç geride kalır (manuel, fake IMAP sunucusu gerekir)', 'script' => 'email_sync_save_failure_repeat_regression.php'],
     'email_mime_charset' => ['label' => 'E-posta gövde okuma: eksik/geçersiz charset, UTF-8 ve JSON güvenliği', 'script' => 'email_mime_charset_regression.php'],
     'email_page_load_guard' => ['label' => 'E-posta sayfa acilisi guard regresyon testi: SMTP timeout/kilit butcesi', 'script' => 'email_page_load_guard_regression.php'],
     'email_outbox' => ['label' => 'E-posta gönderim kuyruğu: iş tanımı, status dosyası, hata kaydı', 'script' => 'email_outbox_regression.php'],
@@ -245,7 +245,11 @@ register_shutdown_function(static function () use ($mysqlBin, $dbHost, $dbPort, 
             'shard' => getenv('CRM_SHARD_INDEX') ?: '0',
             'shard_total' => getenv('CRM_SHARD_TOTAL') ?: '4',
         ];
-        @file_put_contents($historyFile, json_encode($history, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE), LOCK_EX);
+        $written = @file_put_contents($historyFile, json_encode($history, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE), LOCK_EX);
+        if ($written !== false) {
+            $leakText = $leakCount === -1 ? 'kontrol hatasi' : (string)$leakCount;
+            echo "Kosu gecmisi: {$historyFile} (kacak satir: {$leakText})\n";
+        }
     }
 });
 if (function_exists('qaProvisionDatabase') && !qaProvisionDatabase($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $dbUser, $qaDb)) {
@@ -271,6 +275,49 @@ $serverLog = sys_get_temp_dir() . '/proars_regression_server_' . getmypid() . '.
 $serverEnv = getenv() ?: [];
 $serverEnv['CRM_DB_NAME'] = $qaDb;
 $serverProc = null;
+
+// Port sahibi: Windows'ta dinleyen surecin PID'i, yoksa 0.
+$portOwnerPid = static function (int $port): int {
+    if (PHP_OS_FAMILY !== 'Windows') { return 0; }
+    $out = [];
+    @exec('netstat -ano -p TCP', $out);
+    foreach ($out as $line) {
+        if (preg_match('/^\s*TCP\s+\S+:(\d+)\s+\S+:\d+\s+LISTENING\s+(\d+)\s*$/i', $line, $m) !== 1) { continue; }
+        if ((int)$m[1] === $port) { return (int)$m[2]; }
+    }
+    return 0;
+};
+
+$processImageName = static function (int $pid): string {
+    $out = [];
+    @exec('tasklist /FI "PID eq ' . $pid . '" /FO CSV /NH', $out);
+    foreach ($out as $line) {
+        $cols = str_getcsv($line);
+        if (count($cols) >= 2 && (int)$cols[1] === $pid) { return strtolower($cols[0]); }
+    }
+    return '';
+};
+
+// Eski bir PHP sunucusu portu tutuyorsa kapat; yabanci surece dokunma.
+$freeServerPort = static function (int $port) use ($portOwnerPid, $processImageName): bool {
+    if (PHP_OS_FAMILY !== 'Windows') { return true; }
+    $owner = $portOwnerPid($port);
+    if ($owner <= 0) { return true; }
+    $image = $processImageName($owner);
+    if (!in_array($image, ['php.exe', 'php-cgi.exe'], true)) {
+        fwrite(STDERR, "Port {$port} baska bir uygulama tarafindan kullaniliyor: {$image} (PID {$owner}).\n");
+        return false;
+    }
+    fwrite(STDERR, "Port {$port} eski PHP sunucusunda (PID {$owner}); kapatiliyor.\n");
+    @exec('taskkill /F /PID ' . $owner, $killOut, $killRc);
+    for ($i = 0; $i < 30; $i++) {
+        if ($portOwnerPid($port) <= 0) { return true; }
+        usleep(100000);
+    }
+    fwrite(STDERR, "Port {$port} kapatilamadi (PID {$owner}, taskkill rc={$killRc}).\n");
+    return false;
+};
+
 $startServer = static function (int $port) use (&$serverProc, $serverHost, $projectRoot, $serverLog, $serverEnv, $php): bool {
     $serverCmd = $php;
     $serverCmd[] = '-S';
@@ -285,25 +332,28 @@ $startServer = static function (int $port) use (&$serverProc, $serverHost, $proj
         return false;
     }
     if (isset($pipes[0]) && is_resource($pipes[0])) { fclose($pipes[0]); }
-    $fp = @fsockopen($serverHost, $port, $errno, $errstr, 0.2);
-    if ($fp) { fclose($fp); return true; }
-    usleep(200000);
-    $fp = @fsockopen($serverHost, $port, $errno, $errstr, 0.2);
-    if ($fp) { fclose($fp); return true; }
-    proc_terminate($serverProc);
-    proc_close($serverProc);
+    // Cocuk surec yanit verene kadar bekle; olurse port doludur.
+    $deadline = microtime(true) + 5.0;
+    while (microtime(true) < $deadline) {
+        $status = proc_get_status($serverProc);
+        if (!$status['running']) { break; }
+        $fp = @fsockopen($serverHost, $port, $errno, $errstr, 0.2);
+        if ($fp) { fclose($fp); return true; }
+        usleep(100000);
+    }
+    if (is_resource($serverProc)) {
+        @proc_terminate($serverProc);
+        @proc_close($serverProc);
+    }
     $serverProc = null;
     return false;
 };
-$started = false;
-for ($attempt = 0; $attempt < 10; $attempt++) {
-    $probe = @fsockopen($serverHost, $serverPort, $errno, $errstr, 0.1);
-    if ($probe) { fclose($probe); $serverPort++; continue; }
-    if ($startServer($serverPort)) { $started = true; break; }
-    $serverPort++;
+if (!$freeServerPort($serverPort)) { exit(1); }
+if (!$startServer($serverPort)) {
+    fwrite(STDERR, "PHP sunucusu baslatilamadi: {$serverHost}:{$serverPort}. Log: {$serverLog}
+");
+    exit(1);
 }
-if (!$started) { fwrite(STDERR, "Could not start built-in PHP server (ports busy or startup failed)
-"); exit(1); }
 $baseUrl = 'http://' . $serverHost . ':' . $serverPort . '/crm/';
 echo "=== Proars CRM Regresyon Testleri ===\n";
 echo "PHP: " . PHP_BINARY . "\nHTTP tabanı: {$baseUrl}\n";
