@@ -3,9 +3,7 @@
  *  Proars IT SM - Garanti Yakında Bitecek Cihazlar Dışa Aktarma
  *  PDF / CSV dışa aktarımı: ekrandaki filtreler (from, to, customer) korunur.
  * -------------------------------------------------------------- */
-require_once __DIR__ . '/config/app.php';
-startSecureSession();
-require_once INCLUDES_PATH . 'auth_check.php';
+require_once __DIR__ . '/includes/auth.php';
 requireModuleAccess('itsm.reports', 'view');
 require_once INCLUDES_PATH . 'report_data.php';
 require_once INCLUDES_PATH . 'report_export.php';
