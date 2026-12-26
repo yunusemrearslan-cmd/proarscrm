@@ -49,9 +49,11 @@ function qaProvisionDatabase(string $mysqlBin, string $dbHost, string $dbPort, s
     $safePass = str_replace("'", "''", $dbPass);
     $sql = "CREATE DATABASE IF NOT EXISTS `{$qaDb}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;"
         . " CREATE USER IF NOT EXISTS '{$dbUser}'@'{$dbHost}' IDENTIFIED BY '{$safePass}';"
-        . " CREATE USER IF NOT EXISTS '{$dbUser}'@'localhost' IDENTIFIED BY '{$safePass}';"
-        . " GRANT ALL PRIVILEGES ON `{$qaDb}`.* TO '{$dbUser}'@'{$dbHost}';"
-        . " GRANT ALL PRIVILEGES ON `{$qaDb}`.* TO '{$dbUser}'@'localhost';";
+        . " GRANT ALL PRIVILEGES ON `{$qaDb}`.* TO '{$dbUser}'@'{$dbHost}';";
+    if ($dbHost !== 'localhost' && $dbHost !== '127.0.0.1') {
+        $sql .= " CREATE USER IF NOT EXISTS '{$dbUser}'@'localhost' IDENTIFIED BY '{$safePass}';"
+            . " GRANT ALL PRIVILEGES ON `{$qaDb}`.* TO '{$dbUser}'@'localhost';";
+    }
     $cmd = escapeshellarg($mysqlBin)
         . ' -h' . escapeshellarg($dbHost)
         . ' -P' . escapeshellarg($dbPort)
