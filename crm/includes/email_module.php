@@ -1601,7 +1601,7 @@ function emailSyncImapFolder(PDO $pdo, ImapMailbox $client, array $account, int 
     $newCount = 0;
     $maxUid = $lastUid;
     $failedCount = 0;
-    $maxSaveAttempts = 3;
+    $maxSaveAttempts = 2;
     $fromEmail = trim((string)($account['smtp_from_email'] ?? '')) ?: (string)($account['username'] ?? '');
 
     while ($newCount < $maxMessages && microtime(true) < ($deadline - 3)) {
