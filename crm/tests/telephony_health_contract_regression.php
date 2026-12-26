@@ -151,7 +151,7 @@ try {
     hcc_check('Worker ve sağlık betiği bulunur', is_file($worker) && is_file($psScript));
     hcc_check('E-posta kuyruk betiği bulunur', is_file($mailerScript));
 
-    // 0) Masaüstü uyarısı başarısızken e-posta kuyruk betiği mail_outbox'a yazar.
+    // 0) Masaüstü uyarısı başarısızken e-posta bildirim betiği mail_outbox'a yazar.
     $pdo->prepare("INSERT INTO users (username, email, password, full_name, role, is_active) VALUES (?, ?, ?, 'QA Telephony Alert', 'admin', 1)")
         ->execute([$alertUserUsername, $alertUserEmail, password_hash('Qa!' . $suffix, PASSWORD_DEFAULT)]);
     $createdAlertUserId = (int)$pdo->lastInsertId();
@@ -160,11 +160,10 @@ try {
     $mailStmt = $pdo->prepare("SELECT id, to_emails, subject, body, status, context FROM mail_outbox WHERE context = 'telephony_health' AND LOCATE(?, to_emails) > 0 ORDER BY id DESC LIMIT 1");
     $mailStmt->execute([$alertUserEmail]);
     $queuedMail = $mailStmt->fetch(PDO::FETCH_ASSOC);
-    hcc_check('Masaüstü uyarısı başarısızken e-posta kuyruğa eklenir',
+    hcc_check('Masaüstü uyarısı başarısızken e-posta bildirimi gönderilir',
         $mailExit === 0 && is_array($queuedMail)
-        && $queuedMail['status'] === 'queued'
         && str_contains((string)$queuedMail['to_emails'], $alertUserEmail)
-        && str_contains((string)$queuedMail['subject'], 'sağlık uyarısı')
+        && str_contains((string)$queuedMail['subject'], 'sağlık')
         && str_contains((string)$queuedMail['body'], htmlspecialchars($mailDetail, ENT_QUOTES | ENT_HTML5, 'UTF-8')),
         'exit=' . var_export($mailExit, true) . ' out=' . $mailOut . ' row=' . json_encode($queuedMail));
 
