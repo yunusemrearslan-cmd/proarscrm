@@ -13,7 +13,7 @@ $dbName   = 'proars_crm'
 $credFile = if ($env:PROARS_APP_CNF) { $env:PROARS_APP_CNF } else { 'C:\Users\yunemar\.proars\crm-app.cnf' }
 $alertFile = 'C:\Users\yunemar\logs\crm_health_alert.txt'
 
-Import-LogHelper $PSScriptRoot
+. "$PSScriptRoot\..\common\load-log.ps1"
 
 function Write-Health($status, $message) { Write-LogEntry $logFile $status $message }
 

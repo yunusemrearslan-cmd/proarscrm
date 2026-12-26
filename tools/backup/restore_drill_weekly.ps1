@@ -13,7 +13,7 @@ $tarExe   = "$env:SystemRoot\System32\tar.exe"
 $credFile = if ($env:PROARS_APP_CNF) { $env:PROARS_APP_CNF } else { 'C:\Users\yunemar\.proars\crm-app.cnf' }
 $work     = Join-Path $env:TEMP ('restore_drill_' + (Get-Date -Format 'yyyyMMdd-HHmmss'))
 
-Import-LogHelper $PSScriptRoot
+. "$PSScriptRoot\..\common\load-log.ps1"
 
 function Write-Drill($status, $message) { Write-LogEntry $logFile $status $message }
 
