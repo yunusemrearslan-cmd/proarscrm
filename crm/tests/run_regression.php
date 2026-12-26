@@ -212,8 +212,10 @@ if ($adminPass === '') {
     exit(1);
 }
 
+$runStartedAt = microtime(true);
+
 // Register cleanup + history persistence on shutdown so they survive early exits.
-register_shutdown_function(static function () use ($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $dbUser, $dbPass, $qaDb, &$fakeImapProc, &$serverProc): void {
+register_shutdown_function(static function () use ($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $dbUser, $dbPass, $qaDb, $runStartedAt, &$fakeImapProc, &$serverProc): void {
     $testsRan = isset($GLOBALS['runRegressionPassed']);
     $leakCount = $testsRan ? qaLeakCount($dbHost, $dbPort, $dbUser, (string)$dbPass, $qaDb) : null;
     if (function_exists('qaCleanupDatabase')) { qaCleanupDatabase($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $dbUser, $dbPass, $qaDb); }
@@ -224,6 +226,27 @@ register_shutdown_function(static function () use ($mysqlBin, $dbHost, $dbPort, 
         }
     }
 
+    // Append this run to qa_test_history.json for analyze_test_history.php.
+    if ($testsRan) {
+        $historyFile = getenv('CRM_TEST_HISTORY_FILE') ?: (sys_get_temp_dir() . '/qa_test_history.json');
+        $history = [];
+        if (is_file($historyFile)) {
+            $decoded = json_decode((string)@file_get_contents($historyFile), true);
+            if (is_array($decoded)) { $history = $decoded; }
+        }
+        $history[] = [
+            'failed_tests' => array_values((array)$GLOBALS['runRegressionFailedNames']),
+            'retried_tests' => array_values((array)($GLOBALS['runRegressionRetried'] ?? [])),
+            'duration_ms' => (int)round((microtime(true) - $runStartedAt) * 1000),
+            'passed' => (int)$GLOBALS['runRegressionPassed'],
+            'failed' => (int)$GLOBALS['runRegressionFailed'],
+            'timestamp' => date('c'),
+            'leak_count' => $leakCount,
+            'shard' => getenv('CRM_SHARD_INDEX') ?: '0',
+            'shard_total' => getenv('CRM_SHARD_TOTAL') ?: '4',
+        ];
+        @file_put_contents($historyFile, json_encode($history, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE), LOCK_EX);
+    }
 });
 if (function_exists('qaProvisionDatabase') && !qaProvisionDatabase($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $dbUser, $qaDb)) {
     fwrite(STDERR, "QA DB provision failed.
@@ -349,8 +372,10 @@ $failed = 0;
 $failedNames = [];
 $junitResults = [];
 $retryNeeded = false;
+$retriedTests = [];
 // Expose to shutdown function for history persistence across early exits.
 $GLOBALS['runRegressionPassed'] = &$passed;
+$GLOBALS['runRegressionRetried'] = &$retriedTests;
 $GLOBALS['runRegressionFailed'] = &$failed;
 $GLOBALS['runRegressionFailedNames'] = &$failedNames;
 $GLOBALS['runRegressionJunitResults'] = &$junitResults;
@@ -475,6 +500,7 @@ foreach (array_keys($selected) as $name) {
 
 ";
             $retryNeeded = true;
+            $retriedTests[] = $name;
         } else {
             $recordFailure($name, "{$name} testi deneme sonunda basarisiz (cikis kodu: {$retryExitCode})", microtime(true) - $testStart);
             echo "
@@ -511,6 +537,5 @@ echo "Başarısız test dosyası: {$failed}
 if ($failedNames) { echo "Başarısız: " . implode(", ", $failedNames) . "
 "; }
 
-// History persistence is handled by the shutdown function above.
 
 exit(($failed > 0 || $retryNeeded) ? 1 : 0);
