@@ -32,8 +32,8 @@ MYSQL="$CRM_MYSQL_BIN -h$DB_HOST -P$DB_PORT -u$DB_ADMIN_USER -p$DB_ADMIN_PASS"
 MYSQLDUMP="$CRM_MYSQLDUMP_BIN -h$DB_HOST -P$DB_PORT -u$DB_ADMIN_USER -p$DB_ADMIN_PASS"
 
 echo "Dropping temp database..."
-$MYSQL -e "DROP DATABASE IF EXISTS \`$BASELINE_DB\`;" >/dev/null
-$MYSQL -e "CREATE DATABASE \`$BASELINE_DB\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;" >/dev/null
+$MYSQL -e "DROP DATABASE IF EXISTS \`$BASELINE_DB\`;"
+$MYSQL -e "CREATE DATABASE \`$BASELINE_DB\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;"
 
 echo "Applying schema..."
 $MYSQL "$BASELINE_DB" < crm/sql/proars_crm_schema_fresh.sql
@@ -45,7 +45,7 @@ echo "Dumping baseline..."
 $MYSQLDUMP --single-transaction --skip-lock-tables --routines --triggers "$BASELINE_DB" | sed "/^LOCK TABLES/d; /^UNLOCK TABLES;/d" > "$OUT"
 
 echo "Cleaning up..."
-$MYSQL -e "DROP DATABASE IF EXISTS \`$BASELINE_DB\`;" >/dev/null
+$MYSQL -e "DROP DATABASE IF EXISTS \`$BASELINE_DB\`;"
 
 echo "Done: $OUT"
 wc -l "$OUT"
