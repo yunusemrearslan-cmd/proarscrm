@@ -25,23 +25,6 @@ if (PHP_SAPI !== 'cli') {
     exit(1);
 }
 
-function qaLeakCount(string $dbHost, string $dbPort, string $dbUser, string $dbPass, string $qaDb): int
-{
-    try {
-        $dsn = "mysql:host=" . $dbHost . ";port=" . $dbPort . ";dbname=" . $qaDb . ";charset=utf8mb4";
-        $pdo = new PDO($dsn, $dbUser, $dbPass, [
-            PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
-            PDO::ATTR_TIMEOUT => 5,
-        ]);
-        $sql = "SELECT (SELECT COUNT(*) FROM users WHERE username = 'qa_admin') + (SELECT COUNT(*) FROM customers WHERE email = 'qa1@example.invalid') + (SELECT COUNT(*) FROM quotes WHERE quote_no = 'QA-QUOTE-1')";
-        return (int)$pdo->query($sql)->fetchColumn();
-    } catch (Throwable $e) {
-        fwrite(STDERR, "QA leak check DB error: " . $e->getMessage() . "
-");
-        return -1;
-    }
-}
-
 $tests = [
     'secrets' => ['label' => 'Parola şifreleme ve anahtar sürümleme/rotasyon', 'script' => 'secret_rotation_regression.php'],
     'email' => ['label' => 'E-posta yetki, veri görünürlüğü, CSRF, menü ve İlgili Mailler kartı', 'script' => 'email_security_regression.php'],
@@ -105,62 +88,6 @@ $tests = [
     'portal_profile_update_order' => ['label' => 'Portal profil güncellemede e-posta doğrulama sırası', 'script' => 'portal_profile_update_order_regression.php'],
 ];
 $args = array_slice($argv, 1);
-$analyze = in_array("--analyze", $argv, true);
-// Analyze mode: parse qa_test_history.json and show per-test failure rates
-if ($analyze) {
-    $historyFile = null;
-    foreach ($args as $idx => $arg) {
-        if ($arg === "--analyze" && isset($args[$idx+1])) {
-            $historyFile = $args[$idx+1];
-            break;
-        }
-    }
-    $defaultHistoryFile = getenv("CRM_TEST_HISTORY_FILE") ?: (sys_get_temp_dir() . "/qa_test_history.json");
-    $historyFile = $historyFile ?: $defaultHistoryFile;
-    if (is_file($historyFile)) {
-        $history = json_decode(file_get_contents($historyFile), true);
-        if (is_array($history) && count($history) > 0) {
-            $testCounts = [];
-            foreach ($history as $run) {
-                if (is_array($run) && isset($run["failed_tests"]) && is_array($run["failed_tests"])) {
-                    foreach ($run["failed_tests"] as $test) {
-                        if (!isset($testCounts[$test])) {
-                            $testCounts[$test] = ["failures" => 0, "total" => 0];
-                        }
-                        $testCounts[$test]["failures"]++;
-                        $testCounts[$test]["total"]++;
-                    }
-                }
-            }
-            $rates = [];
-            foreach ($testCounts as $test => $counts) {
-                $rate = $counts["total"] > 0 ? ($counts["failures"] / $counts["total"] * 100) : 0;
-                $rates[$test] = [
-                    "failures" => $counts["failures"],
-                    "total" => $counts["total"],
-                    "rate" => round($rate, 2)
-                ];
-            }
-            arsort($rates);
-            echo "=== Per-test failure rates (sorted by most intermittent) ===
-";
-            echo sprintf("%-30s %6s %7s %8s
-", "Test", "Fail", "Total", "Rate %");
-            foreach ($rates as $test => $data) {
-                echo sprintf("%-30s %6s %7s %8.2f
-", $test, $data["failures"], $data["total"], $data["rate"]);
-            }
-            echo "
-Total runs analyzed: " . count($history) . "
-";
-            exit(0);
-        } else {
-            echo "No history data found in $historyFile
-";
-            exit(1);
-        }
-    }
-}
 
 // Handle --list / -h early.
 if (in_array('--list', $args, true) || in_array('-h', $args, true)) {
@@ -269,9 +196,7 @@ if ($adminPass === '') {
 }
 
 // Register cleanup + history persistence on shutdown so they survive early exits.
-register_shutdown_function(static function () use ($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $dbUser, $dbPass, $qaDb, &$fakeImapProc, &$serverProc, $defaultHistoryFile): void {
-    $testsRan = isset($GLOBALS['runRegressionPassed']);
-    $leakCount = $testsRan ? qaLeakCount($dbHost, $dbPort, $dbUser, (string)$dbPass, $qaDb) : null;
+register_shutdown_function(static function () use ($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $dbUser, $dbPass, $qaDb, &$fakeImapProc, &$serverProc): void {
     if (function_exists('qaCleanupDatabase')) { qaCleanupDatabase($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $dbUser, $dbPass, $qaDb); }
     foreach ([$serverProc, $fakeImapProc] as $proc) {
         if (is_resource($proc)) {
@@ -279,15 +204,7 @@ register_shutdown_function(static function () use ($mysqlBin, $dbHost, $dbPort, 
             @proc_close($proc);
         }
     }
-    // Persist run summary to qa_test_history.json for flaky-test monitoring.
-    if (!$testsRan) return;
-    $historyFile = $defaultHistoryFile ?? (getenv("CRM_TEST_HISTORY_FILE") ?: (sys_get_temp_dir() . "/qa_test_history.json"));
-    $history = is_file($historyFile) ? (json_decode(file_get_contents($historyFile), true) ?: []) : [];
-    if (!is_array($history)) { $history = []; }
-    $totalDuration = 0;
-    foreach ($GLOBALS['runRegressionJunitResults'] ?? [] as $jr) { $totalDuration += (int) ($jr['duration'] ?? 0); }
-    $history[] = ['failed_tests' => $GLOBALS['runRegressionFailedNames'] ?? [], 'retried_tests' => [], 'duration_ms' => $totalDuration, 'passed' => $GLOBALS['runRegressionPassed'] ?? 0, 'failed' => $GLOBALS['runRegressionFailed'] ?? 0, 'timestamp' => date('c'), 'leak_count' => $leakCount, 'shard' => getenv('CRM_SHARD_INDEX') ?? '0', 'shard_total' => getenv('CRM_SHARD_TOTAL') ?? '4'];
-    @file_put_contents($historyFile, json_encode($history, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE), LOCK_EX);
+
 });
 if (function_exists('qaProvisionDatabase') && !qaProvisionDatabase($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $dbUser, $qaDb)) {
     fwrite(STDERR, "QA DB provision failed.
@@ -412,6 +329,7 @@ $passed = 0;
 $failed = 0;
 $failedNames = [];
 $junitResults = [];
+$retryNeeded = false;
 // Expose to shutdown function for history persistence across early exits.
 $GLOBALS['runRegressionPassed'] = &$passed;
 $GLOBALS['runRegressionFailed'] = &$failed;
@@ -425,6 +343,10 @@ $recordFailure = static function (string $name, string $message, float $duration
     $junitResults[] = ['name' => $name, 'passed' => false, 'duration' => round($duration * 1000, 1)];
 };
 $cwd = dirname(__DIR__, 2);
+
+// Known flaky tests (documented in FLAKY_TESTS.md)
+// Only these are retried once on failure; all other failures are reported immediately.
+$flakyTests = ['calls', 'calendar_delete', 'calendar_permission'];
 
 foreach (array_keys($selected) as $name) {
     $test = $tests[$name];
@@ -516,6 +438,29 @@ foreach (array_keys($selected) as $name) {
 ";
         $passed++;
         $junitResults[] = ['name' => $name, 'passed' => true, 'duration' => round((microtime(true) - $testStart) * 1000, 1)];
+    } elseif (in_array($name, $flakyTests, true)) {
+        // Retry once for known flaky tests
+        echo "[RETRY] {$name} testi ilk calisma basarisiz, bir kez deneme yapiliyor...
+
+";
+        $retryOut = [];
+        $retryExitCode = 0;
+        exec(implode(' ', array_map('escapeshellarg', $command)) . ' 2>&1', $retryOut, $retryExitCode);
+        if (trim(implode('', $retryOut)) !== '') {
+            echo implode("
+", $retryOut) . "
+";
+        }
+        if ($retryExitCode === 0) {
+            echo "[WARN] {$name} testi denemede gecti ama flakili gosterilmek icin build durduruluyor.
+
+";
+            $retryNeeded = true;
+        } else {
+            $recordFailure($name, "{$name} testi deneme sonunda basarisiz (cikis kodu: {$retryExitCode})", microtime(true) - $testStart);
+            echo "
+";
+        }
     } else {
         $recordFailure($name, "{$name} testi basarisiz (cikis kodu: {$exitCode})", microtime(true) - $testStart);
         echo "
@@ -549,4 +494,4 @@ if ($failedNames) { echo "Başarısız: " . implode(", ", $failedNames) . "
 
 // History persistence is handled by the shutdown function above.
 
-exit(($failed > 0) ? 1 : 0);
+exit(($failed > 0 || $retryNeeded) ? 1 : 0);

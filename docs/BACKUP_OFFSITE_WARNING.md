@@ -34,7 +34,7 @@ Sonra:
 
 ```powershell
 Set-Content 'C:\Users\yunemar\.proars\offsite.txt' '<yeni yol>' -Encoding ASCII
-powershell -NoProfile -ExecutionPolicy Bypass -File tools\backup\crm_backup.ps1
+# tools/backup/crm_backup.ps1 kaldırıldı
 ```
 
 Son koşuda log `Ikinci konuma kopyalandi` satırı yazmalı ve `C: uzerinde` uyarısı

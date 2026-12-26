@@ -42,17 +42,14 @@ foreach ($migFiles as $mf) {
 }
 $originalPermissionMatrix = portalRolePermissionMatrix($pdo);
 
-function qa_pm_cleanup(PDO $pdo): void
-{
-    try {
-        $pdo->exec('SET FOREIGN_KEY_CHECKS = 0');
+global $createdUserIds, $cookieFiles, $originalPermissionMatrix, $cleanedUp;
 
-    global $createdUserIds, $cookieFiles, $originalPermissionMatrix, $cleanedUp;
+register_shutdown_function(static function () use ($pdo, &$createdUserIds, &$cookieFiles, &$originalPermissionMatrix, &$cleanedUp): void {
     if ($cleanedUp) {
         return;
     }
     $cleanedUp = true;
-    try {
+    qaCleanup($pdo, function (PDO $pdo) use (&$createdUserIds, &$cookieFiles, &$originalPermissionMatrix): void {
         if (is_array($originalPermissionMatrix) && $originalPermissionMatrix) {
             portalApplyRolePermissionMatrix($pdo, $originalPermissionMatrix);
         }
@@ -64,19 +61,8 @@ function qa_pm_cleanup(PDO $pdo): void
             $pdo->prepare("DELETE FROM audit_log WHERE user_id IN ($in)")->execute($userIds);
             $pdo->prepare("DELETE FROM users WHERE id IN ($in)")->execute($userIds);
         }
-    } catch (Throwable $e) {
-        fwrite(STDERR, 'TEMİZLİK HATASI: ' . $e->getMessage() . "\n");
-    }
-    qa_http_cleanup($pdo);
-        $pdo->exec('SET FOREIGN_KEY_CHECKS = 1');
-    } catch (Throwable $e) {
-        // FK_CHECKS cleanup error ignored
-    }
-
-}
-
-register_shutdown_function(static function () use ($pdo): void {
-    qa_pm_cleanup($pdo);
+        qa_http_cleanup($pdo);
+    });
 });
 
 $matrixVersionFrom = static function (string $html): string {
