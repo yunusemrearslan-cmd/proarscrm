@@ -50,25 +50,16 @@ if (!function_exists('callsCsrfToken')) {
         if (($call['status'] ?? '') !== 'ended') {
             return true;
         }
-        $endedAt = ($call['ended_at'] ?? '');
-        if (empty($endedAt)) {
+        $endedAt = (string)($call['ended_at'] ?? '');
+        if ($endedAt === '') {
             return false;
         }
-        // Use PHP's built-in DateTime to compare timestamps with explicit timezone.
-        // This avoids timezone mismatch between PHP's strtotime() and MySQL's NOW().
-        // Both timestamps are treated as being in the application's default timezone.
-        $endedDt = date_create($endedAt, new DateTimeZone(date_default_timezone_get()));
-        if (!$endedDt) {
+        $endedTs = strtotime($endedAt);
+        if ($endedTs === false) {
             return false;
         }
-        $nowDt = date_create('now', new DateTimeZone(date_default_timezone_get()));
-        if (!$nowDt) {
-            return false;
-        }
-        $interval = date_diff($nowDt, $endedDt);
-        // Calculate total elapsed seconds from the interval
-        $elapsedSeconds = ($interval->d * 86400) + ($interval->h * 3600) + ($interval->i * 60) + $interval->s;
-        return $elapsedSeconds <= CALLS_NOTE_GRACE_SECONDS;
+        $elapsedSeconds = time() - $endedTs;
+        return $elapsedSeconds >= 0 && $elapsedSeconds <= CALLS_NOTE_GRACE_SECONDS;
     }
 
     function callsElapsedSeconds(array $call): int
@@ -658,8 +649,8 @@ if (!function_exists('callsSaveNote')) {
             $from = $call['answered_at'] ?: $call['started_at'];
             $duration = max(0, time() - (int)(strtotime((string)$from) ?: time()));
             // Kayıt her durumda önce CRM'de kapatılır; worker veya santral erişimi gerekmez.
-            $pdo->prepare("UPDATE calls SET status = 'ended', ended_at = NOW(), duration_seconds = ?, updated_at = NOW() WHERE id = ?")
-                ->execute([$duration, $callId]);
+            $pdo->prepare("UPDATE calls SET status = 'ended', ended_at = ?, duration_seconds = ?, updated_at = NOW() WHERE id = ?")
+                ->execute([date('Y-m-d H:i:s'), $duration, $callId]);
             $channel = trim((string)($call['provider_call_id'] ?? ''));
             if ($attemptHangup && ($call['provider'] ?? 'mock') !== 'webrtc') {
                 if ($channel === '') {
@@ -1098,8 +1089,8 @@ if (!function_exists('callsFormat')) {
             ]);
             if (empty($event['ok'])) {
                 if (($call['status'] ?? '') !== 'ended') {
-                    $pdo->prepare("UPDATE calls SET status = 'ended', ended_at = NOW(), duration_seconds = 0, updated_at = NOW() WHERE id = ?")
-                        ->execute([$callId]);
+                    $pdo->prepare("UPDATE calls SET status = 'ended', ended_at = ?, duration_seconds = 0, updated_at = NOW() WHERE id = ?")
+                        ->execute([date('Y-m-d H:i:s'), $callId]);
                     $reason = trim((string)($event['reason'] ?? ''));
                     callsLogEvent($pdo, $callId, null, 'originate_failed', 'Arama başlatılamadı' . ($reason !== '' ? ' (Reason: ' . $reason . ')' : '') . '.');
                     callsSyncActivity($pdo, $callId);

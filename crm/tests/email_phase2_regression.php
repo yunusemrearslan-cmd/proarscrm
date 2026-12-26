@@ -14,6 +14,7 @@ require_once __DIR__ . '/../config/app.php';
 require_once INCLUDES_PATH . 'email_module.php';
 
 $pdo = getDBConnection();
+$userId = (int)$pdo->query('SELECT id FROM users ORDER BY id ASC LIMIT 1')->fetchColumn();
 $results = ['pass' => 0, 'fail' => 0, 'failures' => []];
 function t2(string $name, bool $cond, string $detail = ''): void
 {

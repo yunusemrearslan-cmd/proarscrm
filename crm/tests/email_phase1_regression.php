@@ -35,6 +35,11 @@ if ($userId <= 0) {
     $userId = (int)$pdo->lastInsertId();
 }
 
+$suffix = bin2hex(random_bytes(4));
+$stmt = $pdo->prepare("INSERT INTO users (username, email, password, full_name, role, is_active, created_at, updated_at) VALUES (?, ?, ?, 'QA Phase1', 'admin', 1, NOW(), NOW())");
+$stmt->execute(['qa_phase1_' . $suffix, 'qa_phase1_' . $suffix . '@example.invalid', '$2y$10$4kwRATZITaTr1CvZmR4DZetQr6udGeP4XihlZ/iA9DLQ58KJ8AW7a']);
+$userId = (int)$pdo->lastInsertId();
+
 try {
     // 1. Buyuk ek diske yazilir, DB'de yol tutulur.
     $stmt = $pdo->prepare("INSERT INTO mail_messages (account_id, user_id, folder, direction, from_email, subject, body_text, is_read, send_status, created_at, updated_at)

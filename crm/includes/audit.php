@@ -50,6 +50,7 @@ if (!function_exists('auditClientIp')) {
         array|string|null $oldValues = null,
         ?int $userId = null
     ): void {
+        date_default_timezone_set('Europe/Istanbul');
         try {
             $encode = static function (array|string|null $value): ?string {
                 if ($value === null || $value === '') {
@@ -66,7 +67,7 @@ if (!function_exists('auditClientIp')) {
 
             $stmt = getDBConnection()->prepare(
                 'INSERT INTO audit_log (user_id, module_key, table_name, record_id, action, new_values, old_values, ip_address, user_agent, created_at)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())'
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
             );
             $stmt->execute([
                 $userId ?? ((int)($_SESSION['user_id'] ?? 0) ?: null),
@@ -78,6 +79,7 @@ if (!function_exists('auditClientIp')) {
                 $encode($oldValues),
                 auditClientIp(),
                 auditClientUserAgent(),
+                date('Y-m-d H:i:s'),
             ]);
         } catch (Throwable $e) {
             error_log('[auditLog] ' . $e->getMessage());
