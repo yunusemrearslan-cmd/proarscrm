@@ -76,20 +76,15 @@ TEST_OUTPUT="/tmp/test_output_$$.txt"
 FAILED_NAMES=(); TEST_TIMES=(); TEST_MESSAGES=(); TEST_NAMES_RUN=()
 declare -A FAILED_SET=()
 
-cleanup() {
-    "$CRM_MYSQL_BIN" --defaults-extra-file="$CRED_FILE" -e "DROP DATABASE IF EXISTS \`$CRM_DB_NAME\`; DROP DATABASE IF EXISTS \`$TEMPLATE_DB\`;" >/dev/null 2>&1
-    [ -n "${SERVER_PID:-}" ] && kill "$SERVER_PID" 2>/dev/null || true
-    [ -n "${FAKE_IMAP_PID:-}" ] && kill "$FAKE_IMAP_PID" 2>/dev/null || true
-    rm -f "$CRED_FILE" "$TEST_OUTPUT"
-
-    JUNIT_FILE="${CRM_JUNIT_FILE:-/tmp/proars_regression_junit.xml}"
+write_junit() {
+    local JUNIT_FILE="${CRM_JUNIT_FILE:-/tmp/proars_regression_junit.xml}"
     mkdir -p "$(dirname "$JUNIT_FILE")" 2>/dev/null || true
-    TOTAL_RUN=${#TEST_NAMES_RUN[@]}
+    local tmp="${JUNIT_FILE}.tmp.$$"
     {
         echo '<?xml version="1.0" encoding="UTF-8"?>'
         echo "<testsuites>"
-        echo "  <testsuite name=\"regression\" tests=\"$TOTAL_RUN\" failures=\"$FAILED\" errors=\"0\" time=\"0\">"
-        for ((i=0; i<TOTAL_RUN; i++)); do
+        echo "  <testsuite name=\"regression\" tests=\"${#TEST_NAMES_RUN[@]}\" failures=\"$FAILED\" errors=\"0\" time=\"0\">"
+        for ((i=0; i<${#TEST_NAMES_RUN[@]}; i++)); do
             TNAME="${TEST_NAMES_RUN[$i]}"
             TTIME="${TEST_TIMES[$i]:-0}"
             if [ -z "${FAILED_SET[$TNAME]:-}" ]; then
@@ -103,9 +98,22 @@ cleanup() {
         done
         echo "  </testsuite>"
         echo "</testsuites>"
-    } > "$JUNIT_FILE" 2>/dev/null || true
+    } > "$tmp" 2>/dev/null && mv -f "$tmp" "$JUNIT_FILE" || rm -f "$tmp"
 }
+
+cleanup() {
+    [ "${_CLEANUP_DONE:-0}" = "1" ] && return
+    _CLEANUP_DONE=1
+    "$CRM_MYSQL_BIN" --defaults-extra-file="$CRED_FILE" -e "DROP DATABASE IF EXISTS \`$CRM_DB_NAME\`; DROP DATABASE IF EXISTS \`$TEMPLATE_DB\`;" >/dev/null 2>&1 || true
+    [ -n "${SERVER_PID:-}" ] && kill "$SERVER_PID" 2>/dev/null || true
+    [ -n "${FAKE_IMAP_PID:-}" ] && kill "$FAKE_IMAP_PID" 2>/dev/null || true
+    rm -f "${CRED_FILE:-}" "${TEST_OUTPUT:-}"
+    write_junit
+}
+
 trap cleanup EXIT
+trap 'cleanup; exit 130' INT
+trap 'cleanup; exit 143' TERM
 
 printf '[client]
 host=%s
