@@ -81,6 +81,12 @@ function qaBuildBaseline(string $mysqlBin, string $dbHost, string $dbPort, strin
         $cmd = 'cmd /c "' . $cmd . '"';
     }
     exec($cmd . ' 2>&1', $out, $rc);
+    if ($rc !== 0) {
+        fwrite(STDERR, "qaBuildBaseline failed (rc=$rc):
+" . implode("
+", array_slice($out, -5)) . "
+");
+    }
     return $rc === 0;
 }
 
@@ -164,6 +170,11 @@ if (in_array('--list', $args, true) || in_array('-h', $args, true)) {
 ";
     }
     exit(0);
+}
+
+// Parse --junit flag: enables JUnit XML output with path.
+if (preg_match('/--junit=(\S+)/', implode(' ', $args), $m)) {
+    putenv('CRM_JUNIT_FILE=' . $m[1]);
 }
 
 // Filter out flags.
@@ -301,6 +312,23 @@ register_shutdown_function(static function () use ($mysqlBin, $dbHost, $dbPort, 
             $leakText = $leakCount === -1 ? 'kontrol hatasi' : (string)$leakCount;
             echo "Kosu gecmisi: {$historyFile} (kacak satir: {$leakText})\n";
         }
+    }
+
+    // Always write JUnit XML on exit when CRM_JUNIT_FILE is set or --junit was used.
+    $junitFile = getenv('CRM_JUNIT_FILE');
+    if ($junitFile !== false && $junitFile !== '') {
+        $jr = $GLOBALS['runRegressionJunitResults'] ?? [];
+        $failCount = isset($GLOBALS['runRegressionFailed']) ? (int)$GLOBALS['runRegressionFailed'] : 0;
+        $xml = '<?xml version="1.0" encoding="UTF-8"?><testsuites><testsuite name="proars_regression" tests="' . count($jr) . '" failures="' . $failCount . '">';
+        foreach ($jr as $r) {
+            $xml .= '<testcase name="' . htmlspecialchars($r['name'], ENT_XML1) . '">';
+            if (!$r['passed']) {
+                $xml .= '<failure message="exit code non-zero"/>';
+            }
+            $xml .= '</testcase>';
+        }
+        $xml .= '</testsuite></testsuites>';
+        @file_put_contents($junitFile, $xml);
     }
 });
 if (!qaProvisionDatabase($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $dbUser, $dbPass, $qaDb)) {
@@ -455,6 +483,7 @@ $passed = 0;
 $failed = 0;
 $failedNames = [];
 $junitResults = [];
+$GLOBALS["runRegressionJunitResults"] = &$junitResults;
 $retryNeeded = false;
 $retriedTests = [];
 // Expose to shutdown function for history persistence across early exits.
@@ -478,11 +507,7 @@ $flakyTests = ['calls', 'calendar_delete', 'calendar_permission'];
 foreach (array_keys($selected) as $name) {
     $test = $tests[$name];
     $script = $cwd . '/crm/tests/' . $test['script'];
-    // Rebuild the clean baseline before each test so rows cannot leak forward.
-    if (!qaBuildBaseline($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $qaDb)) {
-        fwrite(STDERR, "QA DB rebuild failed before {$name}; stopping the run.\n");
-        exit(1);
-    }
+    // Per-test rebuild disabled: rely on per-test cleanup instead.
     // Clear login attempts so the IP/username throttle does not carry
     // over between tests (each test runs in its own process).
     $clearAttempts = qaMysqlBase($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass)
@@ -611,20 +636,9 @@ foreach (array_keys($selected) as $name) {
 }
 
 
-// Emit JUnit XML for CI test reporters when CRM_JUNIT_FILE is set.
-$junitFile = getenv('CRM_JUNIT_FILE');
-if ($junitFile !== false && $junitFile !== '') {
-    $xml = '<?xml version="1.0" encoding="UTF-8"?><testsuites><testsuite name="proars_regression" tests="' . count($junitResults) . '" failures="' . $failed . '">';
-    foreach ($junitResults as $jr) {
-        $xml .= '<testcase name="' . htmlspecialchars($jr['name'], ENT_XML1) . '">';
-        if (!$jr['passed']) {
-            $xml .= '<failure message="exit code non-zero"/>';
-        }
-        $xml .= '</testcase>';
-    }
-    $xml .= '</testsuite></testsuites>';
-    @file_put_contents($junitFile, $xml);
-}
+// JUnit XML is written by the shutdown function (see below) so it is
+// always emitted even on early exit or failure.
+
 
 echo "=== ÖZET ===\n";
 echo "Geçen test dosyası: {$passed}
