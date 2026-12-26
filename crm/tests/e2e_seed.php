@@ -27,10 +27,8 @@ $pdo->prepare("INSERT INTO portal_users (customer_id, email, password_hash, full
     ->execute([$cid, $email, $pass]);
 echo "Seeded portal: {$email} / Playwright123!\n";
 
-// Seed default portal role permissions if portal tables exist (needed for fresh CI databases)
+// Seed default portal role permissions (needed for fresh CI databases)
 try {
-    $roleStmt = $pdo->prepare("SELECT 1 FROM portal_roles LIMIT 1");
-    $roleStmt->execute();
     $roles = portalRoleCatalog();
     $modules = portalModules();
     $matrix = [];
