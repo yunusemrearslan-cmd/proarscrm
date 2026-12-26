@@ -129,9 +129,8 @@ reset_db() {
     for v in $VIEWS; do
         CREATE_STMT=$("$CRM_MYSQL_BIN" --defaults-extra-file="$CRED_FILE" -N -B -e "SHOW CREATE VIEW \`$TEMPLATE_DB\`.\`$v\`" 2>/dev/null | cut -f2-)
         [ -z "$CREATE_STMT" ] && continue
-        echo "DROP VIEW IF EXISTS \`$CRM_DB_NAME\`.\`$v\`;" | "$CRM_MYSQL_BIN" --defaults-extra-file="$CRED_FILE" "$CRM_DB_NAME" >/dev/null 2>&1 || true
-        printf '%s;
-' "$CREATE_STMT" | "$CRM_MYSQL_BIN" --defaults-extra-file="$CRED_FILE" "$CRM_DB_NAME" >/dev/null 2>&1 || true
+        { echo "DROP VIEW IF EXISTS \`$CRM_DB_NAME\`.\`$v\`;"; printf '%s;
+' "$CREATE_STMT"; } | "$CRM_MYSQL_BIN" --defaults-extra-file="$CRED_FILE" "$CRM_DB_NAME" >/dev/null 2>&1 || true
     done
     return 0
 }
