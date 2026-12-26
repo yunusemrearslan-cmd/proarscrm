@@ -54,7 +54,7 @@ function qaProvisionDatabase(string $mysqlBin, string $dbHost, string $dbPort, s
     return $rc === 0;
 }
 
-function qaBuildBaseline(string $mysqlBin, string $dbHost, string $dbPort, string $adminUser, string $adminPass, string $dbUser, string $dbPass, string $qaDb, $php): bool
+function qaBuildBaseline(string $mysqlBin, string $dbHost, string $dbPort, string $adminUser, string $adminPass, string $dbUser, string $qaDb): bool
 {
     $baseline = dirname(__DIR__, 2) . '/crm/sql/proars_crm_baseline.sql';
     if (!is_file($baseline)) { return false; }
@@ -69,7 +69,7 @@ function qaBuildBaseline(string $mysqlBin, string $dbHost, string $dbPort, strin
     return $rc === 0;
 }
 
-function qaCleanupDatabase(string $mysqlBin, string $dbHost, string $dbPort, string $adminUser, string $adminPass, string $dbUser, string $dbPass, string $qaDb): void
+function qaCleanupDatabase(string $mysqlBin, string $dbHost, string $dbPort, string $adminUser, string $adminPass, string $qaDb): void
 {
     $cmd = escapeshellarg($mysqlBin)
         . ' -h' . escapeshellarg($dbHost)
@@ -256,7 +256,7 @@ $runStartedAt = microtime(true);
 register_shutdown_function(static function () use ($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $dbUser, $dbPass, $qaDb, $runStartedAt, &$fakeImapProc, &$serverProc): void {
     $testsRan = isset($GLOBALS['runRegressionPassed']);
     $leakCount = $testsRan ? qaLeakCount($dbHost, $dbPort, $dbUser, (string)$dbPass, $qaDb) : null;
-    if (function_exists('qaCleanupDatabase')) { qaCleanupDatabase($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $dbUser, $dbPass, $qaDb); }
+    if (function_exists('qaCleanupDatabase')) { qaCleanupDatabase($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $qaDb); }
     foreach ([$serverProc, $fakeImapProc] as $proc) {
         if (is_resource($proc)) {
             @proc_terminate($proc);
@@ -297,7 +297,7 @@ if (function_exists('qaProvisionDatabase') && !qaProvisionDatabase($mysqlBin, $d
 }
 echo "QA DB: {$qaDb}\n";
 echo "Building QA DB from baseline schema ...\n";
-if (function_exists('qaBuildBaseline') && !qaBuildBaseline($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $dbUser, $dbPass, $qaDb, $php)) {
+if (function_exists('qaBuildBaseline') && !qaBuildBaseline($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $dbUser, $qaDb)) {
         fwrite(STDERR, "QA DB build failed.\n");
         exit(1);
     }
@@ -496,7 +496,7 @@ foreach (array_keys($selected) as $name) {
     }
 
     // Rebuild the clean baseline before each test so rows cannot leak forward.
-    if (function_exists('qaBuildBaseline') && !qaBuildBaseline($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $dbUser, $dbPass, $qaDb, $php)) {
+    if (function_exists('qaBuildBaseline') && !qaBuildBaseline($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $dbUser, $qaDb)) {
         fwrite(STDERR, "QA DB rebuild failed before {$name}; stopping the run.
 ");
         exit(1);
