@@ -51,6 +51,12 @@ function startFakeImapServerOn(int $port): ?array
 
 $port = (int)(getenv('CRM_FAKE_IMAP_PORT') ?: ($argv[1] ?? 0));
 $imapProc = null;
+register_shutdown_function(static function () use (&$imapProc): void {
+    if (is_array($imapProc) && isset($imapProc[0]) && is_resource($imapProc[0])) {
+        @proc_terminate($imapProc[0]);
+        @proc_close($imapProc[0]);
+    }
+});
 if ($port <= 0 || !@fsockopen('127.0.0.1', $port, $errno, $errstr, 0.5)) {
     if ($port <= 0) {
         $s = @stream_socket_server('tcp://127.0.0.1:0');
@@ -159,10 +165,6 @@ try {
     $failures[] = 'Beklenmeyen hata: ' . $e->getMessage();
     echo '[FAIL] Beklenmeyen hata: ' . $e->getMessage() . "\n";
 } finally {
-    if (is_array($imapProc) && is_resource($imapProc[0])) {
-        @proc_terminate($imapProc[0]);
-        @proc_close($imapProc[0]);
-    }
     if ($accountId > 0) {
         try {
             $ids = $pdo->query("SELECT id FROM mail_messages WHERE account_id = $accountId")->fetchAll(PDO::FETCH_COLUMN);
