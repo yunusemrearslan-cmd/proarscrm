@@ -282,7 +282,7 @@ Run the CLI health check to inspect the running worker, database and PBX connect
 C:\xampp\php\php.exe C:\xampp\htdocs\crm\crm\bin\telephony_worker.php --health-check
 ```
 
-The command prints `Uyarı: ...` lines for a free lock (worker not running), a missing or stale health record, an unreachable database, or failed AMI/ARI access. It exits `0` when healthy and `1` when any issue exists.
+The command prints one `Uyarı: ...` line per issue: a free lock (worker not running), a missing or stale health record, an unreachable database, or failed AMI/ARI access. It exits `0` when healthy and `1` when any issue exists.
 
 The worker writes its heartbeat to `crm/logs/telephony_worker_health.json` (PID, interval, database/telephony status, issues, `updated_at`). Use `--health-file=PATH` and `--lock-file=PATH` for test isolation.
 
@@ -292,9 +292,10 @@ The worker writes its heartbeat to `crm/logs/telephony_worker_health.json` (PID,
 
 The script runs `telephony_worker.php --health-check`. On failure it logs to `C:\Users\yunemar\logs\telephony_health.log`, writes the detailed warning to `C:\Users\yunemar\logs\telephony_health_alert.txt`, and sends a desktop warning with `msg.exe`. The alert file is removed when the check is healthy.
 
-- The same failure text does not send another desktop warning or `FAIL` log line. Later checks update the log and the alert file.
+- The same failure does not send another desktop warning or `FAIL` log line. Later checks update the log and the alert file with the current detail.
+- Variable durations in timeout and age messages (for example `3012 milliseconds` or `12 sn`) are ignored when comparing failures, so they do not repeat the desktop warning.
 - If the same failure lasts 24 hours since the last alert, one desktop reminder is sent and the reminder time is reset, so repeats happen at most once every 24 hours.
-- A changed failure text sends a new warning, even during an AMI/ARI outage.
+- A changed failure signature sends a new warning, even during an AMI/ARI outage.
 - A healthy check after a failure sends a `TOPARLANDI` desktop message, removes the alert file, and logs the recovery.
 - State is kept in `C:\Users\yunemar\logs\telephony_health_state.json`.
 - Test overrides: `PROARS_TELEPHONY_HEALTH_LOG`, `PROARS_TELEPHONY_HEALTH_ALERT`, `PROARS_TELEPHONY_HEALTH_STATE`, and `PROARS_TELEPHONY_HEALTH_NO_MSG=1`.
