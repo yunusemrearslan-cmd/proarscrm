@@ -209,18 +209,27 @@ for name in "${SELECTED[@]:-}"; do
 
     TEST_START=$(date +%s%N)
     if php "$script" > /tmp/test_output.txt 2>&1; then
-        echo "[OK] $name"
+        TEST_END=$(date +%s%N)
+        ELAPSED=$(awk "BEGIN {printf \"%.3f\", ($TEST_END - $TEST_START) / 1000000000}")
+        echo "[OK] $name (${ELAPSED}s)"
         PASSED=$((PASSED + 1))
         TEST_MESSAGES+=("")
     else
-        echo "[RETRY] $name"
+        TEST_END=$(date +%s%N)
+        ELAPSED=$(awk "BEGIN {printf \"%.3f\", ($TEST_END - $TEST_START) / 1000000000}")
+        echo "[RETRY] $name (${ELAPSED}s)"
         reset_db
+        TEST_START=$(date +%s%N)
         if php "$script" > /tmp/test_output.txt 2>&1; then
-            echo "[OK] $name (retry)"
+            TEST_END=$(date +%s%N)
+            ELAPSED=$(awk "BEGIN {printf \"%.3f\", ($TEST_END - $TEST_START) / 1000000000}")
+            echo "[OK] $name (retry) (${ELAPSED}s)"
             PASSED=$((PASSED + 1))
             TEST_MESSAGES+=("")
         else
-            echo "[FAIL] $name"
+            TEST_END=$(date +%s%N)
+            ELAPSED=$(awk "BEGIN {printf \"%.3f\", ($TEST_END - $TEST_START) / 1000000000}")
+            echo "[FAIL] $name (${ELAPSED}s)"
             tail -5 /tmp/test_output.txt
             FAILED=$((FAILED + 1))
             FAILED_NAMES+=("$name")
@@ -228,8 +237,6 @@ for name in "${SELECTED[@]:-}"; do
             TEST_MESSAGES+=("$(tail -20 /tmp/test_output.txt | sed 's/&/\&amp;/g; s/</\&lt;/g; s/>/\&gt;/g')")
         fi
     fi
-    TEST_END=$(date +%s%N)
-    ELAPSED=$(awk "BEGIN {printf \"%.3f\", ($TEST_END - $TEST_START) / 1000000000}")
     TEST_TIMES+=("$ELAPSED")
     TEST_NAMES_RUN+=("$name")
 done
