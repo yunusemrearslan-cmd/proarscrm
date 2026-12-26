@@ -18,6 +18,8 @@
 
 declare(strict_types=1);
 
+require_once __DIR__ . '/fake_imap_helper.php';
+
 if (PHP_SAPI !== 'cli') {
     http_response_code(403);
     header('Content-Type: text/plain; charset=UTF-8');
@@ -417,40 +419,13 @@ $ensureFakeImap = static function () use (&$fakeImapProc, &$fakeImapReady, $fake
         }
         $fakeImapProc = null;
     }
-    $pythonCandidates = [];
-    $envPython = getenv('CRM_PYTHON_BIN');
-    if ($envPython !== false && $envPython !== '') { $pythonCandidates[] = [$envPython]; }
-    if (PHP_OS_FAMILY === 'Windows') {
-        $pythonCandidates[] = ['python'];
-    } else {
-        $pythonCandidates[] = ['python3'];
-        $pythonCandidates[] = ['python'];
+    $result = qaStartFakeImapServer($fakeImapPort);
+    if ($result === null) {
+        return false;
     }
-    $imapScript = __DIR__ . '/fake_imap_server.py';
-    $imapLog = sys_get_temp_dir() . '/fake_imap_' . getmypid() . '.log';
-    foreach ($pythonCandidates as $pyCmd) {
-        $fakeImapCmd = array_merge($pyCmd, [$imapScript, (string)$fakeImapPort]);
-        $proc = @proc_open($fakeImapCmd, [0 => ['pipe', 'r'], 1 => ['file', $imapLog, 'w'], 2 => ['file', $imapLog, 'a']], $imapPipes);
-        if (!is_resource($proc)) { continue; }
-        if (isset($imapPipes[0]) && is_resource($imapPipes[0])) { fclose($imapPipes[0]); }
-        $deadline = microtime(true) + 5.0;
-        while (microtime(true) < $deadline) {
-            $probe = @fsockopen('127.0.0.1', $fakeImapPort, $errno, $errstr, 0.2);
-            if ($probe) {
-                fclose($probe);
-                $fakeImapReady = true;
-                break;
-            }
-            usleep(100000);
-        }
-        if ($fakeImapReady) {
-            $fakeImapProc = $proc;
-            return true;
-        }
-        @proc_terminate($proc);
-        @proc_close($proc);
-    }
-    return false;
+    $fakeImapProc = $result[0];
+    $fakeImapReady = true;
+    return true;
 };
 if (isset($selected['email_sync_save_failure'])) {
     $ensureFakeImap();
