@@ -21,7 +21,7 @@ declare(strict_types=1);
 require_once __DIR__ . '/../config/app.php';
 require_once INCLUDES_PATH . 'email_module.php';
 
-$port = (int)($argv[1] ?? 9145);
+$port = (int)(getenv('CRM_FAKE_IMAP_PORT') ?: ($argv[1] ?? 9145));
 $failUid = 4;
 $probe = @fsockopen('127.0.0.1', $port, $errno, $errstr, 1.0);
 if (!$probe) {

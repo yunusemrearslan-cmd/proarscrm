@@ -10,7 +10,7 @@ declare(strict_types=1);
 require_once __DIR__ . '/../config/app.php';
 require_once INCLUDES_PATH . 'email_module.php';
 
-$port = (int)($argv[1] ?? 9145);
+$port = (int)(getenv('CRM_FAKE_IMAP_PORT') ?: ($argv[1] ?? 9145));
 $pdo = getDBConnection();
 $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
 $pass = 0;

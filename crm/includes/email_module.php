@@ -716,6 +716,20 @@ function emailMimeParam(string $value, string $param): ?string
     return null;
 }
 
+/** mb_convert_encoding hata fırlatmaz; dönüşüm geçersizse null döner. */
+function emailConvertToUtf8(string $value, string $from): ?string
+{
+    try {
+        $converted = mb_convert_encoding($value, 'UTF-8', $from);
+    } catch (Throwable $e) {
+        return null;
+    }
+    if (!is_string($converted) || $converted === '' || !mb_check_encoding($converted, 'UTF-8')) {
+        return null;
+    }
+    return $converted;
+}
+
 /**
  * Metni geçerli UTF-8 hâline getirir.
  *
@@ -730,70 +744,34 @@ function emailNormalizeUtf8(string $value, string $charset = ''): string
         return $value;
     }
     $declared = strtolower(trim($charset, " \t\"'"));
-    $candidates = [];
-    if ($declared !== '' && $declared !== 'utf-8' && $declared !== 'us-ascii') {
-        $known = array_map('strtolower', mb_list_encodings());
-        if (in_array($declared, $known, true)) {
-            $candidates[] = $declared;
-        }
+    if ($declared !== '' && $declared !== 'utf-8' && $declared !== 'us-ascii'
+        && in_array($declared, array_map('strtolower', mb_list_encodings()), true)) {
+        $converted = emailConvertToUtf8($value, $declared);
+        if ($converted !== null) return $converted;
     }
-    if ($declared === '' || $declared === 'utf-8' || $declared === 'us-ascii') {
-        // Etiket yok: çoğu 8-bit bayt geçerli UTF-8 dizisi ise yalnız bozukları temizle,
-        // değilse Türkçe 8-bit varsayılanı ISO-8859-9 ile çöz.
-        $validSeq = preg_match_all('/(?:[\xC2-\xDF][\x80-\xBF]|[\xE0-\xEF][\x80-\xBF]{2}|[\xF0-\xF4][\x80-\xBF]{3})/', $value);
-        $highBytes = preg_match_all('/[\x80-\xFF]/', $value);
-        if ($validSeq > 0 && $validSeq * 2 >= $highBytes) {
-            $candidates[] = 'UTF-8';
-        } else {
-            $candidates[] = 'ISO-8859-9';
-            $candidates[] = 'Windows-1252';
-        }
-    } else {
-        $candidates[] = 'ISO-8859-9';
-        $candidates[] = 'Windows-1252';
+    // charset yok/geçersiz: büyük ölçüde geçerli UTF-8 ise yalnız bozukları temizle,
+    // değilse Türkçe 8-bit (ISO-8859-9 / Windows-1252) dene.
+    $validSeq = preg_match_all('/(?:[\xC2-\xDF][\x80-\xBF]|[\xE0-\xEF][\x80-\xBF]{2}|[\xF0-\xF4][\x80-\xBF]{3})/', $value);
+    $highBytes = preg_match_all('/[\x80-\xFF]/', $value);
+    if ($validSeq > 0 && $validSeq * 2 >= $highBytes) {
+        $converted = emailConvertToUtf8($value, 'UTF-8');
+        if ($converted !== null) return $converted;
     }
-    foreach ($candidates as $candidate) {
-        try {
-            $converted = mb_convert_encoding($value, 'UTF-8', $candidate);
-        } catch (Throwable $e) {
-            continue;
-        }
-        if (is_string($converted) && $converted !== '' && mb_check_encoding($converted, 'UTF-8')) {
-            return $converted;
-        }
+    foreach (['ISO-8859-9', 'Windows-1252'] as $enc) {
+        $converted = emailConvertToUtf8($value, $enc);
+        if ($converted !== null) return $converted;
     }
-    try {
-        $scrubbed = mb_convert_encoding($value, 'UTF-8', 'UTF-8');
-    } catch (Throwable $e) {
-        return '';
-    }
-    return is_string($scrubbed) ? $scrubbed : '';
-}
-
-function emailDbSafe(string $value): string
-{
-    if ($value === '' || mb_check_encoding($value, 'UTF-8')) {
-        return $value;
-    }
-    $scrubbed = @mb_convert_encoding($value, 'UTF-8', 'UTF-8');
-    return is_string($scrubbed) ? $scrubbed : '';
+    return emailConvertToUtf8($value, 'UTF-8') ?? '';
 }
 
 function emailDecodeHeader(string $value): string
 {
     $value = trim($value);
     if ($value === '') return '';
-    $decoded = false;
-    try {
-        $decoded = @iconv_mime_decode($value, ICONV_MIME_DECODE_CONTINUE_ON_ERROR, 'UTF-8');
-    } catch (Throwable $e) {
-        $decoded = false;
+    $decoded = @iconv_mime_decode($value, ICONV_MIME_DECODE_CONTINUE_ON_ERROR, 'UTF-8');
+    if (!is_string($decoded) || $decoded === '') {
+        $decoded = $value;
     }
-    if (is_string($decoded) && $decoded !== '') return emailNormalizeUtf8($decoded);
-    $decoded = preg_replace_callback('/=\?([^?]+)\?([BbQq])\?([^?]*)\?=/', static function ($m) {
-        $data = ($m[2] === 'B' || $m[2] === 'b') ? base64_decode($m[3]) : quoted_printable_decode(str_replace('_', ' ', $m[3]));
-        return emailNormalizeUtf8((string)$data, (string)$m[1]);
-    }, $value) ?? $value;
     return emailNormalizeUtf8((string)$decoded);
 }
 
@@ -835,9 +813,13 @@ function emailMimeWalk(string $contentType, string $encoding, string $dispositio
     $isInlineImage = $contentIdClean !== '' && stripos($contentTypeMain, 'image/') === 0 && !$dispositionAttach;
 
     if ($isAttachment || $isInlineImage) {
-        $fallbackName = 'inline-' . (count($out['attachments']) + 1) . '.png';
+        if ($filename === null || $filename === '') {
+            $filename = $isInlineImage
+                ? 'inline-' . (count($out['attachments']) + 1) . '.png'
+                : 'ek-' . (count($out['attachments']) + 1);
+        }
         $out['attachments'][] = [
-            'filename' => emailDecodeHeader((string)($filename ?: ($isInlineImage ? $fallbackName : 'ek-' . (count($out['attachments']) + 1)))),
+            'filename' => emailDecodeHeader((string)$filename),
             'content_type' => $contentTypeMain,
             'data' => $decoded,
             'content_id' => $contentIdClean !== '' ? $contentIdClean : null,
@@ -1110,7 +1092,7 @@ function emailAddAttachment(PDO $pdo, int $messageId, string $filename, string $
 {
     $filename = trim(basename(str_replace(['\\', "\0"], ['/', ''], $filename)));
     if ($filename === '') $filename = 'ek';
-    $filename = mb_substr(emailDbSafe($filename), 0, 255, 'UTF-8');
+    $filename = mb_substr(emailNormalizeUtf8($filename), 0, 255, 'UTF-8');
     $size = strlen($data);
     if ($size <= 0) {
         return 0;
@@ -1119,8 +1101,8 @@ function emailAddAttachment(PDO $pdo, int $messageId, string $filename, string $
         error_log('[email] Ek boyut sınırını aşıyor, atlandı: ' . $filename . ' (' . $size . ' bayt)');
         return 0;
     }
-    $contentId = $contentId !== null && $contentId !== '' ? mb_substr(emailDbSafe($contentId), 0, 255, 'UTF-8') : null;
-    $contentType = mb_substr(emailDbSafe($contentType ?: 'application/octet-stream'), 0, 150);
+    $contentId = $contentId !== null && $contentId !== '' ? mb_substr(emailNormalizeUtf8($contentId), 0, 255, 'UTF-8') : null;
+    $contentType = mb_substr(emailNormalizeUtf8($contentType ?: 'application/octet-stream'), 0, 150);
     $filePath = emailStoreAttachmentFile($filename, $data);
     if ($filePath !== '') {
         try {
@@ -1582,6 +1564,33 @@ function emailSyncAccount(PDO $pdo, array $account, ?int $fallbackUserId = null,
 }
 
 /**
+ * "Tümünü yeniden indir" ile eski kayıtları temizlemeye gerek kalmadan
+ * günceller; güncellenemezse hata loglenir, senkron devam eder.
+ */
+function emailRefreshParsedMessage(PDO $pdo, array $parsed, string $direction, string $fromEmail, int $existingId, int $uid): void
+{
+    try {
+        $pdo->prepare("UPDATE mail_messages SET
+            message_id = COALESCE(NULLIF(?, ''), message_id),
+            in_reply_to = COALESCE(NULLIF(?, ''), in_reply_to),
+            refs = COALESCE(NULLIF(?, ''), refs),
+            from_name = ?, from_email = ?, to_emails = ?, cc_emails = ?,
+            subject = ?, body_text = ?, body_html = ?, snippet = ?, updated_at = NOW()
+            WHERE id = ?")
+            ->execute([
+                $parsed['message_id'], $parsed['in_reply_to'], $parsed['refs'],
+                $parsed['from_name'], $parsed['from_email'] ?: ($direction === 'out' ? $fromEmail : 'unknown@unknown'),
+                $parsed['to_emails'] ?: null, $parsed['cc_emails'] ?: null,
+                mb_substr((string)$parsed['subject'], 0, 500, 'UTF-8'),
+                $parsed['body_text'], $parsed['body_html'], emailSnippet((string)$parsed['body_text']),
+                $existingId,
+            ]);
+    } catch (Throwable $refreshErr) {
+        error_log('[email/sync] mevcut mail güncellenemedi uid=' . $uid . ': ' . $refreshErr->getMessage());
+    }
+}
+
+/**
  * Tek bir IMAP klasöründen yeni mesajları toplu (25'lik parçalar) çeker.
  *
  * Kaydetme hatası: mail atlanmaz. İmleç o mailin gerisinde kalır, mail sonraki
@@ -1630,30 +1639,11 @@ function emailSyncImapFolder(PDO $pdo, ImapMailbox $client, array $account, int 
             if (strlen((string)$parsed['body_html']) > $bodyLimit) $parsed['body_html'] = mb_strcut((string)$parsed['body_html'], 0, $bodyLimit, 'UTF-8');
             // Var olan kaydı silmeden güncelle: "Tümünü yeniden indir" eski/bozuk
             // gövdeleri yeni ayrıştırıcı çıktısıyla onarır; kopya oluşturmaz.
-            $refreshExisting = static function (int $existingId) use ($pdo, $parsed, $direction, $fromEmail): void {
-                $pdo->prepare("UPDATE mail_messages SET
-                    message_id = COALESCE(NULLIF(?, ''), message_id),
-                    in_reply_to = COALESCE(NULLIF(?, ''), in_reply_to),
-                    refs = COALESCE(NULLIF(?, ''), refs),
-                    from_name = ?, from_email = ?, to_emails = ?, cc_emails = ?,
-                    subject = ?, body_text = ?, body_html = ?, snippet = ?, updated_at = NOW()
-                    WHERE id = ?")
-                    ->execute([
-                        $parsed['message_id'], $parsed['in_reply_to'], $parsed['refs'],
-                        $parsed['from_name'], $parsed['from_email'] ?: ($direction === 'out' ? $fromEmail : 'unknown@unknown'),
-                        $parsed['to_emails'] ?: null, $parsed['cc_emails'] ?: null,
-                        mb_substr((string)$parsed['subject'], 0, 500, 'UTF-8'),
-                        $parsed['body_text'], $parsed['body_html'], emailSnippet((string)$parsed['body_text']),
-                        $existingId,
-                    ]);
-            };
             $dup = $pdo->prepare('SELECT id FROM mail_messages WHERE account_id = ? AND imap_uid = ? AND COALESCE(imap_folder, ?) = ? LIMIT 1');
             $dup->execute([$accountId, $uid, (string)($account['folder'] ?? 'INBOX'), $folder]);
             $existingId = (int)$dup->fetchColumn();
             if ($existingId > 0) {
-                try { $refreshExisting($existingId); } catch (Throwable $refreshErr) {
-                    error_log('[email/sync] mevcut mail güncellenemedi uid=' . $uid . ': ' . $refreshErr->getMessage());
-                }
+                emailRefreshParsedMessage($pdo, $parsed, $direction, $fromEmail, $existingId, $uid);
                 $maxUid = max($maxUid, $uid);
                 continue;
             }
@@ -1662,9 +1652,7 @@ function emailSyncImapFolder(PDO $pdo, ImapMailbox $client, array $account, int 
                 $dup2->execute([$parsed['message_id'], $ownerId]);
                 $existingId = (int)$dup2->fetchColumn();
                 if ($existingId > 0) {
-                    try { $refreshExisting($existingId); } catch (Throwable $refreshErr) {
-                        error_log('[email/sync] mevcut mail güncellenemedi uid=' . $uid . ': ' . $refreshErr->getMessage());
-                    }
+                    emailRefreshParsedMessage($pdo, $parsed, $direction, $fromEmail, $existingId, $uid);
                     $maxUid = max($maxUid, $uid);
                     continue;
                 }
