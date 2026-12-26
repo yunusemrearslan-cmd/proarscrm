@@ -39,13 +39,10 @@ if (!function_exists('curl_init')) {
 }
 
 $pdo = getDBConnection();
-$userId = qa_seed_admin($pdo);
-$stmt = $pdo->prepare("INSERT INTO customers (customer_type, company_name, first_name, last_name, email, phone, is_active, created_at, updated_at) VALUES ('individual', NULL, 'QA', 'Customer1', 'qa1@example.invalid', '05320000001', 1, NOW(), NOW())");
-$stmt->execute();
-$customerId = (int)$pdo->lastInsertId();
-$stmt = $pdo->prepare("INSERT INTO quotes (quote_no, customer_id, user_id, status, grand_total, created_at, updated_at) VALUES ('QA-QUOTE-1', ?, ?, 'draft', 100.00, NOW(), NOW())");
-$stmt->execute([$customerId, $userId]);
-$quoteId = (int)$pdo->lastInsertId();
+$seeded = qa_seed_qa_rows($pdo);
+$userId = $seeded['user_id'];
+$customerId = $seeded['customer_id'];
+$quoteId = $seeded['quote_id'];
 $suffix = bin2hex(random_bytes(4));
 $createdCustomerIds = [];
 $tempRoleKeys = [];

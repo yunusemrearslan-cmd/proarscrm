@@ -257,8 +257,53 @@ function qa_seed_admin(PDO $pdo): int
     return $userId;
 }
 
+/**
+ * QA satirlarini hazirlar. Her test yalniz ihtiyac duydugu satiri ister.
+ * Eklenmeyen satir icin 0 doner. Var olan satirlari tekrar eklemez.
+ *
+ * @return array{user_id:int,customer_id:int,quote_id:int}
+ */
+function qa_seed_qa_rows(PDO $pdo, bool $withCustomer = true, bool $withQuote = true): array
+{
+    $userId = qa_seed_admin($pdo);
+    $customerId = 0;
+    $quoteId = 0;
+
+    // Teklif musterisiz olamaz; teklif istenirse musteri de hazirlanir.
+    if ($withQuote) {
+        $withCustomer = true;
+    }
+
+    if ($withCustomer) {
+        $customerId = (int)$pdo->query("SELECT id FROM customers WHERE email = 'qa1@example.invalid' LIMIT 1")->fetchColumn();
+        if ($customerId === 0) {
+            $stmt = $pdo->prepare("INSERT INTO customers (customer_type, first_name, last_name, email, phone, is_active, created_at, updated_at) VALUES ('individual', 'QA', 'Customer1', 'qa1@example.invalid', '05320000001', 1, NOW(), NOW())");
+            $stmt->execute();
+            $customerId = (int)$pdo->lastInsertId();
+        }
+    }
+
+    if ($withQuote) {
+        $quoteId = (int)$pdo->query("SELECT id FROM quotes WHERE quote_no = 'QA-QUOTE-1' LIMIT 1")->fetchColumn();
+        if ($quoteId === 0) {
+            $stmt = $pdo->prepare("INSERT INTO quotes (quote_no, customer_id, user_id, status, grand_total, created_at, updated_at) VALUES ('QA-QUOTE-1', ?, ?, 'draft', 100.00, NOW(), NOW())");
+            $stmt->execute([$customerId, $userId]);
+            $quoteId = (int)$pdo->lastInsertId();
+        }
+    }
+
+    return ['user_id' => $userId, 'customer_id' => $customerId, 'quote_id' => $quoteId];
+}
+
 function qa_cleanup_qa_rows(PDO $pdo): void
 {
+    // Birden fazla cagri (shutdown + finally) ayni isi tekrar etmez.
+    static $done = false;
+    if ($done) {
+        return;
+    }
+    $done = true;
+
     try {
         $pdo->exec('SET FOREIGN_KEY_CHECKS = 0');
         $pdo->prepare("DELETE FROM quotes WHERE quote_no = 'QA-QUOTE-1'")->execute();
