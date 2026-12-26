@@ -50,8 +50,8 @@ function qaProvisionDatabase(string $mysqlBin, string $dbHost, string $dbPort, s
         . ' -h' . escapeshellarg($dbHost)
         . ' -P' . escapeshellarg($dbPort)
         . ' -u' . escapeshellarg($adminUser)
-        . ' -p' . $adminPass
-        . ' -e ' . escapeshellarg("CREATE DATABASE IF NOT EXISTS `{$qaDb}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci; GRANT ALL PRIVILEGES ON `{$qaDb}`.* TO '{$dbUser}'@'{$dbHost}';");
+        . ' --password=' . escapeshellarg($adminPass)
+        . ' -e ' . escapeshellarg("CREATE DATABASE IF NOT EXISTS `{$qaDb}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci; GRANT ALL PRIVILEGES ON `{$qaDb}`.* TO '{$dbUser}'@'{$dbHost}'; GRANT ALL PRIVILEGES ON `{$qaDb}`.* TO '{$dbUser}'@'localhost';");
     exec($cmd . ' 2>&1', $out, $rc);
     return $rc === 0;
 }
@@ -64,7 +64,7 @@ function qaBuildBaseline(string $mysqlBin, string $dbHost, string $dbPort, strin
         . ' -h' . escapeshellarg($dbHost)
         . ' -P' . escapeshellarg($dbPort)
         . ' -u' . escapeshellarg($adminUser)
-        . ' -p' . $adminPass
+        . ' --password=' . escapeshellarg($adminPass)
         . ' ' . escapeshellarg($qaDb)
         . ' < ' . escapeshellarg($baseline);
     exec($cmd . ' 2>&1', $out, $rc);
@@ -77,7 +77,7 @@ function qaCleanupDatabase(string $mysqlBin, string $dbHost, string $dbPort, str
         . ' -h' . escapeshellarg($dbHost)
         . ' -P' . escapeshellarg($dbPort)
         . ' -u' . escapeshellarg($adminUser)
-        . ' -p' . $adminPass
+        . ' --password=' . escapeshellarg($adminPass)
         . ' -e ' . escapeshellarg("DROP DATABASE IF EXISTS `{$qaDb}`;");
     exec($cmd . ' 2>&1');
 }
