@@ -330,6 +330,7 @@ $failed = 0;
 $failedNames = [];
 $junitResults = [];
 $retryNeeded = false;
+$warningCount = 0;
 // Expose to shutdown function for history persistence across early exits.
 $GLOBALS['runRegressionPassed'] = &$passed;
 $GLOBALS['runRegressionFailed'] = &$failed;
@@ -344,9 +345,25 @@ $recordFailure = static function (string $name, string $message, float $duration
 };
 $cwd = dirname(__DIR__, 2);
 
-// Known flaky tests (documented in FLAKY_TESTS.md)
-// Only these are retried once on failure; all other failures are reported immediately.
 $flakyTests = ['calls', 'calendar_delete', 'calendar_permission'];
+
+// Validate sync with FLAKY_TESTS.md (warn on mismatch).
+$flakyDocPath = dirname(__DIR__, 2) . '/FLAKY_TESTS.md';
+if (is_file($flakyDocPath) && preg_match('/## Flaky Test List.*?All other tests are/s', file_get_contents($flakyDocPath), $s)) {
+    preg_match_all('/`([a-z_]+)`/', $s[0], $m);
+    $mapped = [];
+    foreach ($m[1] ?: [] as $dn) {
+        foreach ($tests as $k => $t) {
+            if (isset($tests[$dn]) || strpos($t['script'], $dn) !== false) {
+                $mapped[] = isset($tests[$dn]) ? $dn : $k;
+                break;
+            }
+        }
+    }
+    $mapped = array_unique($mapped);
+    if ($d = array_diff($mapped, $flakyTests)) fwrite(STDERR, 'WARNING: In FLAKY_TESTS.md but not retried: ' . implode(', ', $d) . "\n");
+    if ($d = array_diff($flakyTests, $mapped)) fwrite(STDERR, 'WARNING: Retried but not in FLAKY_TESTS.md: ' . implode(', ', $d) . "\n");
+}
 
 foreach (array_keys($selected) as $name) {
     $test = $tests[$name];
@@ -456,6 +473,8 @@ foreach (array_keys($selected) as $name) {
 
 ";
             $retryNeeded = true;
+            $warningCount++;
+            $junitResults[] = ['name' => $name, 'passed' => false, 'duration' => round((microtime(true) - $testStart) * 1000, 1), 'warning' => true];
         } else {
             $recordFailure($name, "{$name} testi deneme sonunda basarisiz (cikis kodu: {$retryExitCode})", microtime(true) - $testStart);
             echo "
@@ -472,10 +491,12 @@ foreach (array_keys($selected) as $name) {
 // Emit JUnit XML for CI test reporters when CRM_JUNIT_FILE is set.
 $junitFile = getenv('CRM_JUNIT_FILE');
 if ($junitFile !== false && $junitFile !== '') {
-    $xml = '<?xml version="1.0" encoding="UTF-8"?><testsuites><testsuite name="proars_regression" tests="' . count($junitResults) . '" failures="' . $failed . '">';
+    $xml = '<?xml version="1.0" encoding="UTF-8"?><testsuites><testsuite name="proars_regression" tests="' . count($junitResults) . '" failures="' . $failed . '" warnings="' . $warningCount . '">';
     foreach ($junitResults as $jr) {
         $xml .= '<testcase name="' . htmlspecialchars($jr['name'], ENT_XML1) . '">';
-        if (!$jr['passed']) {
+        if (!empty($jr['warning'])) {
+            $xml .= '<warning message="retried and passed (flaky)"/>';
+        } elseif (!$jr['passed']) {
             $xml .= '<failure message="exit code non-zero"/>';
         }
         $xml .= '</testcase>';
@@ -485,12 +506,10 @@ if ($junitFile !== false && $junitFile !== '') {
 }
 
 echo "=== ÖZET ===\n";
-echo "Geçen test dosyası: {$passed}
-";
-echo "Başarısız test dosyası: {$failed}
-";
-if ($failedNames) { echo "Başarısız: " . implode(", ", $failedNames) . "
-"; }
+echo "Geçen test dosyası: {$passed}\n";
+echo "Başarısız test dosyası: {$failed}\n";
+echo "Uyarı (deneme ile geçen): {$warningCount}\n";
+if ($failedNames) { echo "Başarısız: " . implode(", ", $failedNames) . "\n"; }
 
 // History persistence is handled by the shutdown function above.
 

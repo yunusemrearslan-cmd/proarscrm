@@ -56,12 +56,6 @@ if ($runMode) {
     $passed = 0;
     $failed = 0;
     $failedNames = [];
-    $retriedTests = [];
-    // Parse from output for retried tests
-    if (preg_match_all('/\[WARN\]\s+(\S+)\s+testi/', $output, $matches)) {
-        $retriedTests = $matches[1];
-    }
-
     // Parse passed/failed from summary
     if (preg_match('/Geçen test dosyası:\s*(\d+)/', $output, $m)) {
         $passed = (int)$m[1];
@@ -75,7 +69,6 @@ if ($runMode) {
     if (!is_array($history)) { $history = []; }
     $history[] = [
         'failed_tests' => $failedNames,
-        'retried_tests' => $retriedTests,
         'duration_ms' => 0,
         'passed' => $passed,
         'failed' => $failed,
@@ -133,23 +126,5 @@ foreach ($rates as $test => $data) {
 }
 echo "\nTotal runs analyzed: " . count($history) . "\n";
 
-// Show retried tests summary
-$retriedCounts = [];
-foreach ($history as $run) {
-    if (is_array($run) && isset($run["retried_tests"]) && is_array($run["retried_tests"])) {
-        foreach ($run["retried_tests"] as $test) {
-            if (!isset($retriedCounts[$test])) {
-                $retriedCounts[$test] = 0;
-            }
-            $retriedCounts[$test]++;
-        }
-    }
-}
-if (!empty($retriedCounts)) {
-    echo "\n=== Retried tests (flaky tests that passed on retry) ===\n";
-    foreach ($retriedCounts as $test => $count) {
-        echo sprintf("%-30s %d retry(ies)\n", $test, $count);
-    }
-}
 
 exit(0);

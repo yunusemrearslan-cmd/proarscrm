@@ -1098,7 +1098,7 @@ if (!function_exists('callsFormat')) {
                 return $callId;
             }
             if (($call['status'] ?? '') === 'ringing') {
-                $pdo->prepare("UPDATE calls SET status = 'answered', answered_at = NOW(), updated_at = NOW() WHERE id = ?")->execute([$callId]);
+                $pdo->prepare("UPDATE calls SET status = 'answered', answered_at = ?, updated_at = NOW() WHERE id = ?")->execute([date('Y-m-d H:i:s'), $callId]);
                 callsLogEvent($pdo, $callId, null, 'answered', 'Çağrı cevaplandı.');
             }
             return $callId;
@@ -1115,7 +1115,7 @@ if (!function_exists('callsFormat')) {
             return null;
         }
         if ($type === 'answered' && $call['status'] === 'ringing') {
-            $pdo->prepare("UPDATE calls SET status = 'answered', answered_at = NOW(), updated_at = NOW() WHERE id = ?")->execute([$callId]);
+            $pdo->prepare("UPDATE calls SET status = 'answered', answered_at = ?, updated_at = NOW() WHERE id = ?")->execute([date('Y-m-d H:i:s'), $callId]);
             callsLogEvent($pdo, $callId, null, 'answered', 'Çağrı cevaplandı.');
         } elseif ($type === 'hangup' && $call['status'] !== 'ended') {
             callsEndCall($pdo, $callId, null, null, false);

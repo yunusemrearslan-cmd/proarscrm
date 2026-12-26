@@ -123,8 +123,8 @@ if ($action === 'call_answer') {
     if (($call['status'] ?? '') === 'ended') {
         softphoneApiOut(['ok' => false, 'error' => 'Çağrı sonlanmış.'], 409);
     }
-    $pdo->prepare("UPDATE calls SET status = 'answered', answered_at = COALESCE(answered_at, NOW()), updated_at = NOW() WHERE id = ?")
-        ->execute([$callId]);
+    $pdo->prepare("UPDATE calls SET status = 'answered', answered_at = COALESCE(answered_at, ?), updated_at = NOW() WHERE id = ?")
+        ->execute([date('Y-m-d H:i:s'), $callId]);
     callsLogEvent($pdo, $callId, $userId, 'answered', 'WebRTC çağrı cevaplandı.');
     callsSyncActivity($pdo, $callId);
     softphoneApiOut(['ok' => true, 'call' => callsFormat(callsGet($pdo, $callId) ?? [])]);
