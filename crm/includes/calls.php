@@ -794,31 +794,50 @@ if (!function_exists('callsFormat')) {
     /** Atanmamış çağrıyı ajan üstlenir (çakışmada 409). */
     function callsClaim(PDO $pdo, int $callId, int $userId): array
     {
-        $call = callsGet($pdo, $callId);
-        if (!$call) {
-            return ['ok' => false, 'error' => 'Çağrı bulunamadı.', 'code' => 404];
-        }
-        if ((int)($call['agent_user_id'] ?? 0) === $userId) {
-            return ['ok' => true, 'call' => $call];
-        }
-        if (!empty($call['agent_user_id'])) {
-            return ['ok' => false, 'error' => 'Bu çağrı başka bir ajan tarafından üstlenildi.', 'code' => 409];
-        }
-        if (($call['status'] ?? '') === 'ended') {
-            return ['ok' => false, 'error' => 'Sonlanmış çağrı üstlenilemez.', 'code' => 409];
-        }
-        $upd = $pdo->prepare('UPDATE calls SET agent_user_id = ?, updated_at = NOW() WHERE id = ? AND agent_user_id IS NULL');
-        $upd->execute([$userId, $callId]);
-        if ($upd->rowCount() < 1) {
-            $fresh = callsGet($pdo, $callId);
-            if ($fresh && (int)($fresh['agent_user_id'] ?? 0) === $userId) {
-                return ['ok' => true, 'call' => $fresh];
+        // SELECT FOR UPDATE: kilit alarak race condition'u engelle (409'i ortadan kaldır).
+        // "for update" ile satır kilitlendi; aynı çağrıya aynı anda iki claim işlemi yapılamaz.
+        $pdo->beginTransaction();
+        try {
+            $stmt = $pdo->prepare('SELECT id, agent_user_id, status FROM calls WHERE id = ? FOR UPDATE');
+            $stmt->execute([$callId]);
+            $row = $stmt->fetch();
+
+            if (!$row) {
+                $pdo->rollBack();
+                return ['ok' => false, 'error' => 'Çağrı bulunamadı.', 'code' => 404];
             }
-            return ['ok' => false, 'error' => 'Bu çağrı başka bir ajan tarafından üstlenildi.', 'code' => 409];
+
+            if ((int)($row['agent_user_id'] ?? 0) === $userId) {
+                $pdo->rollBack();
+                return ['ok' => true, 'call' => callsGet($pdo, $callId)];
+            }
+
+            if (!empty($row['agent_user_id'])) {
+                $pdo->rollBack();
+                return ['ok' => false, 'error' => 'Bu çağrı başka bir ajan tarafından üstlenildi.', 'code' => 409];
+            }
+
+            if (($row['status'] ?? '') === 'ended') {
+                $pdo->rollBack();
+                return ['ok' => false, 'error' => 'Sonlanmış çağrı üstlenilemez.', 'code' => 409];
+            }
+
+            $upd = $pdo->prepare('UPDATE calls SET agent_user_id = ?, updated_at = NOW() WHERE id = ? AND agent_user_id IS NULL');
+            $upd->execute([$userId, $callId]);
+
+            if ($upd->rowCount() < 1) {
+                $pdo->rollBack();
+                return ['ok' => false, 'error' => 'Bu çağrı başka bir ajan tarafından üstlenildi.', 'code' => 409];
+            }
+
+            callsLogEvent($pdo, $callId, $userId, 'claimed', 'Çağrı üstlenildi.');
+            callsSyncActivity($pdo, $callId);
+            $pdo->commit();
+            return ['ok' => true, 'call' => callsGet($pdo, $callId)];
+        } catch (Exception $e) {
+            $pdo->rollBack();
+            return ['ok' => false, 'error' => $e->getMessage(), 'code' => 500];
         }
-        callsLogEvent($pdo, $callId, $userId, 'claimed', 'Çağrı üstlenildi.');
-        callsSyncActivity($pdo, $callId);
-        return ['ok' => true, 'call' => callsGet($pdo, $callId)];
     }
 
     /**
