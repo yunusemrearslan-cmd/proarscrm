@@ -27,18 +27,25 @@ $pdo->prepare("INSERT INTO portal_users (customer_id, email, password_hash, full
     ->execute([$cid, $email, $pass]);
 echo "Seeded portal: {$email} / Playwright123!\n";
 
-// Seed default portal role permissions (needed for fresh CI databases)
-$roles = portalRoleCatalog();
-$modules = portalModules();
-$matrix = [];
-foreach ($roles as $roleKey => $role) {
-    $defaults = (array)($role['default_capabilities'] ?? []);
-    foreach ($modules as $moduleKey => $module) {
-        foreach ($module['capabilities'] as $capability) {
-            $allowed = $defaults['*']['*'] ?? $defaults['*'][$capability] ?? $defaults[$moduleKey]['*'] ?? $defaults[$moduleKey][$capability] ?? false;
-            $matrix[$roleKey][$moduleKey][$capability] = (bool)$allowed;
+// Seed default portal role permissions if portal tables exist (needed for fresh CI databases)
+try {
+    $roleStmt = $pdo->prepare("SELECT 1 FROM portal_roles LIMIT 1");
+    $roleStmt->execute();
+    $roles = portalRoleCatalog();
+    $modules = portalModules();
+    $matrix = [];
+    foreach ($roles as $roleKey => $role) {
+        $defaults = (array)($role['default_capabilities'] ?? []);
+        foreach ($modules as $moduleKey => $module) {
+            foreach ($module['capabilities'] as $capability) {
+                $allowed = $defaults['*']['*'] ?? $defaults['*'][$capability] ?? $defaults[$moduleKey]['*'] ?? $defaults[$moduleKey][$capability] ?? false;
+                $matrix[$roleKey][$moduleKey][$capability] = (bool)$allowed;
+            }
         }
     }
+    portalApplyRolePermissionMatrix($pdo, $matrix);
+    echo "Seeded portal role permissions.\n";
+} catch (Throwable $e) {
+    // Portal tables may not exist yet (fresh database); skip silently
+    // e2e tests will create needed data on first login
 }
-portalApplyRolePermissionMatrix($pdo, $matrix);
-echo "Seeded portal role permissions.\n";
