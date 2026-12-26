@@ -49,6 +49,11 @@ function Save-HealthState($state) {
     } catch { }
 }
 
+function Get-FailureSignature([string]$text) {
+    $normalized = $text -replace '(?i)\b\d+(?:[.,]\d+)?\s*(?:milliseconds?|ms|seconds?|secs?|saniye|sn)\b', '<sure>'
+    return ($normalized -replace '\s+', ' ').Trim()
+}
+
 foreach ($file in @($logFile, $alertFile, $stateFile)) {
     $dir = Split-Path -Parent $file
     if ($dir) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
@@ -110,9 +115,10 @@ if ($problems.Count -eq 0) {
 
 $detail = 'Santral saglik kontrolu basarisiz: ' + ($problems -join '; ')
 $cleanDetail = ($detail -replace '\s+', ' ').Trim()
+$signatureDetail = Get-FailureSignature $cleanDetail
 Set-Content -LiteralPath $alertFile -Value "$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss') $cleanDetail" -Encoding UTF8
 
-$sameFailure = $state.failing -and ($state.signature -eq $cleanDetail)
+$sameFailure = $state.failing -and ($state.signature -eq $signatureDetail)
 if ($sameFailure) {
     $remind = $true
     if ($state.last_alert) {
@@ -139,7 +145,7 @@ if ($sameFailure) {
     Write-Health 'FAIL' $cleanDetail
     if (-not $state.failing) { $state.since = (Get-Date).ToString('o') }
     $state.failing = $true
-    $state.signature = $cleanDetail
+    $state.signature = $signatureDetail
     $state.last_alert = (Get-Date).ToString('o')
     $sent = Send-Desktop "Proars CRM santral saglik kontrolu BASARISIZ: $cleanDetail"
     if ($noDesktop) {

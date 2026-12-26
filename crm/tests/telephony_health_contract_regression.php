@@ -71,6 +71,8 @@ $fakePlain = $tmpDir . DIRECTORY_SEPARATOR . 'proars_hcc_fake_plain_' . $suffix 
 $fakeOk = $tmpDir . DIRECTORY_SEPARATOR . 'proars_hcc_fake_ok_' . $suffix . '.php';
 $fakeAmi = $tmpDir . DIRECTORY_SEPARATOR . 'proars_hcc_fake_ami_' . $suffix . '.php';
 $fakeLockDb = $tmpDir . DIRECTORY_SEPARATOR . 'proars_hcc_fake_lockdb_' . $suffix . '.php';
+$fakeTimedA = $tmpDir . DIRECTORY_SEPARATOR . 'proars_hcc_fake_timed_a_' . $suffix . '.php';
+$fakeTimedB = $tmpDir . DIRECTORY_SEPARATOR . 'proars_hcc_fake_timed_b_' . $suffix . '.php';
 $lockFp = null;
 
 file_put_contents($fakeMulti, "<?php\n"
@@ -100,6 +102,17 @@ file_put_contents($fakeLockDb, "<?php\n"
     . "echo \"Uyarı: Veritabani kesinti uyarisi\\n\";\n"
     . "echo \"Sonuç: sorun var\\n\";\n"
     . "exit(1);\n");
+$timedBody = static function (string $ms, int $age): string {
+    return "<?php\n"
+        . "echo \"Çağrı İşçisi Sağlık Kontrolü\\n\";\n"
+        . "echo \"AMI/ARI: hata\\n\";\n"
+        . "echo \"Uyarı: AMI/ARI erişimi başarısız: AMI: AMI bağlantısı kurulamadı (127.0.0.1:1). · ARI: ARI bağlantı hatası: Connection timed out after {$ms} milliseconds\\n\";\n"
+        . "echo \"Uyarı: Sağlık kaydı güncel değil ({$age} sn).\\n\";\n"
+        . "echo \"Sonuç: sorun var\\n\";\n"
+        . "exit(1);\n";
+};
+file_put_contents($fakeTimedA, $timedBody('3006', 11));
+file_put_contents($fakeTimedB, $timedBody('3099', 12));
 
 $isWindows = PHP_OS_FAMILY === 'Windows';
 
@@ -301,6 +314,37 @@ try {
             && substr_count($logAfterRemind, 'Ayni hata suruyor') === 1
             && substr_count($logAfterRemind, 'Masaustu bildirimi kapali') === 1,
             'exit=' . var_export($afterRemindExit, true) . ' log=' . $logAfterRemind);
+
+        // 10) Değişken süreler uyarı imzasını değiştirmez; aynı kesinti tekrar uyarmaz.
+        @unlink($psLog);
+        @unlink($psAlert);
+        @unlink($psState);
+        $envTimedA = $envBase;
+        $envTimedA['PROARS_TELEPHONY_WORKER'] = $fakeTimedA;
+        $envTimedB = $envBase;
+        $envTimedB['PROARS_TELEPHONY_WORKER'] = $fakeTimedB;
+        [$timedExit1] = hcc_run($psCmd, $envTimedA, $psOut);
+        usleep(1100000);
+        [$timedExit2] = hcc_run($psCmd, $envTimedB, $psOut);
+        $logTimed = is_file($psLog) ? (string)@file_get_contents($psLog) : '';
+        $alertTimed = is_file($psAlert) ? (string)@file_get_contents($psAlert) : '';
+        $stateTimedRaw = is_file($psState) ? (string)@file_get_contents($psState) : '';
+        $stateTimed = json_decode((string)preg_replace('/^\xEF\xBB\xBF/', '', $stateTimedRaw), true);
+        $timedSignature = is_array($stateTimed) ? (string)($stateTimed['signature'] ?? '') : '';
+        hcc_check('Değişken süreler uyarı imzasını değiştirmez ve aynı kesinti tekrar uyarmaz',
+            $timedExit1 === 1 && $timedExit2 === 1
+            && str_contains($alertTimed, '3099 milliseconds')
+            && substr_count($logTimed, '[FAIL]') === 1
+            && substr_count($logTimed, 'Ayni hata suruyor') === 1
+            && substr_count($logTimed, 'Masaustu bildirimi kapali') === 1
+            && $timedSignature !== ''
+            && !str_contains($timedSignature, '3006')
+            && !str_contains($timedSignature, '3099')
+            && !str_contains($timedSignature, '11 sn')
+            && !str_contains($timedSignature, '12 sn')
+            && str_contains($timedSignature, '<sure>'),
+            'exit1=' . var_export($timedExit1, true) . ' exit2=' . var_export($timedExit2, true)
+            . ' log=' . $logTimed . ' alert=' . $alertTimed . ' signature=' . $timedSignature);
     } else {
         echo "[SKIP] PowerShell uyarı kanalı testleri yalnız Windows'ta çalışır.\n";
     }
@@ -311,7 +355,7 @@ try {
         flock($lockFp, LOCK_UN);
         fclose($lockFp);
     }
-    foreach ([$lockFile, $healthFile, $outFile, $psLog, $psAlert, $psState, $psOut, $fakeMulti, $fakePlain, $fakeOk, $fakeAmi, $fakeLockDb] as $file) {
+    foreach ([$lockFile, $healthFile, $outFile, $psLog, $psAlert, $psState, $psOut, $fakeMulti, $fakePlain, $fakeOk, $fakeAmi, $fakeLockDb, $fakeTimedA, $fakeTimedB] as $file) {
         if (is_file($file)) { @unlink($file); }
     }
 }
