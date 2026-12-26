@@ -61,7 +61,6 @@ if (!function_exists('appModules')) {
         }
 
         $isItsm = str_starts_with($moduleKey, 'itsm.');
-        $isCalls = in_array($moduleKey, ['crm.calls', 'itsm.calls'], true);
         $adminOnly = in_array($moduleKey, ['crm.reports', 'crm.users', 'crm.settings', 'crm.audit', 'crm.integrations', 'crm.commission', 'crm.kvkk'], true);
 
         if ($role === 'manager') {
@@ -79,7 +78,7 @@ if (!function_exists('appModules')) {
         // user: IT SM ve çağrı merkezi varsayılan olarak kapalıdır; IT destek
         // teknisyenlerine kullanıcı bazlı yetki kaydı (user_module_permissions)
         // ile açılır.
-        if ($isItsm || $adminOnly || $isCalls) {
+        if ($isItsm || $adminOnly || in_array($moduleKey, ['crm.calls', 'itsm.calls'], true)) {
             return 'none';
         }
         return 'view';

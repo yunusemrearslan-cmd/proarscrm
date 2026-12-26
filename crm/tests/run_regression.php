@@ -571,32 +571,42 @@ foreach (array_keys($selected) as $name) {
         echo "[RETRY] {$name} testi ilk calisma basarisiz, bir kez deneme yapiliyor...
 
 ";
-        $retryOut = [];
-        $retryExitCode = 0;
-        exec(implode(' ', $command) . ' 2>&1', $retryOut, $retryExitCode);
-        if (trim(implode('', $retryOut)) !== '') {
-            echo implode("
-", $retryOut) . "
-";
+        $retryOutLog = sys_get_temp_dir() . '/qa_retry_' . $name . '_' . getmypid() . '.log';
+        $retryDesc = [0 => ['pipe', 'r'], 1 => ['file', $retryOutLog, 'w'], 2 => ['file', $retryOutLog, 'a']];
+        $retryPipes = [];
+        $retryProc = proc_open($command, $retryDesc, $retryPipes, $cwd, $testEnv);
+        $retryExitCode = 1;
+        if (is_resource($retryProc)) {
+            if (isset($retryPipes[0]) && is_resource($retryPipes[0])) { fclose($retryPipes[0]); }
+            $retryStart = time();
+            while (true) {
+                $rs = proc_get_status($retryProc);
+                if (!$rs['running']) { $retryExitCode = $rs['exitcode']; break; }
+                if (time() - $retryStart >= 180) { proc_terminate($retryProc, 9); $retryExitCode = 124; break; }
+                usleep(200000);
+            }
+            proc_close($retryProc);
+        }
+        if (is_file($retryOutLog)) {
+            $retryContent = (string)@file_get_contents($retryOutLog);
+            if (trim($retryContent) !== '') { echo $retryContent; }
+            @unlink($retryOutLog);
         }
         if ($retryExitCode === 0) {
-            echo "[WARN] {$name} testi denemede gecti ama flakili gosterilmek icin build durduruluyor.
-
-";
+            echo "[WARN] {$name} testi denemede gecti ama flakili gosterilmek icin build durduruluyor.\n\n";
             $retryNeeded = true;
             $retriedTests[] = $name;
         } else {
             $recordFailure($name, "{$name} testi deneme sonunda basarisiz (cikis kodu: {$retryExitCode})", microtime(true) - $testStart);
-            echo "
-";
+            echo "\n";
         }
     } else {
         $recordFailure($name, "{$name} testi basarisiz (cikis kodu: {$exitCode})", microtime(true) - $testStart);
-        echo "
-";
+        echo "\n";
     }
 
 }
+
 
 // Emit JUnit XML for CI test reporters when CRM_JUNIT_FILE is set.
 $junitFile = getenv('CRM_JUNIT_FILE');
