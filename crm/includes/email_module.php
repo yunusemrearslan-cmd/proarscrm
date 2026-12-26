@@ -1610,6 +1610,7 @@ function emailSyncImapFolder(PDO $pdo, ImapMailbox $client, array $account, int 
     $newCount = 0;
     $maxUid = $lastUid;
     $failedCount = 0;
+    $firstFailedUid = 0;
     $maxSaveAttempts = 3;
     $fromEmail = trim((string)($account['smtp_from_email'] ?? '')) ?: (string)($account['username'] ?? '');
 
@@ -1716,11 +1717,18 @@ function emailSyncImapFolder(PDO $pdo, ImapMailbox $client, array $account, int 
                 $newCount++;
             } else {
                 $failedCount++;
+                $firstFailedUid = $firstFailedUid === 0 ? $uid : min($firstFailedUid, $uid);
+                // Bu koşuda atlanır; imleç ilk başarısız UID'nin gerisinde kalır, sonraki koşu yeniden dener.
                 error_log('[email/sync] uid=' . $uid . ' ' . $maxSaveAttempts . ' denemede başarısız, atlandı');
             }
             $maxUid = max($maxUid, $uid);
         }
         if (count($batch) < 25) break;
+    }
+
+    if ($firstFailedUid > 0) {
+        // İmleci ilk kaydedilemeyen mailin bir öncesine çek: sonraki koşu oradan devam eder.
+        $maxUid = $firstFailedUid - 1;
     }
 
     return ['new' => $newCount, 'last_uid' => $maxUid, 'uidvalidity' => $uidValidity, 'failed' => $failedCount];

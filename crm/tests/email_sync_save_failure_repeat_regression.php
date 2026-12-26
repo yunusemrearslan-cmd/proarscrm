@@ -1,6 +1,6 @@
 <?php
 /**
- * Proars CRM - IMAP senkron: UID 4 üç denemede başarısız olursa atlanır, imleç geri alınmaz
+ * Proars CRM - IMAP senkron: UID 4 üç denemede başarısız olursa atlanır, imleç geride kalır
  *
  * Sahte IMAP sunucusu ister (tests/fake_imap_server.py PORT).
  * Kaydetme hatası, QA veritabanındaki geçici CHECK kısıtı ile üretilir:
@@ -10,11 +10,10 @@
  * - UID 4 kaydedilemez.
  * - Aynı koşuda UID 4 üçüncü denemede atlanır.
  * - Log 'denemede başarısız, atlandı' mesajı çıkarılır.
- * - İmleç UID 4'ün önüne geri çekilmez (last_uid >= 4).
+ * - İmleç UID 4'ün gerisinde kalır (last_uid = 3); sonraki koşu onu yeniden dener.
  *
  * Kullanım: php crm/tests/email_sync_save_failure_repeat_regression.php [port]
- * Not: Sahte sunucu her arama sonucunda aynı UID listesi dönmeli, yani UID 4
- *       aynı koşuda üç kez tekrar işlenmeli.
+ * Not: UID 4 aynı koşuda üç kez kaydedilmeye çalışılır.
  */
 declare(strict_types=1);
 
@@ -106,14 +105,25 @@ try {
     $logContent = $logContent === false ? '' : $logContent;
     $check('3 denemede başarısız logu var', str_contains($logContent, 'denemede başarısız, atlandı'), 'log=' . str_replace("\n", ' | ', $logContent));
     $check('Logda UID 4 geçiyor', str_contains($logContent, 'uid=' . $failUid), 'log=' . str_replace("\n", ' | ', $logContent));
+    $attemptLogs = substr_count($logContent, 'mesaj kaydedilemedi uid=' . $failUid);
+    $check('UID 4 için 3 kayıt denemesi loglandı', $attemptLogs === 3, 'adet=' . $attemptLogs);
 
     // Diğer maillerin kaydedildi.
     $check('Diğer mailler indirildi', $countBy('inbox') === 5, 'count=' . $countBy('inbox'));
     $check('Kaydedilemeyen mail veritabanında yok', !in_array($failUid, $uids('inbox'), true), 'uids=' . implode(',', $uids('inbox')));
 
-    // İmleç UID 4'ün önüne geri çekilmedi.
+    // İmleç UID 4'ün gerisinde kalır; sonraki koşu bu UID'yi yeniden dener.
     $cursor1 = (int)$pdo->query('SELECT last_uid FROM mail_accounts WHERE id = ' . $accountId)->fetchColumn();
-    $check('İmleç UID 4 onune geri çekilmedi', $cursor1 >= $failUid, 'last_uid=' . $cursor1);
+    $check('İmleç UID 4 onunde kaldi', $cursor1 === $failUid - 1, 'last_uid=' . $cursor1);
+
+    // Kısıt kalkınca sonraki koşu UID 4'ü yeniden dener ve kaydeder.
+    $pdo->exec('ALTER TABLE mail_messages DROP CONSTRAINT qa_sync_fail');
+    $constraintAdded = false;
+    $account = $pdo->query('SELECT * FROM mail_accounts WHERE id = ' . $accountId)->fetch(PDO::FETCH_ASSOC);
+    $res2 = emailSyncAccount($pdo, $account, $ownerId ?: null, 30);
+    $check('2. koşu tamamlandı', !empty($res2['ok']), (string)($res2['error'] ?? ''));
+    $check('Kaydedilemeyen mail sonraki koşuda kaydedildi', in_array($failUid, $uids('inbox'), true), 'uids=' . implode(',', $uids('inbox')));
+    $check('Gelen kutusunda 6 mail (kopya yok)', $countBy('inbox') === 6, 'count=' . $countBy('inbox'));
 
     // Temizleme
     if ($constraintAdded) {

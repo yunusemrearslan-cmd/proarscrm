@@ -4908,3 +4908,65 @@ CREATE TABLE `notifications` (
   KEY `idx_notifications_user_read` (`user_id`,`is_read`),
   KEY `idx_notifications_created` (`created_at`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+DROP TABLE IF EXISTS `notification_queue`;
+CREATE TABLE `notification_queue` (
+  `id` bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+  `event` varchar(60) NOT NULL,
+  `data_json` mediumtext DEFAULT NULL,
+  `recipients_json` mediumtext DEFAULT NULL,
+  `status` enum('queued','processing','sent','failed','dead') NOT NULL DEFAULT 'queued',
+  `attempts` int(10) unsigned NOT NULL DEFAULT 0,
+  `max_attempts` int(10) unsigned NOT NULL DEFAULT 5,
+  `next_attempt_at` datetime NOT NULL DEFAULT current_timestamp(),
+  `last_error` text DEFAULT NULL,
+  `created_at` datetime NOT NULL DEFAULT current_timestamp(),
+  `processed_at` datetime DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  KEY `idx_nq_status_next` (`status`,`next_attempt_at`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+DROP TABLE IF EXISTS `notification_preferences`;
+CREATE TABLE `notification_preferences` (
+  `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
+  `user_id` int(10) unsigned NOT NULL,
+  `event` varchar(60) NOT NULL,
+  `enabled` tinyint(1) NOT NULL DEFAULT 1,
+  `updated_at` datetime NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_np_user_event` (`user_id`,`event`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+DROP TABLE IF EXISTS `notification_templates`;
+CREATE TABLE `notification_templates` (
+  `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
+  `event` varchar(60) NOT NULL,
+  `subject` varchar(255) NOT NULL,
+  `body` mediumtext DEFAULT NULL,
+  `updated_at` datetime NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_nt_event` (`event`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+DROP TABLE IF EXISTS `push_subscriptions`;
+CREATE TABLE `push_subscriptions` (
+  `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
+  `user_id` int(10) unsigned NOT NULL,
+  `endpoint` varchar(500) NOT NULL,
+  `p256dh` varchar(255) DEFAULT NULL,
+  `auth` varchar(255) DEFAULT NULL,
+  `created_at` datetime NOT NULL DEFAULT current_timestamp(),
+  PRIMARY KEY (`id`),
+  KEY `idx_ps_user` (`user_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+DROP TABLE IF EXISTS `notification_analytics`;
+CREATE TABLE `notification_analytics` (
+  `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
+  `event` varchar(60) NOT NULL,
+  `sent_count` int(10) unsigned NOT NULL DEFAULT 0,
+  `failed_count` int(10) unsigned NOT NULL DEFAULT 0,
+  `stat_date` date NOT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_na_event_date` (`event`,`stat_date`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

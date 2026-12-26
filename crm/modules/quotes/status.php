@@ -38,15 +38,16 @@ $stmt = $pdo->prepare("UPDATE quotes SET status = ? WHERE id = ? AND deleted_at 
 $stmt->execute([$status, $id]);
 auditLog('crm.quotes', 'quotes', $id, 'status_change', ['from' => $quoteRow['status'], 'to' => $status]);
 
-// Portal kullanıcılarına bildirim (teklif onaylandığında)
-if ($status === 'approved') {
+// Portal kullanıcılarına bildirim (teklif onaylandığında veya reddedildiğinde)
+if ($status === 'approved' || $status === 'rejected') {
     require_once INCLUDES_PATH . 'notifications.php';
     $custStmt = $pdo->prepare('SELECT customer_id FROM quotes WHERE id = ? LIMIT 1');
     $custStmt->execute([$id]);
     $customerId = (int)$custStmt->fetchColumn();
     if ($customerId > 0) {
         $recipients = portalRecipientsForCustomer($pdo, $customerId);
-        notify('quote.approved', [
+        $ev = $status === 'rejected' ? 'quote.rejected' : 'quote.approved';
+        notify($ev, [
             'id' => $id,
             'quote_no' => $quoteRow['quote_no'],
         ], $recipients);

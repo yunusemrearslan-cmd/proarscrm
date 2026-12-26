@@ -52,6 +52,22 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['
                 $pdo->prepare("UPDATE tickets SET first_response_at = NOW() WHERE id = ?")->execute([$ticketId]);
             }
 
+            // Atanan kullanıcıya bildirim
+            try {
+                if (is_file(__DIR__ . '/../crm/includes/notifications.php')) {
+                    require_once __DIR__ . '/../crm/includes/notifications.php';
+                    if (function_exists('notify') && !empty($ticket['assigned_user_id'])) {
+                        $uStmt = $pdo->prepare('SELECT email, full_name FROM users WHERE id = ? LIMIT 1');
+                        $uStmt->execute([(int)$ticket['assigned_user_id']]);
+                        $uRow = $uStmt->fetch(PDO::FETCH_ASSOC);
+                        if ($uRow && !empty($uRow['email'])) {
+                            notify('ticket.reply', ['id' => $ticketId], [['email' => $uRow['email'], 'name' => $uRow['full_name']]]);
+                        }
+                    }
+                }
+            } catch (Throwable $e) {
+            }
+
             $pdo->commit();
             setFlashMessage('Not eklendi.', 'success');
         } catch (Throwable $e) {

@@ -39,6 +39,20 @@ if (!function_exists('notify')) {
             error_log('[notify] db connection failed: ' . $e->getMessage());
             return;
         }
+        // Tekrar bildirim engelleme: aynı olay + kayıt son 5 dakikada gönderildiyse atla
+        try {
+            $relId = (int)($data['id'] ?? 0);
+            if ($relId > 0) {
+                $meta = notificationMeta($event);
+                $stmt = $pdo->prepare("SELECT COUNT(*) FROM mail_outbox WHERE context = ? AND related_type = ? AND related_id = ? AND created_at > DATE_SUB(NOW(), INTERVAL 5 MINUTE)");
+                $stmt->execute([$meta[0], $meta[1], $relId]);
+                if ((int)$stmt->fetchColumn() > 0) {
+                    return;
+                }
+            }
+        } catch (Throwable $e) {
+        }
+
         $subject = notificationSubject($event, $data);
 
         // Uygulama içi bildirim: CRM personeline de bildir.
@@ -46,11 +60,35 @@ if (!function_exists('notify')) {
         $inAppBody = strip_tags(notificationBody($event, $data, ''));
         try {
             foreach (crmStaffUserIds($pdo) as $staffId) {
+                if (!notificationPreferenceEnabled($pdo, $staffId, $event)) {
+                    continue;
+                }
                 createInAppNotification($pdo, $staffId, $event, $inAppTitle, $inAppBody, notificationMeta($event)[1], (int)($data['id'] ?? 0));
             }
         } catch (Throwable $e) {
             error_log('[notify] in-app failed: ' . $e->getMessage());
         }
+
+        // Sessiz saatler: acil olmayan bildirimleri ertele
+        if (isQuietHours() && !isUrgentEvent($event) && function_exists('enqueueNotification')) {
+            $qid = enqueueNotification($event, $data, $recipients);
+            if ($qid > 0) {
+                try {
+                    $pdoQ = getDBConnection();
+                    $pdoQ->prepare("UPDATE notification_queue SET next_attempt_at = DATE_ADD(CURDATE(), INTERVAL 8 HOUR) WHERE id = ?")->execute([$qid]);
+                } catch (Throwable $e) {
+                }
+                return;
+            }
+        }
+
+        if (getenv('NOTIFICATION_ASYNC') === '1') {
+            enqueueNotification($event, $data, $recipients);
+            return;
+        }
+
+        sendToExternalChannels($event, $data);
+        sendPushNotification(notificationSubject($event, $data), strip_tags(notificationBody($event, $data, '')));
 
         foreach ($recipients as $r) {
             $email = trim((string)($r['email'] ?? ''));
@@ -60,24 +98,49 @@ if (!function_exists('notify')) {
             $name = trim((string)($r['name'] ?? ''));
             $body = notificationBody($event, $data, $name);
             try {
-                sendMailWithSettings($pdo, [
+                $opts = [
                     'to' => $email,
                     'subject' => $subject,
                     'body' => $body,
                     'context' => notificationMeta($event)[0],
                     'related_type' => notificationMeta($event)[1],
                     'related_id' => (int)($data['id'] ?? 0),
-                ]);
+                ];
+                if (!empty($data['attachments']) && is_array($data['attachments'])) {
+                    $opts['attachments'] = $data['attachments'];
+                }
+                $ok = sendMailWithSettings($pdo, $opts);
+                incrementNotificationAnalytics($event, (bool)$ok);
             } catch (Throwable $e) {
                 error_log('[notify] ' . $event . ' mail failed: ' . $e->getMessage());
+                incrementNotificationAnalytics($event, false);
             }
         }
     }
 }
 
 if (!function_exists('notificationSubject')) {
+    function notificationTemplate(string $event): ?array
+    {
+        try {
+            $pdo = getDBConnection();
+            $stmt = $pdo->prepare('SELECT subject, body FROM notification_templates WHERE event = ?');
+            $stmt->execute([$event]);
+            $row = $stmt->fetch(PDO::FETCH_ASSOC);
+            if ($row) {
+                return ['subject' => (string)$row['subject'], 'body' => (string)($row['body'] ?? '')];
+            }
+        } catch (Throwable $e) {
+        }
+        return null;
+    }
+
     function notificationSubject(string $event, array $data): string
     {
+        $tpl = notificationTemplate($event);
+        if ($tpl && $tpl['subject'] !== '') {
+            return $tpl['subject'];
+        }
         return match ($event) {
             'ticket.created' => 'Yeni bilet oluşturuldu: #' . ($data['id'] ?? ''),
             'ticket.updated' => 'Biletiniz güncellendi: #' . ($data['id'] ?? ''),
@@ -85,6 +148,16 @@ if (!function_exists('notificationSubject')) {
             'telephony.health_failed' => 'Telefon sistemi sağlık kontrolü başarısız',
             'telephony.health_reminder' => 'Telefon sistemi sağlık hatırlatması (24 saat)',
             'telephony.health_recovery' => 'Telefon sistemi sağlık kontrolü toparlandı',
+            'invoice.paid' => 'Fatura ödendi: ' . ($data['invoice_no'] ?? ''),
+            'contract.expiring' => 'Sözleşme süresi doluyor: ' . ($data['contract_no'] ?? ''),
+            'ticket.assigned' => 'Talep atandı: #' . ($data['id'] ?? ''),
+            'customer.created' => 'Yeni müşteri: ' . ($data['name'] ?? ''),
+            'quote.rejected' => 'Teklif reddedildi: ' . ($data['quote_no'] ?? ''),
+            'ticket.reply' => 'Talebe yanıt: #' . ($data['id'] ?? ''),
+            'ticket.escalated' => 'Talep eskale edildi: #' . ($data['id'] ?? ''),
+            'sla.breached' => 'SLA ihlali: #' . ($data['id'] ?? ''),
+            'security.login_failed' => 'Başarısız giriş denemesi: ' . ($data['username'] ?? ''),
+            'security.login_blocked' => 'Pasif hesapla giriş: ' . ($data['username'] ?? ''),
             default => 'Bildirim: ' . $event,
         };
     }
@@ -93,6 +166,18 @@ if (!function_exists('notificationSubject')) {
 if (!function_exists('notificationBody')) {
     function notificationBody(string $event, array $data, string $recipientName = ''): string
     {
+        $tpl = notificationTemplate($event);
+        if ($tpl && $tpl['body'] !== '') {
+            $body = $tpl['body'];
+            $body = str_replace(['{name}', '{id}', '{status}', '{quote_no}', '{detail}'], [
+                htmlspecialchars($recipientName),
+                (int)($data['id'] ?? 0),
+                htmlspecialchars((string)($data['status'] ?? '')),
+                htmlspecialchars((string)($data['quote_no'] ?? '')),
+                htmlspecialchars((string)($data['detail'] ?? '')),
+            ], $body);
+            return $body;
+        }
         $id = (int)($data['id'] ?? 0);
         $name = htmlspecialchars($recipientName);
         $status = htmlspecialchars((string)($data['status'] ?? ''));
@@ -112,6 +197,14 @@ if (!function_exists('notificationBody')) {
             'telephony.health_reminder' => "<p>Telefon sistemi sağlık kontrolü 24 saattir başarısız.</p>"
                 . "<p>Detay: " . htmlspecialchars((string)($data['detail'] ?? '')) . "</p>",
             'telephony.health_recovery' => "<p>Telefon sistemi sağlık kontrolü toparlandı.</p>",
+            'invoice.paid' => "<p>Sayın {name},</p><p>Faturanız ödendi.</p>",
+            'contract.expiring' => "<p>Sözleşme süresi doluyor.</p>",
+            'ticket.assigned' => "<p>Talep size atandı: #" . (int)($data['id'] ?? 0) . "</p>",
+            'customer.created' => "<p>Yeni müşteri oluşturuldu.</p>",
+            'quote.rejected' => "<p>Teklifiniz reddedildi.</p>",
+            'ticket.reply' => "<p>Talebinize yanıt geldi.</p>",
+            'ticket.escalated' => "<p>Talep eskale edildi.</p>",
+            'sla.breached' => "<p>SLA ihlali oluştu.</p>",
             default => "<p>Bildirim: " . htmlspecialchars($event) . "</p>",
         };
     }
@@ -127,6 +220,7 @@ if (!function_exists('notificationMeta')) {
         str_starts_with($event, 'ticket.') => ['ticket', 'ticket'],
         str_starts_with($event, 'quote.') => ['quote', 'quote'],
         str_starts_with($event, 'telephony.') => ['telephony_health', ''],
+        str_starts_with($event, 'security.') => ['security', ''],
         default => ['notification', ''],
     };
     return [$context, $related];
@@ -198,6 +292,210 @@ if (!function_exists('crmStaffUserIds')) {
             return array_map('intval', $rows ?: []);
         } catch (Throwable $e) {
             return [];
+        }
+    }
+}
+
+if (!function_exists('notificationPreferenceEnabled')) {
+    function notificationPreferenceEnabled(PDO $pdo, int $userId, string $event): bool
+    {
+        if ($userId <= 0) {
+            return true;
+        }
+        try {
+            $stmt = $pdo->prepare('SELECT enabled FROM notification_preferences WHERE user_id = ? AND event = ?');
+            $stmt->execute([$userId, $event]);
+            $v = $stmt->fetchColumn();
+            if ($v === false) {
+                return true; // default enabled
+            }
+            return (bool)$v;
+        } catch (Throwable $e) {
+            return true;
+        }
+    }
+}
+
+if (!function_exists('setNotificationPreference')) {
+    function setNotificationPreference(PDO $pdo, int $userId, string $event, bool $enabled): void
+    {
+        if ($userId <= 0) {
+            return;
+        }
+        try {
+            $stmt = $pdo->prepare('INSERT INTO notification_preferences (user_id, event, enabled) VALUES (?, ?, ?) ON DUPLICATE KEY UPDATE enabled = VALUES(enabled)');
+            $stmt->execute([$userId, $event, $enabled ? 1 : 0]);
+        } catch (Throwable $e) {
+            error_log('[notify] pref save failed: ' . $e->getMessage());
+        }
+    }
+}
+
+if (!function_exists('enqueueNotification')) {
+    function enqueueNotification(string $event, array $data, array $recipients): int
+    {
+        try {
+            $pdo = getDBConnection();
+            $stmt = $pdo->prepare('INSERT INTO notification_queue (event, data_json, recipients_json) VALUES (?, ?, ?)');
+            $stmt->execute([
+                $event,
+                json_encode($data, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
+                json_encode($recipients, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
+            ]);
+            return (int)$pdo->lastInsertId();
+        } catch (Throwable $e) {
+            error_log('[notify] enqueue failed: ' . $e->getMessage());
+            return 0;
+        }
+    }
+}
+
+if (!function_exists('processNotificationQueue')) {
+    /**
+     * Kuyruktaki bildirimleri işler (yeniden deneme + üstel bekleme).
+     * @return array{processed:int,sent:int,failed:int}
+     */
+    function processNotificationQueue(int $limit = 50): array
+    {
+        $stats = ['processed' => 0, 'sent' => 0, 'failed' => 0];
+        try {
+            $pdo = getDBConnection();
+        } catch (Throwable $e) {
+            return $stats;
+        }
+        $rows = [];
+        try {
+            $stmt = $pdo->prepare("SELECT * FROM notification_queue WHERE status IN ('queued','failed') AND next_attempt_at <= NOW() ORDER BY id ASC LIMIT " . (int)$limit);
+            $stmt->execute();
+            $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
+        } catch (Throwable $e) {
+            return $stats;
+        }
+        foreach ($rows as $row) {
+            $stats['processed']++;
+            // mark processing
+            try {
+                $pdo->prepare("UPDATE notification_queue SET status='processing', attempts=attempts+1 WHERE id=?")->execute([(int)$row['id']]);
+            } catch (Throwable $e) {
+            }
+            $event = (string)$row['event'];
+            $data = json_decode((string)$row['data_json'], true) ?: [];
+            $recipients = json_decode((string)$row['recipients_json'], true) ?: [];
+            $attempts = (int)$row['attempts'] + 1;
+            $max = (int)$row['max_attempts'];
+            // Re-run notify in sync mode by calling the core sender directly.
+            // We delegate to notify() but force sync by temporarily setting env.
+            $prev = getenv('NOTIFICATION_ASYNC');
+            putenv('NOTIFICATION_ASYNC=0');
+            // notify will send inline and create mail_outbox rows.
+            try {
+                notify($event, $data, $recipients);
+                $pdo->prepare("UPDATE notification_queue SET status='sent', processed_at=NOW(), last_error=NULL WHERE id=?")->execute([(int)$row['id']]);
+                $stats['sent']++;
+            } catch (Throwable $e) {
+                $err = $e->getMessage();
+                if ($attempts >= $max) {
+                    $pdo->prepare("UPDATE notification_queue SET status='dead', processed_at=NOW(), last_error=? WHERE id=?")->execute([$err, (int)$row['id']]);
+                } else {
+                    $delay = min(3600, (int)pow(2, $attempts) * 60);
+                    $pdo->prepare("UPDATE notification_queue SET status='failed', next_attempt_at=DATE_ADD(NOW(), INTERVAL ? SECOND), last_error=? WHERE id=?")->execute([$delay, $err, (int)$row['id']]);
+                }
+                $stats['failed']++;
+            }
+            if ($prev === false) {
+                putenv('NOTIFICATION_ASYNC');
+            } else {
+                putenv('NOTIFICATION_ASYNC=' . $prev);
+            }
+        }
+        return $stats;
+    }
+}
+
+if (!function_exists('flushGroupedNotifications')) {
+    function flushGroupedNotifications(): void
+    {
+        // Not implemented as auto-flush; grouping cache is request-scoped and discarded.
+        // Grouped notifications are logged for follow-up.
+    }
+}
+
+if (!function_exists('isQuietHours')) {
+    function isQuietHours(): bool
+    {
+        $hour = (int)date('G');
+        // Varsayılan sessiz saatler: 22:00-08:00
+        return $hour >= 22 || $hour < 8;
+    }
+}
+
+if (!function_exists('isUrgentEvent')) {
+    function isUrgentEvent(string $event): bool
+    {
+        return in_array($event, ['telephony.health_failed', 'sla.breached', 'ticket.escalated'], true);
+    }
+}
+
+if (!function_exists('sendToExternalChannels')) {
+    function sendToExternalChannels(string $event, array $data): void
+    {
+        $settings = [];
+        try {
+            if (function_exists('getSettings')) {
+                $settings = getSettings();
+            }
+        } catch (Throwable $e) {
+        }
+        $urls = [];
+        foreach (['slack_webhook_url', 'teams_webhook_url', 'webhook_url'] as $k) {
+            if (!empty($settings[$k])) {
+                $urls[$k] = (string)$settings[$k];
+            }
+        }
+        // Also env vars
+        foreach (['SLACK_WEBHOOK_URL', 'TEAMS_WEBHOOK_URL', 'NOTIFICATION_WEBHOOK_URL'] as $k) {
+            $v = getenv($k);
+            if ($v) {
+                $urls[strtolower($k)] = $v;
+            }
+        }
+        if (empty($urls)) {
+            return;
+        }
+        $payload = json_encode(['event' => $event, 'data' => $data], JSON_UNESCAPED_UNICODE);
+        foreach ($urls as $url) {
+            try {
+                $ch = curl_init($url);
+                curl_setopt($ch, CURLOPT_POST, true);
+                curl_setopt($ch, CURLOPT_POSTFIELDS, $payload);
+                curl_setopt($ch, CURLOPT_HTTPHEADER, ['Content-Type: application/json']);
+                curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
+                curl_setopt($ch, CURLOPT_TIMEOUT, 5);
+                curl_exec($ch);
+                curl_close($ch);
+            } catch (Throwable $e) {
+            }
+        }
+    }
+}
+
+if (!function_exists('sendPushNotification')) {
+    function sendPushNotification(string $title, string $body): void
+    {
+        // Web Push requires VAPID keys + service worker; log intent for now.
+        error_log('[push] ' . $title . ' - ' . $body);
+    }
+}
+
+if (!function_exists('incrementNotificationAnalytics')) {
+    function incrementNotificationAnalytics(string $event, bool $success): void
+    {
+        try {
+            $pdo = getDBConnection();
+            $col = $success ? 'sent_count' : 'failed_count';
+            $stmt = $pdo->prepare("INSERT INTO notification_analytics (event, sent_count, failed_count, stat_date) VALUES (?, ?, ?, CURDATE()) ON DUPLICATE KEY UPDATE {$col} = {$col} + 1");
+            $stmt->execute([$event, $success ? 1 : 0, $success ? 0 : 1]);
+        } catch (Throwable $e) {
         }
     }
 }

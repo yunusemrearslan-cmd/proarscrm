@@ -244,7 +244,7 @@ $extraRemoved = 0;
 if ($extraDir === '') {
     dailyBackupLog('Second copy: no path is set, step skipped.');
 } elseif (preg_match('/^[Cc]:/', $extraDir)) {
-    dailyBackupLog('WARN: second copy path is on drive C, step skipped: ' . $extraDir);
+    dailyBackupFail('Second copy path is on drive C, step skipped: ' . $extraDir);
 } elseif (!is_dir($extraDir) && !mkdir($extraDir, 0775, true) && !is_dir($extraDir)) {
     dailyBackupFail('Cannot create second copy folder: ' . $extraDir);
 } else {

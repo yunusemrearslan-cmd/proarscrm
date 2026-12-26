@@ -46,11 +46,14 @@ try {
 <div class="container-fluid px-3 px-lg-4 py-4">
     <div class="d-flex justify-content-between align-items-center mb-3">
         <h1 class="h4 mb-0"><i class="bi bi-bell me-2"></i>Bildirimler</h1>
-        <form method="post" class="m-0">
+        <div class="d-flex gap-2">
+            <a href="<?= BASE_URL ?>modules/notifications/preferences.php" class="btn btn-sm btn-outline-secondary"><i class="bi bi-sliders me-1"></i>Tercihler</a>
+            <form method="post" class="m-0">
             <button type="submit" name="mark_all_read" value="1" class="btn btn-sm btn-outline-secondary">
                 <i class="bi bi-check2-all me-1"></i>Tümünü okundu işaretle
             </button>
         </form>
+        </div>
     </div>
 
     <?php if (empty($rows)): ?>

@@ -107,7 +107,8 @@ $tests = [
     'email_attachment_cleanup' => ['label' => 'E-posta ek temizliği: kalıcı silmede ek dosyaları temizlenir', 'script' => 'email_attachment_cleanup_regression.php'],
     'email_task' => ['label' => 'E-posta görevi oluşturma yetkisi: manage oluşturur, view kart/form görmez ve POST 403', 'script' => 'email_task_permission_regression.php'],
     'email_sync' => ['label' => 'E-posta senkronizasyon regresyon testi (manuel, otomatik, tekrar kayıt, hata UI)', 'script' => 'email_sync_regression.php'],
-    'email_sync_save_failure' => ['label' => 'E-posta senkron kaydetme hatası: CHECK kısıtı ile uid 4 her zaman kaydedilemez; imleç geride kalır (manuel, fake IMAP sunucusu gerekir)', 'script' => 'email_sync_save_failure_repeat_regression.php'],
+    'email_sync_save_failure' => ['label' => 'E-posta senkron kaydetme hatası: imleç kaydedilemeyen mailin gerisinde kalır, sonraki koşu yeniden dener (fake IMAP sunucusu gerekir)', 'script' => 'email_sync_save_failure_regression.php'],
+    'email_sync_save_failure_repeat' => ['label' => 'E-posta senkron kaydetme hatası (tekrar): uid 4 üç denemeden sonra atlanır, imleç geride kalır ve sonraki koşu yeniden dener (fake IMAP sunucusu gerekir)', 'script' => 'email_sync_save_failure_repeat_regression.php'],
     'email_mime_charset' => ['label' => 'E-posta gövde okuma: eksik/geçersiz charset, UTF-8 ve JSON güvenliği', 'script' => 'email_mime_charset_regression.php'],
     'email_imap_sync_read' => ['label' => 'IMAP senkron: okunmuş mailler ve gövde okuma (sahte IMAP sunucusu)', 'script' => 'email_imap_sync_read_regression.php'],
     'email_page_load_guard' => ['label' => 'E-posta sayfa acilisi guard regresyon testi: SMTP timeout/kilit butcesi', 'script' => 'email_page_load_guard_regression.php'],
@@ -196,22 +197,6 @@ foreach ($args as $arg) {
 
 if (!$selected) {
     $selected = array_fill_keys(array_keys($tests), true);
-}
-
-// Apply shard filtering if CRM_SHARD_INDEX and CRM_SHARD_TOTAL are set (4-shard matrix)
-$shardIndex = getenv('CRM_SHARD_INDEX') ?: 0;
-$shardTotal = getenv('CRM_SHARD_TOTAL') ?: 1;
-if ($shardTotal > 1) {
-    $shard = ($shardIndex % $shardTotal) + 1; // 1-based shard number
-    $shardTests = [];
-    foreach ($selected as $name => $_) {
-        // Distribute tests shard-by-shard using hash of test key
-        $hash = abs(crc32($name) % $shardTotal) + 1;
-        if ($hash === $shard) {
-            $shardTests[$name] = true;
-        }
-    }
-    $selected = $shardTests ?: $selected;
 }
 
 // Verify selected test scripts exist before any setup or test runs.
@@ -307,8 +292,6 @@ register_shutdown_function(static function () use ($mysqlBin, $dbHost, $dbPort, 
             'failed' => (int)$GLOBALS['runRegressionFailed'],
             'timestamp' => date('c'),
             'leak_count' => $leakCount,
-            'shard' => getenv('CRM_SHARD_INDEX') ?: '0',
-            'shard_total' => getenv('CRM_SHARD_TOTAL') ?: '4',
         ];
         $written = @file_put_contents($historyFile, json_encode($history, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE), LOCK_EX);
         if ($written !== false) {
@@ -474,7 +457,7 @@ $ensureFakeImap = static function () use (&$fakeImapProc, &$fakeImapReady, $fake
     $fakeImapReady = true;
     return true;
 };
-if (isset($selected['email_sync_save_failure'])) {
+if (isset($selected['email_sync_save_failure']) || isset($selected['email_sync_save_failure_repeat'])) {
     $ensureFakeImap();
 }
 
@@ -519,14 +502,14 @@ foreach (array_keys($selected) as $name) {
         . ' -e ' . escapeshellarg('DELETE FROM login_attempts;');
     exec($clearAttempts . ' 2>&1');
     echo "--- [{$name}] {$test['label']} ---\n";
-    if ($name === 'email_sync_save_failure' && !$ensureFakeImap()) {
+    if (in_array($name, ['email_sync_save_failure', 'email_sync_save_failure_repeat'], true) && !$ensureFakeImap()) {
         echo "[SKIP] Sahte IMAP sunucusu 127.0.0.1:{$fakeImapPort} başlatılamadı; test atlandı.\n\n";
         continue;
     }
 
 
     $command = array_merge($php, [$script]);
-    if ($name === "email_sync_save_failure") {
+    if (in_array($name, ['email_sync_save_failure', 'email_sync_save_failure_repeat'], true)) {
         $command[] = (string)$fakeImapPort;
     }
 
