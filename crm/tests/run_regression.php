@@ -44,6 +44,15 @@ function qaLeakCount(string $dbHost, string $dbPort, string $dbUser, string $dbP
     }
 }
 
+function qaMysqlBase(string $mysqlBin, string $dbHost, string $dbPort, string $adminUser, string $adminPass): string
+{
+    return escapeshellarg($mysqlBin)
+        . ' -h' . escapeshellarg($dbHost)
+        . ' -P' . escapeshellarg($dbPort)
+        . ' -u' . escapeshellarg($adminUser)
+        . ' --password=' . escapeshellarg($adminPass);
+}
+
 function qaProvisionDatabase(string $mysqlBin, string $dbHost, string $dbPort, string $adminUser, string $adminPass, string $dbUser, string $dbPass, string $qaDb): bool
 {
     $safePass = str_replace("'", "''", $dbPass);
@@ -54,11 +63,7 @@ function qaProvisionDatabase(string $mysqlBin, string $dbHost, string $dbPort, s
         $sql .= " CREATE USER IF NOT EXISTS '{$dbUser}'@'localhost' IDENTIFIED BY '{$safePass}';"
             . " GRANT ALL PRIVILEGES ON `{$qaDb}`.* TO '{$dbUser}'@'localhost';";
     }
-    $cmd = escapeshellarg($mysqlBin)
-        . ' -h' . escapeshellarg($dbHost)
-        . ' -P' . escapeshellarg($dbPort)
-        . ' -u' . escapeshellarg($adminUser)
-        . ' --password=' . escapeshellarg($adminPass)
+    $cmd = qaMysqlBase($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass)
         . ' -e ' . escapeshellarg($sql);
     exec($cmd . ' 2>&1', $out, $rc);
     if ($rc !== 0) {
@@ -67,15 +72,11 @@ function qaProvisionDatabase(string $mysqlBin, string $dbHost, string $dbPort, s
     return $rc === 0;
 }
 
-function qaBuildBaseline(string $mysqlBin, string $dbHost, string $dbPort, string $adminUser, string $adminPass, string $dbUser, string $qaDb): bool
+function qaBuildBaseline(string $mysqlBin, string $dbHost, string $dbPort, string $adminUser, string $adminPass, string $qaDb): bool
 {
     $baseline = dirname(__DIR__, 2) . '/crm/sql/proars_crm_baseline.sql';
     if (!is_file($baseline)) { return false; }
-    $cmd = escapeshellarg($mysqlBin)
-        . ' -h' . escapeshellarg($dbHost)
-        . ' -P' . escapeshellarg($dbPort)
-        . ' -u' . escapeshellarg($adminUser)
-        . ' --password=' . escapeshellarg($adminPass)
+    $cmd = qaMysqlBase($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass)
         . ' ' . escapeshellarg($qaDb)
         . ' < ' . escapeshellarg($baseline);
     exec($cmd . ' 2>&1', $out, $rc);
@@ -84,11 +85,7 @@ function qaBuildBaseline(string $mysqlBin, string $dbHost, string $dbPort, strin
 
 function qaCleanupDatabase(string $mysqlBin, string $dbHost, string $dbPort, string $adminUser, string $adminPass, string $qaDb): void
 {
-    $cmd = escapeshellarg($mysqlBin)
-        . ' -h' . escapeshellarg($dbHost)
-        . ' -P' . escapeshellarg($dbPort)
-        . ' -u' . escapeshellarg($adminUser)
-        . ' --password=' . escapeshellarg($adminPass)
+    $cmd = qaMysqlBase($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass)
         . ' -e ' . escapeshellarg("DROP DATABASE IF EXISTS `{$qaDb}`;");
     exec($cmd . ' 2>&1');
 }
@@ -312,7 +309,7 @@ if (!qaProvisionDatabase($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $d
 }
 echo "QA DB: {$qaDb}\n";
 echo "Building QA DB from baseline schema ...\n";
-if (!qaBuildBaseline($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $dbUser, $qaDb)) {
+if (!qaBuildBaseline($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $qaDb)) {
         fwrite(STDERR, "QA DB build failed.\n");
         exit(1);
     }
@@ -480,6 +477,16 @@ $flakyTests = ['calls', 'calendar_delete', 'calendar_permission'];
 foreach (array_keys($selected) as $name) {
     $test = $tests[$name];
     $script = $cwd . '/crm/tests/' . $test['script'];
+    // Clear login attempts so the IP/username throttle does not carry
+    // over between tests (each test runs in its own process).
+    $clearAttempts = escapeshellarg($mysqlBin)
+        . ' -h' . escapeshellarg($dbHost)
+        . ' -P' . escapeshellarg($dbPort)
+        . ' -u' . escapeshellarg($adminUser)
+        . ' --password=' . escapeshellarg($adminPass)
+        . ' ' . escapeshellarg($qaDb)
+        . ' -e ' . escapeshellarg('DELETE FROM login_attempts;');
+    exec($clearAttempts . ' 2>&1');
     echo "--- [{$name}] {$test['label']} ---\n";
     if ($name === 'email_sync_save_failure' && !$ensureFakeImap()) {
         echo "[SKIP] Sahte IMAP sunucusu 127.0.0.1:{$fakeImapPort} başlatılamadı; test atlandı.\n\n";
