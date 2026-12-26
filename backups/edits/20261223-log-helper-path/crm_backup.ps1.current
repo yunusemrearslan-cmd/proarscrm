@@ -57,7 +57,7 @@ function Remove-OldArchives($dir) {
 }
 
 # Ikinci konum kopyasi olmazsa yerel arsiv silinmez; cikis kodu 1 olur.
-function Fail-Offsite($message) {
+function Fail-OffsiteCopy($message) {
     Write-Log 'FAIL' $message
     Write-Log 'INFO' "Yerel arsiv korundu: $zip"
     Trim-LogFile $logFile
@@ -70,14 +70,14 @@ function Copy-Offsite($zipPath, $dir) {
         return
     }
     if ($dir -match '^[Cc]:') {
-        Fail-Offsite "Ikinci konum C: uzerinde: $dir. Kopya atanamadi."
+        Fail-OffsiteCopy "Ikinci konum C: uzerinde: $dir. Kopya atanamadi."
     }
     try {
         New-Item -ItemType Directory -Path $dir -Force -ErrorAction Stop | Out-Null
         $copy = Join-Path $dir (Split-Path $zipPath -Leaf)
         Copy-Item $zipPath $copy -Force -ErrorAction Stop
     } catch {
-        Fail-Offsite "Ikinci konum kopyasi basarisiz: $($_.Exception.Message)"
+        Fail-OffsiteCopy "Ikinci konum kopyasi basarisiz: $($_.Exception.Message)"
     }
     Write-Log 'OK' "Ikinci konuma kopyalandi: $copy"
     Remove-OldArchives $dir
