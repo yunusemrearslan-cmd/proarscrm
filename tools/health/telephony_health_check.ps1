@@ -44,6 +44,44 @@ function Send-AlertEmail([string]$kind, [string]$text) {
     }
 }
 
+function Invoke-WorkerHealthCheck([string]$php, [string]$script, [int]$timeoutSec) {
+    $result = @{ Lines = @(); ExitCode = -1; TimedOut = $false; Error = '' }
+    try {
+        $psi = New-Object System.Diagnostics.ProcessStartInfo
+        $psi.FileName = $php
+        $psi.Arguments = '"' + $script + '" --health-check'
+        $psi.UseShellExecute = $false
+        $psi.RedirectStandardOutput = $true
+        $psi.RedirectStandardError = $true
+        $psi.CreateNoWindow = $true
+        $psi.StandardOutputEncoding = [Text.Encoding]::UTF8
+        $psi.StandardErrorEncoding = [Text.Encoding]::UTF8
+        $proc = New-Object System.Diagnostics.Process
+        $proc.StartInfo = $psi
+        [void]$proc.Start()
+        $outTask = $proc.StandardOutput.ReadToEndAsync()
+        $errTask = $proc.StandardError.ReadToEndAsync()
+        $exited = $proc.WaitForExit([Math]::Max(1000, $timeoutSec * 1000))
+        if (-not $exited) {
+            $result.TimedOut = $true
+            try { $proc.Kill() } catch { }
+            try { [void]$proc.WaitForExit(2000) } catch { }
+        }
+        $stdout = ''
+        $stderr = ''
+        try { if ($outTask.Wait(2000)) { $stdout = [string]$outTask.Result } } catch { }
+        try { if ($errTask.Wait(2000)) { $stderr = [string]$errTask.Result } } catch { }
+        $all = @()
+        if ($stdout -ne '') { $all += ($stdout -split "`r?`n") }
+        if ($stderr -ne '') { $all += ($stderr -split "`r?`n") }
+        $result.Lines = @($all | Where-Object { $_ -ne '' })
+        if (-not $result.TimedOut) { $result.ExitCode = $proc.ExitCode }
+    } catch {
+        $result.Error = $_.Exception.Message
+    }
+    return $result
+}
+
 function Read-HealthState {
     $state = @{ failing = $false; signature = ''; last_check = ''; last_alert = '' }
     if (Test-Path -LiteralPath $stateFile) {
@@ -88,21 +126,35 @@ if (-not (Test-Path -LiteralPath $worker -PathType Leaf)) {
 }
 
 if ($problems.Count -eq 0) {
-    $lines = @(& $phpExe $worker --health-check 2>&1 | ForEach-Object { $_.ToString() })
-    $exitCode = $LASTEXITCODE
-    if ($exitCode -ne 0) {
-        $warnings = @(
-            $lines |
-                Where-Object { $_ -match '^\s*Uyar' } |
-                ForEach-Object { ($_ -replace '^\s*Uyar[^:]*:\s*', '').Trim() } |
-                Where-Object { $_ -ne '' }
-        )
-        if ($warnings.Count -gt 0) {
-            $problems += $warnings
-        } else {
-            $text = (($lines | Where-Object { $_.Trim() -ne '' }) -join ' ').Trim()
-            if ($text -eq '') { $text = 'cikti yok' }
-            $problems += "health-check kod $exitCode : $text"
+    $healthTimeout = 30
+    if ($env:PROARS_TELEPHONY_HEALTH_TIMEOUT_SEC) {
+        $parsedTimeout = 0
+        if ([int]::TryParse($env:PROARS_TELEPHONY_HEALTH_TIMEOUT_SEC, [ref]$parsedTimeout) -and $parsedTimeout -gt 0) {
+            $healthTimeout = $parsedTimeout
+        }
+    }
+    $check = Invoke-WorkerHealthCheck $phpExe $worker $healthTimeout
+    if ($check.Error -ne '') {
+        $problems += "health-check baslatilamadi: $($check.Error)"
+    } elseif ($check.TimedOut) {
+        $problems += "AMI/ARI health-check zaman asimi (${healthTimeout} sn)"
+    } else {
+        $lines = $check.Lines
+        $exitCode = $check.ExitCode
+        if ($exitCode -ne 0) {
+            $warnings = @(
+                $lines |
+                    Where-Object { $_ -match '^\s*Uyar' } |
+                    ForEach-Object { ($_ -replace '^\s*Uyar[^:]*:\s*', '').Trim() } |
+                    Where-Object { $_ -ne '' }
+            )
+            if ($warnings.Count -gt 0) {
+                $problems += $warnings
+            } else {
+                $text = (($lines | Where-Object { $_.Trim() -ne '' }) -join ' ').Trim()
+                if ($text -eq '') { $text = 'cikti yok' }
+                $problems += "health-check kod $exitCode : $text"
+            }
         }
     }
 }

@@ -91,6 +91,7 @@ $fakeAmi = $tmpDir . DIRECTORY_SEPARATOR . 'proars_hcc_fake_ami_' . $suffix . '.
 $fakeLockDb = $tmpDir . DIRECTORY_SEPARATOR . 'proars_hcc_fake_lockdb_' . $suffix . '.php';
 $fakeTimedA = $tmpDir . DIRECTORY_SEPARATOR . 'proars_hcc_fake_timed_a_' . $suffix . '.php';
 $fakeTimedB = $tmpDir . DIRECTORY_SEPARATOR . 'proars_hcc_fake_timed_b_' . $suffix . '.php';
+$fakeSleep = $tmpDir . DIRECTORY_SEPARATOR . 'proars_hcc_fake_sleep_' . $suffix . '.php';
 $fakeMailer = $tmpDir . DIRECTORY_SEPARATOR . 'proars_hcc_fake_mailer_' . $suffix . '.php';
 $mailCapture = $tmpDir . DIRECTORY_SEPARATOR . 'proars_hcc_mail_' . $suffix . '.jsonl';
 $fakeMsg = $tmpDir . DIRECTORY_SEPARATOR . 'proars_hcc_fake_msg_' . $suffix . '.ps1';
@@ -140,6 +141,7 @@ $timedBody = static function (string $ms, int $age): string {
 };
 file_put_contents($fakeTimedA, $timedBody('3006', 11));
 file_put_contents($fakeTimedB, $timedBody('3099', 12));
+file_put_contents($fakeSleep, "<?php\nsleep(20);\necho \"Uyarı: AMI/ARI test uyarisi\\n\";\nexit(1);\n");
 file_put_contents($fakeMailer, "<?php\nfile_put_contents(" . var_export($mailCapture, true) . ", json_encode(['kind' => \$argv[1] ?? '', 'message' => base64_decode((string)(\$argv[2] ?? ''), true) ?: ''], JSON_UNESCAPED_UNICODE) . \"\\n\", FILE_APPEND); exit(0);\n");
 file_put_contents($fakeMsg, "Set-Content -LiteralPath " . var_export($msgCapture, true) . " -Value (ConvertTo-Json -InputObject @(\$args) -Compress) -Encoding UTF8\nexit 1\n");
 
@@ -443,6 +445,25 @@ try {
             && !str_contains($msgLine, "\r")
             && !str_contains($msgLine, "\n"),
             'capture=' . json_encode($msgArgs));
+
+        // 14) Takılan worker sağlık kontrolü zaman aşımına uğrar ve uyarı yazar.
+        hcc_remove_files([$psLog, $psAlert, $psState]);
+        $envSleep = $envBase;
+        $envSleep['PROARS_TELEPHONY_WORKER'] = $fakeSleep;
+        $envSleep['PROARS_TELEPHONY_HEALTH_TIMEOUT_SEC'] = '1';
+        $sleepStarted = microtime(true);
+        [$sleepExit, $sleepOut] = hcc_run($psCmd, $envSleep, $psOut, 15.0);
+        $sleepElapsed = microtime(true) - $sleepStarted;
+        $logSleep = is_file($psLog) ? (string)@file_get_contents($psLog) : '';
+        $alertSleep = is_file($psAlert) ? (string)@file_get_contents($psAlert) : '';
+        hcc_check('Takılan sağlık kontrolü zaman aşımına uğrar ve uyarı yazar',
+            $sleepExit === 1
+            && $sleepElapsed < 10.0
+            && str_contains($logSleep, 'zaman asimi')
+            && is_file($psAlert)
+            && str_contains($alertSleep, 'zaman asimi'),
+            'exit=' . var_export($sleepExit, true) . ' elapsed=' . round($sleepElapsed, 2)
+            . ' log=' . $logSleep . ' alert=' . $alertSleep . ' out=' . $sleepOut);
     } else {
         echo "[SKIP] PowerShell uyarı kanalı testleri yalnız Windows'ta çalışır.\n";
     }
@@ -462,7 +483,7 @@ try {
         } catch (Throwable $ignored) {
         }
     }
-    hcc_remove_files([$lockFile, $healthFile, $outFile, $psLog, $psAlert, $psState, $psOut, $fakeMulti, $fakePlain, $fakeOk, $fakeAmi, $fakeLockDb, $fakeTimedA, $fakeTimedB, $fakeMailer, $mailCapture, $fakeMsg, $msgCapture]);
+    hcc_remove_files([$lockFile, $healthFile, $outFile, $psLog, $psAlert, $psState, $psOut, $fakeMulti, $fakePlain, $fakeOk, $fakeAmi, $fakeLockDb, $fakeTimedA, $fakeTimedB, $fakeSleep, $fakeMailer, $mailCapture, $fakeMsg, $msgCapture]);
 }
 
 echo "\nSonuç: {$pass} geçti, {$fail} başarısız.\n";
