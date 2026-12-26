@@ -477,6 +477,11 @@ $flakyTests = ['calls', 'calendar_delete', 'calendar_permission'];
 foreach (array_keys($selected) as $name) {
     $test = $tests[$name];
     $script = $cwd . '/crm/tests/' . $test['script'];
+    // Rebuild the clean baseline before each test so rows cannot leak forward.
+    if (!qaBuildBaseline($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $qaDb)) {
+        fwrite(STDERR, "QA DB rebuild failed before {$name}; stopping the run.\n");
+        exit(1);
+    }
     // Clear login attempts so the IP/username throttle does not carry
     // over between tests (each test runs in its own process).
     $clearAttempts = escapeshellarg($mysqlBin)
