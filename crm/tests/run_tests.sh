@@ -26,7 +26,24 @@ TEST_LIST_FILE="$TEST_DIR/test_list.txt"
 [ -f "$TEST_LIST_FILE" ] || { echo "ERROR: test_list.txt not found." >&2; exit 1; }
 mapfile -t ALL_TESTS < <(grep -v "^[[:space:]]*$" "$TEST_LIST_FILE")
 
-POSITIONAL=("$@")
+# Parse optional --junit[=path] flag.
+POSITIONAL=()
+JUNIT_FLAG=""
+for arg in "$@"; do
+    case "$arg" in
+        --junit) JUNIT_FLAG="1" ;;
+        --junit=*) JUNIT_FLAG="${arg#--junit=}" ;;
+        *) POSITIONAL+=("$arg") ;;
+    esac
+done
+if [ -n "$JUNIT_FLAG" ]; then
+    if [ "$JUNIT_FLAG" = "1" ]; then
+        CRM_JUNIT_FILE="${CRM_JUNIT_FILE:-/tmp/proars_regression_junit.xml}"
+    else
+        CRM_JUNIT_FILE="$JUNIT_FLAG"
+    fi
+    export CRM_JUNIT_FILE
+fi
 
 if [ ${#POSITIONAL[@]} -gt 0 ]; then
     SELECTED=("${POSITIONAL[@]}")
