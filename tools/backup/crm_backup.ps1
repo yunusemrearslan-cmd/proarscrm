@@ -56,10 +56,10 @@ function Remove-OldArchives($dir) {
         }
 }
 
-# Arsivi ikinci konuma kopyalar ve dogrular.
-# Hata olursa yerel arsiv silinmez; cikis kodu 1 olur.
-function Fail-OffsiteCopy($zipPath) {
-    Write-Log 'INFO' "Yerel arisiv korundu: $zipPath"
+# Ikinci konum kopyasi olmazsa yerel arsiv silinmez; cikis kodu 1 olur.
+function Fail-Offsite($message) {
+    Write-Log 'FAIL' $message
+    Write-Log 'INFO' "Yerel arsiv korundu: $zip"
     Trim-LogFile $logFile
     exit 1
 }
@@ -70,8 +70,7 @@ function Copy-Offsite($zipPath, $dir) {
         return
     }
     if ($dir -match '^[Cc]:') {
-        Write-Log 'FAIL' "Ikinci konum C: uzerinde: $dir. Kopya atanamadi."
-        Fail-OffsiteCopy $zipPath
+        Fail-Offsite "Ikinci konum C: uzerinde: $dir. Kopya atanamadi."
     }
     try {
         New-Item -ItemType Directory -Path $dir -Force -ErrorAction Stop | Out-Null
@@ -79,8 +78,7 @@ function Copy-Offsite($zipPath, $dir) {
         Copy-Item $zipPath $copy -Force -ErrorAction Stop
         if ((Get-Item $copy).Length -ne (Get-Item $zipPath).Length) { throw 'boyut tutmuyor' }
     } catch {
-        Write-Log 'FAIL' "Ikinci konum kopyasi basarisiz: $($_.Exception.Message)"
-        Fail-OffsiteCopy $zipPath
+        Fail-Offsite "Ikinci konum kopyasi basarisiz: $($_.Exception.Message)"
     }
     Write-Log 'OK' "Ikinci konuma kopyalandi: $copy"
     Remove-OldArchives $dir

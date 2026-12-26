@@ -24,8 +24,7 @@ function Ensure-Service($name) {
     if ($svc.Status -eq 'Running') { return $null }
     Write-Health 'WARN' "$name calismiyor, baslatiliyor"
     Start-Service -Name $name -ErrorAction SilentlyContinue
-    try { $svc.WaitForStatus('Running', '00:00:45') }
-    catch { return "$name baslamadi" }
+    try { $svc.WaitForStatus('Running', '00:00:45') } catch { return "$name baslamadi" }
     return $null
 }
 
@@ -37,7 +36,7 @@ function Test-Db {
     $out = & $mysqlExe "--defaults-extra-file=$credFile" -N -e $sql 2>$null
     if ($LASTEXITCODE -ne 0) { return $null }
     $text = (($out | Select-Object -First 1) -as [string]).Trim()
-    if ($text -match '^[1-9][0-9]*\s') { return $text }
+    if ($text -match '^\d+\s') { return $text }
     return $null
 }
 
