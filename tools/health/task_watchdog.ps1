@@ -15,7 +15,7 @@ $watch = @(
     @{ name = 'Proars CRM Santral Saglik Kontrolu';         maxHours = 1; ignoreResult = $true }
 )
 
-Import-LogHelper $PSScriptRoot
+. "$PSScriptRoot\..\common\load-log.ps1"
 
 # E-posta uyarisi icin SMTP mailerini kullan; SMTP password yoksa atlar.
 function Send-MailAlert {

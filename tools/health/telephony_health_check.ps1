@@ -14,9 +14,7 @@ $noDesktop = ($env:PROARS_TELEPHONY_HEALTH_NO_MSG -eq '1')
 $phpExe    = if ($env:PROARS_PHP_EXE) { $env:PROARS_PHP_EXE } else { 'C:\xampp\php\php.exe' }
 $worker    = if ($env:PROARS_TELEPHONY_WORKER) { $env:PROARS_TELEPHONY_WORKER } else { 'C:\xampp\htdocs\crm\crm\bin\telephony_worker.php' }
 
-$logHelper = Join-Path (Split-Path -Parent $PSScriptRoot) 'common\log.ps1'
-if (-not (Test-Path -LiteralPath $logHelper)) { Write-Error "Ortak log yardimcisi bulunamadi: $logHelper"; exit 1 }
-. $logHelper
+. "$PSScriptRoot\..\common\load-log.ps1"
 
 function Write-Health($status, $message) { Write-LogEntry $logFile $status $message }
 
