@@ -40,8 +40,8 @@ if (!function_exists('notify')) {
                 'to' => $email,
                 'subject' => $subject,
                 'body' => $body,
-                'context' => notificationContext($event),
-                'related_type' => notificationRelatedType($event),
+                'context' => notificationMeta($event)[0],
+                'related_type' => notificationMeta($event)[1],
                 'related_id' => (int)($data['id'] ?? 0),
             ]);
         }
@@ -90,26 +90,24 @@ if (!function_exists('notificationBody')) {
     }
 }
 
-if (!function_exists('notificationContext')) {
-    function notificationContext(string $event): string
+if (!function_exists('notificationMeta')) {
+    /**
+     * @return array{0:string,1:string} [context, related_type]
+     */
+    function notificationMeta(string $event): array
     {
-        return match (true) {
+        $context = match (true) {
             str_starts_with($event, 'ticket.') => 'ticket',
             str_starts_with($event, 'quote.') => 'quote',
             str_starts_with($event, 'telephony.') => 'telephony',
             default => 'notification',
         };
-    }
-}
-
-if (!function_exists('notificationRelatedType')) {
-    function notificationRelatedType(string $event): string
-    {
-        return match (true) {
+        $related = match (true) {
             str_starts_with($event, 'ticket.') => 'ticket',
             str_starts_with($event, 'quote.') => 'quote',
             default => '',
         };
+        return [$context, $related];
     }
 }
 
