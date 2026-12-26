@@ -5,8 +5,9 @@
  * Steps:
  *   1. Dump the database to crm/backup/proars_crm_<timestamp>.sql
  *   2. Restore the dump into a temporary database and verify core tables
- *   3. Encrypt the compressed dump and copy it to the OneDrive folder
- *   4. Apply retention to local and off-PC files
+ *   3. Copy the web files (C:/xampp/htdocs/crm) to crm/backup/web
+ *   4. Encrypt the compressed dump and copy it to the OneDrive folder
+ *   5. Apply retention to local and off-PC files
  *
  * Usage:
  *   php bin/daily_backup.php
@@ -158,6 +159,33 @@ if (empty($drill['ok'])) {
     dailyBackupFail('Restore test failed: ' . ($drill['message'] ?? 'unknown error'));
 }
 dailyBackupLog('Restore test passed: ' . $drill['message']);
+
+// Web file copy: robocopy the web root (C:/xampp/htdocs/crm) into crm/backup/web.
+// logs, tmp and storage/tmp are excluded.
+$webSrc = 'C:/xampp/htdocs/crm';
+$webDir = $backupDir . '/web';
+if (!is_dir($webDir) && !mkdir($webDir, 0775, true) && !is_dir($webDir)) {
+    dailyBackupFail('Cannot create web copy folder: ' . $webDir);
+}
+$robocopy = 'Robocopy.exe';
+if (!is_file($robocopy)) {
+    dailyBackupFail('robocopy binary was not found.');
+}
+$webArgs = array(
+    $robocopy,
+    $webSrc,
+    $webDir,
+    '/E', '/R:1', '/W:1', '/NFL', '/NDL', '/NJH', '/NJS', '/NP',
+    '/XD', ($webSrc . '/logs'),
+    '/XD', ($webSrc . '/tmp'),
+    '/XD', ($webSrc . '/storage/tmp')
+);
+$webCmd = implode(' ', array_map('escapeshellarg', $webArgs));
+exec($webCmd, $webOutput, $webExitCode);
+if ($webExitCode >= 8) {
+    dailyBackupFail('Web file copy failed (robocopy exit ' . $webExitCode . ').');
+}
+dailyBackupLog('Web file copy completed: ' . $webDir);
 
 // Off-PC copy: compress, encrypt with the app encryption key, then copy to OneDrive.
 $secrets = appSecrets();

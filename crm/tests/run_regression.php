@@ -464,7 +464,7 @@ foreach (array_keys($selected) as $name) {
 ";
         $retryOut = [];
         $retryExitCode = 0;
-        exec(implode(' ', $command) . ' 2>&1', $retryOut, $retryExitCode);
+        exec(implode(' ', array_map('escapeshellarg', $command)) . ' 2>&1', $retryOut, $retryExitCode);
         if (trim(implode('', $retryOut)) !== '') {
             echo implode("
 ", $retryOut) . "

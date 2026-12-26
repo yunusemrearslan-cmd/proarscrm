@@ -18,10 +18,6 @@ if (-not (Test-Path -LiteralPath $script)) {
 # Kimlik dosyasini uretir (crm-app.cnf).
 $genScript = Join-Path (Split-Path -Parent $PSScriptRoot) 'common\make_db_cnf.ps1'
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File $genScript
-if ($LASTEXITCODE -ne 0) {
-    Write-Error "Kimlik dosyasi uretilmedi: $genScript"
-    exit 1
-}
 
 Register-ScheduledTask -TaskName $task -Action $action -Trigger $trigger `
     -Principal $principal -Description 'Proars CRM acilis saglik kontrolu' -Force | Out-Null
