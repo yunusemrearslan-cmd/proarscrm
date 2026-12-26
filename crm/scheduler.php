@@ -8,7 +8,7 @@
  * Günlük     : crm/logs/scheduler.log
  * Kilit      : crm/tmp/scheduler.lock (flock; çift çalışmayı engeller)
  *
- * Yedekleme bu betikte yapılmaz; ayrı görev çalıştırır (tools/backup/crm_backup.ps1).
+ * Yedekleme bu betikte yapılmaz; günlük görev çalıştırır (bin/daily_backup.php).
  */
 
 if (PHP_SAPI !== 'cli') {

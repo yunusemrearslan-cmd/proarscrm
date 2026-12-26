@@ -223,7 +223,7 @@ try {
         'status=' . $ownQuote['status']
     );
     $profilePage = $clientA->request('GET', 'profile.php');
-    $token = $clientA->csrfFrom($profilePage['body']);
+    $token = $clientA->csrf($profilePage['body']);
 
     /* ---------------- Ticket ---------------- */
     $res = $clientA->request('GET', 'ticket_detail.php?id=' . $ticketB);

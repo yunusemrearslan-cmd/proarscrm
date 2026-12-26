@@ -31,16 +31,13 @@ FLUSH PRIVILEGES;
 
 ### 2. Import Baseline Schema
 ```bash
-mysql -h 127.0.0.1 -P 3307 -u root -proot proars_crm < crm/sql/proars_crm_schema_fresh.sql
+mysql -h 127.0.0.1 -P 3307 -u root -proot proars_crm < crm/sql/proars_crm_baseline.sql
 ```
 
-### 3. Run Migrations
-```bash
-php crm/sql/run_migration.php --all \
-  --skip=migrate_026_email_snooze.sql \
-  --skip=migrate_070_purchase_demo_seed.sql \
-  --skip=migrate_local_001_missing_tables.sql
-```
+### 3. Run Migrations (not needed for the regression baseline)
+
+The baseline dump (`crm/sql/proars_crm_baseline.sql`) already includes the migrated schema.
+Run migrations only when you build a database from `crm/sql/proars_crm_schema_fresh.sql` instead.
 
 ### 4. Verify Database State
 Run the verification query from `scripts/check_schema_counts.php`:
@@ -87,14 +84,14 @@ Run the verification query from `scripts/check_schema_counts.php`:
 
 | Variable | Required | Default | Description |
 |----------|----------|---------|-------------|
-| `CRM_DB_NAME` | Yes | `proars_crm` | QA database name |
+| `CRM_DB_NAME` | Yes | `proars_crm_qa_<pid>` | QA database name (runner appends the shell PID) |
 | `CRM_DB_HOST` | Yes | `127.0.0.1` | Database host |
 | `CRM_DB_PORT` | Yes | `3307` | Database port |
 | `CRM_DB_USER` | Yes | `proars_app` | Database user |
-| `CRM_DB_PASS` | Yes | varies | Database password |
+| `CRM_DB_PASS` | Yes | (empty) | Database password |
 | `CRM_DB_ADMIN_USER` | Yes | `root` | Admin user for provisioning |
-| `CRM_DB_ADMIN_PASS` | Yes | varies | Admin password |
-| `CRM_TEST_BASE_URL` | Yes | `http://localhost:8080/crm/` | Base URL for HTTP tests |
+| `CRM_DB_ADMIN_PASS` | Yes | (empty) | Admin password |
+| `CRM_TEST_BASE_URL` | No | (set by runner) | Set automatically by `run_tests.sh`; do not pass it to the runner |
 
 ## Regression Runner Steps (internal)
 
@@ -116,13 +113,9 @@ mysql -h 127.0.0.1 -P 3307 -u root -proot -e "
 "
 
 # Import baseline schema
-mysql -h 127.0.0.1 -P 3307 -u root -proot proars_crm < crm/sql/proars_crm_schema_fresh.sql
+mysql -h 127.0.0.1 -P 3307 -u root -proot proars_crm < crm/sql/proars_crm_baseline.sql
 
-# Run migrations (with skips for known issues)
-php crm/sql/run_migration.php --all \
-  --skip=migrate_026_email_snooze.sql \
-  --skip=migrate_070_purchase_demo_seed.sql \
-  --skip=migrate_local_001_missing_tables.sql
+# (Migrations are already applied in the baseline dump.)
 
 # Run the regression suite
 CRM_DB_NAME=proars_crm_qa \

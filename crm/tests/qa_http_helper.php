@@ -202,11 +202,6 @@ final class QaHttpClient
         return '';
     }
 
-    public function csrfFrom(string $html): string
-    {
-        return $this->csrf($html);
-    }
-
     public function callsCsrf(string $html): string
     {
         // Cagri sayfasi jetonu JS degiskeni olarak basar: var token = "...".
@@ -309,9 +304,15 @@ function qa_cleanup_qa_rows(PDO $pdo): void
         $pdo->prepare("DELETE FROM quotes WHERE quote_no = 'QA-QUOTE-1'")->execute();
         $pdo->prepare("DELETE FROM customers WHERE email = 'qa1@example.invalid'")->execute();
         $pdo->prepare("DELETE FROM users WHERE username = 'qa_admin'")->execute();
-        $pdo->exec('SET FOREIGN_KEY_CHECKS = 1');
     } catch (Throwable $e) {
         fwrite(STDERR, "Cleanup error: " . $e->getMessage() . "
 ");
+    } finally {
+        try {
+            $pdo->exec('SET FOREIGN_KEY_CHECKS = 1');
+        } catch (Throwable $e) {
+            fwrite(STDERR, "Cleanup error: " . $e->getMessage() . "
+");
+        }
     }
 }

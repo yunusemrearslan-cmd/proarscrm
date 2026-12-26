@@ -273,9 +273,20 @@ sudo chown www-data:www-data /var/www/proars-crm/config/local.php
 
 ### Backup Strategy
 
+`bin/daily_backup.php` does the whole backup:
+
+1. It dumps the database.
+2. It restores the dump into a temporary database.
+3. It archives the application files.
+4. It writes encrypted copies of the dump and the archive to the off-PC folder.
+
+The off-PC folder is `%OneDrive%\Proars CRM Backups` on Windows. On Linux, set
+`OneDrive` to a mounted backup volume. Set `PROARS_OFFSITE_DIR` to add a second
+copy on another disk or a network share.
+
 ```bash
-# Daily database backup
-echo "0 2 * * * mysqldump -u proars_crm -pStrongPass123 proars_crm | gzip > /backup/proars_crm_$(date +\%F).sql.gz" | crontab -
+# Daily backup at 02:30
+echo "30 2 * * * cd /var/www/proars-crm && /usr/bin/php bin/daily_backup.php >> crm/backup/cron.log 2>&1" | crontab -
 ```
 
 ## Quick Verification Commands

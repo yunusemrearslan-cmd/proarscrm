@@ -154,7 +154,7 @@ foreach (['anonymous' => null] + $clients as $roleName => $client) {
                 $token = '';
                 if ($csrfState === 'valid') {
                     $page = $actualClient->request('GET', str_contains($path, 'ticket_detail.php') ? $path : 'profile.php');
-                    $token = $actualClient->csrfFrom($page['body']);
+                    $token = $actualClient->csrf($page['body']);
                 } elseif ($csrfState === 'invalid') {
                     $token = 'qa-invalid-csrf-' . $suffix;
                 }

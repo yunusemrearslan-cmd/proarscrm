@@ -16,6 +16,16 @@ if [ -z "$CRM_MYSQL_BIN" ]; then
         fi
     done
 fi
+CRM_MYSQLDUMP_BIN="${CRM_MYSQLDUMP_BIN:-}"
+if [ -z "$CRM_MYSQLDUMP_BIN" ]; then
+    case "$CRM_MYSQL_BIN" in
+        *mysql.exe) CRM_MYSQLDUMP_BIN="${CRM_MYSQL_BIN%mysql.exe}mysqldump.exe" ;;
+        *mysql) CRM_MYSQLDUMP_BIN="${CRM_MYSQL_BIN%mysql}mysqldump" ;;
+    esac
+    if [ -z "$CRM_MYSQLDUMP_BIN" ] || { [ ! -x "$CRM_MYSQLDUMP_BIN" ] && ! command -v "$CRM_MYSQLDUMP_BIN" >/dev/null 2>&1; }; then
+        CRM_MYSQLDUMP_BIN="mysqldump"
+    fi
+fi
 CRM_BASELINE_DUMP="${CRM_BASELINE_DUMP:-crm/sql/proars_crm_baseline.sql}"
 TEMPLATE_DB="${CRM_DB_NAME}_tpl"
 
@@ -105,9 +115,10 @@ password=%s
 '     "$CRM_DB_HOST" "$CRM_DB_PORT" "$CRM_DB_ADMIN_USER" "$CRM_DB_ADMIN_PASS" > "$CRED_FILE"
 
 build_template() {
+    [ -f "$ROOT_DIR/$CRM_BASELINE_DUMP" ] || { echo "ERROR: baseline dump not found: $CRM_BASELINE_DUMP" >&2; return 1; }
     "$CRM_MYSQL_BIN" --defaults-extra-file="$CRED_FILE" -e "DROP DATABASE IF EXISTS \`$TEMPLATE_DB\`;" >/dev/null 2>&1
-    "$CRM_MYSQL_BIN" --defaults-extra-file="$CRED_FILE" -e "CREATE DATABASE \`$TEMPLATE_DB\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;" >/dev/null 2>&1
-    "$CRM_MYSQL_BIN" --defaults-extra-file="$CRED_FILE" --force "$TEMPLATE_DB" < "$ROOT_DIR/$CRM_BASELINE_DUMP" >/dev/null 2>&1
+    "$CRM_MYSQL_BIN" --defaults-extra-file="$CRED_FILE" -e "CREATE DATABASE \`$TEMPLATE_DB\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;" >/dev/null 2>&1 || { echo "ERROR: template database create failed" >&2; return 1; }
+    "$CRM_MYSQL_BIN" --defaults-extra-file="$CRED_FILE" --force "$TEMPLATE_DB" < "$ROOT_DIR/$CRM_BASELINE_DUMP" >/dev/null 2>&1 || { echo "ERROR: baseline dump import failed" >&2; return 1; }
 }
 
 ensure_template() {
@@ -117,35 +128,9 @@ ensure_template() {
 
 reset_db() {
     ensure_template
-    for try in 1 2 3; do
-        SQL_FILE=$(mktemp)
-        {
-            echo "SET FOREIGN_KEY_CHECKS=0;"
-            TABLES=$("$CRM_MYSQL_BIN" --defaults-extra-file="$CRED_FILE" -N -B -e "SELECT table_name FROM information_schema.tables WHERE table_schema='$TEMPLATE_DB' AND table_type='BASE TABLE'")
-            for t in $TABLES; do
-                echo "CREATE TABLE IF NOT EXISTS \`$CRM_DB_NAME\`.\`$t\` LIKE \`$TEMPLATE_DB\`.\`$t\`;"
-                echo "TRUNCATE TABLE \`$CRM_DB_NAME\`.\`$t\`;"
-            done
-            for t in $TABLES; do
-                echo "INSERT INTO \`$CRM_DB_NAME\`.\`$t\` SELECT * FROM \`$TEMPLATE_DB\`.\`$t\`;"
-            done
-            echo "SET FOREIGN_KEY_CHECKS=1;"
-        } > "$SQL_FILE"
-        "$CRM_MYSQL_BIN" --defaults-extra-file="$CRED_FILE" -e "CREATE DATABASE IF NOT EXISTS \`$CRM_DB_NAME\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;" >/dev/null 2>&1
-        ERR_FILE=$(mktemp)
-        "$CRM_MYSQL_BIN" --defaults-extra-file="$CRED_FILE" < "$SQL_FILE" >/dev/null 2>"$ERR_FILE"
-        RC=$?
-        rm -f "$SQL_FILE"
-        if [ "$RC" -eq 0 ]; then
-            rm -f "$ERR_FILE"
-            return 0
-        fi
-        RESET_ERR="$(head -3 "$ERR_FILE" | tr '\n' ' ')"
-        rm -f "$ERR_FILE"
-        echo "WARN: reset failed (rc=$RC, try $try/3): $RESET_ERR" >&2
-        sleep 2
-    done
-    return 1
+    "$CRM_MYSQL_BIN" --defaults-extra-file="$CRED_FILE" -e "DROP DATABASE IF EXISTS \`$CRM_DB_NAME\`; CREATE DATABASE \`$CRM_DB_NAME\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;" >/dev/null 2>&1 || return 1
+    "$CRM_MYSQLDUMP_BIN" --defaults-extra-file="$CRED_FILE" --single-transaction --routines --triggers --events "$TEMPLATE_DB" \
+        | "$CRM_MYSQL_BIN" --defaults-extra-file="$CRED_FILE" "$CRM_DB_NAME" >/dev/null 2>&1
 }
 
 SERVER_PORT="${CRM_TEST_PORT:-8099}"
@@ -183,7 +168,7 @@ if [ -f "$TEST_DIR/fake_imap_server.py" ]; then
     done
 fi
 
-build_template
+build_template || exit 1
 
 for name in "${SELECTED[@]}"; do
     script="$TEST_DIR/${name}_regression.php"

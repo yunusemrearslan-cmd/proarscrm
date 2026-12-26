@@ -107,7 +107,7 @@ try {
     $profile = $client->request('GET', 'profile.php');
     $profileStatus = $profile['status'];
     $profileBody = $profile['body'];
-    $csrf = $client->csrfFrom($profileBody);
+    $csrf = $client->csrf($profileBody);
     qa_http_check('Profil sayfası ve CSRF jetonu alındı', $profileStatus === 200 && $csrf !== '', 'status=' . $profileStatus);
     qa_http_check('Profil formu portal giriş e-postasını gösterir',
         str_contains($profileBody, 'value="' . $email . '"'));
@@ -132,7 +132,7 @@ try {
 
     // Başka portal kullanıcısının e-postasıyla çakışan güncelleme DB'ye yazılmamalı.
     $conflictForm = $client->request('GET', 'profile.php')['body'];
-    $csrfConflict = $client->csrfFrom($conflictForm);
+    $csrfConflict = $client->csrf($conflictForm);
     $conflict = $client->request('POST', 'profile.php', [
         'csrf_token' => $csrfConflict,
         'full_name' => 'Çakışma İsmi ' . $suffix,
@@ -156,7 +156,7 @@ try {
 
     // Geçerli e-posta ile güncelleme yapılmalı.
     $profileBody2 = $client->request('GET', 'profile.php')['body'];
-    $csrf2 = $client->csrfFrom($profileBody2);
+    $csrf2 = $client->csrf($profileBody2);
     $newEmail = "qa_profile_order_new_{$suffix}@example.test";
     $client->request('POST', 'profile.php', [
         'csrf_token' => $csrf2,

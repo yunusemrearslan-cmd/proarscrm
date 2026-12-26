@@ -19,7 +19,7 @@ if (PHP_SAPI !== 'cli') {
 $historyFile = null;
 $runMode = in_array('--run', $argv, true);
 
-foreach ($argv as $idx => $arg) {
+foreach (array_slice($argv, 1) as $arg) {
     if ($arg === '--run') { continue; }
     if (strpos($arg, '--') === 0) { continue; }
     if (is_file($arg) && $historyFile === null) {
@@ -37,7 +37,10 @@ if ($runMode) {
         fwrite(STDERR, "Runner not found: $runner\n");
         exit(1);
     }
-    $proc = proc_open([PHP_BINARY, $runner], [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
+    // The runner writes its own history record; point it at this file.
+    $env = getenv() ?: [];
+    $env['CRM_TEST_HISTORY_FILE'] = $historyFile;
+    $proc = proc_open([PHP_BINARY, $runner], [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes, null, $env);
     if (!is_resource($proc)) {
         fwrite(STDERR, "Could not start runner.\n");
         exit(1);
@@ -70,23 +73,8 @@ if ($runMode) {
         $failed = (int)$m[1];
     }
 
-    // Persist to history
-    $history = is_file($historyFile) ? (json_decode(file_get_contents($historyFile), true) ?: []) : [];
-    if (!is_array($history)) { $history = []; }
-    $history[] = [
-        'failed_tests' => $failedNames,
-        'retried_tests' => $retriedTests,
-        'duration_ms' => 0,
-        'passed' => $passed,
-        'failed' => $failed,
-        'timestamp' => date('c'),
-        'leak_count' => null,
-        'shard' => getenv('CRM_SHARD_INDEX') ?? '0',
-        'shard_total' => getenv('CRM_SHARD_TOTAL') ?? '4',
-    ];
-    @file_put_contents($historyFile, json_encode($history, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE), LOCK_EX);
-
-    echo "\nHistory persisted to: $historyFile\n";
+    // The runner already appended its record (failed_tests, leak_count).
+    echo "\nHistory: $historyFile\n";
     exit($exitCode);
 }
 
@@ -150,6 +138,20 @@ if (!empty($retriedCounts)) {
     foreach ($retriedCounts as $test => $count) {
         echo sprintf("%-30s %d retry(ies)\n", $test, $count);
     }
+}
+
+// Leak tracking: QA rows the tests left behind.
+$leakRuns = 0;
+$lastLeak = null;
+foreach ($history as $run) {
+    if (!is_array($run) || !array_key_exists('leak_count', $run)) { continue; }
+    $lastLeak = $run['leak_count'];
+    if (is_int($lastLeak) && $lastLeak > 0) { $leakRuns++; }
+}
+if ($lastLeak !== null) {
+    echo "\n=== Leak tracking ===\n";
+    echo "Runs with leftover QA rows: $leakRuns of " . count($history) . "\n";
+    echo "Last leak_count: " . ($lastLeak === -1 ? 'check error' : (string)$lastLeak) . "\n";
 }
 
 exit(0);

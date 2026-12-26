@@ -145,17 +145,19 @@ On the local XAMPP deploy the target is `C:\xampp\htdocs\crm\bin\run_job.php`. T
 
 ## 11. Task Setup Notes
 
-There are six installer scripts. Each one prints `Gorev kuruldu: <task name>` and then the task details.
+There are five installer scripts. Each one prints `Gorev kuruldu: <task name>` and then the task details.
 
 | Installer | Task name | Script | Account | Schedule |
 |---|---|---|---|---|
 | `tools/backup/install_drill_task.ps1` | `Proars CRM Haftalik Geri Yukleme Testi` | `tools/backup/restore_drill_weekly.ps1` | SYSTEM (ServiceAccount, RunLevel Highest) | Every Monday, 03:30 (default) |
 | `tools/health/install_task.ps1` | `Proars CRM Saglik Kontrolu` | `tools/health/crm_health_check.ps1` | SYSTEM (ServiceAccount, RunLevel Highest) | At start-up, 1 minute delay |
 | `tools/health/install_watchdog_task.ps1` | `Proars CRM Gorev Bekcisi` | `tools/health/task_watchdog.ps1` | SYSTEM (ServiceAccount, RunLevel Highest) | Every day, 08:00 (default), 30 minute limit |
-| `tools/health/install_offsite_check_task.ps1` | `Proars CRM Ikinci Yedek Konum Kontrolu` | `tools/health/check_offsite_path.ps1` | SYSTEM (ServiceAccount, RunLevel Highest) | Every day, 09:00 (default) |
 | `tools/health/install_telephony_health_task.ps1` | `Proars CRM Santral Saglik Kontrolu` | `tools/health/telephony_health_check.ps1` | SYSTEM (ServiceAccount, RunLevel Highest) | Every 15 minutes (default) |
 | `crm/bin/install_telephony_worker_task.ps1` | `Proars CRM Telephony Worker` | `crm/bin/telephony_worker.php` | S4U (current user) | At start-up, 1 minute delay |
 
+The daily backup, `bin/daily_backup.php`, has no installer. Register it once with
+the command in [docs/BACKUP_NEW_MACHINE.md](docs/BACKUP_NEW_MACHINE.md), step 9.
+
 `task_watchdog.ps1` also checks that the `Proars CRM Santral Saglik Kontrolu` task exists and ran within the last hour. It does not look at the exit code, because a PBX outage returns `1` by design.
 
-To verify a task, read the user, command and schedule in the installer output. The drill and offsite installers also take `-RunOnce`. With it, the task runs once and the output shows the last run time and the result code.
+To verify a task, read the user, command and schedule in the installer output. The drill installer also takes `-RunOnce`. With it, the task runs once and the output shows the last run time and the result code.

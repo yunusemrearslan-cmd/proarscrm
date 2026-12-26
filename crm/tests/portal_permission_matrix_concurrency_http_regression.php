@@ -88,7 +88,7 @@ try {
         $client = new QaHttpClient($baseUrl);
         $page = $client->request('GET', 'index.php');
         $res = $client->request('POST', 'index.php', [
-            'csrf_token' => $client->csrfFrom($page['body']),
+            'csrf_token' => $client->csrf($page['body']),
             'username' => $adminUsername,
             'password' => $adminPassword,
         ]);
@@ -133,7 +133,7 @@ try {
     $permB['viewer']['tickets']['view'] = 1;
 
     $postA = $clientA->request('POST', 'modules/settings/portal_roles.php', [
-        'csrf_token' => $clientA->csrfFrom($pageA['body']),
+        'csrf_token' => $clientA->csrf($pageA['body']),
         'action' => 'save',
         'matrix_version' => $versionA,
         'perm' => $permA,
@@ -144,7 +144,7 @@ try {
     qa_http_check('Yönetici A değişikliği uygulandı (viewer tickets view kapalı)', (int)$afterA === 0, 'allowed=' . $afterA);
 
     $postB = $clientB->request('POST', 'modules/settings/portal_roles.php', [
-        'csrf_token' => $clientB->csrfFrom($pageB['body']),
+        'csrf_token' => $clientB->csrf($pageB['body']),
         'action' => 'save',
         'matrix_version' => $versionB,
         'perm' => $permB,

@@ -89,7 +89,7 @@ try {
     $clientViewer = new QaHttpClient($portalBaseUrl);
     $cookieFiles[] = $clientViewer->cookieFile;
     $loginPage = $clientViewer->request('GET', 'index.php');
-    $token = $clientViewer->csrfFrom($loginPage['body']);
+    $token = $clientViewer->csrf($loginPage['body']);
     $loginRes = $clientViewer->request('POST', 'index.php', [
         'csrf_token' => $token,
         'email' => $emailViewer,
@@ -111,7 +111,7 @@ try {
 
     // 2. Viewer başka ticket'a not ekleyemez.
     $ticketsPage = $clientViewer->request('GET', 'tickets.php');
-    $token = $clientViewer->csrfFrom($ticketsPage['body']);
+    $token = $clientViewer->csrf($ticketsPage['body']);
     $res = $clientViewer->request('POST', 'tickets.php', [
         'csrf_token' => $token,
         'action' => 'add_note',
