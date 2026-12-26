@@ -26,13 +26,15 @@ TEST_LIST_FILE="$TEST_DIR/test_list.txt"
 [ -f "$TEST_LIST_FILE" ] || { echo "ERROR: test_list.txt not found." >&2; exit 1; }
 mapfile -t ALL_TESTS < <(grep -v "^[[:space:]]*$" "$TEST_LIST_FILE")
 
-# Parse optional --junit[=path] flag.
+# Parse optional flags.
 POSITIONAL=()
 JUNIT_FLAG=""
+CHANGED=0
 for arg in "$@"; do
     case "$arg" in
         --junit) JUNIT_FLAG="1" ;;
         --junit=*) JUNIT_FLAG="${arg#--junit=}" ;;
+        --changed) CHANGED=1 ;;
         *) POSITIONAL+=("$arg") ;;
     esac
 done
@@ -45,7 +47,18 @@ if [ -n "$JUNIT_FLAG" ]; then
     export CRM_JUNIT_FILE
 fi
 
-if [ ${#POSITIONAL[@]} -gt 0 ]; then
+if [ "$CHANGED" = "1" ]; then
+    CHANGED_TESTS=()
+    while IFS= read -r f; do
+        base=$(basename "$f" _regression.php)
+        [ "$base" != "$(basename "$f")" ] && CHANGED_TESTS+=("$base")
+    done < <(git -C "$ROOT_DIR" diff --name-only HEAD 2>/dev/null | grep '_regression.php$')
+    if [ ${#CHANGED_TESTS[@]} -eq 0 ]; then
+        echo "No changed regression tests."
+        exit 0
+    fi
+    SELECTED=("${CHANGED_TESTS[@]}")
+elif [ ${#POSITIONAL[@]} -gt 0 ]; then
     SELECTED=("${POSITIONAL[@]}")
 else
     SELECTED=("${ALL_TESTS[@]}")
