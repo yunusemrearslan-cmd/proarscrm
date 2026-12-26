@@ -484,11 +484,7 @@ foreach (array_keys($selected) as $name) {
     }
     // Clear login attempts so the IP/username throttle does not carry
     // over between tests (each test runs in its own process).
-    $clearAttempts = escapeshellarg($mysqlBin)
-        . ' -h' . escapeshellarg($dbHost)
-        . ' -P' . escapeshellarg($dbPort)
-        . ' -u' . escapeshellarg($adminUser)
-        . ' --password=' . escapeshellarg($adminPass)
+    $clearAttempts = qaMysqlBase($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass)
         . ' ' . escapeshellarg($qaDb)
         . ' -e ' . escapeshellarg('DELETE FROM login_attempts;');
     exec($clearAttempts . ' 2>&1');
