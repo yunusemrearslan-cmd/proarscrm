@@ -27,14 +27,13 @@ function Send-Desktop([string]$text) {
 }
 
 function Read-HealthState {
-    $state = @{ failing = $false; signature = ''; since = ''; last_check = ''; last_alert = '' }
+    $state = @{ failing = $false; signature = ''; last_check = ''; last_alert = '' }
     if (Test-Path -LiteralPath $stateFile) {
         try {
             $parsed = Get-Content -LiteralPath $stateFile -Raw -Encoding UTF8 | ConvertFrom-Json
             if ($parsed) {
                 $state.failing = [bool]$parsed.failing
                 $state.signature = [string]$parsed.signature
-                $state.since = [string]$parsed.since
                 $state.last_check = [string]$parsed.last_check
                 $state.last_alert = [string]$parsed.last_alert
             }
@@ -105,7 +104,7 @@ if ($problems.Count -eq 0) {
     Remove-Item -LiteralPath $alertFile -Force -ErrorAction SilentlyContinue
     $state.failing = $false
     $state.signature = ''
-    $state.since = ''
+    $state.last_alert = ''
     $state.last_check = (Get-Date).ToString('o')
     Save-HealthState $state
     Trim-LogFile $logFile
@@ -142,7 +141,6 @@ if ($sameFailure) {
     }
 } else {
     Write-Health 'FAIL' $cleanDetail
-    if (-not $state.failing) { $state.since = (Get-Date).ToString('o') }
     $state.failing = $true
     $state.signature = $signatureDetail
     $state.last_alert = (Get-Date).ToString('o')
