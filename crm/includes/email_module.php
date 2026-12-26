@@ -1692,7 +1692,6 @@ function emailSyncImapFolder(PDO $pdo, ImapMailbox $client, array $account, int 
                 error_log('[email/sync] ' . (count($parsed['attachments']) - count($attachments)) . ' büyük ek atlandı, uid=' . $uid);
             }
             $saved = false;
-            $saveErr = null;
             for ($tryNo = 1; $tryNo <= $maxSaveAttempts && !$saved; $tryNo++) {
             $pdo->beginTransaction();
             try {
@@ -1719,7 +1718,6 @@ function emailSyncImapFolder(PDO $pdo, ImapMailbox $client, array $account, int 
                 $saved = true;
             } catch (Throwable $inner) {
                 if ($pdo->inTransaction()) $pdo->rollBack();
-                $saveErr = $inner;
                 error_log('[email/sync] mesaj kaydedilemedi uid=' . $uid . ': ' . $inner->getMessage());
                 if ($tryNo < $maxSaveAttempts) usleep(200000);
             }
