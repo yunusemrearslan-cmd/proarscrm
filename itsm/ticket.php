@@ -116,10 +116,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $customerId = (int)$custStmt->fetchColumn();
             if ($customerId > 0) {
                 $recipients = portalRecipientsForCustomer($pdo, $customerId);
-                foreach ($recipients as &$r) {
-                    $r['recipient_name'] = $r['name'];
-                }
-                unset($r);
                 notify('ticket.updated', [
                     'id' => $id,
                     'status' => $statusLabels[$newStatus] ?? $newStatus,

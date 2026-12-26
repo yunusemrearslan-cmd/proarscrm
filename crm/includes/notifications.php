@@ -28,13 +28,14 @@ if (!function_exists('notify')) {
 
         $pdo = getDBConnection();
         $subject = notificationSubject($event, $data);
-        $body = notificationBody($event, $data);
 
         foreach ($recipients as $r) {
             $email = trim((string)($r['email'] ?? ''));
             if ($email === '') {
                 continue;
             }
+            $name = trim((string)($r['name'] ?? ''));
+            $body = notificationBody($event, $data, $name);
             sendMailWithSettings($pdo, [
                 'to' => $email,
                 'subject' => $subject,
@@ -61,10 +62,10 @@ if (!function_exists('notificationSubject')) {
 }
 
 if (!function_exists('notificationBody')) {
-    function notificationBody(string $event, array $data): string
+    function notificationBody(string $event, array $data, string $recipientName = ''): string
     {
         $id = (int)($data['id'] ?? 0);
-        $name = htmlspecialchars((string)($data['recipient_name'] ?? ''));
+        $name = htmlspecialchars($recipientName);
         $status = htmlspecialchars((string)($data['status'] ?? ''));
 
         return match ($event) {
