@@ -347,22 +347,16 @@ $cwd = dirname(__DIR__, 2);
 
 $flakyTests = ['calls', 'calendar_delete', 'calendar_permission'];
 
-// Validate sync with FLAKY_TESTS.md (warn on mismatch).
+// Validate flaky test list sync with FLAKY_TESTS.md.
 $flakyDocPath = dirname(__DIR__, 2) . '/FLAKY_TESTS.md';
 if (is_file($flakyDocPath) && preg_match('/## Flaky Test List.*?All other tests are/s', file_get_contents($flakyDocPath), $s)) {
     preg_match_all('/`([a-z_]+)`/', $s[0], $m);
-    $mapped = [];
-    foreach ($m[1] ?: [] as $dn) {
-        foreach ($tests as $k => $t) {
-            if (isset($tests[$dn]) || strpos($t['script'], $dn) !== false) {
-                $mapped[] = isset($tests[$dn]) ? $dn : $k;
-                break;
-            }
+    $docNames = array_unique($m[1] ?? []);
+    foreach ($flakyTests as $ft) {
+        if (!in_array($ft, $docNames)) {
+            fwrite(STDERR, 'WARNING: ' . $ft . ' not listed in FLAKY_TESTS.md' . "\n");
         }
     }
-    $mapped = array_unique($mapped);
-    if ($d = array_diff($mapped, $flakyTests)) fwrite(STDERR, 'WARNING: In FLAKY_TESTS.md but not retried: ' . implode(', ', $d) . "\n");
-    if ($d = array_diff($flakyTests, $mapped)) fwrite(STDERR, 'WARNING: Retried but not in FLAKY_TESTS.md: ' . implode(', ', $d) . "\n");
 }
 
 foreach (array_keys($selected) as $name) {
