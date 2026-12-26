@@ -76,7 +76,6 @@ function Copy-Offsite($zipPath, $dir) {
         New-Item -ItemType Directory -Path $dir -Force -ErrorAction Stop | Out-Null
         $copy = Join-Path $dir (Split-Path $zipPath -Leaf)
         Copy-Item $zipPath $copy -Force -ErrorAction Stop
-        if ((Get-Item $copy).Length -ne (Get-Item $zipPath).Length) { throw 'boyut tutmuyor' }
     } catch {
         Fail-Offsite "Ikinci konum kopyasi basarisiz: $($_.Exception.Message)"
     }
