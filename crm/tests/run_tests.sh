@@ -110,8 +110,8 @@ password=%s
 '     "$CRM_DB_HOST" "$CRM_DB_PORT" "$CRM_DB_ADMIN_USER" "$CRM_DB_ADMIN_PASS" > "$CRED_FILE"
 
 build_template() {
-    "$CRM_MYSQL_BIN" --defaults-extra-file="$CRED_FILE" -e "DROP DATABASE IF EXISTS \`$TEMPLATE_DB\`;" >/dev/null 2>&1
-    "$CRM_MYSQL_BIN" --defaults-extra-file="$CRED_FILE" -e "CREATE DATABASE \`$TEMPLATE_DB\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;" >/dev/null 2>&1
+    "$CRM_MYSQL_BIN" --defaults-extra-file="$CRED_FILE" -e "DROP DATABASE IF EXISTS \`$TEMPLATE_DB\`;"
+    "$CRM_MYSQL_BIN" --defaults-extra-file="$CRED_FILE" -e "CREATE DATABASE \`$TEMPLATE_DB\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;"
     "$CRM_MYSQL_BIN" --defaults-extra-file="$CRED_FILE" "$TEMPLATE_DB" < "$ROOT_DIR/$CRM_BASELINE_DUMP"
 }
 
@@ -148,7 +148,7 @@ reset_db() {
         CREATE_STMT=$("$CRM_MYSQL_BIN" --defaults-extra-file="$CRED_FILE" -N -B -e "SHOW CREATE VIEW \`$TEMPLATE_DB\`.\`$v\`" 2>/dev/null | cut -f2-)
         [ -z "$CREATE_STMT" ] && continue
         { echo "DROP VIEW IF EXISTS \`$CRM_DB_NAME\`.\`$v\`;"; printf '%s;
-' "$CREATE_STMT"; } | "$CRM_MYSQL_BIN" --defaults-extra-file="$CRED_FILE" "$CRM_DB_NAME" >/dev/null 2>&1 || true
+' "$CREATE_STMT"; } | "$CRM_MYSQL_BIN" --defaults-extra-file="$CRED_FILE" "$CRM_DB_NAME" || true
     done
     return 0
 }
