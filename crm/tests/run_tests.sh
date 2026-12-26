@@ -42,11 +42,14 @@ mapfile -t ALL_TESTS < <(grep -v "^[[:space:]]*$" "$TEST_LIST_FILE")
 POSITIONAL=()
 JUNIT_FLAG=""
 CHANGED=0
+SLOWEST=0
 for arg in "$@"; do
     case "$arg" in
         --junit) JUNIT_FLAG="1" ;;
         --junit=*) JUNIT_FLAG="${arg#--junit=}" ;;
         --changed) CHANGED=1 ;;
+        --show-slowest) SLOWEST=5 ;;
+        --show-slowest=*) SLOWEST="${arg#--show-slowest=}" ;;
         *) POSITIONAL+=("$arg") ;;
     esac
 done
@@ -58,6 +61,15 @@ if [ -n "$JUNIT_FLAG" ]; then
     fi
     export CRM_JUNIT_FILE
 fi
+
+# Warn about orphaned test files not listed in test_list.txt.
+for f in "$TEST_DIR"/*_regression.php; do
+    [ -f "$f" ] || continue
+    base=$(basename "$f" _regression.php)
+    if ! grep -qx "$base" "$TEST_LIST_FILE" 2>/dev/null; then
+        echo "WARNING: $base not listed in test_list.txt" >&2
+    fi
+done
 
 if [ "$CHANGED" = "1" ]; then
     CHANGED_TESTS=()
@@ -246,6 +258,16 @@ echo "=== SUMMARY ==="
 echo "Passed: $PASSED"
 echo "Failed: $FAILED"
 [ ${#FAILED_NAMES[@]} -gt 0 ] && echo "Failed tests: ${FAILED_NAMES[*]:-}"
+
+if [ "$SLOWEST" -gt 0 ] && [ ${#TEST_TIMES[@]} -gt 0 ]; then
+    echo ""
+    echo "Slowest tests:"
+    for ((i=0; i<${#TEST_TIMES[@]}; i++)); do
+        echo "${TEST_TIMES[$i]} ${TEST_NAMES_RUN[$i]}"
+    done | sort -rn | head -n "$SLOWEST" | while read -r t n; do
+        echo "  $n (${t}s)"
+    done
+fi
 
 [ "$FAILED" -gt 0 ] && exit 1
 exit 0
