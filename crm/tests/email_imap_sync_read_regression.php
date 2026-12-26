@@ -9,14 +9,65 @@
  * - Okuma bölmesi yükü JSON olarak üretilebilir (json_encode false dönmez).
  * - UID sıfırlanıp yeniden senkron edilince kopya oluşmaz (onarım yolu).
  *
- * Kullanım: php crm/tests/email_imap_sync_read_regression.php [port]
+ * Kullanım: php crm/tests/email_imap_sync_read_regression.php [port] — yoksa kendi sahte IMAP sunucusu başlatır.
  */
 declare(strict_types=1);
 
 require_once __DIR__ . '/../config/app.php';
 require_once INCLUDES_PATH . 'email_module.php';
 
-$port = (int)($argv[1] ?? 9145);
+function startFakeImapServerOn(int $port): ?array
+{
+    $candidates = [];
+    $envPython = getenv('CRM_PYTHON_BIN');
+    if ($envPython !== false && $envPython !== '') $candidates[] = [$envPython];
+    if (PHP_OS_FAMILY === 'Windows') {
+        $candidates[] = ['python'];
+    } else {
+        $candidates[] = ['python3'];
+        $candidates[] = ['python'];
+    }
+    $imapScript = __DIR__ . '/fake_imap_server.py';
+    foreach ($candidates as $pyCmd) {
+        $logFile = sys_get_temp_dir() . '/fake_imap_test_' . getmypid() . '.log';
+        $cmd = array_merge($pyCmd, [$imapScript, (string)$port]);
+        $proc = proc_open($cmd, [0 => ['pipe', 'r'], 1 => ['file', $logFile, 'w'], 2 => ['file', $logFile, 'a']], $pipes);
+        if (!is_resource($proc)) continue;
+        if (isset($pipes[0]) && is_resource($pipes[0])) fclose($pipes[0]);
+        $deadline = microtime(true) + 5.0;
+        while (microtime(true) < $deadline) {
+            $probe = @fsockopen('127.0.0.1', $port, $errno, $errstr, 0.2);
+            if ($probe) {
+                fclose($probe);
+                return [$proc, $port];
+            }
+            usleep(100000);
+        }
+        @proc_terminate($proc);
+        @proc_close($proc);
+    }
+    return null;
+}
+
+$port = (int)(getenv('CRM_FAKE_IMAP_PORT') ?: ($argv[1] ?? 0));
+$imapProc = null;
+if ($port <= 0 || !@fsockopen('127.0.0.1', $port, $errno, $errstr, 0.5)) {
+    if ($port <= 0) {
+        $s = @stream_socket_server('tcp://127.0.0.1:0');
+        if (!$s) {
+            fwrite(STDERR, "Free port bulunamadı\n");
+            exit(1);
+        }
+        $addr = (string)stream_socket_get_name($s, false);
+        $port = (int)substr((string)strrchr($addr, ':'), 1);
+        fclose($s);
+    }
+    $imapProc = startFakeImapServerOn($port);
+    if (!$imapProc) {
+        fwrite(STDERR, "Sahte IMAP sunucusu başlatılamadı (port {$port})\n");
+        exit(1);
+    }
+}
 $pdo = getDBConnection();
 $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
 
@@ -108,6 +159,10 @@ try {
     $failures[] = 'Beklenmeyen hata: ' . $e->getMessage();
     echo '[FAIL] Beklenmeyen hata: ' . $e->getMessage() . "\n";
 } finally {
+    if (is_array($imapProc) && is_resource($imapProc[0])) {
+        @proc_terminate($imapProc[0]);
+        @proc_close($imapProc[0]);
+    }
     if ($accountId > 0) {
         try {
             $ids = $pdo->query("SELECT id FROM mail_messages WHERE account_id = $accountId")->fetchAll(PDO::FETCH_COLUMN);
