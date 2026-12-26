@@ -43,6 +43,8 @@ POSITIONAL=()
 JUNIT_FLAG=""
 CHANGED=0
 SLOWEST=0
+DRY_RUN=0
+KEEP_DB=0
 for arg in "$@"; do
     case "$arg" in
         --junit) JUNIT_FLAG="1" ;;
@@ -50,6 +52,8 @@ for arg in "$@"; do
         --changed) CHANGED=1 ;;
         --show-slowest) SLOWEST=5 ;;
         --show-slowest=*) SLOWEST="${arg#--show-slowest=}" ;;
+        --dry-run) DRY_RUN=1 ;;
+        --keep-db) KEEP_DB=1 ;;
         *) POSITIONAL+=("$arg") ;;
     esac
 done
@@ -109,7 +113,9 @@ FAILED_NAMES=(); TEST_TIMES=(); TEST_MESSAGES=(); TEST_NAMES_RUN=()
 declare -A FAILED_SET=()
 
 cleanup() {
-    "$CRM_MYSQL_BIN" --defaults-extra-file="$CRED_FILE" -e "DROP DATABASE IF EXISTS \`$CRM_DB_NAME\`; DROP DATABASE IF EXISTS \`$TEMPLATE_DB\`;" >/dev/null 2>&1
+    if [ "${KEEP_DB:-0}" != "1" ]; then
+        "$CRM_MYSQL_BIN" --defaults-extra-file="$CRED_FILE" -e "DROP DATABASE IF EXISTS \`$CRM_DB_NAME\`; DROP DATABASE IF EXISTS \`$TEMPLATE_DB\`;" >/dev/null 2>&1
+    fi
     [ -n "${SERVER_PID:-}" ] && kill "$SERVER_PID" 2>/dev/null || true
     [ -n "${FAKE_IMAP_PID:-}" ] && kill "$FAKE_IMAP_PID" 2>/dev/null || true
     rm -f "$CRED_FILE"
@@ -211,6 +217,12 @@ if [ -f "$TEST_DIR/fake_imap_server.py" ]; then
         php -r "exit(@fsockopen('127.0.0.1', $FAKE_IMAP_PORT) ? 0 : 1);" 2>/dev/null && break
         sleep 0.5
     done
+fi
+
+if [ "$DRY_RUN" = "1" ]; then
+    echo "Dry run - would run ${#SELECTED[@]} tests:"
+    for name in "${SELECTED[@]:-}"; do echo "  $name"; done
+    exit 0
 fi
 
 for name in "${SELECTED[@]:-}"; do
