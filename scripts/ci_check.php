@@ -390,9 +390,42 @@ if (is_file($routeFile)) {
 check('no duplicate API route cases', $routeDupes === [], $routeDupes ? implode(', ', $routeDupes) : count($seenRoutes) . ' route(s)');
 
 
-// 5c) (removed) Unguarded ALTER TABLE check - MySQL 8.0 does not support
-// IF NOT EXISTS in ALTER TABLE, so the migration runner handles
-// duplicate/unknown errors as non-fatal instead.
+// 5c) Unguarded ALTER TABLE ADD/DROP in migrate_*.sql files (whole tree)
+$migrationSqlFiles = [];
+foreach (glob('crm/sql/migrate_*.sql') ?: [] as $gf) {
+    if (is_file($gf)) { $migrationSqlFiles[] = $gf; }
+}
+sort($migrationSqlFiles);
+$unguardedAlterStatements = [];
+foreach ($migrationSqlFiles as $migrationSqlPath) {
+    $migrationSqlRaw = (string)file_get_contents($migrationSqlPath);
+    $migrationSqlStripped = (string)preg_replace('/\/\*.*?\*\//s', '', $migrationSqlRaw);
+    $migrationSqlLines = preg_split('/
+?
+/', $migrationSqlStripped) ?: [];
+    foreach ($migrationSqlLines as $migrationLineNo => $migrationLine) {
+        if (preg_match('/^\s*--/', $migrationLine)) {
+            continue;
+        }
+        $migrationCode = (string)preg_replace('/\s--.*$/', '', $migrationLine);
+        $migrationTrimmed = trim($migrationCode);
+        if ($migrationTrimmed === '') {
+            continue;
+        }
+        if (!preg_match('/(?:ADD\s+(?:COLUMN|INDEX|KEY|CONSTRAINT|FOREIGN\s+KEY)|DROP\s+COLUMN)/i', $migrationTrimmed)) {
+            continue;
+        }
+        if (preg_match('/IF\s+(NOT\s+)?EXISTS/i', $migrationTrimmed)) {
+            continue;
+        }
+        $guardedByQuotes = preg_match('/[\'"][^\'"]*(?:ADD|DROP\s+COLUMN)[^\'"]*[\'"]/i', $migrationTrimmed);
+        if ($guardedByQuotes) {
+            continue;
+        }
+        $unguardedAlterStatements[] = basename($migrationSqlPath) . ':' . ($migrationLineNo + 1);
+    }
+}
+check('no unguarded ALTER TABLE ADD/DROP in migrations', $unguardedAlterStatements === [], $unguardedAlterStatements ? implode(', ', array_slice($unguardedAlterStatements, 0, 10)) : count($migrationSqlFiles) . ' migration(s) checked');
 
 // 5d) Baseline dump exists and is non-empty
 $baselineDumpPath = 'crm/sql/proars_crm_baseline.sql';
