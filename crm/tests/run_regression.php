@@ -73,6 +73,7 @@ $tests = [
     'supplier_invoice_null_handling' => ['label' => 'Tedarikçi faturası null değer işleme regresyon testi', 'script' => 'supplier_invoice_null_handling_regression.php'],
     'calendar_delete' => ['label' => 'Takvimden aktivite silme: manage/view yetkisi, CSRF ve takvimden kalkma', 'script' => 'calendar_activity_delete_regression.php'],
     'activities_bulk_cancel' => ['label' => 'Aktivite toplu iptal: etkilenen kayıtlar için audit_log satırları', 'script' => 'activities_bulk_cancel_regression.php'],
+    'audit_cli_user_agent' => ['label' => 'CLI/Sistem auditLog kaydı user_agent işaretleyicileri', 'script' => 'audit_cli_user_agent_regression.php'],
     'activities_bulk_ids' => ['label' => 'Aktivite toplu işlem kimlikleri: geçerli, tekrar, boş ve geçersiz değerler', 'script' => 'activities_bulk_ids_regression.php'],
     'calendar_permission' => ['label' => 'Takvim ve aktivite none/view/manage HTTP yetki: buton görünürlüğü, 403/405, CSRF', 'script' => 'calendar_activity_permission_http_regression.php'],
     'calendar_token_page' => ['label' => 'Takvim token sayfası: yalnız token sahibinin aktiviteleri, geçersiz token oturuma düşmez', 'script' => 'calendar_token_page_regression.php'],

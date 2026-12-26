@@ -32,11 +32,7 @@ if (!function_exists('auditClientIp')) {
             ? mb_substr((string)$_SERVER['HTTP_USER_AGENT'], 0, 255)
             : null;
 
-        if (($ua === null || $ua === '') && auditClientIp() === null) {
-            return 'Sistem';
-        }
-
-        return $ua;
+        return ($ua === null || $ua === '') && auditClientIp() === null ? 'Sistem' : $ua;
     }
 
     /**
