@@ -41,17 +41,12 @@ mapfile -t ALL_TESTS < <(grep -v "^[[:space:]]*$" "$TEST_LIST_FILE")
 # Parse optional flags.
 POSITIONAL=()
 JUNIT_FLAG=""
-CHANGED=0
-SLOWEST=0
 DRY_RUN=0
 KEEP_DB=0
 for arg in "$@"; do
     case "$arg" in
         --junit) JUNIT_FLAG="1" ;;
         --junit=*) JUNIT_FLAG="${arg#--junit=}" ;;
-        --changed) CHANGED=1 ;;
-        --show-slowest) SLOWEST=5 ;;
-        --show-slowest=*) SLOWEST="${arg#--show-slowest=}" ;;
         --dry-run) DRY_RUN=1 ;;
         --keep-db) KEEP_DB=1 ;;
         *) POSITIONAL+=("$arg") ;;
@@ -76,18 +71,7 @@ for f in "$TEST_DIR"/*_regression.php; do
     fi
 done
 
-if [ "$CHANGED" = "1" ]; then
-    CHANGED_TESTS=()
-    while IFS= read -r f; do
-        base=$(basename "$f" _regression.php)
-        [ "$base" != "$(basename "$f")" ] && CHANGED_TESTS+=("$base")
-    done < <(git -C "$ROOT_DIR" diff --name-only HEAD 2>/dev/null | grep '_regression.php$')
-    if [ ${#CHANGED_TESTS[@]} -eq 0 ]; then
-        echo "No changed regression tests."
-        exit 0
-    fi
-    SELECTED=("${CHANGED_TESTS[@]}")
-elif [ ${#POSITIONAL[@]} -gt 0 ]; then
+if [ ${#POSITIONAL[@]} -gt 0 ]; then
     SELECTED=("${POSITIONAL[@]}")
 else
     SELECTED=("${ALL_TESTS[@]}")
@@ -271,16 +255,6 @@ echo "=== SUMMARY ==="
 echo "Passed: $PASSED"
 echo "Failed: $FAILED"
 [ ${#FAILED_NAMES[@]} -gt 0 ] && echo "Failed tests: ${FAILED_NAMES[*]:-}"
-
-if [ "$SLOWEST" -gt 0 ] && [ ${#TEST_TIMES[@]} -gt 0 ]; then
-    echo ""
-    echo "Slowest tests:"
-    for ((i=0; i<${#TEST_TIMES[@]}; i++)); do
-        echo "${TEST_TIMES[$i]} ${TEST_NAMES_RUN[$i]}"
-    done | sort -rn | head -n "$SLOWEST" | while read -r t n; do
-        echo "  $n (${t}s)"
-    done
-fi
 
 [ "$FAILED" -gt 0 ] && exit 1
 exit 0
