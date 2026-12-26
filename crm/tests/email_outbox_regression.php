@@ -63,14 +63,25 @@ try {
     $env = getenv();
     $env['CRM_JOB_STATUS_DIR'] = $tempDir;
     $env['CRM_JOB_FAILURE_ALERT_THRESHOLD'] = '3';
-    $descriptors = [0 => ['pipe', 'r'], 1 => ['file', '/dev/null', 'w'], 2 => ['file', '/dev/null', 'w']];
+    $descriptors = [0 => ['pipe', 'r'], 1 => ['file', '/dev/null', 'w'], 2 => ['pipe', 'r']];
     $command = [PHP_BINARY, __DIR__ . '/../../bin/run_job.php', 'mail_outbox'];
     $proc = proc_open($command, $descriptors, $pipes, null, $env);
     if (is_resource($proc)) {
+        // Close stdin first so child process doesn't wait for input.
         if (isset($pipes[0]) && is_resource($pipes[0])) {
             fclose($pipes[0]);
         }
+        // Read stderr for debugging.
+        $stderrOutput = '';
+        if (isset($pipes[2]) && is_resource($pipes[2])) {
+            $stderrOutput = stream_get_contents($pipes[2]);
+            fclose($pipes[2]);
+        }
         proc_close($proc);
+        // Log stderr if present (debugging aid)
+        if ($stderrOutput !== '') {
+            error_log('email_outbox_regression: stderr: ' . $stderrOutput);
+        }
     }
     $statusFile = $tempDir . DIRECTORY_SEPARATOR . 'mail_outbox.json';
     or_qa_check('bin/run_job.php mail_outbox çalıştırıldı', is_file($statusFile));
