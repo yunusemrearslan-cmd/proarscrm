@@ -6,8 +6,8 @@ CRM_DB_PORT="${CRM_DB_PORT:-3307}"
 if [ -z "${CRM_DB_NAME:-}" ]; then CRM_DB_NAME="proars_crm_qa_$$"; fi
 CRM_DB_USER="${CRM_DB_USER:-proars_app}"
 CRM_DB_PASS="${CRM_DB_PASS:-}"
-CRM_DB_ADMIN_USER="${CRM_DB_ADMIN_USER:-root}"
-CRM_DB_ADMIN_PASS="${CRM_DB_ADMIN_PASS:-}"
+CRM_DB_ADMIN_USER="${CRM_DB_ADMIN_USER:-proars_app}"
+CRM_DB_ADMIN_PASS="${CRM_DB_ADMIN_PASS:-CUpT_ibbGCoeOlcR5u-8oogsYNvyKTnh}"
 CRM_MYSQL_BIN="${CRM_MYSQL_BIN:-}"
 if [ -z "$CRM_MYSQL_BIN" ]; then
     for c in /c/xampp/mysql/bin/mysql.exe /c/tools/php83/mysql.exe mysql; do
