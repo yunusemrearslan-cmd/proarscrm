@@ -26,7 +26,12 @@ if (!function_exists('notify')) {
 
         require_once INCLUDES_PATH . 'mailer.php';
 
-        $pdo = getDBConnection();
+        try {
+            $pdo = getDBConnection();
+        } catch (Throwable $e) {
+            error_log('[notify] db connection failed: ' . $e->getMessage());
+            return;
+        }
         $subject = notificationSubject($event, $data);
 
         foreach ($recipients as $r) {
@@ -36,14 +41,18 @@ if (!function_exists('notify')) {
             }
             $name = trim((string)($r['name'] ?? ''));
             $body = notificationBody($event, $data, $name);
-            sendMailWithSettings($pdo, [
-                'to' => $email,
-                'subject' => $subject,
-                'body' => $body,
-                'context' => notificationMeta($event)[0],
-                'related_type' => notificationMeta($event)[1],
-                'related_id' => (int)($data['id'] ?? 0),
-            ]);
+            try {
+                sendMailWithSettings($pdo, [
+                    'to' => $email,
+                    'subject' => $subject,
+                    'body' => $body,
+                    'context' => notificationMeta($event)[0],
+                    'related_type' => notificationMeta($event)[1],
+                    'related_id' => (int)($data['id'] ?? 0),
+                ]);
+            } catch (Throwable $e) {
+                error_log('[notify] ' . $event . ' mail failed: ' . $e->getMessage());
+            }
         }
     }
 }
