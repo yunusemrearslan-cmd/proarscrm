@@ -30,6 +30,15 @@ function hcc_check(string $name, bool $cond, string $detail = ''): void {
     else { $fail++; $failures[] = $name . ($detail !== '' ? " — {$detail}" : ''); echo "[FAIL] {$name}" . ($detail !== '' ? " — {$detail}" : '') . "\n"; }
 }
 
+function hcc_read_state(string $file): array {
+    if (!is_file($file)) {
+        return [];
+    }
+    $raw = (string)@file_get_contents($file);
+    $data = json_decode((string)preg_replace('/^\xEF\xBB\xBF/', '', $raw), true);
+    return is_array($data) ? $data : [];
+}
+
 function hcc_run(array $cmd, array $env, string $outFile, float $timeout = 30.0): array {
     @unlink($outFile);
     $proc = proc_open($cmd, [0 => ['pipe', 'r'], 1 => ['file', $outFile, 'w'], 2 => ['file', $outFile, 'a']], $pipes, dirname(__DIR__, 2), $env);
@@ -191,8 +200,7 @@ try {
         usleep(1100000);
         [$psExit2, $psText2] = hcc_run($psCmd, $env, $psOut);
         $logText2 = is_file($psLog) ? (string)@file_get_contents($psLog) : '';
-        $stateRaw = is_file($psState) ? (string)@file_get_contents($psState) : '';
-        $stateData = json_decode((string)preg_replace('/^\xEF\xBB\xBF/', '', $stateRaw), true);
+        $stateData = hcc_read_state($psState);
         hcc_check('Aynı hata tekrarında masaüstü uyarısı tekrarlanmaz',
             $psExit2 === 1
             && substr_count($logText2, '[FAIL]') === 1
@@ -217,8 +225,7 @@ try {
         $envOk['PROARS_TELEPHONY_WORKER'] = $fakeOk;
         [$psExitOk] = hcc_run($psCmd, $envOk, $psOut);
         $logText4 = is_file($psLog) ? (string)@file_get_contents($psLog) : '';
-        $stateRawOk = is_file($psState) ? (string)@file_get_contents($psState) : '';
-        $stateOk = json_decode((string)preg_replace('/^\xEF\xBB\xBF/', '', $stateRawOk), true);
+        $stateOk = hcc_read_state($psState);
         hcc_check('Sorun düzelince toparlanma bildirimi yazılır ve uyarı dosyası silinir',
             $psExitOk === 0
             && !is_file($psAlert)
@@ -286,8 +293,7 @@ try {
         @unlink($psAlert);
         @unlink($psState);
         [$firstLongExit] = hcc_run($psCmd, $envAmi, $psOut);
-        $stateRawLong = is_file($psState) ? (string)@file_get_contents($psState) : '';
-        $stateLong = json_decode((string)preg_replace('/^\xEF\xBB\xBF/', '', $stateRawLong), true);
+        $stateLong = hcc_read_state($psState);
         $setOldAlert = is_array($stateLong) && !empty($stateLong['failing']);
         if ($setOldAlert) {
             $stateLong['last_alert'] = date('c', time() - 25 * 3600);
@@ -296,7 +302,7 @@ try {
         [$remindExit] = hcc_run($psCmd, $envAmi, $psOut);
         $logRemind = is_file($psLog) ? (string)@file_get_contents($psLog) : '';
         $alertRemind = is_file($psAlert) ? (string)@file_get_contents($psAlert) : '';
-        $stateAfterRemind = json_decode((string)preg_replace('/^\xEF\xBB\xBF/', '', is_file($psState) ? (string)@file_get_contents($psState) : ''), true);
+        $stateAfterRemind = hcc_read_state($psState);
         $lastAlertTs = is_array($stateAfterRemind) && !empty($stateAfterRemind['last_alert']) ? strtotime((string)$stateAfterRemind['last_alert']) : 0;
         hcc_check('24 saatten uzun süren aynı hata masaüstü hatırlatması gönderir',
             $setOldAlert && $firstLongExit === 1 && $remindExit === 1
@@ -328,8 +334,7 @@ try {
         [$timedExit2] = hcc_run($psCmd, $envTimedB, $psOut);
         $logTimed = is_file($psLog) ? (string)@file_get_contents($psLog) : '';
         $alertTimed = is_file($psAlert) ? (string)@file_get_contents($psAlert) : '';
-        $stateTimedRaw = is_file($psState) ? (string)@file_get_contents($psState) : '';
-        $stateTimed = json_decode((string)preg_replace('/^\xEF\xBB\xBF/', '', $stateTimedRaw), true);
+        $stateTimed = hcc_read_state($psState);
         $timedSignature = is_array($stateTimed) ? (string)($stateTimed['signature'] ?? '') : '';
         hcc_check('Değişken süreler uyarı imzasını değiştirmez ve aynı kesinti tekrar uyarmaz',
             $timedExit1 === 1 && $timedExit2 === 1
