@@ -91,6 +91,9 @@ jobs:
       - name: Install Composer dependencies
         run: composer install --no-interaction --prefer-dist
 
+      - name: Lint test files
+        run: find crm/tests -name '*_regression.php' -print0 | xargs -0 -n1 php -l
+
       - name: Run ci_check
         run: php scripts/ci_check.php --all
 
