@@ -429,7 +429,8 @@ $baseUrl = 'http://' . $serverHost . ':' . $serverPort . '/crm/';
 echo "=== Proars CRM Regresyon Testleri ===\n";
 echo "PHP: " . PHP_BINARY . "\nHTTP tabanı: {$baseUrl}\n";
 
-// Start the fake IMAP server for the sync-save-failure test on demand.
+// Start the fake IMAP server for the sync-save-failure tests on demand.
+$fakeImapTests = ['email_sync_save_failure', 'email_sync_save_failure_repeat'];
 $fakeImapPort = 9000 + (getmypid() % 1000);
 $fakeImapProc = null;
 $fakeImapReady = false;
@@ -457,7 +458,7 @@ $ensureFakeImap = static function () use (&$fakeImapProc, &$fakeImapReady, $fake
     $fakeImapReady = true;
     return true;
 };
-if (isset($selected['email_sync_save_failure']) || isset($selected['email_sync_save_failure_repeat'])) {
+if (array_intersect($fakeImapTests, array_keys($selected))) {
     $ensureFakeImap();
 }
 
@@ -502,14 +503,14 @@ foreach (array_keys($selected) as $name) {
         . ' -e ' . escapeshellarg('DELETE FROM login_attempts;');
     exec($clearAttempts . ' 2>&1');
     echo "--- [{$name}] {$test['label']} ---\n";
-    if (in_array($name, ['email_sync_save_failure', 'email_sync_save_failure_repeat'], true) && !$ensureFakeImap()) {
+    if (in_array($name, $fakeImapTests, true) && !$ensureFakeImap()) {
         echo "[SKIP] Sahte IMAP sunucusu 127.0.0.1:{$fakeImapPort} başlatılamadı; test atlandı.\n\n";
         continue;
     }
 
 
     $command = array_merge($php, [$script]);
-    if (in_array($name, ['email_sync_save_failure', 'email_sync_save_failure_repeat'], true)) {
+    if (in_array($name, $fakeImapTests, true)) {
         $command[] = (string)$fakeImapPort;
     }
 

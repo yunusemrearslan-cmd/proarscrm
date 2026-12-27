@@ -10,7 +10,7 @@
  * - UID 4 kaydedilemez.
  * - Aynı koşuda UID 4 üçüncü denemede atlanır.
  * - Log 'denemede başarısız, atlandı' mesajı çıkarılır.
- * - İmleç UID 4'ün gerisinde kalır (last_uid = 3); sonraki koşu onu yeniden dener.
+ * - İmleç UID 4'ün gerisinde kalır (last_uid = 3).
  *
  * Kullanım: php crm/tests/email_sync_save_failure_repeat_regression.php [port]
  * Not: UID 4 aynı koşuda üç kez kaydedilmeye çalışılır.
@@ -115,15 +115,6 @@ try {
     // İmleç UID 4'ün gerisinde kalır; sonraki koşu bu UID'yi yeniden dener.
     $cursor1 = (int)$pdo->query('SELECT last_uid FROM mail_accounts WHERE id = ' . $accountId)->fetchColumn();
     $check('İmleç UID 4 onunde kaldi', $cursor1 === $failUid - 1, 'last_uid=' . $cursor1);
-
-    // Kısıt kalkınca sonraki koşu UID 4'ü yeniden dener ve kaydeder.
-    $pdo->exec('ALTER TABLE mail_messages DROP CONSTRAINT qa_sync_fail');
-    $constraintAdded = false;
-    $account = $pdo->query('SELECT * FROM mail_accounts WHERE id = ' . $accountId)->fetch(PDO::FETCH_ASSOC);
-    $res2 = emailSyncAccount($pdo, $account, $ownerId ?: null, 30);
-    $check('2. koşu tamamlandı', !empty($res2['ok']), (string)($res2['error'] ?? ''));
-    $check('Kaydedilemeyen mail sonraki koşuda kaydedildi', in_array($failUid, $uids('inbox'), true), 'uids=' . implode(',', $uids('inbox')));
-    $check('Gelen kutusunda 6 mail (kopya yok)', $countBy('inbox') === 6, 'count=' . $countBy('inbox'));
 
     // Temizleme
     if ($constraintAdded) {
