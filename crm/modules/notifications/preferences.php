@@ -27,6 +27,20 @@ $events = [
     'telephony.health_recovery' => 'Telefon sağlık kontrolü toparlandı',
 ];
 
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['send_test'])) {
+    $uStmt = $pdo->prepare('SELECT email, full_name FROM users WHERE id = ? LIMIT 1');
+    $uStmt->execute([$userId]);
+    $u = $uStmt->fetch(PDO::FETCH_ASSOC) ?: [];
+    $email = trim((string)($u['email'] ?? ''));
+    if ($email !== '') {
+        notify('ticket.created', ['id' => 0, 'title' => 'Test bildirimi'], [['email' => $email, 'name' => (string)($u['full_name'] ?? '')]]);
+        setFlashMessage('Test bildirimi gönderildi.', 'success');
+    } else {
+        setFlashMessage('E-posta adresi bulunamadı.', 'danger');
+    }
+    redirect(BASE_URL . 'modules/notifications/preferences.php');
+}
+
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     foreach (array_keys($events) as $ev) {
         $enabled = isset($_POST['pref'][$ev]) ? 1 : 0;
@@ -104,5 +118,17 @@ require_once __DIR__ . '/../../includes/header.php';
             <button type="submit" class="btn btn-sm btn-app">Kaydet</button>
         </div>
     </form>
+
+    <div class="card mt-3">
+        <div class="card-header"><strong>Test bildirimi</strong></div>
+        <div class="card-body">
+            <p class="small text-muted mb-2">Bildirimlerin çalıştığını doğrulamak için kendinize bir test bildirimi gönderin.</p>
+            <form method="post" class="m-0">
+                <button type="submit" name="send_test" value="1" class="btn btn-sm btn-outline-secondary">
+                    <i class="bi bi-send me-1"></i>Test bildirimi gönder
+                </button>
+            </form>
+        </div>
+    </div>
 </div>
 <?php require_once __DIR__ . '/../../includes/footer.php'; ?>
