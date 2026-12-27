@@ -580,6 +580,7 @@ function invoiceExecutePaymentRelease(
     notify('invoice.paid', [
         'id' => $invoiceId,
         'invoice_no' => (string)($invoice['invoice_no'] ?? ''),
+        'user_id' => $userId,
     ], []);
 
     return ['ok' => true, 'released' => true, 'invoice_id' => $invoiceId, 'message' => 'Ödeme serbest bırakıldı.'];
