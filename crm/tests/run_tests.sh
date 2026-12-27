@@ -53,6 +53,7 @@ POSITIONAL=()
 JUNIT_FLAG=""
 DRY_RUN=0
 KEEP_DB=0
+TEST_TIMEOUT="${TEST_TIMEOUT:-120}"
 for arg in "$@"; do
     case "$arg" in
         --junit) JUNIT_FLAG="1" ;;
@@ -103,7 +104,7 @@ fi
 CRED_FILE=$(mktemp)
 SERVER_PID=""
 FAKE_IMAP_PID=""
-PASSED=0; FAILED=0
+PASSED=0; FAILED=0; SKIPPED=0
 FAILED_NAMES=(); TEST_TIMES=(); TEST_MESSAGES=(); TEST_NAMES_RUN=()
 declare -A FAILED_SET=()
 
@@ -222,12 +223,12 @@ fi
 
 for name in "${SELECTED[@]:-}"; do
     script="$TEST_DIR/${name}_regression.php"
-    [ -f "$script" ] || { echo "[SKIP] $name (script not found)"; continue; }
+    [ -f "$script" ] || { echo "[SKIP] $name (script not found)"; SKIPPED=$((SKIPPED + 1)); continue; }
 
     reset_db || continue
 
     TEST_START=$(date +%s%N)
-    if php "$script" > /tmp/test_output.txt 2>&1; then
+    if timeout "$TEST_TIMEOUT" php "$script" > /tmp/test_output.txt 2>&1; then
         TEST_END=$(date +%s%N)
         ELAPSED=$(awk "BEGIN {printf \"%.3f\", ($TEST_END - $TEST_START) / 1000000000}")
         echo "[OK] $name (${ELAPSED}s)"
@@ -239,7 +240,7 @@ for name in "${SELECTED[@]:-}"; do
         echo "[RETRY] $name (${ELAPSED}s)"
         reset_db
         TEST_START=$(date +%s%N)
-        if php "$script" > /tmp/test_output.txt 2>&1; then
+        if timeout "$TEST_TIMEOUT" php "$script" > /tmp/test_output.txt 2>&1; then
             TEST_END=$(date +%s%N)
             ELAPSED=$(awk "BEGIN {printf \"%.3f\", ($TEST_END - $TEST_START) / 1000000000}")
             echo "[OK] $name (retry) (${ELAPSED}s)"
@@ -264,6 +265,7 @@ echo ""
 echo "=== SUMMARY ==="
 echo "Passed: $PASSED"
 echo "Failed: $FAILED"
+echo "Skipped: $SKIPPED"
 [ ${#FAILED_NAMES[@]} -gt 0 ] && echo "Failed tests: ${FAILED_NAMES[*]:-}"
 
 [ "$FAILED" -gt 0 ] && exit 1
