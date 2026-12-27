@@ -492,6 +492,14 @@ if (!function_exists('processNotificationQueue')) {
             // Force sync mode for this call so notify sends inline.
             $prev = getenv('NOTIFICATION_ASYNC');
             putenv('NOTIFICATION_ASYNC=0');
+            $markFailed = static function (string $err) use ($pdo, $row, $attempts, $max): void {
+                if ($attempts >= $max) {
+                    $pdo->prepare("UPDATE notification_queue SET status='dead', processed_at=NOW(), last_error=? WHERE id=?")->execute([$err, (int)$row['id']]);
+                } else {
+                    $delay = min(3600, (int)pow(2, $attempts) * 60);
+                    $pdo->prepare("UPDATE notification_queue SET status='failed', next_attempt_at=DATE_ADD(NOW(), INTERVAL ? SECOND), last_error=? WHERE id=?")->execute([$delay, $err, (int)$row['id']]);
+                }
+            };
             try {
                 $res = notify($event, $data, $recipients, false, false);
                 $delivered = is_array($res) && (int)($res['sent'] ?? 0) > 0;
@@ -500,16 +508,11 @@ if (!function_exists('processNotificationQueue')) {
                     $pdo->prepare("UPDATE notification_queue SET status='sent', processed_at=NOW(), last_error=NULL WHERE id=?")->execute([(int)$row['id']]);
                     $stats['sent']++;
                 } else {
-                    throw new RuntimeException('no recipients delivered');
+                    $markFailed('no recipients delivered');
+                    $stats['failed']++;
                 }
             } catch (Throwable $e) {
-                $err = $e->getMessage();
-                if ($attempts >= $max) {
-                    $pdo->prepare("UPDATE notification_queue SET status='dead', processed_at=NOW(), last_error=? WHERE id=?")->execute([$err, (int)$row['id']]);
-                } else {
-                    $delay = min(3600, (int)pow(2, $attempts) * 60);
-                    $pdo->prepare("UPDATE notification_queue SET status='failed', next_attempt_at=DATE_ADD(NOW(), INTERVAL ? SECOND), last_error=? WHERE id=?")->execute([$delay, $err, (int)$row['id']]);
-                }
+                $markFailed($e->getMessage());
                 $stats['failed']++;
             } finally {
                 if ($prev === false) {
