@@ -13,14 +13,15 @@ $tarExe   = "$env:SystemRoot\System32\tar.exe"
 $credFile = if ($env:PROARS_APP_CNF) { $env:PROARS_APP_CNF } else { 'C:\Users\yunemar\.proars\crm-app.cnf' }
 $work     = Join-Path $env:TEMP ('restore_drill_' + (Get-Date -Format 'yyyyMMdd-HHmmss'))
 
-Import-LogHelper $PSScriptRoot
+. "$PSScriptRoot\..\common\load-log.ps1"
 
 function Write-Drill($status, $message) { Write-LogEntry $logFile $status $message }
 
+# Hata: log ve masaustu uyarisi yazilir; finally temizligi yine calisir.
 function Stop-Drill($message) {
     Write-Drill 'FAIL' $message
     & msg.exe * /TIME:300 "Proars CRM yedek geri yukleme testi BASARISIZ: $message" 2>$null | Out-Null
-    throw 'drill-failed'
+    exit 1
 }
 
 # Sorgu calistirir.
@@ -32,7 +33,6 @@ function Invoke-Sql([string]$sql) {
 }
 
 $problems = @()
-$failed = $false
 try {
     if (-not (Test-Path -LiteralPath $credFile)) { Stop-Drill "kimlik dosyasi yok: $credFile" }
     $zip = Get-ChildItem $root -Filter '*.zip' -File | Sort-Object Name -Descending | Select-Object -First 1
@@ -93,12 +93,12 @@ try {
         Stop-Drill ("$detail | " + ($problems -join '; '))
     }
 } catch {
-    if ($_.Exception.Message -ne 'drill-failed') { Write-Drill 'FAIL' "beklenmeyen hata: $($_.Exception.Message)" }
-    $failed = $true
+    Write-Drill 'FAIL' "beklenmeyen hata: $($_.Exception.Message)"
+    exit 1
 } finally {
     # Gecici veritabani ve klasor her durumda silinir.
     & $mysqlExe "--defaults-extra-file=$credFile" -e "DROP DATABASE IF EXISTS $dumpDb" 2>&1 | Out-Null
     Remove-Item $work -Recurse -Force -ErrorAction SilentlyContinue
     Trim-LogFile $logFile
 }
-if ($problems.Count -eq 0 -and -not $failed) { exit 0 } else { exit 1 }
+if ($problems.Count -eq 0) { exit 0 } else { exit 1 }

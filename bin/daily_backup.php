@@ -5,8 +5,9 @@
  * Steps:
  *   1. Dump the database to crm/backup/proars_crm_<timestamp>.sql
  *   2. Restore the dump into a temporary database and verify core tables
- *   3. Copy the web files (C:/xampp/htdocs/crm) to crm/backup/web
- *   4. Encrypt the compressed dump and copy it to the OneDrive folder
+ *   3. Archive the application files to crm/backup/proars_crm_files_<timestamp>.zip
+ *   4. Encrypt the dump and the file archive, then copy both to the OneDrive folder
+ *      and to the second folder in ~/.proars/offsite.txt, when the file has a path
  *   5. Apply retention to local and off-PC files
  *
  * Usage:
@@ -21,6 +22,7 @@ if (PHP_SAPI !== 'cli') {
 
 require_once __DIR__ . '/../crm/config/app.php';
 require_once __DIR__ . '/../crm/includes/backup_restore_drill.php';
+require_once __DIR__ . '/../crm/includes/backup_files.php';
 require_once __DIR__ . '/../crm/includes/job_status.php';
 $jobStatusStartedAt = date('Y-m-d H:i:s');
 $jobStatusStartTime = microtime(true);
@@ -160,34 +162,19 @@ if (empty($drill['ok'])) {
 }
 dailyBackupLog('Restore test passed: ' . $drill['message']);
 
-// Web file copy: robocopy the web root (C:/xampp/htdocs/crm) into crm/backup/web.
-// logs, tmp and storage/tmp are excluded.
-$webSrc = 'C:/xampp/htdocs/crm';
-$webDir = $backupDir . '/web';
-if (!is_dir($webDir) && !mkdir($webDir, 0775, true) && !is_dir($webDir)) {
-    dailyBackupFail('Cannot create web copy folder: ' . $webDir);
+// File archive, so one routine covers the database and the application files.
+$filesSource = backupFilesDefaultSource();
+$filesZip = $backupDir . '/proars_crm_files_' . $stamp . '.zip';
+dailyBackupLog('File archive source: ' . $filesSource);
+try {
+    $archive = backupFilesArchive($filesSource, $filesZip, ['crm/backup', 'crm/logs', 'crm/tmp', 'crm/storage/tmp', '.git']);
+} catch (Throwable $e) {
+    @unlink($filesZip);
+    dailyBackupFail('File archive failed: ' . $e->getMessage());
 }
-$robocopy = 'Robocopy.exe';
-if (!is_file($robocopy)) {
-    dailyBackupFail('robocopy binary was not found.');
-}
-$webArgs = array(
-    $robocopy,
-    $webSrc,
-    $webDir,
-    '/E', '/R:1', '/W:1', '/NFL', '/NDL', '/NJH', '/NJS', '/NP',
-    '/XD', ($webSrc . '/logs'),
-    '/XD', ($webSrc . '/tmp'),
-    '/XD', ($webSrc . '/storage/tmp')
-);
-$webCmd = implode(' ', array_map('escapeshellarg', $webArgs));
-exec($webCmd, $webOutput, $webExitCode);
-if ($webExitCode >= 8) {
-    dailyBackupFail('Web file copy failed (robocopy exit ' . $webExitCode . ').');
-}
-dailyBackupLog('Web file copy completed: ' . $webDir);
+dailyBackupLog('File archive written: ' . basename($filesZip) . ' (' . $archive['files'] . ' files, ' . $archive['bytes'] . ' bytes)');
 
-// Off-PC copy: compress, encrypt with the app encryption key, then copy to OneDrive.
+// Off-PC copy of the dump: compress, encrypt with the app key, save to OneDrive.
 $secrets = appSecrets();
 $encKey = (string)($secrets['encryption_key'] ?? '');
 if ($encKey === '') {
@@ -220,20 +207,67 @@ if ($written !== strlen($encrypted)) {
     @unlink($offsiteTmp);
     dailyBackupFail('Could not write off-PC backup copy.');
 }
-if (!@rename($offsiteTmp, $offsitePath)) {
-    @unlink($offsiteTmp);
-    dailyBackupFail('Could not finalize off-PC backup copy.');
-}
 $expectedHash = hash('sha256', $encrypted);
-$actualHash = hash_file('sha256', $offsitePath);
-if ($actualHash === false || !hash_equals($expectedHash, $actualHash)) {
-    dailyBackupFail('Off-PC backup copy checksum mismatch.');
+try {
+    backupFilesPublish($offsiteTmp, $offsitePath, $expectedHash);
+} catch (Throwable $e) {
+    dailyBackupFail('Off-PC backup copy failed: ' . $e->getMessage());
 }
 dailyBackupLog('Off-PC copy verified: ' . $offsiteName . ' (' . strlen($encrypted) . ' bytes)');
 
-// Retention: 14 days local, 30 days off-PC.
-$removedLocal = dailyBackupPrune($backupDir, 'proars_crm_*.sql', 14);
-$removedOffsite = dailyBackupPrune($offsiteDir, 'proars_crm_*.sql.gz.enc', 30);
+// Off-PC copy of the file archive.
+$filesOffsiteName = basename($filesZip) . '.enc';
+$filesOffsitePath = $offsiteDir . DIRECTORY_SEPARATOR . $filesOffsiteName;
+$filesOffsiteTmp = $filesOffsitePath . '.tmp';
+try {
+    $filesHash = backupFilesEncryptFile($filesZip, $filesOffsiteTmp, $encKey);
+} catch (Throwable $e) {
+    @unlink($filesOffsiteTmp);
+    dailyBackupFail('Could not encrypt the file archive: ' . $e->getMessage());
+}
+try {
+    backupFilesPublish($filesOffsiteTmp, $filesOffsitePath, $filesHash);
+} catch (Throwable $e) {
+    dailyBackupFail('Off-PC file archive copy failed: ' . $e->getMessage());
+}
+dailyBackupLog('Off-PC file archive verified: ' . $filesOffsiteName . ' (' . (int)filesize($filesOffsitePath) . ' bytes)');
+
+// Retention: 14 days local, for the dump and the file archive.
+$removedLocal = dailyBackupPrune($backupDir, 'proars_crm_*.sql', 14)
+    + dailyBackupPrune($backupDir, 'proars_crm_files_*.zip', 14);
+
+// Optional second copy on another disk or a network share.
+// Path comes from PROARS_OFFSITE_DIR, else the first line of ~/.proars/offsite.txt.
+$extraDir = (string)getenv('PROARS_OFFSITE_DIR');
+if ($extraDir === '') {
+    $extraCfg = (string)getenv('USERPROFILE') . DIRECTORY_SEPARATOR . '.proars' . DIRECTORY_SEPARATOR . 'offsite.txt';
+    $extraDir = is_file($extraCfg) ? trim((string)strtok((string)file_get_contents($extraCfg), "\r\n")) : '';
+}
+$extraDir = rtrim($extraDir, '\\/');
+$extraRemoved = 0;
+if ($extraDir === '') {
+    dailyBackupLog('Second copy: no path is set, step skipped.');
+} elseif (preg_match('/^[Cc]:/', $extraDir)) {
+    dailyBackupFail('Second copy path is on drive C, step skipped: ' . $extraDir);
+} elseif (!is_dir($extraDir) && !mkdir($extraDir, 0775, true) && !is_dir($extraDir)) {
+    dailyBackupFail('Cannot create second copy folder: ' . $extraDir);
+} else {
+    foreach ([$offsitePath => $expectedHash, $filesOffsitePath => $filesHash] as $src => $srcHash) {
+        $dst = $extraDir . DIRECTORY_SEPARATOR . basename($src);
+        if (!@copy($src, $dst) || @hash_file('sha256', $dst) !== $srcHash) {
+            @unlink($dst);
+            dailyBackupFail('Second copy failed: ' . $dst);
+        }
+        dailyBackupLog('Second copy verified: ' . $dst);
+    }
+    $extraRemoved = dailyBackupPrune($extraDir, 'proars_crm_*.sql.gz.enc', 30)
+        + dailyBackupPrune($extraDir, 'proars_crm_files_*.zip.enc', 30);
+}
+
+// Retention: 30 days off-PC, for the dump and the file archive.
+$removedOffsite = dailyBackupPrune($offsiteDir, 'proars_crm_*.sql.gz.enc', 30)
+    + dailyBackupPrune($offsiteDir, 'proars_crm_files_*.zip.enc', 30)
+    + $extraRemoved;
 if ($removedLocal > 0 || $removedOffsite > 0) {
     dailyBackupLog("Retention removed: local=$removedLocal offsite=$removedOffsite");
 }
@@ -247,6 +281,10 @@ try {
         'restore_message' => $drill['message'] ?? '',
         'offsite_file' => $offsiteName,
         'offsite_sha256' => $expectedHash,
+        'files_file' => basename($filesZip),
+        'files_count' => (int)$archive['files'],
+        'files_offsite_file' => $filesOffsiteName,
+        'files_offsite_sha256' => $filesHash,
         'ran_at' => date('Y-m-d H:i:s'),
     ];
     $stmt = $pdo->prepare(
@@ -266,8 +304,8 @@ jobStatusRecord('daily_backup', [
     'finished_at' => date('Y-m-d H:i:s'),
     'duration_s' => round(microtime(true) - $jobStatusStartTime, 2),
     'exit_code' => 0,
-    'message' => 'Yedek alındı, geri yükleme testi geçti ve OneDrive kopyası doğrulandı.',
+    'message' => 'Yedek alındı (veritabanı + dosyalar), geri yükleme testi geçti ve OneDrive kopyaları doğrulandı.',
     'error' => '',
-    'output' => 'Restore test: ' . ($drill['message'] ?? '') . ' | Off-PC: ' . $offsiteName,
+    'output' => 'Restore test: ' . ($drill['message'] ?? '') . ' | Off-PC: ' . $offsiteName . ' + ' . $filesOffsiteName,
 ]);
 exit(0);

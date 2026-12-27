@@ -45,7 +45,7 @@ if (-not (Test-Path -LiteralPath $dir)) {
     New-Item -ItemType Directory -Path $dir -Force | Out-Null
 }
 
-$pwd = $pass -replace '\\', '\\\\' -replace '"', '\"'
+$pwd = $pass.Replace('\', '\\').Replace('"', '\"').Replace("`r", '\r').Replace("`n", '\n').Replace("`t", '\t')
 $lines = @('[client]', "host=$host_", "port=$port", "user=$user", "password=`"$pwd`"")
 Set-Content -LiteralPath $Out -Value $lines -Encoding ASCII
 

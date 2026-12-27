@@ -1,8 +1,11 @@
-# Yedek veritabanı kullanıcısı kurulumu (proars_backup)
+# Yedek veritabanı kullanıcısı kurulumu (proars_backup, eski ve isteğe bağlı)
 
-Bu betik kaldırıldı; yedekleme artık bin/daily_backup.php ile yapılır.
-Yalnız okuma yetkisi olan `proars_backup` kullanıcısını kullanır.
-Bu not, yeni bir makinede yedeğin çalışması için gereken adımları verir.
+Günlük yedek `bin/daily_backup.php` uygulama kullanıcısıyla (`DB_USER`,
+`crm/config/local.php`) çalışır. Root ile bağlanmaz.
+
+`proars_backup`
+kullanıcısı ve `db-backup.cnf` artık gerekli değil. Bu not, eski kurulumu olan
+makineler için adımları korur.
 
 ## 1. Kullanıcıyı oluştur
 
@@ -64,18 +67,27 @@ Sayaç dönerse bağlantı hazır. Hata `Access denied` ise parola veya yetki ek
 ## 5. Yedeği çalıştır
 
 ```powershell
-# tools/backup/crm_backup.ps1 kaldırıldı
+C:\tools\php83\php.exe bin\daily_backup.php
 ```
 
-Başarılı koşuda log şunu yazar: `Yedek alindi: <tarih>.zip`.
-Kimlik dosyası yoksa betik şu iletiyle durur: `Kimlik dosyasi bulunamadi: <yol>`.
+Günlük dosya: `crm/backup/backup.log`.
+Başarılı koşuda şu satırlar yazılır:
+
+- `Dump written: ...`
+- `Restore test passed: ...`
+- `Off-PC copy verified: ...`
+- `Off-PC file archive verified: ...`
+- `Second copy verified: ...` (yalnız `offsite.txt` C: dışında bir yol gösteriyorsa)
+- `SUCCESS: daily backup and restore test completed.`
 
 ## 6. İsteğe bağlı ayarlar
 
 | Ortam değişkeni | Anlamı |
 |---|---|
-| `PROARS_DB_CNF` | Başka bir kimlik dosyası yolu |
-| `PROARS_OFFSITE_DIR` | İkinci kopya klasörü |
+| `PROARS_BACKUP_FILES` | Arşivlenecek klasör (varsayılan `C:\xampp\htdocs\crm`) |
+| `PROARS_OFFSITE_DIR` | İkinci kopya klasörü; `offsite.txt` yerine geçer |
+
+`PROARS_DB_CNF` artık gerekmez.
 
 ## İlgili not
 

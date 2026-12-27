@@ -4,8 +4,8 @@
 
 param([switch]$RunOnce, [string]$At = '03:30', [string]$Day = 'Monday')
 
-$task    = 'Proars CRM Haftalik Geri Yukleme Testi'
-$script  = Join-Path $PSScriptRoot 'restore_drill_weekly.ps1'
+$task   = 'Proars CRM Haftalik Geri Yukleme Testi'
+$script = Join-Path $PSScriptRoot 'restore_drill_weekly.ps1'
 
 if (-not (Test-Path -LiteralPath $script)) {
     Write-Error "Betik bulunamadi: $script"

@@ -131,10 +131,14 @@ define('DEMO_STATUSES', [
 ]);
 
 
-// No-op: DB is rebuilt per-test by run_tests.sh.
+// qaCleanup: DB is rebuilt per-test by run_regression.php, but file-system cleanup still needed.
 if (!function_exists('qaCleanup')) {
     function qaCleanup(PDO $pdo, callable $cleanupFn): void
     {
-        // Cleanup handled by per-test DB rebuild.
+        try {
+            $cleanupFn($pdo);
+        } catch (Throwable $e) {
+            error_log('[qaCleanup] ' . $e->getMessage());
+        }
     }
 }

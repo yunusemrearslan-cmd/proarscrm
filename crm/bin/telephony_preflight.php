@@ -95,7 +95,7 @@ $wsSecure = in_array($wsTarget['scheme'], ['wss', 'https'], true);
 
 $checkTcp = static function (string $host, int $port, bool $tls) use ($timeout): array {
     if ($host === '' || $port <= 0) {
-        return ['ok' => false, 'error' => 'Adres veya port boş.'];
+        return ['ok' => false, 'kind' => 'empty', 'error' => 'Adres veya port boş.'];
     }
     $errno = 0;
     $errstr = '';
@@ -103,9 +103,23 @@ $checkTcp = static function (string $host, int $port, bool $tls) use ($timeout):
     $fp = @stream_socket_client(($tls ? 'tls' : 'tcp') . '://' . $host . ':' . $port, $errno, $errstr, $timeout, STREAM_CLIENT_CONNECT, $context);
     if ($fp) {
         fclose($fp);
-        return ['ok' => true, 'error' => null];
+        return ['ok' => true, 'kind' => 'ok', 'error' => null];
     }
-    return ['ok' => false, 'error' => $errstr !== '' ? $errstr : 'Bağlantı kurulamadı.'];
+    $detail = trim(preg_replace('/\s+/', ' ', $errstr !== '' ? $errstr : 'Bağlantı kurulamadı.'));
+    $lower = mb_strtolower($detail, 'UTF-8');
+    // ETIMEDOUT (110) ve WSAETIMEDOUT (10060); metin bazı sistemlerde yerelleşir.
+    $timedOut = in_array($errno, [110, 10060], true)
+        || str_contains($lower, 'timed out') || str_contains($lower, 'timeout')
+        || str_contains($lower, 'zaman aşımı') || str_contains($lower, 'süre içinde yanıt vermedi');
+    $unreachable = in_array($errno, [101, 113, 10051, 10065], true)
+        || str_contains($lower, 'unreachable') || str_contains($lower, 'ulaşılamıyor');
+    if ($timedOut) {
+        return ['ok' => false, 'kind' => 'timeout', 'error' => 'TCP zaman aşımı: sağlayıcı ağı bağlantıyı engelliyor olabilir. (' . $detail . ')'];
+    }
+    if ($unreachable) {
+        return ['ok' => false, 'kind' => 'unreachable', 'error' => 'Ağ erişilemiyor: sağlayıcı ağı bağlantıyı engelliyor olabilir. (' . $detail . ')'];
+    }
+    return ['ok' => false, 'kind' => 'error', 'error' => $detail];
 };
 
 $report = [
@@ -123,6 +137,7 @@ $report = [
     'ami' => ['host' => $amiHost, 'port' => $amiPort, 'ok' => false, 'error' => null],
     'ari' => ['url' => $ariUrl, 'ok' => false, 'code' => 0, 'error' => null],
     'websocket' => ['url' => $wsUrl, 'host' => $wsTarget['host'], 'port' => $wsTarget['port'], 'tls' => $wsSecure, 'ok' => false, 'error' => null],
+    'network_block' => false,
     'warnings' => [],
     'ok' => false,
 ];
@@ -166,24 +181,28 @@ foreach ($hosts as $host => $labels) {
 
 // TCP / TLS erişimi
 $amiTcp = $checkTcp($amiHost, $amiPort, false);
-$report['tcp']['ami']['ok'] = $amiTcp['ok'];
-$report['tcp']['ami']['error'] = $amiTcp['error'];
 $ariTcp = $checkTcp($ariTarget['host'], $ariTarget['port'], in_array($ariTarget['scheme'], ['https', 'wss'], true));
-$report['tcp']['ari']['ok'] = $ariTcp['ok'];
-$report['tcp']['ari']['error'] = $ariTcp['error'];
 $wsTcp = $checkTcp($wsTarget['host'], $wsTarget['port'], $wsSecure);
-$report['tcp']['websocket']['ok'] = $wsTcp['ok'];
-$report['tcp']['websocket']['error'] = $wsTcp['error'];
+foreach (['ami' => $amiTcp, 'ari' => $ariTcp, 'websocket' => $wsTcp] as $key => $tcpResult) {
+    $report['tcp'][$key]['ok'] = $tcpResult['ok'];
+    $report['tcp'][$key]['kind'] = $tcpResult['kind'];
+    $report['tcp'][$key]['error'] = $tcpResult['error'];
+    if (in_array($tcpResult['kind'], ['timeout', 'unreachable'], true)) {
+        $report['network_block'] = true;
+    }
+}
 $report['websocket']['ok'] = $wsTcp['ok'];
 $report['websocket']['error'] = $wsTcp['error'];
 
 // AMI girişi (salt okunur: yalnız Login + Events: off)
 if ($amiHost === '') {
     $report['ami']['error'] = 'AMI sunucu adı boş.';
+} elseif (!$amiTcp['ok']) {
+    $report['ami']['error'] = $amiTcp['kind'] === 'timeout'
+        ? 'Ağ engeli: sağlayıcı ağı AMI TCP bağlantısını zaman aşımına uğrattı; kimlik bilgileri denenmedi.'
+        : 'AMI TCP bağlantısı kurulamadı; kimlik bilgileri denenmedi: ' . $amiTcp['error'];
 } elseif ($amiUser === '' || $amiSecret === '') {
     $report['ami']['error'] = 'AMI kullanıcı veya şifresi tanımlı değil.';
-} elseif (!$amiTcp['ok']) {
-    $report['ami']['error'] = 'AMI TCP bağlantısı kurulamadı.';
 } else {
     $conn = null;
     try {
@@ -240,6 +259,10 @@ if ($amiHost === '') {
 $ariPath = $trunk !== '' ? '/ari/endpoints/PJSIP/' . rawurlencode($trunk) : '/ari/asterisk/info';
 if ($ariUrl === '') {
     $report['ari']['error'] = 'ARI adresi tanımlı değil.';
+} elseif (!$ariTcp['ok']) {
+    $report['ari']['error'] = $ariTcp['kind'] === 'timeout'
+        ? 'Ağ engeli: sağlayıcı ağı ARI TCP bağlantısını zaman aşımına uğrattı; HTTP isteği gönderilmedi, kimlik bilgileri denenmedi.'
+        : 'ARI TCP bağlantısı kurulamadı; HTTP isteği gönderilmedi: ' . $ariTcp['error'];
 } elseif ($ariUser === '' || $ariSecret === '') {
     $report['ari']['error'] = 'ARI kullanıcı veya şifresi tanımlı değil.';
 } else {
@@ -298,8 +321,12 @@ foreach ($report['dns'] as $row) {
 echo 'TCP:' . PHP_EOL;
 foreach (['ami' => 'AMI', 'ari' => 'ARI', 'websocket' => 'WebSocket'] as $key => $label) {
     $row = $report['tcp'][$key];
+    $state = !empty($row['ok']) ? 'açık' : ((string)($row['kind'] ?? '') === 'timeout' ? 'zaman aşımı' : 'kapalı');
     echo '  ' . $label . ' ' . $row['host'] . ':' . $row['port'] . ($key === 'websocket' && !empty($row['tls']) ? ' (TLS)' : '') . ' -> '
-        . (!empty($row['ok']) ? 'açık' : 'kapalı' . ($row['error'] ? ' (' . $row['error'] . ')' : '')) . PHP_EOL;
+        . $state . ($row['error'] ? ' (' . $row['error'] . ')' : '') . PHP_EOL;
+}
+if (!empty($report['network_block'])) {
+    echo 'Ağ engeli: sağlayıcı ağı TCP bağlantılarını engelliyor (zaman aşımı/erişilemiyor); kimlik bilgileri bu yüzden denenmedi.' . PHP_EOL;
 }
 echo 'AMI girişi: ' . $report['ami']['host'] . ':' . $report['ami']['port'] . ' -> '
     . (!empty($report['ami']['ok']) ? 'başarılı' : 'başarısız' . ($report['ami']['error'] ? ' — ' . $report['ami']['error'] : '')) . PHP_EOL;

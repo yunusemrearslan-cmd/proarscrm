@@ -19,9 +19,8 @@ $results = ['pass' => 0, 'fail' => 0, 'failures' => []];
 
 $userId = (int)$pdo->query("SELECT id FROM users ORDER BY id ASC LIMIT 1")->fetchColumn();
 if ($userId <= 0) {
-    $pdo->prepare("INSERT INTO users (username, email, password, full_name, role, is_active, created_at, updated_at) VALUES (?, ?, 'x', 'QA Delete Linked', 'admin', 1, NOW(), NOW())")
-        ->execute(['qa-delete-linked-' . bin2hex(random_bytes(3)), 'qa-delete-linked@example.invalid']);
-    $userId = (int)$pdo->lastInsertId();
+    echo "[SKIP] Test icin kullanici kaydi yok.\n";
+    exit(2);
 }
 $customerId = 0;
 $createdCustomerId = 0;

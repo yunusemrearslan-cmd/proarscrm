@@ -1,6 +1,6 @@
 <?php
 /**
- * Proars CRM - IMAP senkron: UID 4 iki denemede başarısız olursa atlanır, imleç geri alınmaz
+ * Proars CRM - IMAP senkron: UID 4 üç denemede başarısız olursa atlanır, imleç geride kalır
  *
  * Sahte IMAP sunucusu ister (tests/fake_imap_server.py PORT).
  * Kaydetme hatası, QA veritabanındaki geçici CHECK kısıtı ile üretilir:
@@ -10,25 +10,41 @@
  * - UID 4 kaydedilemez.
  * - Aynı koşuda UID 4 üçüncü denemede atlanır.
  * - Log 'denemede başarısız, atlandı' mesajı çıkarılır.
- * - İmleç UID 4'ün önüne geri çekilmez (last_uid >= 4).
+ * - İmleç UID 4'ün gerisinde kalır (last_uid = 3).
  *
  * Kullanım: php crm/tests/email_sync_save_failure_repeat_regression.php [port]
- * Not: Sahte sunucu her arama sonucunda aynı UID listesi dönmeli, yani UID 4
- *       aynı koşuda üç kez tekrar işlenmeli.
+ * Not: UID 4 aynı koşuda üç kez kaydedilmeye çalışılır.
  */
 declare(strict_types=1);
 
 require_once __DIR__ . '/../config/app.php';
 require_once INCLUDES_PATH . 'email_module.php';
+require_once __DIR__ . '/fake_imap_helper.php';
 
-$port = (int)($argv[1] ?? 9145);
+$port = (int)(getenv('CRM_FAKE_IMAP_PORT') ?: ($argv[1] ?? 0));
 $failUid = 4;
-$probe = @fsockopen('127.0.0.1', $port, $errno, $errstr, 1.0);
-if (!$probe) {
-    echo "[SKIP] Sahte IMAP sunucusu 127.0.0.1:{$port} erişilebilir değil; test atlandı.\n";
-    exit(0);
+$imapProc = null;
+register_shutdown_function(static function () use (&$imapProc): void {
+    if (is_array($imapProc) && isset($imapProc[0]) && is_resource($imapProc[0])) {
+        @proc_terminate($imapProc[0]);
+        @proc_close($imapProc[0]);
+    }
+});
+if ($port <= 0) {
+    $imapProc = qaStartFakeImapServer();
+    if (!$imapProc) {
+        echo "[SKIP] Sahte IMAP sunucusu başlatılamadı; test atlandı.\n";
+        exit(0);
+    }
+    $port = (int)$imapProc[1];
+} else {
+    $probe = @fsockopen('127.0.0.1', $port, $errno, $errstr, 1.0);
+    if (!$probe) {
+        echo "[SKIP] Sahte IMAP sunucusu 127.0.0.1:{$port} erişilebilir değil; test atlandı.\n";
+        exit(0);
+    }
+    fclose($probe);
 }
-fclose($probe);
 $pdo = getDBConnection();
 $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
 
@@ -68,7 +84,7 @@ $uids = static function (string $folder) use ($pdo, &$accountId): array {
     return array_map('intval', $st->fetchAll(PDO::FETCH_COLUMN));
 };
 
-$logFile = (sys_get_temp_dir() . '/email_sync_repeat_' . getmypid() . '.log');
+$logFile = (qaTestTempDir() . DIRECTORY_SEPARATOR . 'email_sync_repeat_' . getmypid() . '.log');
 try {
     if ($ownerId <= 0) {
         $pdo->prepare("INSERT INTO users (username, email, password, full_name, role, is_active, created_at, updated_at) VALUES (?, ?, 'x', 'QA Email', 'admin', 1, NOW(), NOW())")
@@ -106,14 +122,16 @@ try {
     $logContent = $logContent === false ? '' : $logContent;
     $check('2 denemede başarısız logu var', str_contains($logContent, 'denemede başarısız, atlandı'), 'log=' . str_replace("\n", ' | ', $logContent));
     $check('Logda UID 4 geçiyor', str_contains($logContent, 'uid=' . $failUid), 'log=' . str_replace("\n", ' | ', $logContent));
+    $attemptLogs = substr_count($logContent, 'mesaj kaydedilemedi uid=' . $failUid);
+    $check('UID 4 için 3 kayıt denemesi loglandı', $attemptLogs === 3, 'adet=' . $attemptLogs);
 
     // Diğer maillerin kaydedildi.
     $check('Diğer mailler indirildi', $countBy('inbox') === 5, 'count=' . $countBy('inbox'));
     $check('Kaydedilemeyen mail veritabanında yok', !in_array($failUid, $uids('inbox'), true), 'uids=' . implode(',', $uids('inbox')));
 
-    // İmleç UID 4'ün önüne geri çekilmedi.
+    // İmleç UID 4'ün gerisinde kalır; sonraki koşu bu UID'yi yeniden dener.
     $cursor1 = (int)$pdo->query('SELECT last_uid FROM mail_accounts WHERE id = ' . $accountId)->fetchColumn();
-    $check('İmleç UID 4 onune geri çekilmedi', $cursor1 >= $failUid, 'last_uid=' . $cursor1);
+    $check('İmleç UID 4 onunde kaldi', $cursor1 === $failUid - 1, 'last_uid=' . $cursor1);
 
     // Temizleme
     if ($constraintAdded) {

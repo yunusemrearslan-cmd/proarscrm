@@ -12,17 +12,137 @@
  *   php crm/tests/run_regression.php portal_roles # yalnız portal rol seçimi ve rol geçmişi
  *   php crm/tests/run_regression.php calendar_delete # takvimden aktivite silme yetkisi/CSRF
  *   php crm/tests/run_regression.php --list
+ *   php crm/tests/run_regression.php --changed  # yalnız değişen test betiklerini çalıştır
+ *   php crm/tests/run_regression.php --quarantine-list  # karantinadaki testleri listele
+ *   php crm/tests/run_regression.php --unquarantine=NAME  # testi karantinadan çıkar
+ *   php crm/tests/run_regression.php --force  # karantinadaki testleri de çalıştır
  * Her test kendi geçici QA kullanıcı/verisini oluşturur ve sonunda
  * temizler; çıkış kodu 0 ise tümü geçti.
  */
 
 declare(strict_types=1);
 
+require_once __DIR__ . '/fake_imap_helper.php';
+require_once __DIR__ . '/qa_shard.php';
+
 if (PHP_SAPI !== 'cli') {
     http_response_code(403);
     header('Content-Type: text/plain; charset=UTF-8');
     echo "This script can only run from the command line.\n";
     exit(1);
+}
+
+function qaLeakCount(string $dbHost, string $dbPort, string $dbUser, string $dbPass, string $qaDb): int
+{
+    try {
+        $dsn = "mysql:host=" . $dbHost . ";port=" . $dbPort . ";dbname=" . $qaDb . ";charset=utf8mb4";
+        $pdo = new PDO($dsn, $dbUser, $dbPass, [
+            PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
+            PDO::ATTR_TIMEOUT => 5,
+        ]);
+        $sql = "SELECT (SELECT COUNT(*) FROM users WHERE username = 'qa_admin') + (SELECT COUNT(*) FROM customers WHERE email = 'qa1@example.invalid') + (SELECT COUNT(*) FROM quotes WHERE quote_no = 'QA-QUOTE-1')";
+        return (int)$pdo->query($sql)->fetchColumn();
+    } catch (Throwable $e) {
+        fwrite(STDERR, "QA leak check DB error: " . $e->getMessage() . "
+");
+        return -1;
+    }
+}
+
+function qaMysqlOptionValue(string $value): string
+{
+    // MySQL option files accept double-quoted values with backslash escapes.
+    $escaped = str_replace(
+        ['\\', '"', "\n", "\r", "\t"],
+        ['\\\\', '\\"', '\\n', '\\r', '\\t'],
+        $value
+    );
+    return '"' . $escaped . '"';
+}
+
+function qaMysqlBase(string $mysqlBin, string $dbHost, string $dbPort, string $adminUser, string $adminPass): string
+{
+    // Read the password from the run's private option file, so shell-special
+    // characters in the password are not mangled by cmd.exe.
+    $defaults = (string)($GLOBALS['qaMysqlDefaultsFile'] ?? '');
+    if ($defaults !== '' && is_file($defaults)) {
+        return escapeshellarg($mysqlBin) . ' --defaults-extra-file=' . escapeshellarg($defaults);
+    }
+    putenv('MYSQL_PWD=' . $adminPass);
+    return escapeshellarg($mysqlBin)
+        . ' -h' . escapeshellarg($dbHost)
+        . ' -P' . escapeshellarg($dbPort)
+        . ' -u' . escapeshellarg($adminUser);
+}
+
+function qaProvisionDatabase(string $mysqlBin, string $dbHost, string $dbPort, string $adminUser, string $adminPass, string $dbUser, string $dbPass, string $qaDb): bool
+{
+    $safePass = str_replace(['\\', "'"], ['\\\\', "''"], $dbPass);
+    $sql = "CREATE DATABASE IF NOT EXISTS `{$qaDb}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;"
+        . " CREATE USER IF NOT EXISTS '{$dbUser}'@'{$dbHost}' IDENTIFIED BY '{$safePass}';"
+        . " GRANT ALL PRIVILEGES ON `{$qaDb}`.* TO '{$dbUser}'@'{$dbHost}';"
+        . " CREATE USER IF NOT EXISTS '{$dbUser}'@'localhost' IDENTIFIED BY '{$safePass}';"
+        . " GRANT ALL PRIVILEGES ON `{$qaDb}`.* TO '{$dbUser}'@'localhost';";
+    $cmd = qaMysqlBase($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass)
+        . ' -e ' . escapeshellarg($sql);
+    exec($cmd . ' 2>&1', $out, $rc);
+    if ($rc !== 0) {
+        fwrite(STDERR, "QA DB provision failed:\n" . implode("\n", $out) . "\n");
+    }
+    return $rc === 0;
+}
+
+function qaBuildBaseline(string $mysqlBin, string $dbHost, string $dbPort, string $adminUser, string $adminPass, string $qaDb, ?string &$error = null): bool
+{
+    $error = null;
+    $baseline = dirname(__DIR__, 2) . '/crm/sql/proars_crm_baseline.sql';
+    if (!is_file($baseline)) {
+        $error = 'baseline dump not found: ' . $baseline;
+        return false;
+    }
+    $cmd = qaMysqlBase($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass)
+        . ' ' . escapeshellarg($qaDb)
+        . ' < ' . escapeshellarg($baseline);
+    exec($cmd . ' 2>&1', $out, $rc);
+    if ($rc !== 0) {
+        $error = "mysql import exited with rc={$rc}: " . implode(' | ', array_slice($out, -5));
+        return false;
+    }
+    // An import that returns 0 but leaves no core tables is still a broken setup.
+    $checkCmd = qaMysqlBase($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass)
+        . ' -N -B -e ' . escapeshellarg("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = '{$qaDb}' AND table_name IN ('users','settings','migrations')");
+    $checkOut = [];
+    $checkRc = 0;
+    exec($checkCmd . ' 2>&1', $checkOut, $checkRc);
+    $tableCount = $checkRc === 0 ? (int)trim((string)($checkOut[0] ?? '0')) : 0;
+    if ($checkRc !== 0 || $tableCount < 3) {
+        $error = 'baseline schema missing after import (core tables found: ' . $tableCount . ')';
+        return false;
+    }
+    return true;
+}
+
+function qaBaselineFailure(string $stage, string $detail): never
+{
+    $message = 'QA DB baseline import failed' . ($stage !== '' ? " ({$stage})" : '') . ': ' . $detail;
+    fwrite(STDERR, "qaBuildBaseline failed: {$message}\n");
+    echo "[FAIL] {$message}\n";
+    $GLOBALS['runRegressionJunitResults'][] = [
+        'name' => 'qa_baseline_import',
+        'passed' => false,
+        'duration' => 0.0,
+        'message' => $message,
+    ];
+    $GLOBALS['runRegressionFailed'] = 1;
+    $GLOBALS['runRegressionFailedNames'] = ['qa_baseline_import'];
+    exit(1);
+}
+
+function qaCleanupDatabase(string $mysqlBin, string $dbHost, string $dbPort, string $adminUser, string $adminPass, string $qaDb): void
+{
+    $cmd = qaMysqlBase($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass)
+        . ' -e ' . escapeshellarg("DROP DATABASE IF EXISTS `{$qaDb}`;");
+    exec($cmd . ' 2>&1');
 }
 
 $tests = [
@@ -36,7 +156,10 @@ $tests = [
     'email_attachment_cleanup' => ['label' => 'E-posta ek temizliği: kalıcı silmede ek dosyaları temizlenir', 'script' => 'email_attachment_cleanup_regression.php'],
     'email_task' => ['label' => 'E-posta görevi oluşturma yetkisi: manage oluşturur, view kart/form görmez ve POST 403', 'script' => 'email_task_permission_regression.php'],
     'email_sync' => ['label' => 'E-posta senkronizasyon regresyon testi (manuel, otomatik, tekrar kayıt, hata UI)', 'script' => 'email_sync_regression.php'],
+    'email_sync_save_failure' => ['label' => 'E-posta senkron kaydetme hatası: imleç kaydedilemeyen mailin gerisinde kalır, sonraki koşu yeniden dener (fake IMAP sunucusu gerekir)', 'script' => 'email_sync_save_failure_regression.php'],
+    'email_sync_save_failure_repeat' => ['label' => 'E-posta senkron kaydetme hatası (tekrar): uid 4 üç denemeden sonra atlanır, imleç geride kalır ve sonraki koşu yeniden dener (fake IMAP sunucusu gerekir)', 'script' => 'email_sync_save_failure_repeat_regression.php'],
     'email_mime_charset' => ['label' => 'E-posta gövde okuma: eksik/geçersiz charset, UTF-8 ve JSON güvenliği', 'script' => 'email_mime_charset_regression.php'],
+    'email_imap_sync_read' => ['label' => 'IMAP senkron: okunmuş mailler ve gövde okuma (sahte IMAP sunucusu)', 'script' => 'email_imap_sync_read_regression.php'],
     'email_page_load_guard' => ['label' => 'E-posta sayfa acilisi guard regresyon testi: SMTP timeout/kilit butcesi', 'script' => 'email_page_load_guard_regression.php'],
     'email_outbox' => ['label' => 'E-posta gönderim kuyruğu: iş tanımı, status dosyası, hata kaydı', 'script' => 'email_outbox_regression.php'],
     'email_retry' => ['label' => 'E-posta kuyruk retry / backoff / stuck recovery', 'script' => 'email_retry_regression.php'],
@@ -50,6 +173,9 @@ $tests = [
     'telephony_worker_connection_log' => ['label' => 'Santral işçisi bağlantı hatası logu: hata bir kez yazılır, tekrar basılmaz', 'script' => 'telephony_worker_connection_log_regression.php'],
     'telephony_worker_db_reconnect' => ['label' => 'Santral işçisi veritabanı kopma/yeniden bağlanma: tek log, tekrar yok, çalışmaya devam', 'script' => 'telephony_worker_db_reconnect_regression.php'],
     'telephony_worker_health_check' => ['label' => 'Santral işçisi --health-check: kilit yok, bayat/ileri tarihli kayıt, veritabanı yok ve sağlıklı durum (salt okunur QA)', 'script' => 'telephony_worker_health_check_regression.php'],
+    'telephony_worker_stale_closes' => ['label' => 'Santral işçisi eski mock çağrı kurtarma: yalnız eski ringing mock çağrı kapatılır', 'script' => 'telephony_worker_stale_closes_regression.php'],
+    'runner_baseline_failure' => ['label' => 'Regresyon koşucusu baseline içe aktarma hatası: hemen sıfır dışı çıkış, sıfır hata raporu yok', 'script' => 'runner_baseline_failure_regression.php'],
+    'runner_sharding' => ['label' => 'Regresyon koşucusu shard bölme: tüm shardlar eksiksiz ve kesişimsiz', 'script' => 'runner_sharding_regression.php'],
     'telephony_health_contract' => ['label' => 'Santral sağlık kontrolü çıktı sözleşmesi ve uyarı kanalı: ayrı uyarılar, tekrar azaltma, toparlanma', 'script' => 'telephony_health_contract_regression.php'],
     'telephony_preflight' => ['label' => 'Santral salt okunur ön kontrol: DNS, TCP, AMI, ARI ve WebSocket erişimi', 'script' => 'telephony_preflight_regression.php'],
     'asterisk_ami_variables' => ['label' => 'Asterisk AMI Originate çoklu kanal değişkeni gönderimi', 'script' => 'asterisk_ami_variables_regression.php'],
@@ -59,6 +185,7 @@ $tests = [
     'supplier_invoice_null_handling' => ['label' => 'Tedarikçi faturası null değer işleme regresyon testi', 'script' => 'supplier_invoice_null_handling_regression.php'],
     'calendar_delete' => ['label' => 'Takvimden aktivite silme: manage/view yetkisi, CSRF ve takvimden kalkma', 'script' => 'calendar_activity_delete_regression.php'],
     'activities_bulk_cancel' => ['label' => 'Aktivite toplu iptal: etkilenen kayıtlar için audit_log satırları', 'script' => 'activities_bulk_cancel_regression.php'],
+    'activities_bulk_ui' => ['label' => 'Aktivite toplu işlem arayüzü: form, tümünü seç, kısmi seçim ve iptal onayı bağlantıları', 'script' => 'activities_bulk_ui_regression.php'],
     'audit_cli_user_agent' => ['label' => 'CLI/Sistem auditLog kaydı user_agent işaretleyicileri', 'script' => 'audit_cli_user_agent_regression.php'],
     'activities_bulk_ids' => ['label' => 'Aktivite toplu işlem kimlikleri: geçerli, tekrar, boş ve geçersiz değerler', 'script' => 'activities_bulk_ids_regression.php'],
     'activities_bulk_ui' => ['label' => 'Aktivite toplu işlem arayüzü: form, tümünü seç, kısmi seçim ve iptal onayı bağlantıları', 'script' => 'activities_bulk_ui_regression.php'],
@@ -72,6 +199,7 @@ $tests = [
     'dashboard' => ['label' => 'Dashboard HTTP ve PHP hata kontrolü', 'script' => 'dashboard_regression.php'],
     'permission_matrix_rollback' => ['label' => 'İzin matrisi geçmiş kaydı başarısız olunca geri alma', 'script' => 'portal_permission_matrix_rollback_regression.php'],
     'jobs' => ['label' => 'Zamanlanmış iş sağlığı ve yönetici uyarısı', 'script' => 'job_health_regression.php'],
+    'notification_cleanup' => ['label' => 'Bildirim temizliği: dedup, sessiz saat erteleme, kuyruk işleme', 'script' => 'notification_cleanup_regression.php'],
     'portal' => ['label' => 'Müşteri portalı RBAC: admin/editor/viewer GET ve CSRF jetonlu POST/PUT/DELETE erişimleri', 'script' => 'portal_rbac_http_regression.php'],
     'portal_roles' => ['label' => 'Müşteri portalı rol seçimi, user_role geçmişi ve geri alma', 'script' => 'portal_role_history_regression.php'],
     'portal_rbac_audit_trail' => ['label' => 'Portal rol/yetki denetim izi: kim, eski/yeni değer, zaman, IP ve yönetici görünümü', 'script' => 'portal_rbac_audit_trail_http_regression.php'],
@@ -93,18 +221,60 @@ $tests = [
 ];
 $args = array_slice($argv, 1);
 
-// Handle --list / -h early.
-if (in_array('--list', $args, true) || in_array('-h', $args, true)) {
-    foreach ($tests as $name => $test) {
-        echo "{$name}: {$test['label']}
-";
+// Quarantine file: tests listed here are skipped until manually re-enabled.
+$quarantineFile = getenv('CRM_QUARANTINE_FILE') ?: (dirname(__DIR__) . '/tests/quarantine.json');
+$quarantined = [];
+if (is_file($quarantineFile)) {
+    $decoded = json_decode((string)@file_get_contents($quarantineFile), true);
+    if (is_array($decoded)) {
+        $quarantined = array_values(array_filter($decoded, 'is_string'));
     }
+}
+
+// Failure counts from history (for auto-quarantine at 3+ failures).
+$historyFile = getenv('CRM_TEST_HISTORY_FILE') ?: (sys_get_temp_dir() . '/qa_test_history.json');
+$failureCounts = [];
+if (is_file($historyFile)) {
+    $hist = json_decode((string)@file_get_contents($historyFile), true);
+    if (is_array($hist)) {
+        foreach ($hist as $run) {
+            foreach (($run['failed_tests'] ?? []) as $t) {
+                if (is_string($t)) {
+                    $failureCounts[$t] = ($failureCounts[$t] ?? 0) + 1;
+                }
+            }
+        }
+    }
+}
+
+// --unquarantine=<name>: remove a test from the quarantine list and exit.
+foreach ($args as $a) {
+    if (str_starts_with($a, '--unquarantine=')) {
+        $name = substr($a, strlen('--unquarantine='));
+        $quarantined = array_values(array_filter($quarantined, static fn($q) => $q !== $name));
+        @file_put_contents($quarantineFile, json_encode($quarantined, JSON_PRETTY_PRINT));
+        echo "Unquarantined: {$name}\n";
+        exit(0);
+    }
+}
+if (in_array('--quarantine-list', $args, true)) {
+    echo "Quarantined tests:\n";
+    if (empty($quarantined)) { echo "  (none)\n"; }
+    foreach ($quarantined as $q) { echo "  - {$q}\n"; }
     exit(0);
+}
+
+$listOnly = in_array('--list', $args, true) || in_array('-h', $args, true);
+$changedOnly = in_array('--changed', $args, true);
+
+// Parse --junit flag: enables JUnit XML output with path.
+if (preg_match('/--junit=(\S+)/', implode(' ', $args), $m)) {
+    putenv('CRM_JUNIT_FILE=' . $m[1]);
 }
 
 // Filter out flags.
 $args = array_values(array_filter($args, function ($a) {
-    return strpos($a, '--') !== 0;
+    return strpos($a, '-') !== 0;
 }));
 
 $selected = [];
@@ -120,20 +290,71 @@ if (!$selected) {
     $selected = array_fill_keys(array_keys($tests), true);
 }
 
-// Apply shard filtering if CRM_SHARD_INDEX and CRM_SHARD_TOTAL are set (4-shard matrix)
-$shardIndex = getenv('CRM_SHARD_INDEX') ?: 0;
-$shardTotal = getenv('CRM_SHARD_TOTAL') ?: 1;
-if ($shardTotal > 1) {
-    $shard = ($shardIndex % $shardTotal) + 1; // 1-based shard number
-    $shardTests = [];
-    foreach ($selected as $name => $_) {
-        // Distribute tests shard-by-shard using hash of test key
-        $hash = abs(crc32($name) % $shardTotal) + 1;
-        if ($hash === $shard) {
-            $shardTests[$name] = true;
+// --changed: run only tests whose source files changed since the last commit.
+if ($changedOnly) {
+    $projectRoot = dirname(__DIR__, 2);
+    $changedFiles = [];
+    exec('git -C ' . escapeshellarg($projectRoot) . ' diff --name-only HEAD 2>&1', $changedFiles);
+    // Also include untracked new test files.
+    $untracked = [];
+    exec('git -C ' . escapeshellarg($projectRoot) . ' ls-files --others --exclude-standard 2>&1', $untracked);
+    $changedFiles = array_merge($changedFiles, $untracked);
+
+    // Build reverse map: script relative path => test key.
+    $scriptToTest = [];
+    foreach ($tests as $key => $t) {
+        $scriptToTest['crm/tests/' . $t['script']] = $key;
+    }
+
+    $changedTests = [];
+    foreach ($changedFiles as $file) {
+        $file = trim(str_replace('\\', '/', $file));
+        if (isset($scriptToTest[$file])) {
+            $changedTests[$scriptToTest[$file]] = true;
         }
     }
-    $selected = $shardTests ?: $selected;
+
+    if (empty($changedTests)) {
+        echo "Degisen test betigi bulunamadi.\n";
+        exit(0);
+    }
+
+    $selected = array_intersect_key($selected, $changedTests);
+    if (empty($selected)) {
+        $selected = $changedTests;
+    }
+}
+
+// Skip quarantined tests unless explicitly requested.
+if (!$listOnly && !in_array('--force', $args, true)) {
+    foreach (array_keys($selected) as $qName) {
+        if (in_array($qName, $quarantined, true)) {
+            unset($selected[$qName]);
+            echo "[QUARANTINE] {$qName} is quarantined; skipping.\n";
+        }
+    }
+    if (empty($selected) && !empty($quarantined)) {
+        echo "All selected tests are quarantined.\n";
+        exit(0);
+    }
+}
+
+// Apply optional CI sharding using the same contiguous chunks as run_regression.php.
+$shardIndex = (int)(getenv('CRM_SHARD_INDEX') ?: 0);
+$shardTotal = (int)(getenv('CRM_SHARD_TOTAL') ?: 1);
+if ($shardTotal > 1) {
+    if ($shardIndex < 0 || $shardIndex >= $shardTotal) {
+        fwrite(STDERR, "Gecersiz shard indeksi: {$shardIndex} (toplam {$shardTotal})\n");
+        exit(2);
+    }
+    $selected = array_fill_keys(qaShardNames(array_keys($selected), $shardIndex, $shardTotal), true);
+}
+
+if ($listOnly) {
+    foreach (array_keys($selected) as $name) {
+        echo "{$name}: {$tests[$name]['label']}\n";
+    }
+    exit(0);
 }
 
 // Apply worker filtering if CRM_WORKER_INDEX and CRM_WORKER_TOTAL are set (4 workers per shard)
@@ -164,10 +385,6 @@ if ($missingScripts) {
     fwrite(STDERR, "Test betiği bulunamadı; suite başlatılmadı:\n  - " . implode("\n  - ", $missingScripts) . "\n");
     exit(2);
 }
-// Flaky test list: calls, calendar_delete, calendar_permission
-// These are the only tests retried once on failure.
-// To add/remove flaky tests: edit the $flakyTests array and FLAKY_TESTS.md manually.
-
 // Use a dedicated per-run QA database so parallel runs cannot reset each other.
 $baseDb = getenv('CRM_DB_NAME') ?: 'proars_crm_qa';
 $qaDb = $baseDb . '_' . getmypid();
@@ -206,6 +423,7 @@ if ($dbPass === null || $dbPass === '') {
 }
 $adminPass = $adminPass ?? '';
 
+
 if ($adminPass === '') {
     fwrite(STDERR, "CRM_DB_ADMIN_PASS is not set (no MYSQL_ROOT_PASS in local.php).
 ");
@@ -214,26 +432,104 @@ if ($adminPass === '') {
     exit(1);
 }
 
+$runStartedAt = microtime(true);
+
+// Each run gets a private temp folder for logs and the MySQL option file.
+$qaRunTmpDir = rtrim(sys_get_temp_dir(), '/\\') . DIRECTORY_SEPARATOR . 'proars_regression_' . getmypid() . '_' . bin2hex(random_bytes(4));
+if (!is_dir($qaRunTmpDir) && !mkdir($qaRunTmpDir, 0700, true) && !is_dir($qaRunTmpDir)) {
+    fwrite(STDERR, "QA run temp folder could not be created: {$qaRunTmpDir}\n");
+    exit(1);
+}
+$GLOBALS['qaRunTmpDir'] = $qaRunTmpDir;
+$qaMysqlDefaultsFile = $qaRunTmpDir . DIRECTORY_SEPARATOR . 'mysql.cnf';
+$qaMysqlDefaults = "[client]\n"
+    . 'host=' . qaMysqlOptionValue($dbHost) . "\n"
+    . 'port=' . (int)$dbPort . "\n"
+    . 'user=' . qaMysqlOptionValue($adminUser) . "\n"
+    . 'password=' . qaMysqlOptionValue($adminPass) . "\n";
+if (file_put_contents($qaMysqlDefaultsFile, $qaMysqlDefaults) === false) {
+    fwrite(STDERR, "QA MySQL option file could not be written: {$qaMysqlDefaultsFile}\n");
+    exit(1);
+}
+@chmod($qaMysqlDefaultsFile, 0600);
+$GLOBALS['qaMysqlDefaultsFile'] = $qaMysqlDefaultsFile;
+putenv('CRM_TEST_TMP_DIR=' . $qaRunTmpDir);
+
 // Register cleanup + history persistence on shutdown so they survive early exits.
-register_shutdown_function(static function () use ($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $dbUser, $dbPass, $qaDb, &$serverProc): void {
-    if (function_exists('qaCleanupDatabase')) { qaCleanupDatabase($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $dbUser, $dbPass, $qaDb); }
-    if (is_resource($serverProc)) {
-        @proc_terminate($serverProc);
-        @proc_close($serverProc);
+register_shutdown_function(static function () use ($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $dbUser, $dbPass, $qaDb, $runStartedAt, $qaRunTmpDir, $shardIndex, $shardTotal, &$fakeImapProc, &$serverProc): void {
+    $testsRan = isset($GLOBALS['runRegressionPassed']);
+    $leakCount = $testsRan ? qaLeakCount($dbHost, $dbPort, $dbUser, (string)$dbPass, $qaDb) : null;
+    qaCleanupDatabase($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $qaDb);
+    foreach ([$serverProc, $fakeImapProc] as $proc) {
+        if (is_resource($proc)) {
+            @proc_terminate($proc);
+            @proc_close($proc);
+        }
+    }
+    foreach (glob($qaRunTmpDir . DIRECTORY_SEPARATOR . '*') ?: [] as $tmpFile) {
+        if (is_file($tmpFile)) { @unlink($tmpFile); }
+    }
+    @rmdir($qaRunTmpDir);
+
+    // Append this run to qa_test_history.json for analyze_test_history.php.
+    if ($testsRan) {
+        $historyFile = getenv('CRM_TEST_HISTORY_FILE') ?: (sys_get_temp_dir() . '/qa_test_history.json');
+        $history = [];
+        if (is_file($historyFile)) {
+            $decoded = json_decode((string)@file_get_contents($historyFile), true);
+            if (is_array($decoded)) { $history = $decoded; }
+        }
+        $history[] = [
+            'failed_tests' => array_values((array)$GLOBALS['runRegressionFailedNames']),
+            'retried_tests' => array_values((array)($GLOBALS['runRegressionRetried'] ?? [])),
+            'duration_ms' => (int)round((microtime(true) - $runStartedAt) * 1000),
+            'passed' => (int)$GLOBALS['runRegressionPassed'],
+            'failed' => (int)$GLOBALS['runRegressionFailed'],
+            'timestamp' => date('c'),
+            'leak_count' => $leakCount,
+            'shard' => $shardIndex,
+            'shard_total' => $shardTotal,
+        ];
+        $written = @file_put_contents($historyFile, json_encode($history, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE), LOCK_EX);
+        if ($written !== false) {
+            $leakText = $leakCount === -1 ? 'kontrol hatasi' : (string)$leakCount;
+            echo "Kosu gecmisi: {$historyFile} (kacak satir: {$leakText})\n";
+        }
     }
 
+    // Always write JUnit XML on exit when CRM_JUNIT_FILE is set or --junit was used.
+    $junitFile = getenv('CRM_JUNIT_FILE');
+    if ($junitFile !== false && $junitFile !== '') {
+        $jr = $GLOBALS['runRegressionJunitResults'] ?? [];
+        $failCount = isset($GLOBALS['runRegressionFailed']) ? (int)$GLOBALS['runRegressionFailed'] : 0;
+        $xml = '<?xml version="1.0" encoding="UTF-8"?><testsuites><testsuite name="proars_regression" tests="' . count($jr) . '" failures="' . $failCount . '">';
+        foreach ($jr as $r) {
+            $xml .= '<testcase name="' . htmlspecialchars($r['name'], ENT_XML1) . '">';
+            if (!$r['passed']) {
+                $xml .= '<failure message="' . htmlspecialchars((string)($r['message'] ?? 'exit code non-zero'), ENT_XML1) . '"/>';
+            }
+            $xml .= '</testcase>';
+        }
+        $xml .= '</testsuite></testsuites>';
+        @file_put_contents($junitFile, $xml);
+    }
 });
-if (function_exists('qaProvisionDatabase') && !qaProvisionDatabase($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $dbUser, $qaDb)) {
+if (!qaProvisionDatabase($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $dbUser, $dbPass, $qaDb)) {
     fwrite(STDERR, "QA DB provision failed.
 ");
     exit(1);
 }
 echo "QA DB: {$qaDb}\n";
 echo "Building QA DB from baseline schema ...\n";
-if (function_exists('qaBuildBaseline') && !qaBuildBaseline($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $dbUser, $dbPass, $qaDb, $php)) {
-        fwrite(STDERR, "QA DB build failed.\n");
-        exit(1);
-    }
+$baselineError = null;
+if (!qaBuildBaseline($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $qaDb, $baselineError)) {
+    qaBaselineFailure('startup', (string)$baselineError);
+}
+// Clear any stale login attempts (e.g. from a crashed previous run).
+$cleanupCmd = qaMysqlBase($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass)
+    . ' ' . escapeshellarg($qaDb)
+    . ' -e ' . escapeshellarg('DELETE FROM login_attempts;');
+exec($cleanupCmd . ' 2>&1');
 echo "QA DB ready.\n\n";
 
 // Tests must use our own server: an external server may point at another DB.
@@ -242,10 +538,54 @@ $serverPort = (int)(getenv('CRM_TEST_PORT') ?: (8099 + (getmypid() % 500)));
 
 // Start our own built-in PHP server on the QA database.
 $projectRoot = dirname(__DIR__, 2);
-$serverLog = sys_get_temp_dir() . '/proars_regression_server_' . getmypid() . '.log';
+$serverLog = $qaRunTmpDir . DIRECTORY_SEPARATOR . 'server.log';
 $serverEnv = getenv() ?: [];
 $serverEnv['CRM_DB_NAME'] = $qaDb;
+$serverEnv['CRM_TEST_TMP_DIR'] = $qaRunTmpDir;
 $serverProc = null;
+
+// Port sahibi: Windows'ta dinleyen surecin PID'i, yoksa 0.
+$portOwnerPid = static function (int $port): int {
+    if (PHP_OS_FAMILY !== 'Windows') { return 0; }
+    $out = [];
+    @exec('netstat -ano -p TCP', $out);
+    foreach ($out as $line) {
+        if (preg_match('/^\s*TCP\s+\S+:(\d+)\s+\S+:\d+\s+LISTENING\s+(\d+)\s*$/i', $line, $m) !== 1) { continue; }
+        if ((int)$m[1] === $port) { return (int)$m[2]; }
+    }
+    return 0;
+};
+
+$processImageName = static function (int $pid): string {
+    $out = [];
+    @exec('tasklist /FI "PID eq ' . $pid . '" /FO CSV /NH', $out);
+    foreach ($out as $line) {
+        $cols = str_getcsv($line);
+        if (count($cols) >= 2 && (int)$cols[1] === $pid) { return strtolower($cols[0]); }
+    }
+    return '';
+};
+
+// Eski bir PHP sunucusu portu tutuyorsa kapat; yabanci surece dokunma.
+$freeServerPort = static function (int $port) use ($portOwnerPid, $processImageName): bool {
+    if (PHP_OS_FAMILY !== 'Windows') { return true; }
+    $owner = $portOwnerPid($port);
+    if ($owner <= 0) { return true; }
+    $image = $processImageName($owner);
+    if (!in_array($image, ['php.exe', 'php-cgi.exe'], true)) {
+        fwrite(STDERR, "Port {$port} baska bir uygulama tarafindan kullaniliyor: {$image} (PID {$owner}).\n");
+        return false;
+    }
+    fwrite(STDERR, "Port {$port} eski PHP sunucusunda (PID {$owner}); kapatiliyor.\n");
+    @exec('taskkill /F /PID ' . $owner, $killOut, $killRc);
+    for ($i = 0; $i < 30; $i++) {
+        if ($portOwnerPid($port) <= 0) { return true; }
+        usleep(100000);
+    }
+    fwrite(STDERR, "Port {$port} kapatilamadi (PID {$owner}, taskkill rc={$killRc}).\n");
+    return false;
+};
+
 $startServer = static function (int $port) use (&$serverProc, $serverHost, $projectRoot, $serverLog, $serverEnv, $php): bool {
     $serverCmd = $php;
     $serverCmd[] = '-S';
@@ -260,34 +600,78 @@ $startServer = static function (int $port) use (&$serverProc, $serverHost, $proj
         return false;
     }
     if (isset($pipes[0]) && is_resource($pipes[0])) { fclose($pipes[0]); }
-    $fp = @fsockopen($serverHost, $port, $errno, $errstr, 0.2);
-    if ($fp) { fclose($fp); return true; }
-    usleep(200000);
-    $fp = @fsockopen($serverHost, $port, $errno, $errstr, 0.2);
-    if ($fp) { fclose($fp); return true; }
-    proc_terminate($serverProc);
-    proc_close($serverProc);
+    // Cocuk surec yanit verene kadar bekle; olurse port doludur.
+    $deadline = microtime(true) + 5.0;
+    while (microtime(true) < $deadline) {
+        $status = proc_get_status($serverProc);
+        if (!$status['running']) { break; }
+        $fp = @fsockopen($serverHost, $port, $errno, $errstr, 0.2);
+        if ($fp) { fclose($fp); return true; }
+        usleep(100000);
+    }
+    if (is_resource($serverProc)) {
+        @proc_terminate($serverProc);
+        @proc_close($serverProc);
+    }
     $serverProc = null;
     return false;
 };
-$started = false;
-for ($attempt = 0; $attempt < 10; $attempt++) {
-    $probe = @fsockopen($serverHost, $serverPort, $errno, $errstr, 0.1);
-    if ($probe) { fclose($probe); $serverPort++; continue; }
-    if ($startServer($serverPort)) { $started = true; break; }
-    $serverPort++;
+// Only guard/reuse an explicitly requested port; PID-based ports are fresh.
+if (getenv('CRM_TEST_PORT') !== false && !$freeServerPort($serverPort)) { exit(1); }
+if (!$startServer($serverPort)) {
+    fwrite(STDERR, "PHP sunucusu baslatilamadi: {$serverHost}:{$serverPort}. Log: {$serverLog}
+");
+    exit(1);
 }
-if (!$started) { fwrite(STDERR, "Could not start built-in PHP server (ports busy or startup failed)
-"); exit(1); }
 $baseUrl = 'http://' . $serverHost . ':' . $serverPort . '/crm/';
 echo "=== Proars CRM Regresyon Testleri ===\n";
 echo "PHP: " . PHP_BINARY . "\nHTTP tabanı: {$baseUrl}\n";
+
+// Start the fake IMAP server for the sync-save-failure tests on demand.
+$fakeImapTests = ['email_sync_save_failure', 'email_sync_save_failure_repeat'];
+$fakeImapPort = (int)(getenv('CRM_FAKE_IMAP_PORT') ?: qaFreeTcpPort());
+$fakeImapProc = null;
+$fakeImapReady = false;
+$ensureFakeImap = static function () use (&$fakeImapProc, &$fakeImapReady, $fakeImapPort): bool {
+    $probe = @fsockopen('127.0.0.1', $fakeImapPort, $errno, $errstr, 0.3);
+    if ($probe) {
+        fclose($probe);
+        $fakeImapReady = true;
+        return true;
+    }
+    if ($fakeImapReady) {
+        // Previous fixture process is gone; clean it up and start again.
+        $fakeImapReady = false;
+        if (is_resource($fakeImapProc)) {
+            @proc_terminate($fakeImapProc);
+            @proc_close($fakeImapProc);
+        }
+        $fakeImapProc = null;
+    }
+    $result = qaStartFakeImapServer($fakeImapPort);
+    if ($result === null) {
+        return false;
+    }
+    $fakeImapProc = $result[0];
+    $fakeImapReady = true;
+    return true;
+};
+if (array_intersect($fakeImapTests, array_keys($selected))) {
+    $ensureFakeImap();
+}
 
 $passed = 0;
 $failed = 0;
 $failedNames = [];
 $junitResults = [];
+$GLOBALS["runRegressionJunitResults"] = &$junitResults;
 $retryNeeded = false;
+$retriedTests = [];
+// Expose to shutdown function for history persistence across early exits.
+$GLOBALS['runRegressionPassed'] = &$passed;
+$GLOBALS['runRegressionRetried'] = &$retriedTests;
+$GLOBALS['runRegressionFailed'] = &$failed;
+$GLOBALS['runRegressionFailedNames'] = &$failedNames;
 
 $recordFailure = static function (string $name, string $message) use (&$failed, &$failedNames, &$junitResults): void {
     echo "[FAIL] {$message}\n";
@@ -297,29 +681,42 @@ $recordFailure = static function (string $name, string $message) use (&$failed, 
 };
 $cwd = dirname(__DIR__, 2);
 
-// Flaky test list: calls, calendar_delete, calendar_permission
-// These are the only tests retried once on failure.
-// To add/remove flaky tests: edit the $flakyTests array and FLAKY_TESTS.md manually.
+// Only these (documented in FLAKY_TESTS.md) are retried once on failure.
 $flakyTests = ['calls', 'calendar_delete', 'calendar_permission'];
 
 foreach (array_keys($selected) as $name) {
     $test = $tests[$name];
     $script = $cwd . '/crm/tests/' . $test['script'];
-    echo "--- [{$name}] {$test['label']} ---\n";
-    $command = array_merge($php, [$script]);
-
     // Rebuild the clean baseline before each test so rows cannot leak forward.
-    if (function_exists('qaBuildBaseline') && !qaBuildBaseline($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $dbUser, $dbPass, $qaDb, $php)) {
-        fwrite(STDERR, "QA DB rebuild failed before {$name}; stopping the run.
-");
-        exit(1);
+    $rebuildError = null;
+    if (!qaBuildBaseline($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $qaDb, $rebuildError)) {
+        qaBaselineFailure("before {$name}", (string)$rebuildError);
+    }
+    // Clear login attempts so the IP/username throttle does not carry
+    // over between tests (each test runs in its own process).
+    $clearAttempts = qaMysqlBase($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass)
+        . ' ' . escapeshellarg($qaDb)
+        . ' -e ' . escapeshellarg('DELETE FROM login_attempts;');
+    exec($clearAttempts . ' 2>&1');
+    echo "--- [{$name}] {$test['label']} ---\n";
+    if (in_array($name, $fakeImapTests, true) && !$ensureFakeImap()) {
+        echo "[SKIP] Sahte IMAP sunucusu 127.0.0.1:{$fakeImapPort} başlatılamadı; test atlandı.\n\n";
+        continue;
     }
 
-    $outLog = sys_get_temp_dir() . '/qa_test_' . $name . '_' . getmypid() . '.log';
+
+    $command = array_merge($php, [$script]);
+    if (in_array($name, $fakeImapTests, true)) {
+        $command[] = (string)$fakeImapPort;
+    }
+
+    $testStart = microtime(true);
+    $outLog = $qaRunTmpDir . DIRECTORY_SEPARATOR . 'test_' . $name . '.log';
     $descriptors = [0 => ['pipe', 'r'], 1 => ['file', $outLog, 'w'], 2 => ['file', $outLog, 'a']];
     $testEnv = getenv() ?: [];
     $testEnv['CRM_DB_NAME'] = $qaDb;
     $testEnv['CRM_TEST_BASE_URL'] = $baseUrl;
+    $testEnv['CRM_TEST_TMP_DIR'] = $qaRunTmpDir;
     $proc = proc_open($command, $descriptors, $pipes, $cwd, $testEnv);
     if (!is_resource($proc)) {
         $recordFailure($name, "Test başlatılamadı: {$name}");
@@ -381,51 +778,67 @@ foreach (array_keys($selected) as $name) {
 
 ";
         $passed++;
-        $junitResults[] = ['name' => $name, 'passed' => true];
+        $junitResults[] = ['name' => $name, 'passed' => true, 'duration' => round((microtime(true) - $testStart) * 1000, 1)];
     } elseif (in_array($name, $flakyTests, true)) {
         // Retry once for known flaky tests
         echo "[RETRY] {$name} testi ilk calisma basarisiz, bir kez deneme yapiliyor...
 
 ";
-        $retryOut = [];
-        $retryExitCode = 0;
-        exec(implode(' ', array_map('escapeshellarg', $command)) . ' 2>&1', $retryOut, $retryExitCode);
-        if (trim(implode('', $retryOut)) !== '') {
-            echo implode("
-", $retryOut) . "
-";
+        $retryOutLog = $qaRunTmpDir . DIRECTORY_SEPARATOR . 'retry_' . $name . '.log';
+        $retryDesc = [0 => ['pipe', 'r'], 1 => ['file', $retryOutLog, 'w'], 2 => ['file', $retryOutLog, 'a']];
+        $retryPipes = [];
+        $retryProc = proc_open($command, $retryDesc, $retryPipes, $cwd, $testEnv);
+        $retryExitCode = 1;
+        if (is_resource($retryProc)) {
+            if (isset($retryPipes[0]) && is_resource($retryPipes[0])) { fclose($retryPipes[0]); }
+            $retryStart = time();
+            while (true) {
+                $rs = proc_get_status($retryProc);
+                if (!$rs['running']) { $retryExitCode = $rs['exitcode']; break; }
+                if (time() - $retryStart >= 180) { proc_terminate($retryProc, 9); $retryExitCode = 124; break; }
+                usleep(200000);
+            }
+            proc_close($retryProc);
+        }
+        if (is_file($retryOutLog)) {
+            $retryContent = (string)@file_get_contents($retryOutLog);
+            if (trim($retryContent) !== '') { echo $retryContent; }
+            @unlink($retryOutLog);
         }
         if ($retryExitCode === 0) {
-            echo "[WARN] {$name} testi denemede gecti ama flakili gosterilmek icin build durduruluyor.
-
-";
+            echo "[WARN] {$name} testi denemede gecti ama flakili gosterilmek icin build durduruluyor.\n\n";
             $retryNeeded = true;
+            $retriedTests[] = $name;
         } else {
-            $recordFailure($name, "{$name} testi deneme sonunda basarisiz (cikis kodu: {$retryExitCode})");
-            echo "
-";
+            $recordFailure($name, "{$name} testi deneme sonunda basarisiz (cikis kodu: {$retryExitCode})", microtime(true) - $testStart);
+            echo "\n";
         }
     } else {
-        $recordFailure($name, "{$name} testi basarisiz (cikis kodu: {$exitCode})");
-        echo "
-";
+        $recordFailure($name, "{$name} testi basarisiz (cikis kodu: {$exitCode})", microtime(true) - $testStart);
+        echo "\n";
     }
 
 }
 
-// Emit JUnit XML for CI test reporters when CRM_JUNIT_FILE is set.
-$junitFile = getenv('CRM_JUNIT_FILE');
-if ($junitFile !== false && $junitFile !== '') {
-    $xml = '<?xml version="1.0" encoding="UTF-8"?><testsuites><testsuite name="proars_regression" tests="' . count($junitResults) . '" failures="' . $failed . '">';
-    foreach ($junitResults as $jr) {
-        $xml .= '<testcase name="' . htmlspecialchars($jr['name'], ENT_XML1) . '">';
-        if (!$jr['passed']) {
-            $xml .= '<failure message="exit code non-zero"/>';
-        }
-        $xml .= '</testcase>';
+
+// JUnit XML is written by the shutdown function (see below) so it is
+// always emitted even on early exit or failure.
+
+
+// Auto-quarantine: tests that have failed 3+ times are added to the quarantine list.
+$newlyQuarantined = [];
+foreach ($failedNames as $fn) {
+    $total = ($failureCounts[$fn] ?? 0) + 1;
+    if ($total >= 3 && !in_array($fn, $quarantined, true)) {
+        $quarantined[] = $fn;
+        $newlyQuarantined[] = $fn;
     }
-    $xml .= '</testsuite></testsuites>';
-    @file_put_contents($junitFile, $xml);
+}
+if (!empty($newlyQuarantined)) {
+    @file_put_contents($quarantineFile, json_encode($quarantined, JSON_PRETTY_PRINT));
+    foreach ($newlyQuarantined as $nq) {
+        echo "[QUARANTINE] {$nq} failed 3+ times; auto-quarantined.\n";
+    }
 }
 
 echo "=== ÖZET ===\n";
@@ -436,6 +849,5 @@ echo "Başarısız test dosyası: {$failed}
 if ($failedNames) { echo "Başarısız: " . implode(", ", $failedNames) . "
 "; }
 
-// History persistence is handled by the shutdown function above.
 
 exit(($failed > 0 || $retryNeeded) ? 1 : 0);

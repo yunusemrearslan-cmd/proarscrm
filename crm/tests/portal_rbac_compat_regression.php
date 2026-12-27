@@ -82,6 +82,18 @@ try {
     }
     qa_http_check('portalRolePermissions kayıtsız rol için güvenli varsayılan döner', $allFalseExceptDashboard, 'unexpected permission found');
 
+    /* Ensure viewer role capabilities exist (may have been truncated by prior tests) */
+    $viewerCaps = [
+        ['dashboard', 'view', 1],
+        ['quotes', 'view', 1],
+        ['tickets', 'view', 1],
+        ['profile', 'view', 1],
+    ];
+    $insertCap = $pdo->prepare('INSERT INTO portal_role_capabilities (role_key, module_key, capability_key, allowed) VALUES (?,?,?,?) ON DUPLICATE KEY UPDATE allowed = VALUES(allowed)');
+    foreach ($viewerCaps as [$mk, $ck, $al]) {
+        $insertCap->execute(['viewer', $mk, $ck, $al]);
+    }
+
     /* Boş rol alanlı eski kullanıcı ile HTTP testi */
     $pdo->prepare("INSERT INTO customers (customer_type, company_name, email, is_active, created_at, updated_at)
                    VALUES ('corporate', ?, ?, 1, NOW(), NOW())")

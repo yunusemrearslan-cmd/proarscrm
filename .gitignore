@@ -46,6 +46,8 @@ uploads/
 
 # Explicit runtime and backup folders
 crm/tmp/
+crm/backup/*
+!crm/backup/.htaccess
 crm/storage/backups/
 crm/uploads/
 crm/vendor/

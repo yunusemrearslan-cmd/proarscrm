@@ -35,8 +35,8 @@ if (!function_exists('curl_init')) {
 }
 
 $pdo = getDBConnection();
-// Seed one CRM user; the test creates its own customers and quotes.
-$existingAdmin = qa_seed_admin($pdo);
+// Seed only the QA user; the test creates its own customers and quotes.
+$existingAdmin = qa_seed_qa_rows($pdo, withCustomer: false, withQuote: false)['user_id'];
 $suffix = bin2hex(random_bytes(4));
 $password = 'PortalCross!' . bin2hex(random_bytes(5));
 $fixtures = ['customers' => [], 'portal_users' => [], 'tickets' => [], 'quotes' => [], 'documents' => []];
@@ -223,7 +223,7 @@ try {
         'status=' . $ownQuote['status']
     );
     $profilePage = $clientA->request('GET', 'profile.php');
-    $token = $clientA->csrfFrom($profilePage['body']);
+    $token = $clientA->csrf($profilePage['body']);
 
     /* ---------------- Ticket ---------------- */
     $res = $clientA->request('GET', 'ticket_detail.php?id=' . $ticketB);

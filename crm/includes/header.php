@@ -53,6 +53,19 @@ try {
 }
 
 
+// Okunmamış uygulama içi bildirim sayısı
+$navNotifUnread = 0;
+try {
+    if (empty($isPublicCalendarView) && isset($navPdo) && $navPdo instanceof PDO && !empty($_SESSION['user_id'])) {
+        if (!function_exists('unreadNotificationCount')) {
+            require_once INCLUDES_PATH . 'notifications.php';
+        }
+        $navNotifUnread = unreadNotificationCount($navPdo, (int)$_SESSION['user_id']);
+    }
+} catch (\Throwable $e) {
+    $navNotifUnread = 0;
+}
+
 $userRole = $_SESSION['user_role'] ?? '';
 $userFullName = $_SESSION['full_name'] ?? 'Kullanıcı';
 $userInitial = mb_strtoupper(mb_substr($userFullName, 0, 1, 'UTF-8'), 'UTF-8');
@@ -110,6 +123,8 @@ $roleLabels = ['admin' => 'Yönetici', 'manager' => 'İşletme Yöneticisi', 'us
     <link rel="manifest" href="<?= BASE_URL ?>manifest.json">
     <!-- Favicon -->
     <link rel="icon" href="<?= ASSETS_URL ?>icons/favicon.png" type="image/x-icon">
+    <script>window.CRM_BASE_URL = '<?= BASE_URL ?>';</script>
+    <script src="<?= ASSETS_URL ?>js/push-register.js" defer></script>
 </head>
 <body<?= !empty($bodyClass) ? ' class="' . e($bodyClass) . '"' : '' ?>>
 
@@ -370,6 +385,12 @@ $roleLabels = ['admin' => 'Yönetici', 'manager' => 'İşletme Yöneticisi', 'us
                 <li class="nav-item d-none d-lg-flex">
                     <a href="<?= BASE_URL ?>modules/quotes/form.php" class="nav-quick-add" title="Yeni Teklif Oluştur" aria-label="Yeni Teklif Oluştur">
                         <i class="bi bi-plus-lg"></i>
+                    </a>
+                </li>
+                <li class="nav-item dropdown me-2">
+                    <a class="nav-link position-relative" href="<?= BASE_URL ?>modules/notifications/index.php" title="Bildirimler" aria-label="Bildirimler">
+                        <i class="bi bi-bell"></i>
+                        <span class="badge bg-danger position-absolute top-0 start-100 translate-middle" id="navNotifBadge"<?= $navNotifUnread > 0 ? '' : ' style="display:none"' ?>><?= $navNotifUnread > 99 ? '99+' : (int)$navNotifUnread ?></span>
                     </a>
                 </li>
                 <li class="nav-item dropdown">

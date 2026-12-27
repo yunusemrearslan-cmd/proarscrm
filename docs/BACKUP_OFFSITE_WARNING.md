@@ -1,43 +1,33 @@
-# Açık risk: ikinci yedek kopyası hâlâ C: diskinde
+# Açık risk: ikinci kopya yalnız OneDrive'da
 
-**Durum:** AÇIK (2026-12-23)
-**Önem:** Yüksek
-**Etki:** Disk arızasında hem canlı veri hem yedekler kaybolur.
+**Durum:** AÇIK (2026-12-26)
+**Önem:** Orta
+**Etki:** OneDrive eşitlemesi durursa disk dışında ikinci kopya kalmaz.
 
 ## Mevcut görünüm
 
 | Konum | Yol | Disk arızasına dayanır mı |
 |---|---|---|
-| Yerel arşiv | `C:\Users\yunemar\backups\crm_daily` | Hayır |
-| İkinci kopya (zip) | `C:\Users\yunemar\Documents\Proars CRM & ITSM\backups` (offsite.txt) | Hayır |
-| Şifreli DB kopyası | `C:\Users\yunemar\OneDrive\Proars CRM Backups` | Evet (bulut eşitlemesi) |
+| Yerel veritabanı dökümü | `crm/backup` | Hayır |
+| Yerel dosya arşivi | `crm/backup/proars_crm_files_*.zip` | Hayır |
+| Şifreli DB ve dosya kopyası | `OneDrive\Proars CRM Backups` | Evet (bulut eşitlemesi) |
 
-Zip arşivlerinin ikinci kopyası aynı diskte. Yalnız `bin/daily_backup.php` şifreli
-veritabanı kopyasını OneDrive'a yazıyor; 90 MB'lık dosya arşivi buluta gitmiyor.
-
-## Neden kapatılamadı
-
-2026-12-23 tarihinde makinede uygun hedef yoktu:
-
-- Harici disk veya USB takılı değil. `X:` boş kart okuyucu.
-- Bağlı ağ paylaşımı yok (`net use` listesi boş).
-- Bu makinede paylaşım açmak disk arızasına karşı koruma sağlamaz.
+`bin/daily_backup.php` şifreli kopyaları OneDrive'a yazar. `.proars\offsite.txt`
+dosyasının ilk satırı C: dışında bir klasör veya ağ paylaşımı gösteriyorsa aynı
+kopyalar oraya da yazılır ve SHA-256 ile doğrulanır. Bugün bu satır C: üzerinde
+bir klasör gösteriyor, bu yüzden ikinci kopya alınmıyor.
 
 ## Kapatmak için gereken tek adım
 
-Gerçek bir hedef yolu verin. İki seçenek:
-
-1. **Harici disk / USB:** takın, sürücü harfini söyleyin (ör. `E:\ProarsYedek`).
-2. **Ağ paylaşımı:** `\\sunucu\paylasim\proars` gibi bir UNC yolu verin.
-
-Sonra:
+OneDrive eşitlemesinin açık olduğunu doğrulayın:
 
 ```powershell
-Set-Content 'C:\Users\yunemar\.proars\offsite.txt' '<yeni yol>' -Encoding ASCII
-# tools/backup/crm_backup.ps1 kaldırıldı
+C:\tools\php83\php.exe bin\daily_backup.php
 ```
 
-Son koşuda log `Ikinci konuma kopyalandi` satırı yazmalı ve `C: uzerinde` uyarısı
-kaybolmalı.
+`crm/backup/backup.log` dosyası `Off-PC copy verified` ve
+`Off-PC file archive verified` satırlarını yazmalı.
 
-Bu dosya, risk kapandığında silinmeli veya "KAPANDI" olarak güncellenmelidir.
+Gerçek bir hedef için `.proars\offsite.txt` dosyasına harici disk veya ağ
+yolu yazın. Bugün makinede uygun hedef yok: harici disk takılı değil, bağlı ağ
+paylaşımı yok (`net use` listesi boş).

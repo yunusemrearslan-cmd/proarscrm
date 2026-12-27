@@ -27,7 +27,7 @@ $login = static function (QaHttpClient $h, array $u) { $h->login($u['username'],
 $check = static function (string $l, bool $c, string $d='') use (&$results): void {
     if ($c) { $results['pass']++; } else { $results['fail']++; $results['failures'][] = $d !== '' ? "{$l}: {$d}" : $l; }
 };
-$checkRedirect = static function (string $l, array $r, int $e=302) use ($check): void {
+$checkStatus = static function (string $l, array $r, int $e=302) use ($check): void {
     $check($l, $r['status'] === $e, "beklenen {$e}, gelen {$r['status']}");
 };
 
@@ -48,25 +48,25 @@ $custPayload = ['id'=>0,'customer_type'=>'individual','first_name'=>'QA','last_n
 $custSave='modules/customers/save.php'; $custForm='modules/customers/form.php';
 
 $res=$hAnon->request('POST',$custSave,$custPayload+['csrf_token'=>'bad']);
-$checkRedirect('customers save: oturumsuz',$res);
+$checkStatus('customers save: oturumsuz',$res);
 $st=$pdo->prepare('SELECT COUNT(*) FROM customers WHERE email=?'); $st->execute([$custEmail]);
 $check('customers save: oturumsuz DB no-op',(int)$st->fetchColumn()===0);
 
 $tok=$hNo->csrf($hNo->request('GET',$custForm)['body']);
 $res=$hNo->request('POST',$custSave,$custPayload+['csrf_token'=>$tok]);
-$checkRedirect('customers save: yetkisiz',$res);
+$checkStatus('customers save: yetkisiz',$res, 403);
 $st=$pdo->prepare('SELECT COUNT(*) FROM customers WHERE email=?'); $st->execute([$custEmail]);
 $check('customers save: yetkisiz DB no-op',(int)$st->fetchColumn()===0);
 
 $tok=$hOk->csrf($hOk->request('GET',$custForm)['body']);
 $res=$hOk->request('POST',$custSave,$custPayload+['csrf_token'=>'wrongtoken123']);
-$checkRedirect('customers save: yanlis CSRF',$res);
+$checkStatus('customers save: yanlis CSRF',$res);
 $st=$pdo->prepare('SELECT COUNT(*) FROM customers WHERE email=?'); $st->execute([$custEmail]);
 $check('customers save: yanlis CSRF DB no-op',(int)$st->fetchColumn()===0);
 
 $tok=$hOk->csrf($hOk->request('GET',$custForm)['body']);
 $res=$hOk->request('POST',$custSave,$custPayload+['csrf_token'=>$tok]);
-$checkRedirect('customers save: gecerli',$res);
+$checkStatus('customers save: gecerli',$res);
 $st=$pdo->prepare('SELECT id FROM customers WHERE email=? AND deleted_at IS NULL LIMIT 1'); $st->execute([$custEmail]);
 $custRow=$st->fetch(PDO::FETCH_ASSOC);
 $check('customers save: gecerli DB insert',is_array($custRow)&&(int)$custRow['id']>0);
@@ -78,7 +78,7 @@ $custUpdatePayload['id'] = $custId;
 $custUpdatePayload['last_name'] = "Edited {$suffix}";
 $tok = $hOk->csrf($hOk->request('GET', $custForm . '?id=' . $custId)['body']);
 $res = $hOk->request('POST', $custSave, $custUpdatePayload + ['csrf_token' => $tok]);
-$checkRedirect('customers update: yetkili', $res);
+$checkStatus('customers update: yetkili', $res);
 $st = $pdo->prepare('SELECT * FROM customers WHERE id=?'); $st->execute([$custId]);
 $custBeforeAttack = $st->fetch(PDO::FETCH_ASSOC);
 $check('customers update: yetkili DB degisti',
@@ -90,9 +90,7 @@ $custAttackPayload['last_name'] = 'Customer';
 $tok = $hNo->csrf($hNo->request('GET', $custForm . '?id=' . $custId)['body']);
 $check('customers update: yetkisiz CSRF token', $tok !== '');
 $res = $hNo->request('POST', $custSave, $custAttackPayload + ['csrf_token' => $tok]);
-$checkRedirect('customers update: yetkisiz', $res);
-$check('customers update: yetkisiz yonlendirme index',
-    str_ends_with($res['location'], '/modules/customers/index.php'), $res['location']);
+$checkStatus('customers update: yetkisiz', $res, 403);
 $st = $pdo->prepare('SELECT * FROM customers WHERE id=?'); $st->execute([$custId]);
 $check('customers update: yetkisiz DB no-op', $st->fetch(PDO::FETCH_ASSOC) === $custBeforeAttack);
 
@@ -116,13 +114,13 @@ $contactsPayload = static fn (string $name, string $uid): array => [
 $custContactPayload = $custUpdatePayload + $contactsPayload('Yetkisiz Kisi', 'contact-no');
 $tok = $hNo->csrf($hNo->request('GET', $custForm . '?id=' . $custId)['body']);
 $res = $hNo->request('POST', $custSave, $custContactPayload + ['csrf_token' => $tok]);
-$checkRedirect('customers contacts: yetkisiz', $res);
+$checkStatus('customers contacts: yetkisiz', $res, 403);
 $check('customers contacts: yetkisiz kisi eklemez', $contactRows($custId) === []);
 
 $custContactPayload = $custUpdatePayload + $contactsPayload('Yetkili Kisi', 'contact-ok');
 $tok = $hOk->csrf($hOk->request('GET', $custForm . '?id=' . $custId)['body']);
 $res = $hOk->request('POST', $custSave, $custContactPayload + ['csrf_token' => $tok]);
-$checkRedirect('customers contacts: yetkili', $res);
+$checkStatus('customers contacts: yetkili', $res);
 $savedContacts = $contactRows($custId);
 $check('customers contacts: yetkili kaydeder',
     count($savedContacts) === 1
@@ -132,7 +130,7 @@ $check('customers contacts: yetkili kaydeder',
 $custAttackPayload = $custUpdatePayload + $contactsPayload('Saldiri Kisi', 'contact-attack');
 $tok = $hNo->csrf($hNo->request('GET', $custForm . '?id=' . $custId)['body']);
 $res = $hNo->request('POST', $custSave, $custAttackPayload + ['csrf_token' => $tok]);
-$checkRedirect('customers contacts: yetkisiz degisiklik', $res);
+$checkStatus('customers contacts: yetkisiz degisiklik', $res, 403);
 $check('customers contacts: yetkisiz mevcut kisileri korur', $contactRows($custId) === $savedContacts);
 
 // ---- products/save.php ----
@@ -141,25 +139,25 @@ $prodPayload=['id'=>0,'stock_code'=>$prodCode,'name'=>"QA Save Product {$suffix}
 $prodSave='modules/products/save.php'; $prodForm='modules/products/form.php';
 
 $res=$hAnon->request('POST',$prodSave,$prodPayload+['csrf_token'=>'bad']);
-$checkRedirect('products save: oturumsuz',$res);
+$checkStatus('products save: oturumsuz',$res);
 $st=$pdo->prepare('SELECT COUNT(*) FROM products WHERE stock_code=?'); $st->execute([$prodCode]);
 $check('products save: oturumsuz DB no-op',(int)$st->fetchColumn()===0);
 
 $tok=$hNo->csrf($hNo->request('GET',$prodForm)['body']);
 $res=$hNo->request('POST',$prodSave,$prodPayload+['csrf_token'=>$tok]);
-$checkRedirect('products save: yetkisiz',$res);
+$checkStatus('products save: yetkisiz',$res, 403);
 $st=$pdo->prepare('SELECT COUNT(*) FROM products WHERE stock_code=?'); $st->execute([$prodCode]);
 $check('products save: yetkisiz DB no-op',(int)$st->fetchColumn()===0);
 
 $tok=$hOk->csrf($hOk->request('GET',$prodForm)['body']);
 $res=$hOk->request('POST',$prodSave,$prodPayload+['csrf_token'=>'wrongtoken123']);
-$checkRedirect('products save: yanlis CSRF',$res);
+$checkStatus('products save: yanlis CSRF',$res);
 $st=$pdo->prepare('SELECT COUNT(*) FROM products WHERE stock_code=?'); $st->execute([$prodCode]);
 $check('products save: yanlis CSRF DB no-op',(int)$st->fetchColumn()===0);
 
 $tok=$hOk->csrf($hOk->request('GET',$prodForm)['body']);
 $res=$hOk->request('POST',$prodSave,$prodPayload+['csrf_token'=>$tok]);
-$checkRedirect('products save: gecerli',$res);
+$checkStatus('products save: gecerli',$res);
 $st=$pdo->prepare('SELECT id FROM products WHERE stock_code=? LIMIT 1'); $st->execute([$prodCode]);
 $prodRow=$st->fetch(PDO::FETCH_ASSOC);
 $check('products save: gecerli DB insert',is_array($prodRow)&&(int)$prodRow['id']>0);
@@ -171,7 +169,7 @@ $prodUpdatePayload['id'] = $prodId;
 $prodUpdatePayload['name'] = "QA Edited Product {$suffix}";
 $tok = $hOk->csrf($hOk->request('GET', $prodForm . '?id=' . $prodId)['body']);
 $res = $hOk->request('POST', $prodSave, $prodUpdatePayload + ['csrf_token' => $tok]);
-$checkRedirect('products update: yetkili', $res);
+$checkStatus('products update: yetkili', $res);
 $st = $pdo->prepare('SELECT * FROM products WHERE id=?'); $st->execute([$prodId]);
 $prodBeforeAttack = $st->fetch(PDO::FETCH_ASSOC);
 $check('products update: yetkili DB degisti',
@@ -185,9 +183,7 @@ $prodAttackPayload['stock_quantity'] = '99';
 $tok = $hNo->csrf($hNo->request('GET', $prodForm . '?id=' . $prodId)['body']);
 $check('products update: yetkisiz CSRF token', $tok !== '');
 $res = $hNo->request('POST', $prodSave, $prodAttackPayload + ['csrf_token' => $tok]);
-$checkRedirect('products update: yetkisiz', $res);
-$check('products update: yetkisiz yonlendirme index',
-    str_ends_with($res['location'], '/modules/products/index.php'), $res['location']);
+$checkStatus('products update: yetkisiz', $res, 403);
 $st = $pdo->prepare('SELECT * FROM products WHERE id=?'); $st->execute([$prodId]);
 $check('products update: yetkisiz DB no-op', $st->fetch(PDO::FETCH_ASSOC) === $prodBeforeAttack);
 $st = $pdo->prepare('SELECT COUNT(*) FROM stock_movements WHERE product_id=?'); $st->execute([$prodId]);

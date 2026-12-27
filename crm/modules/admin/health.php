@@ -16,6 +16,7 @@ if (!isManagerOrOwner()) {
 $pdo = getDBConnection();
 require_once INCLUDES_PATH . 'mail_health.php';
 require_once INCLUDES_PATH . 'pdf.php';
+require_once INCLUDES_PATH . 'telephony_health.php';
 
 $statusCounts = ['ok' => 0, 'warn' => 0, 'fail' => 0];
 $mark = function (string $status) use (&$statusCounts): void {
@@ -146,6 +147,16 @@ if ($smtpHost === '') {
     $portsStatus = ($dbPortResult['ok'] && $smtpPortResult['ok']) ? 'ok' : 'fail';
 }
 $mark($portsStatus);
+
+// ---------------------------------------------------------------
+// 5b. Santral zinciri: worker kalp atışı ve zamanlanmış görevler
+// ---------------------------------------------------------------
+$telephonyHeartbeat = telephonyHealthWorkerHeartbeat();
+$telephonyTasks = telephonyHealthScheduledTasks();
+$telephonyStatus = telephonyHealthWorstStatus($telephonyHeartbeat['status'], $telephonyTasks['status']);
+$mark($telephonyStatus);
+$telephonyHealthTask = $telephonyTasks['tasks']['health'];
+$telephonyWorkerTask = $telephonyTasks['tasks']['worker'];
 
 // ---------------------------------------------------------------
 // 6. Migration sürümü
@@ -492,6 +503,94 @@ require_once INCLUDES_PATH . 'header.php';
                 <?php if ($smtpHost !== '' && !$smtpPortResult['ok']): ?>
                 <div class="small text-danger"><?= e($smtpPortResult['message']) ?></div>
                 <?php endif; ?>
+            </div>
+        </div>
+    </div>
+
+    <!-- Santral zinciri -->
+    <div class="col-12">
+        <div class="card h-100">
+            <div class="card-header d-flex justify-content-between align-items-center">
+                <span><i class="bi bi-telephone me-2"></i>Santral Zinciri</span>
+                <?= healthStatusBadge($telephonyStatus) ?>
+            </div>
+            <div class="card-body small">
+                <div class="row g-3">
+                    <div class="col-12 col-lg-6">
+                        <div class="fw-semibold mb-2">Telephony Worker Kalp Atışı</div>
+                        <div class="d-flex justify-content-between mb-1">
+                            <span class="text-muted">Kalp atışı yaşı</span>
+                            <span class="fw-semibold <?= $telephonyHeartbeat['status'] === 'fail' ? 'text-danger' : ($telephonyHeartbeat['status'] === 'warn' ? 'text-warning text-dark' : 'text-success') ?>">
+                                <?= e(telephonyHealthFormatAge($telephonyHeartbeat['age_seconds'])) ?>
+                            </span>
+                        </div>
+                        <div class="d-flex justify-content-between mb-1">
+                            <span class="text-muted">Kalp atışı durumu</span>
+                            <span class="fw-semibold"><?= healthStatusBadge($telephonyHeartbeat['status']) ?> <?= e($telephonyHeartbeat['message']) ?></span>
+                        </div>
+                        <?php if ($telephonyHeartbeat['record'] !== null): ?>
+                        <div class="d-flex justify-content-between mb-1">
+                            <span class="text-muted">Son güncelleme</span>
+                            <span class="fw-semibold font-monospace"><?= e(telephonyHealthFormatTime($telephonyHeartbeat['updated_at'])) ?></span>
+                        </div>
+                        <div class="d-flex justify-content-between mb-1">
+                            <span class="text-muted">PID / aralık</span>
+                            <span class="fw-semibold font-monospace">
+                                <?= e((string)($telephonyHeartbeat['record']['pid'] ?? '—')) ?> / <?= (int)($telephonyHeartbeat['record']['interval_seconds'] ?? 0) ?> sn
+                            </span>
+                        </div>
+                        <div class="d-flex justify-content-between mb-1">
+                            <span class="text-muted">Veritabanı</span>
+                            <span class="fw-semibold <?= !empty($telephonyHeartbeat['record']['database']['ok']) ? 'text-success' : 'text-danger' ?>">
+                                <?= !empty($telephonyHeartbeat['record']['database']['ok']) ? 'Bağlantı OK' : 'Hata' ?>
+                            </span>
+                        </div>
+                        <div class="d-flex justify-content-between mb-1">
+                            <span class="text-muted">AMI/ARI</span>
+                            <span class="fw-semibold <?= !empty($telephonyHeartbeat['record']['telephony']['ok']) ? 'text-success' : 'text-danger' ?>">
+                                <?= !empty($telephonyHeartbeat['record']['telephony']['ok']) ? 'Bağlantı OK' : 'Hata' ?>
+                            </span>
+                        </div>
+                        <?php if (!empty($telephonyHeartbeat['issues'])): ?>
+                        <div class="mt-2 text-danger text-break">
+                            <?php foreach ($telephonyHeartbeat['issues'] as $issue): ?>
+                            <div><?= e($issue) ?></div>
+                            <?php endforeach; ?>
+                        </div>
+                        <?php endif; ?>
+                        <?php endif; ?>
+                    </div>
+                    <div class="col-12 col-lg-6">
+                        <div class="fw-semibold mb-2">Zamanlanmış Görevler</div>
+                        <?php if (!$telephonyTasks['ok'] && $telephonyTasks['error'] !== ''): ?>
+                        <div class="small text-warning text-dark text-break mb-2"><?= e($telephonyTasks['error']) ?></div>
+                        <?php endif; ?>
+                        <?php foreach (['health' => $telephonyHealthTask, 'worker' => $telephonyWorkerTask] as $taskKey => $task): ?>
+                        <div class="border rounded p-2 mb-2">
+                            <div class="d-flex justify-content-between align-items-center mb-1">
+                                <span class="fw-semibold font-monospace text-break">
+                                    <?= e($taskKey === 'health' ? telephonyHealthTaskNames()['health'] : telephonyHealthTaskNames()['worker']) ?>
+                                </span>
+                                <span class="badge bg-<?= e($task['badge']) ?>"><?= e($task['label']) ?></span>
+                            </div>
+                            <div class="d-flex justify-content-between">
+                                <span class="text-muted">Görev durumu</span>
+                                <span class="fw-semibold font-monospace"><?= e($task['raw_state']) ?></span>
+                            </div>
+                            <?php if ($task['exists']): ?>
+                            <div class="d-flex justify-content-between">
+                                <span class="text-muted">Son çalışma</span>
+                                <span class="fw-semibold font-monospace"><?= e(telephonyHealthFormatTime($task['last_run_time'])) ?></span>
+                            </div>
+                            <div class="d-flex justify-content-between">
+                                <span class="text-muted">Son sonuç</span>
+                                <span class="fw-semibold font-monospace"><?= $task['last_task_result'] !== null ? (int)$task['last_task_result'] : '—' ?></span>
+                            </div>
+                            <?php endif; ?>
+                        </div>
+                        <?php endforeach; ?>
+                    </div>
+                </div>
             </div>
         </div>
     </div>

@@ -4,6 +4,8 @@
  * Asterisk AMI/ARI olaylarını tek kalıcı bağlantı üzerinden dinler, gelen arama /
  * cevaplama / kapanma / originate sonuçlarını calls tablosuna işler.
  * Tek örnek kilidi ve çöken işçiden kalan çağrılar için kurtarma çalıştırır.
+ * Asterisk kurtarması başarılı AMI/ARI aktif kanal sorgusu ister; mock ve
+ * --offline modda kurtarma santral bağlantısı olmadan çalışır.
  *
  * Kullanım:
  *   php crm/bin/telephony_worker.php            (sürekli)
@@ -93,6 +95,8 @@ $readLockPid = static function () use ($lockPath): ?int {
 
 if ($healthCheck) {
     $issues = [];
+    $pendingTelephonyIssue = '';
+    $teleIssueAdded = false;
     $healthRecord = $readWorkerHealth();
     $lockRunning = false;
     $lockPid = null;
@@ -127,7 +131,12 @@ if ($healthCheck) {
             }
             foreach ((array)($healthRecord['issues'] ?? []) as $issue) {
                 $issueMsg = is_array($issue) ? $sanitizeHealthText((string)($issue['message'] ?? '')) : '';
-                if ($issueMsg !== '') {
+                if ($issueMsg === '') {
+                    continue;
+                }
+                if (is_array($issue) && ($issue['code'] ?? '') === 'telephony') {
+                    $pendingTelephonyIssue = $issueMsg;
+                } else {
                     $issues[] = $issueMsg;
                 }
             }
@@ -164,10 +173,13 @@ if ($healthCheck) {
             $teleError = $sanitizeHealthText($e->getMessage());
         }
         if ($teleError) {
-            $teleError = $teleError ?: 'AMI/ARI bağlantısı kurulamadı.';
             $teleLine = 'asterisk — hata — ' . $teleError;
             $issues[] = 'AMI/ARI erişimi başarısız: ' . $teleError;
+            $teleIssueAdded = true;
         }
+    }
+    if (!$teleIssueAdded && $pendingTelephonyIssue !== '') {
+        $issues[] = $pendingTelephonyIssue;
     }
     echo 'Çağrı İşçisi Sağlık Kontrolü' . PHP_EOL;
     echo 'Zaman: ' . date('c') . PHP_EOL;

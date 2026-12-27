@@ -5,6 +5,8 @@
  * Sahte AMI/ARI sunucularıyla telephony_preflight.php betiğini çalıştırır:
  *  - Tüm erişim açıkken rapor ve çıkış kodu 0; gizli bilgiler maskeli
  *  - Yalnız AMI kapalıyken doğru alan hata verir, ARI yine kontrol edilir
+ *  - AMI authfail yanıtındaki kullanıcı ve şifre JSON ve metin uyarı çıktısında maskelenir
+ *  - TCP zaman aşımı sağlayıcı ağı engeli olarak raporlanır; kimlik hatasıyla karışmaz
  *  - Araç salt okunurdur: AMI'de yalnız Login, ARI'de yalnız GET isteği gönderir
  *  - Ayarlar test sonunda geri yüklenir ve doğrulanır
  *
@@ -44,11 +46,13 @@ $settingKeys = [
     'telephony_trunk_user', 'telephony_trunk_secret', 'telephony_trunk_prefix',
 ];
 $savedSettings = [];
-$amiProc = null; $ariProc = null; $amiPipes = []; $ariPipes = [];
+$amiProc = null; $ariProc = null; $authfailProc = null; $amiPipes = []; $ariPipes = []; $authfailPipes = [];
 $amiOut = $tmpDir . DIRECTORY_SEPARATOR . 'qa_pf_ami_' . $suffix . '.out';
 $ariOut = $tmpDir . DIRECTORY_SEPARATOR . 'qa_pf_ari_' . $suffix . '.out';
+$authfailOut = $tmpDir . DIRECTORY_SEPARATOR . 'qa_pf_authfail_' . $suffix . '.out';
 $amiReady = $tmpDir . DIRECTORY_SEPARATOR . 'qa_pf_ami_' . $suffix . '.ready';
 $ariReady = $tmpDir . DIRECTORY_SEPARATOR . 'qa_pf_ari_' . $suffix . '.ready';
+$authfailReady = $tmpDir . DIRECTORY_SEPARATOR . 'qa_pf_authfail_' . $suffix . '.ready';
 
 $pickPort = static function (): int {
     $sock = @stream_socket_server('tcp://127.0.0.1:0', $errno, $errstr);
@@ -61,6 +65,7 @@ $pickPort = static function (): int {
 $closedPort = $pickPort();
 $amiPort = $pickPort();
 do { $ariPort = $pickPort(); } while ($ariPort === $amiPort || $ariPort === $closedPort);
+do { $authfailPort = $pickPort(); } while (in_array($authfailPort, [$amiPort, $ariPort, $closedPort], true));
 
 $stopProc = static function (&$proc, array &$pipes): void {
     if (is_resource($proc)) {
@@ -95,13 +100,14 @@ $runPreflight = static function (array $args) use ($script): array {
     return ['exit' => $exit, 'output' => $output];
 };
 
-$cleanup = static function () use ($pdo, &$savedSettings, &$amiProc, &$ariProc, &$amiPipes, &$ariPipes, $stopProc, $amiOut, $ariOut, $amiReady, $ariReady): bool {
+$cleanup = static function () use ($pdo, &$savedSettings, &$amiProc, &$ariProc, &$authfailProc, &$amiPipes, &$ariPipes, &$authfailPipes, $stopProc, $amiOut, $ariOut, $authfailOut, $amiReady, $ariReady, $authfailReady): bool {
     static $done = false;
     if ($done) { return true; }
     $done = true;
     $stopProc($amiProc, $amiPipes);
     $stopProc($ariProc, $ariPipes);
-    foreach ([$amiOut, $ariOut, $amiReady, $ariReady] as $file) {
+    $stopProc($authfailProc, $authfailPipes);
+    foreach ([$amiOut, $ariOut, $authfailOut, $amiReady, $ariReady, $authfailReady] as $file) {
         if (is_file($file)) { @unlink($file); }
     }
     $ok = true;
@@ -235,11 +241,68 @@ try {
     pf_check('Metin raporu AMI hatasını ve sonucu gösterir',
         $textRun['exit'] === 1
         && str_contains($textRun['output'], 'Proars CRM - Santral On Kontrol Raporu (salt okunur)')
-        && str_contains($textRun['output'], 'AMI 127.0.0.1:' . $closedPort . ' -> kapalı')
+        && (str_contains($textRun['output'], 'AMI 127.0.0.1:' . $closedPort . ' -> kapalı')
+            || str_contains($textRun['output'], 'AMI 127.0.0.1:' . $closedPort . ' -> zaman aşımı'))
         && str_contains($textRun['output'], 'Sonuç: sorun var')
         && !str_contains($textRun['output'], $amiSecret)
         && !str_contains($textRun['output'], $ariSecret),
         'exit=' . $textRun['exit'] . ' out=' . substr($textRun['output'], 0, 900));
+
+    // 3) AMI authfail: kullanıcı ve şifre yanıtta geri yansır, raporda maskelenir.
+    @unlink($authfailOut); @unlink($authfailReady);
+    $authfailProc = proc_open([PHP_BINARY, $fakeServer, 'ami', (string)$authfailPort, $authfailOut, $authfailReady, $trunk, $amiSecret, 'authfail'], [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $authfailPipes, dirname(__DIR__, 2));
+    if (is_resource($authfailProc)) { fclose($authfailPipes[0]); $authfailPipes[0] = null; }
+    pf_check('Sahte AMI authfail sunucusu başlatıldı', $waitReady($authfailReady));
+    $upsert->execute(['telephony_ami_port', (string)$authfailPort]);
+    $authJsonRun = $runPreflight(['--json', '--timeout=2']);
+    $authJsonReport = json_decode($authJsonRun['output'], true);
+    $authJsonError = is_array($authJsonReport) ? (string)($authJsonReport['ami']['error'] ?? '') : '';
+    pf_check('AMI authfail yanıtında kullanıcı ve şifre JSON çıktısında maskelenir',
+        $authJsonRun['exit'] === 1 && is_array($authJsonReport)
+        && empty($authJsonReport['ami']['ok'])
+        && str_contains($authJsonError, 'AMI girişi başarısız')
+        && substr_count($authJsonError, '[gizli]') >= 2
+        && !str_contains($authJsonRun['output'], $amiUser)
+        && !str_contains($authJsonRun['output'], $amiSecret),
+        'exit=' . $authJsonRun['exit'] . ' out=' . substr($authJsonRun['output'], 0, 900));
+    $authTextRun = $runPreflight(['--timeout=2']);
+    pf_check('AMI authfail yanıtında kullanıcı ve şifre metin uyarı çıktısında maskelenir',
+        $authTextRun['exit'] === 1
+        && str_contains($authTextRun['output'], 'AMI girişi: 127.0.0.1:' . $authfailPort . ' -> başarısız')
+        && str_contains($authTextRun['output'], '[gizli]')
+        && substr_count($authTextRun['output'], '[gizli]') >= 2
+        && !str_contains($authTextRun['output'], $amiUser)
+        && !str_contains($authTextRun['output'], $amiSecret),
+        'exit=' . $authTextRun['exit'] . ' out=' . substr($authTextRun['output'], 0, 900));
+    // 4) TCP zaman aşımı: sağlayıcı ağı engeli, kimlik hatası değil.
+    $upsert->execute(['telephony_ami_host', '10.255.255.1']);
+    $upsert->execute(['telephony_ami_port', '5038']);
+    $upsert->execute(['telephony_ari_url', 'http://10.255.255.1:8088']);
+    $timeoutRun = $runPreflight(['--json', '--timeout=1']);
+    $timeoutReport = json_decode($timeoutRun['output'], true);
+    $timeoutAmiError = is_array($timeoutReport) ? (string)($timeoutReport['ami']['error'] ?? '') : '';
+    $timeoutAriError = is_array($timeoutReport) ? (string)($timeoutReport['ari']['error'] ?? '') : '';
+    $networkKind = is_array($timeoutReport) ? (string)($timeoutReport['tcp']['ami']['kind'] ?? '') : '';
+    pf_check('TCP zaman aşımı sağlayıcı ağı engeli olarak raporlanır',
+        $timeoutRun['exit'] === 1 && is_array($timeoutReport)
+        && $networkKind === 'timeout'
+        && !empty($timeoutReport['network_block'])
+        && empty($timeoutReport['tcp']['ami']['ok'])
+        && str_contains($timeoutAmiError, 'Ağ engeli')
+        && str_contains($timeoutAmiError, 'kimlik bilgileri denenmedi')
+        && str_contains($timeoutAriError, 'Ağ engeli')
+        && str_contains($timeoutAriError, 'kimlik bilgileri denenmedi')
+        && !str_contains($timeoutAmiError, 'başarısız')
+        && !empty($timeoutReport['tcp']['websocket']['ok']),
+        'exit=' . $timeoutRun['exit'] . ' kind=' . $networkKind . ' out=' . substr($timeoutRun['output'], 0, 900));
+    $timeoutTextRun = $runPreflight(['--timeout=1']);
+    pf_check('Metin raporda zaman aşımı ağ engeli ayrı gösterilir',
+        $timeoutTextRun['exit'] === 1
+        && str_contains($timeoutTextRun['output'], 'zaman aşımı')
+        && str_contains($timeoutTextRun['output'], 'Ağ engeli: sağlayıcı ağı TCP bağlantılarını engelliyor')
+        && !str_contains($timeoutTextRun['output'], $amiSecret)
+        && !str_contains($timeoutTextRun['output'], $ariSecret),
+        'exit=' . $timeoutTextRun['exit'] . ' out=' . substr($timeoutTextRun['output'], 0, 900));
 } catch (Throwable $e) {
     pf_check('Test istisnası', false, $e->getMessage());
 } finally {

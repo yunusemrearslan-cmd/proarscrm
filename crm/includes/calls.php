@@ -62,11 +62,6 @@ if (!function_exists('callsCsrfToken')) {
         return $elapsedSeconds >= 0 && $elapsedSeconds <= CALLS_NOTE_GRACE_SECONDS;
     }
 
-    function callsReferenceTime(array $call): string
-    {
-        return !empty($call['answered_at']) ? (string)$call['answered_at'] : (string)($call['started_at'] ?? '');
-    }
-
     function callsElapsedSeconds(array $call): int
     {
         if (($call['status'] ?? '') === 'ended') {
@@ -883,7 +878,9 @@ if (!function_exists('callsFormat')) {
      * graceSeconds (varsayılan 60 sn) geçince. Mock çağrılarda yalnız hâlâ
      * ringing (cevaplanmamış) kayıtlar kapatılır; aktif answered/held mock
      * görüşmeleri korunur. Asterisk çağrıları yalnız listActive başarılıysa
-     * ve kanal santralde aktif değilse kapanır.
+     * ve kanal santralde aktif değilse kapanır; listActive başarısızsa
+     * Asterisk çağrıları açık kalır. Mock/offline kurtarma santral bağlantısı
+     * olmadan çalışır.
      * Worker 30 sn'de bir çağırır; bu nedenle kapanma 60-90 sn içinde olur.
      */
     function callsRecoverStale(PDO $pdo, TelephonyProvider $provider, int $graceSeconds = 60, ?int $now = null): int

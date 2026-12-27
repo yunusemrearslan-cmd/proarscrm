@@ -9,14 +9,37 @@
  * - Okuma bölmesi yükü JSON olarak üretilebilir (json_encode false dönmez).
  * - UID sıfırlanıp yeniden senkron edilince kopya oluşmaz (onarım yolu).
  *
- * Kullanım: php crm/tests/email_imap_sync_read_regression.php [port]
+ * Kullanım: php crm/tests/email_imap_sync_read_regression.php [port] — yoksa kendi sahte IMAP sunucusu başlatır.
  */
 declare(strict_types=1);
 
 require_once __DIR__ . '/../config/app.php';
 require_once INCLUDES_PATH . 'email_module.php';
+require_once __DIR__ . '/fake_imap_helper.php';
 
-$port = (int)($argv[1] ?? 9145);
+
+$port = (int)(getenv('CRM_FAKE_IMAP_PORT') ?: ($argv[1] ?? 0));
+$imapProc = null;
+register_shutdown_function(static function () use (&$imapProc): void {
+    if (is_array($imapProc) && isset($imapProc[0]) && is_resource($imapProc[0])) {
+        @proc_terminate($imapProc[0]);
+        @proc_close($imapProc[0]);
+    }
+});
+if ($port <= 0 || !@fsockopen('127.0.0.1', $port, $errno, $errstr, 0.5)) {
+    if ($port <= 0) {
+        $port = qaFreeTcpPort();
+        if ($port <= 0) {
+            fwrite(STDERR, "Free port bulunamadı\n");
+            exit(1);
+        }
+    }
+    $imapProc = qaStartFakeImapServer($port);
+    if (!$imapProc) {
+        fwrite(STDERR, "Sahte IMAP sunucusu başlatılamadı (port {$port})\n");
+        exit(1);
+    }
+}
 $pdo = getDBConnection();
 $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
 

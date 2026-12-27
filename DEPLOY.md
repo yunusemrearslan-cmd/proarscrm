@@ -143,18 +143,21 @@ On the local XAMPP deploy the target is `C:\xampp\htdocs\crm\bin\run_job.php`. T
 - [ ] Run smoke tests (sections 7.1‑7.5).
 - [ ] Verify no secrets in git history or commits.
 
-## 11. Gorev Kurulum Notu
+## 11. Task Setup Notes
 
-Altı kurulum betiği vardir. Her betiği çalıştirdiginizda "Gorev kuruldu: <gorev adi>" ciktili, ardından gorevin bilgileri yazilir.
+There are five installer scripts. Each one prints `Gorev kuruldu: <task name>` and then the task details.
 
-| Kurulum betiği | Gorev adi | Calisan script | Kullanimci | Zamanlama |
+| Installer | Task name | Script | Account | Schedule |
 |---|---|---|---|---|
-| `tools/backup/install_drill_task.ps1` | `Proars CRM Haftalik Geri Yukleme Testi` | `tools/backup/restore_drill_weekly.ps1` | SYSTEM (ServiceAccount, RunLevel Highest) | Her pazartesi 03:30 (varsayilan) |
-| `tools/health/install_task.ps1` | `Proars CRM Saglik Kontrolu` | `tools/health/crm_health_check.ps1` | SYSTEM (ServiceAccount, RunLevel Highest) | Baslangicta, gecikme 1 dakika |
-| `tools/health/install_watchdog_task.ps1` | `Proars CRM Gorev Bekcisi` | `tools/health/task_watchdog.ps1` | SYSTEM (ServiceAccount, RunLevel Highest) | Her gun 08:00 (varsayilan), maksimum 30 dakika |
-| `tools/health/install_telephony_health_task.ps1` | `Proars CRM Santral Saglik Kontrolu` | `tools/health/telephony_health_check.ps1` | SYSTEM (ServiceAccount, RunLevel Highest) | Her 15 dakikada bir (varsayilan) |
-| `crm/bin/install_telephony_worker_task.ps1` | `Proars CRM Telephony Worker` | `crm/bin/telephony_worker.php` | S4U (mevcut kullanici) | Baslangicta, 1 dakika gecikme |
+| `tools/backup/install_drill_task.ps1` | `Proars CRM Haftalik Geri Yukleme Testi` | `tools/backup/restore_drill_weekly.ps1` | SYSTEM (ServiceAccount, RunLevel Highest) | Every Monday, 03:30 (default) |
+| `tools/health/install_task.ps1` | `Proars CRM Saglik Kontrolu` | `tools/health/crm_health_check.ps1` | SYSTEM (ServiceAccount, RunLevel Highest) | At start-up, 1 minute delay |
+| `tools/health/install_watchdog_task.ps1` | `Proars CRM Gorev Bekcisi` | `tools/health/task_watchdog.ps1` | SYSTEM (ServiceAccount, RunLevel Highest) | Every day, 08:00 (default), 30 minute limit |
+| `tools/health/install_telephony_health_task.ps1` | `Proars CRM Santral Saglik Kontrolu` | `tools/health/telephony_health_check.ps1` | SYSTEM (ServiceAccount, RunLevel Highest) | Every 15 minutes (default) |
+| `crm/bin/install_telephony_worker_task.ps1` | `Proars CRM Telephony Worker` | `crm/bin/telephony_worker.php` | S4U (current user) | At start-up, 1 minute delay |
 
-`task_watchdog.ps1` also checks the `Proars CRM Santral Saglik Kontrolu` task exists and ran within the last hour, without looking at its exit code (a PBX outage returns `1` by design).
+The daily backup, `bin/daily_backup.php`, has no installer. Register it once with
+the command in [docs/BACKUP_NEW_MACHINE.md](docs/BACKUP_NEW_MACHINE.md), step 9.
 
-Dogrulama: kurulum ciktisindaki kullanici, komut ve zaman bilgileri ile gorevin dogrulanir. RunOnce parametresiyle ilk calistirma durumu, son calma saati ve sonuc kodu da gösterilir.
+`task_watchdog.ps1` also checks the `Proars CRM Santral Saglik Kontrolu` and `Proars CRM Telephony Worker` tasks. It reports a missing task, a disabled task, a stopped worker, a non-zero health-check result, a stale last run, or a task that points to the wrong script. It sends failure alerts through the CRM email queue.
+
+To verify a task, read the user, command and schedule in the installer output. The drill installer also takes `-RunOnce`. With it, the task runs once and the output shows the last run time and the result code.
