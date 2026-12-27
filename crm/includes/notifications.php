@@ -10,7 +10,7 @@ if (!function_exists('notify')) {
     /**
      * Bildirim gönderir. Kanal olarak e-posta kullanılır.
      *
-     * @param string $event   Olay anahtarı (ör. 'ticket.created', 'ticket.updated', 'quote.approved')
+     * @param string $event   Olay anahtarı (ör. 'ticket.created', 'ticket.updated')
      * @param array  $data    Olay verisi (id, title, status, vb.)
      * @param array  $recipients Alıcı listesi: [['email' => ..., 'name' => ...], ...]
      */
@@ -187,20 +187,13 @@ if (!function_exists('notificationSubject')) {
         return match ($event) {
             'ticket.created' => 'Yeni bilet oluşturuldu: #' . ($data['id'] ?? ''),
             'ticket.updated' => 'Biletiniz güncellendi: #' . ($data['id'] ?? ''),
-            'quote.approved' => 'Teklifiniz onaylandı: ' . ($data['quote_no'] ?? ''),
             'telephony.health_failed' => 'Telefon sistemi sağlık kontrolü başarısız',
             'telephony.health_reminder' => 'Telefon sistemi sağlık hatırlatması (24 saat)',
             'telephony.health_recovery' => 'Telefon sistemi sağlık kontrolü toparlandı',
             'invoice.paid' => 'Fatura ödendi: ' . ($data['invoice_no'] ?? ''),
-            'contract.expiring' => 'Sözleşme süresi doluyor: ' . ($data['contract_no'] ?? ''),
-            'ticket.assigned' => 'Talep atandı: #' . ($data['id'] ?? ''),
             'customer.created' => 'Yeni müşteri: ' . ($data['name'] ?? ''),
-            'quote.rejected' => 'Teklif reddedildi: ' . ($data['quote_no'] ?? ''),
-            'order.created' => 'Yeni sipariş: ' . ($data['order_no'] ?? ''),
             'order.updated' => 'Sipariş güncellendi: ' . ($data['order_no'] ?? ''),
             'ticket.reply' => 'Talebe yanıt: #' . ($data['id'] ?? ''),
-            'ticket.escalated' => 'Talep eskale edildi: #' . ($data['id'] ?? ''),
-            'sla.breached' => 'SLA ihlali: #' . ($data['id'] ?? ''),
             'security.login_failed' => 'Başarısız giriş denemesi: ' . ($data['username'] ?? ''),
             'security.login_blocked' => 'Pasif hesapla giriş: ' . ($data['username'] ?? ''),
             default => 'Bildirim: ' . $event,
@@ -234,24 +227,15 @@ if (!function_exists('notificationBody')) {
             'ticket.updated' => "<p>Sayın {$name},</p>"
                 . "<p><strong>#{$id}</strong> numaralı biletinizin durumu güncellendi: {$status}.</p>"
                 . "<p>Detaylar için portalınıza giriş yapabilirsiniz.</p>",
-            'quote.approved' => "<p>Sayın {$name},</p>"
-                . "<p><strong>" . htmlspecialchars((string)($data['quote_no'] ?? '')) . "</strong> numaralı teklifiniz onaylandı.</p>"
-                . "<p>Detaylar için portalınıza giriş yapabilirsiniz.</p>",
             'telephony.health_failed' => "<p>Telefon sistemi sağlık kontrolü başarısız oldu.</p>"
                 . "<p>Detay: " . htmlspecialchars((string)($data['detail'] ?? '')) . "</p>",
             'telephony.health_reminder' => "<p>Telefon sistemi sağlık kontrolü 24 saattir başarısız.</p>"
                 . "<p>Detay: " . htmlspecialchars((string)($data['detail'] ?? '')) . "</p>",
             'telephony.health_recovery' => "<p>Telefon sistemi sağlık kontrolü toparlandı.</p>",
             'invoice.paid' => "<p>Sayın {$name},</p><p>Faturanız ödendi.</p>",
-            'contract.expiring' => "<p>Sözleşme süresi doluyor.</p>",
-            'ticket.assigned' => "<p>Talep size atandı: #" . (int)($data['id'] ?? 0) . "</p>",
             'customer.created' => "<p>Yeni müşteri oluşturuldu.</p>",
-            'quote.rejected' => "<p>Teklifiniz reddedildi.</p>",
-            'order.created' => "<p>Yeni sipariş oluşturuldu.</p>",
             'order.updated' => "<p>Sipariş güncellendi.</p>",
             'ticket.reply' => "<p>Talebinize yanıt geldi.</p>",
-            'ticket.escalated' => "<p>Talep eskale edildi.</p>",
-            'sla.breached' => "<p>SLA ihlali oluştu.</p>",
             default => "<p>Bildirim: " . htmlspecialchars($event) . "</p>",
         };
     }
@@ -292,8 +276,6 @@ if (!function_exists('notificationUrl')) {
             'ticket' => $itsm . 'ticket.php?id=' . $relatedId,
             'quote' => $base . 'modules/quotes/view.php?id=' . $relatedId,
             'invoice' => $base . 'modules/invoices/view.php?id=' . $relatedId,
-            'contract' => $base . 'modules/contracts/form.php?id=' . $relatedId,
-            'customer' => $base . 'modules/customers/view.php?id=' . $relatedId,
             'order' => $base . 'modules/orders/form.php?id=' . $relatedId,
             default => '',
         };
@@ -377,7 +359,7 @@ if (!function_exists('notificationRecipientIds')) {
     function notificationRecipientIds(string $event, array $data, PDO $pdo): array
     {
         $ids = [];
-        $ticketEvents = ['ticket.created', 'ticket.updated', 'ticket.assigned', 'ticket.reply', 'ticket.escalated', 'sla.breached'];
+        $ticketEvents = ['ticket.created', 'ticket.updated', 'ticket.reply'];
         if (in_array($event, $ticketEvents, true)) {
             $aid = (int)($data['assigned_to'] ?? $data['assignee_id'] ?? 0);
             if ($aid <= 0 && !empty($data['id'])) {
@@ -581,7 +563,7 @@ if (!function_exists('isQuietHours')) {
 if (!function_exists('isUrgentEvent')) {
     function isUrgentEvent(string $event): bool
     {
-        return in_array($event, ['telephony.health_failed', 'sla.breached', 'ticket.escalated'], true);
+        return in_array($event, ['telephony.health_failed'], true);
     }
 }
 
