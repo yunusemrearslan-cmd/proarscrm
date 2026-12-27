@@ -1681,37 +1681,35 @@ function emailSyncImapFolder(PDO $pdo, ImapMailbox $client, array $account, int 
                 error_log('[email/sync] ' . (count($parsed['attachments']) - count($attachments)) . ' büyük ek atlandı, uid=' . $uid);
             }
             $saved = false;
-            $saveErr = null;
             for ($tryNo = 1; $tryNo <= $maxSaveAttempts && !$saved; $tryNo++) {
-            $pdo->beginTransaction();
-            try {
-                $stmt = $pdo->prepare("INSERT INTO mail_messages
-                    (account_id, user_id, folder, custom_folder, folder_before_trash, direction, imap_uid, imap_folder, message_id, in_reply_to, refs, from_name, from_email,
-                    to_emails, cc_emails, subject, body_text, body_html, snippet, has_attachments, is_read, is_starred, send_status,
-                    received_at, sent_at, created_at, updated_at)
-                    VALUES (?, ?, ?, NULL, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW(), NOW())");
-                $stmt->execute([
-                    $accountId, $ownerId, $destFolder, $direction, $uid, $folder,
-                    $parsed['message_id'] ?: null, $parsed['in_reply_to'] ?: null, $parsed['refs'] ?: null,
-                    $parsed['from_name'], $parsed['from_email'] ?: ($direction === 'out' ? $fromEmail : 'unknown@unknown'),
-                    $parsed['to_emails'] ?: null, $parsed['cc_emails'] ?: null,
-                    mb_substr((string)$parsed['subject'], 0, 500, 'UTF-8'), $parsed['body_text'], $parsed['body_html'], emailSnippet((string)$parsed['body_text']),
-                    count($attachments) > 0 ? 1 : 0, $isRead, $isStarred, $direction === 'out' ? 'sent' : 'none',
-                    $when, $direction === 'out' ? $when : null,
-                ]);
-                $msgId = (int)$pdo->lastInsertId();
-                emailThreadAssign($pdo, $msgId);
-                foreach ($attachments as $att) {
-                    emailAddAttachment($pdo, $msgId, (string)$att['filename'], (string)$att['content_type'], (string)$att['data'], $att['content_id'] ?? null, (int)($att['is_inline'] ?? 0));
+                $pdo->beginTransaction();
+                try {
+                    $stmt = $pdo->prepare("INSERT INTO mail_messages
+                        (account_id, user_id, folder, custom_folder, folder_before_trash, direction, imap_uid, imap_folder, message_id, in_reply_to, refs, from_name, from_email,
+                        to_emails, cc_emails, subject, body_text, body_html, snippet, has_attachments, is_read, is_starred, send_status,
+                        received_at, sent_at, created_at, updated_at)
+                        VALUES (?, ?, ?, NULL, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW(), NOW())");
+                    $stmt->execute([
+                        $accountId, $ownerId, $destFolder, $direction, $uid, $folder,
+                        $parsed['message_id'] ?: null, $parsed['in_reply_to'] ?: null, $parsed['refs'] ?: null,
+                        $parsed['from_name'], $parsed['from_email'] ?: ($direction === 'out' ? $fromEmail : 'unknown@unknown'),
+                        $parsed['to_emails'] ?: null, $parsed['cc_emails'] ?: null,
+                        mb_substr((string)$parsed['subject'], 0, 500, 'UTF-8'), $parsed['body_text'], $parsed['body_html'], emailSnippet((string)$parsed['body_text']),
+                        count($attachments) > 0 ? 1 : 0, $isRead, $isStarred, $direction === 'out' ? 'sent' : 'none',
+                        $when, $direction === 'out' ? $when : null,
+                    ]);
+                    $msgId = (int)$pdo->lastInsertId();
+                    emailThreadAssign($pdo, $msgId);
+                    foreach ($attachments as $att) {
+                        emailAddAttachment($pdo, $msgId, (string)$att['filename'], (string)$att['content_type'], (string)$att['data'], $att['content_id'] ?? null, (int)($att['is_inline'] ?? 0));
+                    }
+                    $pdo->commit();
+                    $saved = true;
+                } catch (Throwable $inner) {
+                    if ($pdo->inTransaction()) $pdo->rollBack();
+                    error_log('[email/sync] mesaj kaydedilemedi uid=' . $uid . ': ' . $inner->getMessage());
+                    if ($tryNo < $maxSaveAttempts) usleep(200000);
                 }
-                $pdo->commit();
-                $saved = true;
-            } catch (Throwable $inner) {
-                if ($pdo->inTransaction()) $pdo->rollBack();
-                $saveErr = $inner;
-                error_log('[email/sync] mesaj kaydedilemedi uid=' . $uid . ': ' . $inner->getMessage());
-                if ($tryNo < $maxSaveAttempts) usleep(200000);
-            }
             }
             if ($saved) {
                 $newCount++;
