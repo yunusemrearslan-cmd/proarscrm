@@ -156,6 +156,8 @@ host=%s
 port=%s
 user=%s
 password=%s
+max_allowed_packet=64M
+connect-timeout=30
 '     "$CRM_DB_HOST" "$CRM_DB_PORT" "$CRM_DB_ADMIN_USER" "$CRM_DB_ADMIN_PASS" > "$CRED_FILE"
 
 ensure_template() {
@@ -164,7 +166,14 @@ ensure_template() {
     if [ "${TC:-0}" -eq 0 ]; then
         "$CRM_MYSQL_BIN" --defaults-extra-file="$CRED_FILE" -e "DROP DATABASE IF EXISTS \`$TEMPLATE_DB\`;"
         "$CRM_MYSQL_BIN" --defaults-extra-file="$CRED_FILE" -e "CREATE DATABASE \`$TEMPLATE_DB\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;"
-        "$CRM_MYSQL_BIN" --defaults-extra-file="$CRED_FILE" "$TEMPLATE_DB" < "$ROOT_DIR/$CRM_BASELINE_DUMP"
+        local attempt
+        for attempt in 1 2 3; do
+            if "$CRM_MYSQL_BIN" --defaults-extra-file="$CRED_FILE" "$TEMPLATE_DB" < "$ROOT_DIR/$CRM_BASELINE_DUMP"; then
+                break
+            fi
+            sleep 1
+            "$CRM_MYSQL_BIN" --defaults-extra-file="$CRED_FILE" -e "DROP DATABASE IF EXISTS \`$TEMPLATE_DB\`; CREATE DATABASE \`$TEMPLATE_DB\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;"
+        done
     fi
 }
 
@@ -184,8 +193,12 @@ reset_db() {
         echo "SET FOREIGN_KEY_CHECKS=1;"
     } > "$SQL_FILE"
     "$CRM_MYSQL_BIN" --defaults-extra-file="$CRED_FILE" -e "DROP DATABASE IF EXISTS \`$CRM_DB_NAME\`; CREATE DATABASE \`$CRM_DB_NAME\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;"
-    "$CRM_MYSQL_BIN" --defaults-extra-file="$CRED_FILE" < "$SQL_FILE"
-    RC=$?
+    local rc=1 attempt
+    for attempt in 1 2 3; do
+        "$CRM_MYSQL_BIN" --defaults-extra-file="$CRED_FILE" < "$SQL_FILE" && { rc=0; break; }
+        sleep 1
+    done
+    RC=$rc
     rm -f "$SQL_FILE"
     [ "$RC" -ne 0 ] && { echo "ERROR: reset failed (rc=$RC)" >&2; return 1; }
 
