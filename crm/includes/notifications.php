@@ -21,9 +21,10 @@ if (!function_exists('notify')) {
     {
         // Alıcı listesi boş olabilir; uygulama içi bildirim yine de üretilir.
         $hasRecipients = !empty($recipients);
+        $emptyResult = ['sent' => 0, 'failed' => 0, 'queued' => false, 'deduped' => false];
 
         if (!defined('INCLUDES_PATH')) {
-            return ['sent' => 0, 'failed' => 0, 'queued' => false, 'deduped' => false];
+            return $emptyResult;
         }
 
         if (is_file(INCLUDES_PATH . 'mailer.php')) {
@@ -32,14 +33,14 @@ if (!function_exists('notify')) {
 
         if (!function_exists('sendMailWithSettings')) {
             error_log('[notify] mailer unavailable');
-            return ['sent' => 0, 'failed' => 0, 'queued' => false, 'deduped' => false];
+            return $emptyResult;
         }
 
         try {
             $pdo = getDBConnection();
         } catch (Throwable $e) {
             error_log('[notify] db connection failed: ' . $e->getMessage());
-            return ['sent' => 0, 'failed' => 0, 'queued' => false, 'deduped' => false];
+            return $emptyResult;
         }
         $meta = notificationMeta($event);
         $recipientIds = notificationRecipientIds($data, $pdo);
@@ -121,7 +122,7 @@ if (!function_exists('notify')) {
                 if (!empty($data['attachments']) && is_array($data['attachments'])) {
                     $opts['attachments'] = $data['attachments'];
                 }
-                                                $ok = sendMailWithSettings($pdo, $opts);
+                $ok = sendMailWithSettings($pdo, $opts);
                 if ($ok) {
                     $sent++;
                 } else {
@@ -130,7 +131,7 @@ if (!function_exists('notify')) {
             } catch (Throwable $e) {
                 error_log('[notify] ' . $event . ' mail failed: ' . $e->getMessage());
                 $failed++;
-                            }
+                }
         }
         return ['sent' => $sent, 'failed' => $failed, 'queued' => false, 'deduped' => false];
     }
@@ -191,7 +192,7 @@ if (!function_exists('notificationBody')) {
         $tpl = notificationTemplate($event);
         if ($tpl && $tpl['body'] !== '') {
             $body = $tpl['body'];
-                        $body = str_replace(['{name}', '{id}', '{status}', '{detail}'], [
+            $body = str_replace(['{name}', '{id}', '{status}', '{detail}'], [
                 htmlspecialchars($recipientName),
                 (int)($data['id'] ?? 0),
                 htmlspecialchars((string)($data['status'] ?? '')),
@@ -233,15 +234,15 @@ if (!function_exists('notificationMeta')) {
     function notificationMeta(string $event): array
     {
         [$context, $related] = match (true) {
-        str_starts_with($event, 'ticket.') => ['ticket', 'ticket'],
-                str_starts_with($event, 'invoice.') => ['invoice', 'invoice'],
-        str_starts_with($event, 'order.') => ['order', 'order'],
-        str_starts_with($event, 'customer.') => ['customer', 'customer'],
-        str_starts_with($event, 'contract.') => ['contract', 'contract'],
-        str_starts_with($event, 'telephony.') => ['telephony_health', ''],
-        str_starts_with($event, 'security.') => ['security', ''],
-        default => ['notification', ''],
-    };
+            str_starts_with($event, 'ticket.') => ['ticket', 'ticket'],
+            str_starts_with($event, 'invoice.') => ['invoice', 'invoice'],
+            str_starts_with($event, 'order.') => ['order', 'order'],
+            str_starts_with($event, 'customer.') => ['customer', 'customer'],
+            str_starts_with($event, 'contract.') => ['contract', 'contract'],
+            str_starts_with($event, 'telephony.') => ['telephony_health', ''],
+            str_starts_with($event, 'security.') => ['security', ''],
+            default => ['notification', ''],
+        };
     return [$context, $related];
     }
 }
@@ -351,19 +352,14 @@ if (!function_exists('notificationRecipientIds')) {
     function notificationRecipientIds(array $data, PDO $pdo): array
     {
                 $ids = [];
-        // Use only data fields — no DB lookups. All-staff is the fallback.
+        // Prefer an explicit assignee from data; fall back to all active staff.
         foreach (['assigned_to', 'assignee_id', 'owner_id', 'staff_id', 'recipient_id', 'user_id', 'created_by'] as $key) {
             $v = (int)($data[$key] ?? 0);
             if ($v > 0) {
-                $ids = [$v];
-                break;
+                return [$v];
             }
         }
-        if (empty($ids)) {
-            $ids = crmStaffUserIds($pdo);
-        }
-        $ids = array_values(array_unique(array_map('intval', $ids)));
-        return array_values(array_filter($ids, static fn($v) => $v > 0));
+        return crmStaffUserIds($pdo);
     }
 }
 
@@ -454,7 +450,7 @@ if (!function_exists('processNotificationQueue')) {
             $event = (string)$row['event'];
             $data = json_decode((string)$row['data_json'], true) ?: [];
             $recipients = json_decode((string)$row['recipients_json'], true) ?: [];
-                        $attempts = (int)$row['attempts'] + 1;
+            $attempts = (int)$row['attempts'] + 1;
             $max = (int)$row['max_attempts'];
             $markFailed = static function (string $err) use ($pdo, $row, $attempts, $max): void {
                 if ($attempts >= $max) {
@@ -475,7 +471,7 @@ if (!function_exists('processNotificationQueue')) {
                     $markFailed('no recipients delivered');
                     $stats['failed']++;
                 }
-                        } catch (Throwable $e) {
+            } catch (Throwable $e) {
                 $markFailed($e->getMessage());
                 $stats['failed']++;
             }
