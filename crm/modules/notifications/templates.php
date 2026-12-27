@@ -34,6 +34,11 @@ $events = [
 ];
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['event'])) {
+    if (!validateCSRFToken()) {
+        setFlashMessage('Güvenlik doğrulaması başarısız.', 'danger');
+        header('Location: ' . BASE_URL . 'modules/notifications/templates.php?event=' . urlencode((string)($_POST['event'] ?? '')));
+        exit;
+    }
     $ev = (string)$_POST['event'];
     if (isset($events[$ev])) {
         $subject = trim((string)($_POST['subject'] ?? ''));
@@ -84,6 +89,7 @@ require_once __DIR__ . '/../../includes/header.php';
 
     <form method="post" class="card">
         <input type="hidden" name="event" value="<?= e($selectedEvent) ?>">
+        <input type="hidden" name="csrf_token" value="<?= e(generateCSRFToken()) ?>">
         <div class="card-body">
             <div class="mb-3">
                 <label class="form-label">Konu (subject)</label>
