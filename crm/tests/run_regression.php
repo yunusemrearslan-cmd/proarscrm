@@ -19,6 +19,7 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/fake_imap_helper.php';
+require_once __DIR__ . '/qa_shard.php';
 
 if (PHP_SAPI !== 'cli') {
     http_response_code(403);
@@ -170,6 +171,7 @@ $tests = [
     'telephony_worker_health_check' => ['label' => 'Santral işçisi --health-check: kilit yok, bayat/ileri tarihli kayıt, veritabanı yok ve sağlıklı durum (salt okunur QA)', 'script' => 'telephony_worker_health_check_regression.php'],
     'telephony_worker_stale_closes' => ['label' => 'Santral işçisi eski mock çağrı kurtarma: yalnız eski ringing mock çağrı kapatılır', 'script' => 'telephony_worker_stale_closes_regression.php'],
     'runner_baseline_failure' => ['label' => 'Regresyon koşucusu baseline içe aktarma hatası: hemen sıfır dışı çıkış, sıfır hata raporu yok', 'script' => 'runner_baseline_failure_regression.php'],
+    'runner_sharding' => ['label' => 'Regresyon koşucusu shard bölme: tüm shardlar eksiksiz ve kesişimsiz', 'script' => 'runner_sharding_regression.php'],
     'telephony_health_contract' => ['label' => 'Santral sağlık kontrolü çıktı sözleşmesi ve uyarı kanalı: ayrı uyarılar, tekrar azaltma, toparlanma', 'script' => 'telephony_health_contract_regression.php'],
     'telephony_preflight' => ['label' => 'Santral salt okunur ön kontrol: DNS, TCP, AMI, ARI ve WebSocket erişimi', 'script' => 'telephony_preflight_regression.php'],
     'asterisk_ami_variables' => ['label' => 'Asterisk AMI Originate çoklu kanal değişkeni gönderimi', 'script' => 'asterisk_ami_variables_regression.php'],
@@ -214,14 +216,7 @@ $tests = [
 ];
 $args = array_slice($argv, 1);
 
-// Handle --list / -h early.
-if (in_array('--list', $args, true) || in_array('-h', $args, true)) {
-    foreach ($tests as $name => $test) {
-        echo "{$name}: {$test['label']}
-";
-    }
-    exit(0);
-}
+$listOnly = in_array('--list', $args, true) || in_array('-h', $args, true);
 
 // Parse --junit flag: enables JUnit XML output with path.
 if (preg_match('/--junit=(\S+)/', implode(' ', $args), $m)) {
@@ -230,7 +225,7 @@ if (preg_match('/--junit=(\S+)/', implode(' ', $args), $m)) {
 
 // Filter out flags.
 $args = array_values(array_filter($args, function ($a) {
-    return strpos($a, '--') !== 0;
+    return strpos($a, '-') !== 0;
 }));
 
 $selected = [];
@@ -244,6 +239,24 @@ foreach ($args as $arg) {
 
 if (!$selected) {
     $selected = array_fill_keys(array_keys($tests), true);
+}
+
+// Apply optional CI sharding using the same contiguous chunks as run_tests.sh.
+$shardIndex = (int)(getenv('CRM_SHARD_INDEX') ?: 0);
+$shardTotal = (int)(getenv('CRM_SHARD_TOTAL') ?: 1);
+if ($shardTotal > 1) {
+    if ($shardIndex < 0 || $shardIndex >= $shardTotal) {
+        fwrite(STDERR, "Gecersiz shard indeksi: {$shardIndex} (toplam {$shardTotal})\n");
+        exit(2);
+    }
+    $selected = array_fill_keys(qaShardNames(array_keys($selected), $shardIndex, $shardTotal), true);
+}
+
+if ($listOnly) {
+    foreach (array_keys($selected) as $name) {
+        echo "{$name}: {$tests[$name]['label']}\n";
+    }
+    exit(0);
 }
 
 // Verify selected test scripts exist before any setup or test runs.
@@ -333,7 +346,7 @@ $GLOBALS['qaMysqlDefaultsFile'] = $qaMysqlDefaultsFile;
 putenv('CRM_TEST_TMP_DIR=' . $qaRunTmpDir);
 
 // Register cleanup + history persistence on shutdown so they survive early exits.
-register_shutdown_function(static function () use ($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $dbUser, $dbPass, $qaDb, $runStartedAt, $qaRunTmpDir, &$fakeImapProc, &$serverProc): void {
+register_shutdown_function(static function () use ($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $dbUser, $dbPass, $qaDb, $runStartedAt, $qaRunTmpDir, $shardIndex, $shardTotal, &$fakeImapProc, &$serverProc): void {
     $testsRan = isset($GLOBALS['runRegressionPassed']);
     $leakCount = $testsRan ? qaLeakCount($dbHost, $dbPort, $dbUser, (string)$dbPass, $qaDb) : null;
     qaCleanupDatabase($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $qaDb);
@@ -364,6 +377,8 @@ register_shutdown_function(static function () use ($mysqlBin, $dbHost, $dbPort, 
             'failed' => (int)$GLOBALS['runRegressionFailed'],
             'timestamp' => date('c'),
             'leak_count' => $leakCount,
+            'shard' => $shardIndex,
+            'shard_total' => $shardTotal,
         ];
         $written = @file_put_contents($historyFile, json_encode($history, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE), LOCK_EX);
         if ($written !== false) {

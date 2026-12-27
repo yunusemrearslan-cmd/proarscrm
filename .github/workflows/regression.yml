@@ -54,6 +54,10 @@ jobs:
     needs: migrate-check
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3]
     services:
       mysql:
         image: mysql:8.0
@@ -93,15 +97,7 @@ jobs:
             sed -i "s/'encryption_key' => '[^']*'/'encryption_key' => '${ENCRYPTION_KEY}'/" crm/config/secrets.php
           fi
 
-      - name: Restore baseline dump cache
-        uses: actions/cache@v4
-        with:
-          path: /tmp/proars_crm_baseline_*.sql
-          key: baseline-${{ github.sha }}
-          restore-keys: |
-            baseline-
-
-      - name: Run regression suite
+      - name: Run regression suite (shard ${{ matrix.shard }})
         env:
           CRM_DB_NAME: proars_crm_qa
           CRM_DB_HOST: 127.0.0.1
@@ -110,19 +106,20 @@ jobs:
           CRM_DB_PASS: proars_app
           CRM_DB_ADMIN_USER: root
           CRM_DB_ADMIN_PASS: root
-          CRM_TEST_PORT: 8099
-          CRM_JUNIT_FILE: /tmp/junit.xml
-          CRM_BASELINE_DUMP: /tmp/proars_crm_baseline.sql
+          CRM_TEST_PORT: ${{ 8099 + matrix.shard }}
+          CRM_SHARD_INDEX: ${{ matrix.shard }}
+          CRM_SHARD_TOTAL: 4
+          CRM_JUNIT_FILE: /tmp/junit_${{ matrix.shard }}.xml
         run: |
           set -o pipefail
-          php crm/tests/run_regression.php 2>&1 | tee /tmp/final_run.log
+          php crm/tests/run_regression.php 2>&1 | tee /tmp/final_run_${{ matrix.shard }}.log
 
       - name: Upload test results as artifact
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: regression-results-${{ github.sha }}
+          name: regression-results-${{ matrix.shard }}-${{ github.sha }}
           path: |
-            /tmp/final_run.log
-            /tmp/junit.xml
+            /tmp/final_run_${{ matrix.shard }}.log
+            /tmp/junit_${{ matrix.shard }}.xml
           retention-days: 30

@@ -58,6 +58,7 @@ portal_viewer_ticket_object_access_http
 run_migration_ledger
 runner_baseline_failure
 runner_history_guard
+runner_sharding
 save_permission_http
 secret_rotation
 sla_breach_email
