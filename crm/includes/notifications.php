@@ -200,6 +200,8 @@ if (!function_exists('notificationSubject')) {
             'invoice.paid' => 'Fatura ödendi: ' . ($data['invoice_no'] ?? ''),
             'customer.created' => 'Yeni müşteri: ' . ($data['name'] ?? ''),
             'order.updated' => 'Sipariş güncellendi: ' . ($data['order_no'] ?? ''),
+            'contract.created' => 'Yeni sözleşme: ' . ($data['contract_no'] ?? ''),
+            'contract.updated' => 'Sözleşme güncellendi: ' . ($data['contract_no'] ?? ''),
             'ticket.reply' => 'Talebe yanıt: #' . ($data['id'] ?? ''),
             'security.login_failed' => 'Başarısız giriş denemesi: ' . ($data['username'] ?? ''),
             'security.login_blocked' => 'Pasif hesapla giriş: ' . ($data['username'] ?? ''),
@@ -242,6 +244,8 @@ if (!function_exists('notificationBody')) {
             'invoice.paid' => "<p>Sayın {$name},</p><p>Faturanız ödendi.</p>",
             'customer.created' => "<p>Yeni müşteri oluşturuldu.</p>",
             'order.updated' => "<p>Sipariş güncellendi.</p>",
+            'contract.created' => "<p>Yeni sözleşme oluşturuldu.</p>",
+            'contract.updated' => "<p>Sözleşme güncellendi.</p>",
             'ticket.reply' => "<p>Talebinize yanıt geldi.</p>",
             default => "<p>Bildirim: " . htmlspecialchars($event) . "</p>",
         };
@@ -259,6 +263,8 @@ if (!function_exists('notificationMeta')) {
         str_starts_with($event, 'quote.') => ['quote', 'quote'],
         str_starts_with($event, 'invoice.') => ['invoice', 'invoice'],
         str_starts_with($event, 'order.') => ['order', 'order'],
+        str_starts_with($event, 'customer.') => ['customer', 'customer'],
+        str_starts_with($event, 'contract.') => ['contract', 'contract'],
         str_starts_with($event, 'telephony.') => ['telephony_health', ''],
         str_starts_with($event, 'security.') => ['security', ''],
         default => ['notification', ''],
@@ -284,6 +290,8 @@ if (!function_exists('notificationUrl')) {
             'quote' => $base . 'modules/quotes/view.php?id=' . $relatedId,
             'invoice' => $base . 'modules/invoices/view.php?id=' . $relatedId,
             'order' => $base . 'modules/orders/form.php?id=' . $relatedId,
+            'customer' => $base . 'modules/customers/view.php?id=' . $relatedId,
+            'contract' => $base . 'modules/contracts/form.php?id=' . $relatedId,
             default => '',
         };
     }

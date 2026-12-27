@@ -9,6 +9,7 @@ requirePostModuleAccess('crm.contracts', BASE_URL . 'modules/contracts/index.php
 require_once INCLUDES_PATH . 'audit.php';
 
 require_once INCLUDES_PATH . 'contracts.php';
+require_once INCLUDES_PATH . 'notifications.php';
 
 $pdo = getDBConnection();
 $action = $_POST['action'] ?? 'save';
@@ -128,6 +129,7 @@ if ($id > 0) {
         ['contract_no' => $contractNo, 'customer_id' => $customerId, 'title' => $title],
         null,
         (int)($_SESSION['user_id'] ?? 0));
+    notify('contract.updated', ['id' => $id, 'contract_no' => $contractNo], []);
     setFlashMessage('Sözleşme güncellendi.', 'success');
 } else {
     $pdo->prepare('INSERT INTO contracts (contract_no, customer_id, title, contract_type, start_date, end_date,
@@ -139,6 +141,7 @@ if ($id > 0) {
         ['contract_no' => $contractNo, 'customer_id' => $customerId, 'title' => $title, 'status' => 'active'],
         null,
         (int)($_SESSION['user_id'] ?? 0));
+    notify('contract.created', ['id' => $newId, 'contract_no' => $contractNo], []);
     setFlashMessage('Sözleşme oluşturuldu.', 'success');
 }
 
