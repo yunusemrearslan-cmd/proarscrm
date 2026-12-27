@@ -14,14 +14,17 @@ if (!function_exists('notify')) {
      * @param array  $data    Olay verisi (id, title, status, vb.)
      * @param array  $recipients Alıcı listesi: [['email' => ..., 'name' => ...], ...]
      */
-    function notify(string $event, array $data, array $recipients, bool $sendInApp = true): void
+    /**
+     * @return array{sent:int,failed:int,queued:bool,deduped:bool}
+     */
+    function notify(string $event, array $data, array $recipients, bool $sendInApp = true): array
     {
         if (empty($recipients)) {
-            return;
+            return ['sent' => 0, 'failed' => 0, 'queued' => false, 'deduped' => false];
         }
 
         if (!defined('INCLUDES_PATH')) {
-            return;
+            return ['sent' => 0, 'failed' => 0, 'queued' => false, 'deduped' => false];
         }
 
         if (is_file(INCLUDES_PATH . 'mailer.php')) {
@@ -30,14 +33,14 @@ if (!function_exists('notify')) {
 
         if (!function_exists('sendMailWithSettings')) {
             error_log('[notify] mailer unavailable');
-            return;
+            return ['sent' => 0, 'failed' => 0, 'queued' => false, 'deduped' => false];
         }
 
         try {
             $pdo = getDBConnection();
         } catch (Throwable $e) {
             error_log('[notify] db connection failed: ' . $e->getMessage());
-            return;
+            return ['sent' => 0, 'failed' => 0, 'queued' => false, 'deduped' => false];
         }
         $meta = notificationMeta($event);
 
@@ -48,7 +51,7 @@ if (!function_exists('notify')) {
                 $stmt = $pdo->prepare("SELECT COUNT(*) FROM mail_outbox WHERE context = ? AND related_type = ? AND related_id = ? AND created_at > DATE_SUB(NOW(), INTERVAL 5 MINUTE)");
                 $stmt->execute([$meta[0], $meta[1], $relId]);
                 if ((int)$stmt->fetchColumn() > 0) {
-                    return;
+                    return ['sent' => 0, 'failed' => 0, 'queued' => false, 'deduped' => true];
                 }
             }
         } catch (Throwable $e) {
@@ -80,17 +83,19 @@ if (!function_exists('notify')) {
             }
             $qid = enqueueNotification($event, $data, $recipients, $nextMorning->format('Y-m-d H:i:s'));
             if ($qid > 0) {
-                return;
+                return ['sent' => 0, 'failed' => 0, 'queued' => true, 'deduped' => false];
             }
         }
 
         if (getenv('NOTIFICATION_ASYNC') === '1') {
             enqueueNotification($event, $data, $recipients);
-            return;
+            return ['sent' => 0, 'failed' => 0, 'queued' => true, 'deduped' => false];
         }
 
         sendToExternalChannels($event, $data);
 
+        $sent = 0;
+        $failed = 0;
         foreach ($recipients as $r) {
             $email = trim((string)($r['email'] ?? ''));
             if ($email === '') {
@@ -110,13 +115,20 @@ if (!function_exists('notify')) {
                 if (!empty($data['attachments']) && is_array($data['attachments'])) {
                     $opts['attachments'] = $data['attachments'];
                 }
-                                $ok = sendMailWithSettings($pdo, $opts);
+                                                $ok = sendMailWithSettings($pdo, $opts);
                 incrementNotificationAnalytics($event, (bool)$ok);
+                if ($ok) {
+                    $sent++;
+                } else {
+                    $failed++;
+                }
             } catch (Throwable $e) {
                 error_log('[notify] ' . $event . ' mail failed: ' . $e->getMessage());
                 incrementNotificationAnalytics($event, false);
+                $failed++;
                             }
         }
+        return ['sent' => $sent, 'failed' => $failed, 'queued' => false, 'deduped' => false];
     }
 }
 
@@ -419,9 +431,15 @@ if (!function_exists('processNotificationQueue')) {
             $prev = getenv('NOTIFICATION_ASYNC');
             putenv('NOTIFICATION_ASYNC=0');
             try {
-                notify($event, $data, $recipients, false);
-                $pdo->prepare("UPDATE notification_queue SET status='sent', processed_at=NOW(), last_error=NULL WHERE id=?")->execute([(int)$row['id']]);
-                $stats['sent']++;
+                $res = notify($event, $data, $recipients, false);
+                $delivered = is_array($res) && (int)($res['sent'] ?? 0) > 0;
+                $requeued = is_array($res) && !empty($res['queued']);
+                if ($requeued || $delivered) {
+                    $pdo->prepare("UPDATE notification_queue SET status='sent', processed_at=NOW(), last_error=NULL WHERE id=?")->execute([(int)$row['id']]);
+                    $stats['sent']++;
+                } else {
+                    throw new RuntimeException('no recipients delivered');
+                }
             } catch (Throwable $e) {
                 $err = $e->getMessage();
                 if ($attempts >= $max) {
