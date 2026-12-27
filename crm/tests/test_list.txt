@@ -78,3 +78,6 @@ telephony_worker_lock
 telephony_worker_stale_closes
 notification_business_events
 notification_unsubscribe
+notification_cleanup
+notification_customer_order_invoice
+notification_recipient_routing
