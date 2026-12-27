@@ -5,7 +5,9 @@ Serves INBOX (6 messages) and Sent (1 message) for read/parse tests, plus
 INBOX60 (60 messages) and Sent60 (2 messages) for batch-limit and flag tests.
 STORE updates the in-memory flags and writes the state to the temp folder.
 
-Usage: python fake_imap_server.py PORT
+Usage: python fake_imap_server.py [PORT]
+
+If PORT is omitted or 0, the server binds a free port and prints it.
 """
 import json
 import os
@@ -342,8 +344,10 @@ class Server(socketserver.ThreadingTCPServer):
 
 
 if __name__ == "__main__":
-    port = int(sys.argv[1]) if len(sys.argv) > 1 else 9145
-    STATE_FILE = os.path.join(tempfile.gettempdir(), f"fake_imap_state_{port}.json")
+    port = int(sys.argv[1]) if len(sys.argv) > 1 else 0
     with Server(("127.0.0.1", port), Handler) as server:
+        port = server.server_address[1]
+        tmp_dir = os.environ.get("CRM_TEST_TMP_DIR") or tempfile.gettempdir()
+        STATE_FILE = os.path.join(tmp_dir, f"fake_imap_state_{port}.json")
         print(f"fake IMAP on 127.0.0.1:{port}", flush=True)
         server.serve_forever()

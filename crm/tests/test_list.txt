@@ -56,6 +56,7 @@ portal_stale_permissions
 portal_ticket_object_access_http
 portal_viewer_ticket_object_access_http
 run_migration_ledger
+runner_baseline_failure
 runner_history_guard
 save_permission_http
 secret_rotation
@@ -74,3 +75,4 @@ telephony_worker_connection_log
 telephony_worker_db_reconnect
 telephony_worker_health_check
 telephony_worker_lock
+telephony_worker_stale_closes

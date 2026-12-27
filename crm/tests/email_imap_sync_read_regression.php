@@ -28,14 +28,11 @@ register_shutdown_function(static function () use (&$imapProc): void {
 });
 if ($port <= 0 || !@fsockopen('127.0.0.1', $port, $errno, $errstr, 0.5)) {
     if ($port <= 0) {
-        $s = @stream_socket_server('tcp://127.0.0.1:0');
-        if (!$s) {
+        $port = qaFreeTcpPort();
+        if ($port <= 0) {
             fwrite(STDERR, "Free port bulunamadı\n");
             exit(1);
         }
-        $addr = (string)stream_socket_get_name($s, false);
-        $port = (int)substr((string)strrchr($addr, ':'), 1);
-        fclose($s);
     }
     $imapProc = qaStartFakeImapServer($port);
     if (!$imapProc) {

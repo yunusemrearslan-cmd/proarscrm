@@ -232,6 +232,10 @@ try {
 }
 dailyBackupLog('Off-PC file archive verified: ' . $filesOffsiteName . ' (' . (int)filesize($filesOffsitePath) . ' bytes)');
 
+// Retention: 14 days local, for the dump and the file archive.
+$removedLocal = dailyBackupPrune($backupDir, 'proars_crm_*.sql', 14)
+    + dailyBackupPrune($backupDir, 'proars_crm_files_*.zip', 14);
+
 // Optional second copy on another disk or a network share.
 // Path comes from PROARS_OFFSITE_DIR, else the first line of ~/.proars/offsite.txt.
 $extraDir = (string)getenv('PROARS_OFFSITE_DIR');
@@ -260,9 +264,7 @@ if ($extraDir === '') {
         + dailyBackupPrune($extraDir, 'proars_crm_files_*.zip.enc', 30);
 }
 
-// Retention: 14 days local, 30 days off-PC, for the dump and the file archive.
-$removedLocal = dailyBackupPrune($backupDir, 'proars_crm_*.sql', 14)
-    + dailyBackupPrune($backupDir, 'proars_crm_files_*.zip', 14);
+// Retention: 30 days off-PC, for the dump and the file archive.
 $removedOffsite = dailyBackupPrune($offsiteDir, 'proars_crm_*.sql.gz.enc', 30)
     + dailyBackupPrune($offsiteDir, 'proars_crm_files_*.zip.enc', 30)
     + $extraRemoved;

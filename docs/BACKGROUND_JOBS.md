@@ -274,6 +274,14 @@ Expected: State `Ready` or `Running`, LogonType `S4U`, lock file shows one PID, 
 - On crash, it restarts after 1 minute (up to 999 times).
 - Log output goes to `crm/logs/telephony_worker.log`.
 
+### Stale Call Recovery
+
+The worker closes stale open calls once their last start or update is older than 60 seconds. Each closed call gets a `recovered` event.
+
+- **Asterisk calls:** recovery needs a successful AMI/ARI active-channel lookup (`listActive`). If the lookup fails, Asterisk calls stay open, because the worker cannot tell which channels are still active on the PBX.
+- **Mock calls:** only calls that are still `ringing` are closed. Answered and held mock calls stay open.
+- **Offline and mock mode:** recovery works without a PBX connection. `php crm/bin/telephony_worker.php --once --offline` closes stale ringing mock calls on a restored QA database. The `telephony_worker_stale_closes` regression test covers this.
+
 ### Health Check (`--health-check`)
 
 Run the CLI health check to inspect the running worker, database and PBX connection:

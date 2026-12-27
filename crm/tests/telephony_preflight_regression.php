@@ -6,6 +6,7 @@
  *  - Tüm erişim açıkken rapor ve çıkış kodu 0; gizli bilgiler maskeli
  *  - Yalnız AMI kapalıyken doğru alan hata verir, ARI yine kontrol edilir
  *  - AMI authfail yanıtındaki kullanıcı ve şifre JSON ve metin uyarı çıktısında maskelenir
+ *  - TCP zaman aşımı sağlayıcı ağı engeli olarak raporlanır; kimlik hatasıyla karışmaz
  *  - Araç salt okunurdur: AMI'de yalnız Login, ARI'de yalnız GET isteği gönderir
  *  - Ayarlar test sonunda geri yüklenir ve doğrulanır
  *
@@ -240,7 +241,8 @@ try {
     pf_check('Metin raporu AMI hatasını ve sonucu gösterir',
         $textRun['exit'] === 1
         && str_contains($textRun['output'], 'Proars CRM - Santral On Kontrol Raporu (salt okunur)')
-        && str_contains($textRun['output'], 'AMI 127.0.0.1:' . $closedPort . ' -> kapalı')
+        && (str_contains($textRun['output'], 'AMI 127.0.0.1:' . $closedPort . ' -> kapalı')
+            || str_contains($textRun['output'], 'AMI 127.0.0.1:' . $closedPort . ' -> zaman aşımı'))
         && str_contains($textRun['output'], 'Sonuç: sorun var')
         && !str_contains($textRun['output'], $amiSecret)
         && !str_contains($textRun['output'], $ariSecret),
@@ -272,6 +274,35 @@ try {
         && !str_contains($authTextRun['output'], $amiUser)
         && !str_contains($authTextRun['output'], $amiSecret),
         'exit=' . $authTextRun['exit'] . ' out=' . substr($authTextRun['output'], 0, 900));
+    // 4) TCP zaman aşımı: sağlayıcı ağı engeli, kimlik hatası değil.
+    $upsert->execute(['telephony_ami_host', '10.255.255.1']);
+    $upsert->execute(['telephony_ami_port', '5038']);
+    $upsert->execute(['telephony_ari_url', 'http://10.255.255.1:8088']);
+    $timeoutRun = $runPreflight(['--json', '--timeout=1']);
+    $timeoutReport = json_decode($timeoutRun['output'], true);
+    $timeoutAmiError = is_array($timeoutReport) ? (string)($timeoutReport['ami']['error'] ?? '') : '';
+    $timeoutAriError = is_array($timeoutReport) ? (string)($timeoutReport['ari']['error'] ?? '') : '';
+    $networkKind = is_array($timeoutReport) ? (string)($timeoutReport['tcp']['ami']['kind'] ?? '') : '';
+    pf_check('TCP zaman aşımı sağlayıcı ağı engeli olarak raporlanır',
+        $timeoutRun['exit'] === 1 && is_array($timeoutReport)
+        && $networkKind === 'timeout'
+        && !empty($timeoutReport['network_block'])
+        && empty($timeoutReport['tcp']['ami']['ok'])
+        && str_contains($timeoutAmiError, 'Ağ engeli')
+        && str_contains($timeoutAmiError, 'kimlik bilgileri denenmedi')
+        && str_contains($timeoutAriError, 'Ağ engeli')
+        && str_contains($timeoutAriError, 'kimlik bilgileri denenmedi')
+        && !str_contains($timeoutAmiError, 'başarısız')
+        && !empty($timeoutReport['tcp']['websocket']['ok']),
+        'exit=' . $timeoutRun['exit'] . ' kind=' . $networkKind . ' out=' . substr($timeoutRun['output'], 0, 900));
+    $timeoutTextRun = $runPreflight(['--timeout=1']);
+    pf_check('Metin raporda zaman aşımı ağ engeli ayrı gösterilir',
+        $timeoutTextRun['exit'] === 1
+        && str_contains($timeoutTextRun['output'], 'zaman aşımı')
+        && str_contains($timeoutTextRun['output'], 'Ağ engeli: sağlayıcı ağı TCP bağlantılarını engelliyor')
+        && !str_contains($timeoutTextRun['output'], $amiSecret)
+        && !str_contains($timeoutTextRun['output'], $ariSecret),
+        'exit=' . $timeoutTextRun['exit'] . ' out=' . substr($timeoutTextRun['output'], 0, 900));
 } catch (Throwable $e) {
     pf_check('Test istisnası', false, $e->getMessage());
 } finally {

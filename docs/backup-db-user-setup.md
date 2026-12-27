@@ -3,7 +3,7 @@
 Günlük yedek `bin/daily_backup.php` uygulama kullanıcısıyla (`DB_USER`,
 `crm/config/local.php`) çalışır. Root ile bağlanmaz.
 
-`tools/backup/crm_backup.ps1` 2026-12-26 tarihinde silindi. `proars_backup`
+`proars_backup`
 kullanıcısı ve `db-backup.cnf` artık gerekli değil. Bu not, eski kurulumu olan
 makineler için adımları korur.
 
@@ -87,8 +87,7 @@ Başarılı koşuda şu satırlar yazılır:
 | `PROARS_BACKUP_FILES` | Arşivlenecek klasör (varsayılan `C:\xampp\htdocs\crm`) |
 | `PROARS_OFFSITE_DIR` | İkinci kopya klasörü; `offsite.txt` yerine geçer |
 
-`PROARS_DB_CNF` değişkenini yalnız silinen `crm_backup.ps1` okurdu. Yeni
-kurulumda gerekmez.
+`PROARS_DB_CNF` artık gerekmez.
 
 ## İlgili not
 
