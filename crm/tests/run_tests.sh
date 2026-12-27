@@ -219,8 +219,6 @@ if [ "$DRY_RUN" = "1" ]; then
     exit 0
 fi
 
-build_template
-
 # Flaky test list: calls, calendar_delete, calendar_permission
 # These are the only tests retried once on failure.
 # To add/remove flaky tests: edit the FLAKY_TESTS array and FLAKY_TESTS.md manually.
