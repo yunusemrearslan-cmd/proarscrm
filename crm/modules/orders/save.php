@@ -7,7 +7,8 @@ require_once __DIR__ . '/../../config/app.php';
 startSecureSession(); 
 require_once INCLUDES_PATH . 'auth_check.php'; 
 require_once INCLUDES_PATH . 'mailer.php';
-require_once INCLUDES_PATH . 'audit.php'; 
+require_once INCLUDES_PATH . 'audit.php';
+require_once INCLUDES_PATH . 'notifications.php'; 
 
 $pdo = getDBConnection(); 
 
@@ -62,7 +63,8 @@ if ($id > 0) {
     $auditStmt = $pdo->prepare("INSERT INTO audit_log (user_id, module_key, table_name, record_id, action, new_values, old_values, ip_address, user_agent, created_at) VALUES (?, 'orders', 'orders', ?, 'status_update', ?, ?, ?, ?, NOW())"); 
     $auditStmt->execute([$userId, $id, json_encode(["status" => $status]), json_encode(["status" => $previousStatus]), $ipAddress, $userAgent]); 
 
-    setFlashMessage("Sipariş #$orderNo güncellendi.", 'success'); 
+    setFlashMessage("Sipariş #$orderNo güncellendi.", 'success');
+    notify('order.updated', ['id' => $id, 'order_no' => $orderNo], []); 
 
     // === Stock management (independent of email sending) ===
 

@@ -19,9 +19,8 @@ if (!function_exists('notify')) {
      */
     function notify(string $event, array $data, array $recipients, bool $sendInApp = true, bool $dedup = true): array
     {
-        if (empty($recipients)) {
-            return ['sent' => 0, 'failed' => 0, 'queued' => false, 'deduped' => false];
-        }
+        // Alıcı listesi boş olabilir; uygulama içi bildirim yine de üretilir.
+        $hasRecipients = !empty($recipients);
 
         if (!defined('INCLUDES_PATH')) {
             return ['sent' => 0, 'failed' => 0, 'queued' => false, 'deduped' => false];
@@ -91,13 +90,17 @@ if (!function_exists('notify')) {
             if ($nextMorning <= new DateTime()) {
                 $nextMorning->modify('+1 day');
             }
-            $qid = enqueueNotification($event, $data, $recipients, $nextMorning->format('Y-m-d H:i:s'));
+            if ($hasRecipients) {
+                $qid = enqueueNotification($event, $data, $recipients, $nextMorning->format('Y-m-d H:i:s'));
+            } else {
+                $qid = 0;
+            }
             if ($qid > 0) {
                 return ['sent' => 0, 'failed' => 0, 'queued' => true, 'deduped' => false];
             }
         }
 
-        if (getenv('NOTIFICATION_ASYNC') === '1') {
+        if (getenv('NOTIFICATION_ASYNC') === '1' && $hasRecipients) {
             enqueueNotification($event, $data, $recipients);
             return ['sent' => 0, 'failed' => 0, 'queued' => true, 'deduped' => false];
         }
@@ -193,6 +196,8 @@ if (!function_exists('notificationSubject')) {
             'ticket.assigned' => 'Talep atandı: #' . ($data['id'] ?? ''),
             'customer.created' => 'Yeni müşteri: ' . ($data['name'] ?? ''),
             'quote.rejected' => 'Teklif reddedildi: ' . ($data['quote_no'] ?? ''),
+            'order.created' => 'Yeni sipariş: ' . ($data['order_no'] ?? ''),
+            'order.updated' => 'Sipariş güncellendi: ' . ($data['order_no'] ?? ''),
             'ticket.reply' => 'Talebe yanıt: #' . ($data['id'] ?? ''),
             'ticket.escalated' => 'Talep eskale edildi: #' . ($data['id'] ?? ''),
             'sla.breached' => 'SLA ihlali: #' . ($data['id'] ?? ''),
@@ -242,6 +247,8 @@ if (!function_exists('notificationBody')) {
             'ticket.assigned' => "<p>Talep size atandı: #" . (int)($data['id'] ?? 0) . "</p>",
             'customer.created' => "<p>Yeni müşteri oluşturuldu.</p>",
             'quote.rejected' => "<p>Teklifiniz reddedildi.</p>",
+            'order.created' => "<p>Yeni sipariş oluşturuldu.</p>",
+            'order.updated' => "<p>Sipariş güncellendi.</p>",
             'ticket.reply' => "<p>Talebinize yanıt geldi.</p>",
             'ticket.escalated' => "<p>Talep eskale edildi.</p>",
             'sla.breached' => "<p>SLA ihlali oluştu.</p>",
@@ -260,6 +267,7 @@ if (!function_exists('notificationMeta')) {
         str_starts_with($event, 'ticket.') => ['ticket', 'ticket'],
         str_starts_with($event, 'quote.') => ['quote', 'quote'],
         str_starts_with($event, 'invoice.') => ['invoice', 'invoice'],
+        str_starts_with($event, 'order.') => ['order', 'order'],
         str_starts_with($event, 'telephony.') => ['telephony_health', ''],
         str_starts_with($event, 'security.') => ['security', ''],
         default => ['notification', ''],
