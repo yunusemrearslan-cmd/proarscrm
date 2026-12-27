@@ -216,11 +216,9 @@ if ($adminPass === '') {
 // Register cleanup + history persistence on shutdown so they survive early exits.
 register_shutdown_function(static function () use ($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $dbUser, $dbPass, $qaDb, &$serverProc): void {
     if (function_exists('qaCleanupDatabase')) { qaCleanupDatabase($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $dbUser, $dbPass, $qaDb); }
-    foreach ([$serverProc] as $proc) {
-        if (is_resource($proc)) {
-            @proc_terminate($proc);
-            @proc_close($proc);
-        }
+    if (is_resource($serverProc)) {
+        @proc_terminate($serverProc);
+        @proc_close($serverProc);
     }
 
 });

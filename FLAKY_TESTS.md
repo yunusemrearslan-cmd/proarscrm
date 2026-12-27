@@ -9,8 +9,8 @@ future investigation and may require environment stabilization.
 
 Only three tests are known to be flaky and eligible for retry-once:
 - `calls` (HTTP 409 race condition)
-- `calendar_activity_delete` (audit log timing)
-- `calendar_activity_permission_http` (audit log timing)
+- `calendar_delete` (audit log timing)
+- `calendar_permission` (audit log timing)
 
 All other tests are reported as failures immediately without retry.
 
