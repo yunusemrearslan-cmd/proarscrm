@@ -56,17 +56,17 @@ $log = static function (string $msg): void {
 };
 
 $logDir = dirname(__DIR__) . DIRECTORY_SEPARATOR . 'logs';
-if (!is_dir($logDir)) {
+if (($lockFileArg === '' || $healthFileArg === '') && !is_dir($logDir)) {
     @mkdir($logDir, 0775, true);
 }
 $lockPath = $lockFileArg !== '' ? $lockFileArg : $logDir . DIRECTORY_SEPARATOR . 'telephony_worker.lock';
 $lockDir = dirname($lockPath);
-if (!is_dir($lockDir)) {
+if ($lockDir !== $logDir && !is_dir($lockDir)) {
     @mkdir($lockDir, 0775, true);
 }
 $healthPath = $healthFileArg !== '' ? $healthFileArg : $logDir . DIRECTORY_SEPARATOR . 'telephony_worker_health.json';
 $healthDir = dirname($healthPath);
-if (!is_dir($healthDir)) {
+if ($healthDir !== $logDir && !is_dir($healthDir)) {
     @mkdir($healthDir, 0775, true);
 }
 $sanitizeHealthText = static function (string $text): string {
