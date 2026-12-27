@@ -354,10 +354,12 @@ if (!empty($portalTests)) {
         );
         $cnt = (int)$guardPdo->query('SELECT COUNT(*) FROM portal_role_capabilities')->fetchColumn();
         if ($cnt === 0) {
-            fwrite(STDERR, "WARNING: portal_role_capabilities table is empty. Run e2e_seed.php or migrate_116.\n");
+            fwrite(STDERR, "ERROR: portal_role_capabilities table is empty. Run e2e_seed.php or migrate_116.\n");
+            exit(1);
         }
     } catch (Throwable $e) {
-        fwrite(STDERR, "WARNING: portal_role_capabilities table missing: " . $e->getMessage() . "\n");
+        fwrite(STDERR, "ERROR: portal_role_capabilities table missing: " . $e->getMessage() . "\n");
+        exit(1);
     }
 }
 
