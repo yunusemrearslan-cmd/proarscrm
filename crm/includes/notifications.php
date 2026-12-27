@@ -327,9 +327,14 @@ if (!function_exists('crmStaffUserIds')) {
      */
     function crmStaffUserIds(PDO $pdo): array
     {
+        static $cache = null;
+        if (is_array($cache)) {
+            return $cache;
+        }
         try {
             $rows = $pdo->query("SELECT id FROM users WHERE is_active = 1 AND role IN ('admin','manager')")->fetchAll(PDO::FETCH_COLUMN);
-            return array_map('intval', $rows ?: []);
+            $cache = array_map('intval', $rows ?: []);
+            return $cache;
         } catch (Throwable $e) {
             return [];
         }
