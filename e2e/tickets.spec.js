@@ -11,7 +11,7 @@ test('create a ticket via portal and see success message', async ({ page }) => {
 
   const subject = 'E2E Ticket ' + Date.now();
   await page.goto(portalBase + 'ticket_new.php');
-  await page.waitForSelector('input[name="subject"', { state: 'visible', timeout: 5000 });
+  await page.waitForSelector('input[name="subject"]', { state: 'visible', timeout: 5000 });
   await page.fill('input[name="subject"]', subject);
   await page.fill('textarea[name="description"]', 'Created by Playwright E2E test.');
   await page.click('button[type="submit"]');
