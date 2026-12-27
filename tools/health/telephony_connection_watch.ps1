@@ -120,8 +120,12 @@ function ConvertTo-UnixSeconds([string]$value) {
     return 0
 }
 
-function Get-FailureSignature([string]$text) {
-    return ($text -replace '(?i)\b\d+(?:[.,]\d+)?\s*(?:milliseconds?|ms|seconds?|secs?|saniye|sn)\b', '<sure>')
+function Get-FailureSignature([string[]]$codes) {
+    $unique = @($codes | Where-Object { $_ -ne '' } | Sort-Object -Unique)
+    if ($unique.Count -eq 0) {
+        return ''
+    }
+    return ($unique -join '|')
 }
 
 $state = Read-WatchState
@@ -129,6 +133,7 @@ $now = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
 
 $isFailing = $false
 $errorText = ''
+$failureCodes = @()
 $recordSince = 0
 if (Test-Path -LiteralPath $healthFile -PathType Leaf) {
     try {
@@ -139,6 +144,7 @@ if (Test-Path -LiteralPath $healthFile -PathType Leaf) {
             if ($hasOk -and (-not [bool]$tele.ok)) {
                 $isFailing = $true
                 $errorText = [string]$tele.error
+                $failureCodes += 'telephony_unavailable'
                 $recordSince = ConvertTo-UnixSeconds ([string]$tele.failing_since)
                 if ($recordSince -le 0) { $recordSince = ConvertTo-UnixSeconds ([string]$tele.failing_since_ts) }
             }
@@ -148,6 +154,7 @@ if (Test-Path -LiteralPath $healthFile -PathType Leaf) {
                 if ($issue -and ($issue.PSObject.Properties.Name -contains 'code') -and ([string]$issue.code -eq 'telephony')) {
                     $isFailing = $true
                     $errorText = [string]$issue.message
+                    $failureCodes += 'telephony_unavailable'
                     break
                 }
             }
@@ -181,7 +188,8 @@ $stateSince = ConvertTo-UnixSeconds ([string]$state.failing_since)
 $failingSince = if ($recordSince -gt 0) { $recordSince } elseif ($stateSince -gt 0) { $stateSince } else { $now }
 if ($failingSince -gt $now) { $failingSince = $now }
 $elapsed = [Math]::Max(0, $now - $failingSince)
-$signature = Get-FailureSignature $errorText
+if ($failureCodes.Count -eq 0) { $failureCodes += 'telephony_unavailable' }
+$signature = Get-FailureSignature $failureCodes
 $changed = $state.failing -and ($state.signature -ne $signature)
 if ($changed) { $state.alerted = $false }
 

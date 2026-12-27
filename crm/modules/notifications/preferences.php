@@ -13,6 +13,7 @@ $events = [
     'ticket.updated' => 'Talep güncellendi',
     'ticket.reply' => 'Talebe yanıt geldi',
     'invoice.paid' => 'Fatura ödendi',
+    'invoice.overdue' => 'Fatura vadesi geçti',
     'contract.expiring' => 'Sözleşme süresi doluyor',
     'customer.created' => 'Yeni müşteri oluşturuldu',
     'security.login_failed' => 'Başarısız giriş denemesi',

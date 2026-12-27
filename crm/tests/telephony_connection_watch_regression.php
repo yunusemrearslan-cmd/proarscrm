@@ -138,15 +138,20 @@ try {
         && preg_match('/\b(?:7[5-9]|[89]\d) sn\'dir/', (string)($mails2[0]['message'] ?? '')) === 1,
         'exit=' . var_export($exit2, true) . ' log=' . $log2 . ' alert=' . $alert2 . ' mails=' . json_encode($mails2));
 
-    // 3) Aynı hata sürerken tekrar uyarmaz.
+    // 3) Aynı hata kodu sürerken görüntü metni değişse bile tekrar uyarmaz.
     usleep(1100000);
+    $writeHealth(false, time() - 80, 'AMI baglantisi kurulamadi (3006 ms)');
     [$exit3] = tcw_run($psCmd, $envBase, $outFile);
     $log3 = is_file($logFile) ? (string)@file_get_contents($logFile) : '';
-    tcw_check('Aynı bağlantı hatası sürerken uyarı tekrarlanmaz',
+    $state3 = is_file($stateFile) ? json_decode((string)preg_replace('/^\xEF\xBB\xBF/', '', (string)@file_get_contents($stateFile)), true) : null;
+    tcw_check('Aynı bağlantı hatası kodu sürerken uyarı tekrarlanmaz',
         $exit3 === 1 && count(tcw_mails($mailFile)) === 1
         && substr_count($log3, '[FAIL]') === 1
-        && str_contains($log3, 'uyari tekrarlanmadi'),
-        'exit=' . var_export($exit3, true) . ' log=' . $log3);
+        && str_contains($log3, 'uyari tekrarlanmadi')
+        && is_array($state3) && ($state3['signature'] ?? '') === 'telephony_unavailable'
+        && !str_contains((string)($state3['signature'] ?? ''), '3006')
+        && !str_contains((string)($state3['signature'] ?? ''), 'AMI baglantisi'),
+        'exit=' . var_export($exit3, true) . ' log=' . $log3 . ' state=' . json_encode($state3));
 
     // 4) Hata düzelince toparlanma bildirimi ve uyarı dosyası silinir.
     $writeHealth(true);
@@ -174,7 +179,8 @@ try {
     }
     [$exit5b] = tcw_run($psCmd, $envBase, $outFile);
     tcw_check('Durum dosyasındaki başlangıç zamanı 60 saniyeyi aşınca uyarı verir',
-        $exit5b === 1 && is_file($alertFile) && count(tcw_mails($mailFile)) === 1,
+        $exit5b === 1 && is_file($alertFile) && count(tcw_mails($mailFile)) === 1
+        && is_file($stateFile) && str_contains((string)@file_get_contents($stateFile), '"signature": "telephony_unavailable"'),
         'exit=' . var_export($exit5b, true) . ' alert=' . var_export(is_file($alertFile), true) . ' mails=' . json_encode(tcw_mails($mailFile)));
 } catch (Throwable $e) {
     tcw_check('Test istisnası', false, $e->getMessage());
