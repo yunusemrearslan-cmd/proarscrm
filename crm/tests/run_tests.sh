@@ -61,7 +61,6 @@ fi
 
 CRED_FILE=$(mktemp)
 SERVER_PID=""
-FAKE_IMAP_PID=""
 PASSED=0; FAILED=0; RETRY=0
 FAILED_NAMES=(); TEST_TIMES=(); TEST_MESSAGES=(); TEST_NAMES_RUN=()
 declare -A FAILED_SET=()
@@ -69,7 +68,6 @@ declare -A FAILED_SET=()
 cleanup() {
     "$CRM_MYSQL_BIN" --defaults-extra-file="$CRED_FILE" -e "DROP DATABASE IF EXISTS \`$CRM_DB_NAME\`; DROP DATABASE IF EXISTS \`$TEMPLATE_DB\`;" >/dev/null 2>&1
     [ -n "${SERVER_PID:-}" ] && kill "$SERVER_PID" 2>/dev/null || true
-    [ -n "${FAKE_IMAP_PID:-}" ] && kill "$FAKE_IMAP_PID" 2>/dev/null || true
     rm -f "$CRED_FILE"
 
     JUNIT_FILE="${CRM_JUNIT_FILE:-/tmp/proars_regression_junit.xml}"
@@ -145,23 +143,6 @@ for attempt in $(seq 0 10); do
     php -r "exit(@fsockopen('127.0.0.1', $SERVER_PORT) ? 0 : 1);" 2>/dev/null && break
     sleep 0.5
 done
-
-FAKE_IMAP_PORT=9145
-FAKE_IMAP_PID=""
-# Only start fake IMAP server if email_sync_save_failure test is selected
-NEEDS_IMAP=false
-for name in "${SELECTED[@]}"; do
-    [ "$name" = "email_sync_save_failure" ] && NEEDS_IMAP=true && break
-done
-if [ "$NEEDS_IMAP" = true ] && [ -f "$TEST_DIR/fake_imap_server.py" ]; then
-    CRM_PYTHON_BIN="${CRM_PYTHON_BIN:-python3}"
-    "$CRM_PYTHON_BIN" "$TEST_DIR/fake_imap_server.py" "$FAKE_IMAP_PORT" >/tmp/fake_imap_$$.log 2>&1 &
-    FAKE_IMAP_PID=$!
-    for attempt in $(seq 0 10); do
-        php -r "exit(@fsockopen('127.0.0.1', $FAKE_IMAP_PORT) ? 0 : 1);" 2>/dev/null && break
-        sleep 0.5
-    done
-fi
 
 build_template
 
