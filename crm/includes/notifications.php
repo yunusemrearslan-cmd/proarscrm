@@ -94,7 +94,7 @@ if (!function_exists('notify')) {
         }
 
         // Sessiz saatler: acil olmayan bildirimleri ertele
-        if (isQuietHours() && $event !== 'telephony.health_failed') {
+        if (isQuietHours()) {
             [, $endHour] = quietHoursRange();
             $nextMorning = new DateTime('today ' . sprintf('%02d:00', $endHour));
             if ($nextMorning <= new DateTime()) {
@@ -195,7 +195,6 @@ if (!function_exists('notificationSubject')) {
         };
     }
 }
-
 
 if (!function_exists('notificationRenderTemplate')) {
     function notificationRenderTemplate(string $template, array $data): string
