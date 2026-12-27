@@ -422,7 +422,9 @@ $qaMysqlDefaults = "[client]\n"
     . 'host=' . qaMysqlOptionValue($dbHost) . "\n"
     . 'port=' . (int)$dbPort . "\n"
     . 'user=' . qaMysqlOptionValue($adminUser) . "\n"
-    . 'password=' . qaMysqlOptionValue($adminPass) . "\n";
+    . 'password=' . qaMysqlOptionValue($adminPass) . "\n"
+    . "max_allowed_packet=64M\n"
+    . "connect-timeout=30\n";
 if (file_put_contents($qaMysqlDefaultsFile, $qaMysqlDefaults) === false) {
     fwrite(STDERR, "QA MySQL option file could not be written: {$qaMysqlDefaultsFile}\n");
     exit(1);
