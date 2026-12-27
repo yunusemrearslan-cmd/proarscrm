@@ -13,9 +13,6 @@
  *   php crm/tests/run_regression.php calendar_delete # takvimden aktivite silme yetkisi/CSRF
  *   php crm/tests/run_regression.php --list
  *   php crm/tests/run_regression.php --changed  # yalnız değişen test betiklerini çalıştır
- *   php crm/tests/run_regression.php --quarantine-list  # karantinadaki testleri listele
- *   php crm/tests/run_regression.php --unquarantine=NAME  # testi karantinadan çıkar
- *   php crm/tests/run_regression.php --force  # karantinadaki testleri de çalıştır
  * Her test kendi geçici QA kullanıcı/verisini oluşturur ve sonunda
  * temizler; çıkış kodu 0 ise tümü geçti.
  */
@@ -225,48 +222,6 @@ $tests = [
 ];
 $args = array_slice($argv, 1);
 
-// Quarantine file: tests listed here are skipped until manually re-enabled.
-$quarantineFile = getenv('CRM_QUARANTINE_FILE') ?: (dirname(__DIR__) . '/tests/quarantine.json');
-$quarantined = [];
-if (is_file($quarantineFile)) {
-    $decoded = json_decode((string)@file_get_contents($quarantineFile), true);
-    if (is_array($decoded)) {
-        $quarantined = array_values(array_filter($decoded, 'is_string'));
-    }
-}
-
-// Failure counts from history (for auto-quarantine at 3+ failures).
-$historyFile = getenv('CRM_TEST_HISTORY_FILE') ?: (sys_get_temp_dir() . '/qa_test_history.json');
-$failureCounts = [];
-if (is_file($historyFile)) {
-    $hist = json_decode((string)@file_get_contents($historyFile), true);
-    if (is_array($hist)) {
-        foreach ($hist as $run) {
-            foreach (($run['failed_tests'] ?? []) as $t) {
-                if (is_string($t)) {
-                    $failureCounts[$t] = ($failureCounts[$t] ?? 0) + 1;
-                }
-            }
-        }
-    }
-}
-
-// --unquarantine=<name>: remove a test from the quarantine list and exit.
-foreach ($args as $a) {
-    if (str_starts_with($a, '--unquarantine=')) {
-        $name = substr($a, strlen('--unquarantine='));
-        $quarantined = array_values(array_filter($quarantined, static fn($q) => $q !== $name));
-        @file_put_contents($quarantineFile, json_encode($quarantined, JSON_PRETTY_PRINT));
-        echo "Unquarantined: {$name}\n";
-        exit(0);
-    }
-}
-if (in_array('--quarantine-list', $args, true)) {
-    echo "Quarantined tests:\n";
-    if (empty($quarantined)) { echo "  (none)\n"; }
-    foreach ($quarantined as $q) { echo "  - {$q}\n"; }
-    exit(0);
-}
 
 $listOnly = in_array('--list', $args, true) || in_array('-h', $args, true);
 $changedOnly = in_array('--changed', $args, true);
@@ -326,20 +281,6 @@ if ($changedOnly) {
     $selected = array_intersect_key($selected, $changedTests);
     if (empty($selected)) {
         $selected = $changedTests;
-    }
-}
-
-// Skip quarantined tests unless explicitly requested.
-if (!$listOnly && !in_array('--force', $args, true)) {
-    foreach (array_keys($selected) as $qName) {
-        if (in_array($qName, $quarantined, true)) {
-            unset($selected[$qName]);
-            echo "[QUARANTINE] {$qName} is quarantined; skipping.\n";
-        }
-    }
-    if (empty($selected) && !empty($quarantined)) {
-        echo "All selected tests are quarantined.\n";
-        exit(0);
     }
 }
 
@@ -495,32 +436,6 @@ register_shutdown_function(static function () use ($mysqlBin, $dbHost, $dbPort, 
         if (is_file($tmpFile)) { @unlink($tmpFile); }
     }
     @rmdir($qaRunTmpDir);
-
-    // Append this run to qa_test_history.json for analyze_test_history.php.
-    if ($testsRan) {
-        $historyFile = getenv('CRM_TEST_HISTORY_FILE') ?: (sys_get_temp_dir() . '/qa_test_history.json');
-        $history = [];
-        if (is_file($historyFile)) {
-            $decoded = json_decode((string)@file_get_contents($historyFile), true);
-            if (is_array($decoded)) { $history = $decoded; }
-        }
-        $history[] = [
-            'failed_tests' => array_values((array)$GLOBALS['runRegressionFailedNames']),
-            'retried_tests' => array_values((array)($GLOBALS['runRegressionRetried'] ?? [])),
-            'duration_ms' => (int)round((microtime(true) - $runStartedAt) * 1000),
-            'passed' => (int)$GLOBALS['runRegressionPassed'],
-            'failed' => (int)$GLOBALS['runRegressionFailed'],
-            'timestamp' => date('c'),
-            'leak_count' => $leakCount,
-            'shard' => $shardIndex,
-            'shard_total' => $shardTotal,
-        ];
-        $written = @file_put_contents($historyFile, json_encode($history, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE), LOCK_EX);
-        if ($written !== false) {
-            $leakText = $leakCount === -1 ? 'kontrol hatasi' : (string)$leakCount;
-            echo "Kosu gecmisi: {$historyFile} (kacak satir: {$leakText})\n";
-        }
-    }
 
     // Always write JUnit XML on exit when CRM_JUNIT_FILE is set or --junit was used.
     $junitFile = getenv('CRM_JUNIT_FILE');
@@ -849,22 +764,6 @@ foreach (array_keys($selected) as $name) {
 // JUnit XML is written by the shutdown function (see below) so it is
 // always emitted even on early exit or failure.
 
-
-// Auto-quarantine: tests that have failed 3+ times are added to the quarantine list.
-$newlyQuarantined = [];
-foreach ($failedNames as $fn) {
-    $total = ($failureCounts[$fn] ?? 0) + 1;
-    if ($total >= 3 && !in_array($fn, $quarantined, true)) {
-        $quarantined[] = $fn;
-        $newlyQuarantined[] = $fn;
-    }
-}
-if (!empty($newlyQuarantined)) {
-    @file_put_contents($quarantineFile, json_encode($quarantined, JSON_PRETTY_PRINT));
-    foreach ($newlyQuarantined as $nq) {
-        echo "[QUARANTINE] {$nq} failed 3+ times; auto-quarantined.\n";
-    }
-}
 
 echo "=== ÖZET ===\n";
 echo "Geçen test dosyası: {$passed}

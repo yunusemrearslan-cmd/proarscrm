@@ -218,21 +218,9 @@ CRM_DB_HOST=127.0.0.1 CRM_DB_PORT=3307 CRM_DB_NAME=proars_crm_qa CRM_DB_USER=pro
 
 | Flag | Description |
 |------|-------------|
-| `--force` | Run quarantined tests as well. Without this flag, quarantined tests are skipped. |
-| `--unquarantine=<name>` | Remove a test from the quarantine list and exit. |
-| `--quarantine-list` | List all test names currently in the quarantine file and exit. |
 | `--changed` | Run only tests whose source files changed since the last git commit. |
 
 ```bash
-# List quarantined tests
-php crm/tests/run_regression.php --quarantine-list
-
-# Remove a test from quarantine
-php crm/tests/run_regression.php --unquarantine=calls
-
-# Run quarantined tests too
-php crm/tests/run_regression.php --force
-
 # Run only changed tests
 php crm/tests/run_regression.php --changed
 ```
