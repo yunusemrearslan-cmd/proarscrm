@@ -17,13 +17,11 @@ if [ -z "$CRM_MYSQL_BIN" ]; then
     done
 fi
 
-# Startup checks: required tools must be on PATH.
-for tool in php python3; do
-    if ! command -v "$tool" >/dev/null 2>&1; then
-        echo "ERROR: required tool '$tool' not found on PATH." >&2
-        exit 1
-    fi
-done
+# Startup check: PHP must be on PATH.
+if ! command -v php >/dev/null 2>&1; then
+    echo "ERROR: required tool 'php' not found on PATH." >&2
+    exit 1
+fi
 if [ -z "$CRM_MYSQL_BIN" ]; then
     echo "ERROR: mysql client not found. Set CRM_MYSQL_BIN." >&2
     exit 1
@@ -114,7 +112,7 @@ fi
 
 CRED_FILE=$(mktemp)
 SERVER_PID=""
-PASSED=0; FAILED=0; SKIPPED=0; RETRY=0
+PASSED=0; FAILED=0; SKIPPED=0
 FAILED_NAMES=(); TEST_TIMES=(); TEST_MESSAGES=(); TEST_NAMES_RUN=()
 declare -A FAILED_SET=()
 
@@ -275,7 +273,6 @@ run_test() {
             echo "[WARN] $name passed on retry"
             PASSED=$((PASSED + 1))
             TEST_MESSAGES+=("")
-            RETRY=1
             record_time "$TEST_START"
             TEST_NAMES_RUN+=("$name")
             return 0
