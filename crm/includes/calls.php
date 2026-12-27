@@ -805,10 +805,6 @@ if (!function_exists('callsFormat')) {
         $upd = $pdo->prepare('UPDATE calls SET agent_user_id = ?, updated_at = NOW() WHERE id = ? AND agent_user_id IS NULL');
         $upd->execute([$userId, $callId]);
         if ($upd->rowCount() < 1) {
-            $fresh = callsGet($pdo, $callId);
-            if ($fresh && (int)($fresh['agent_user_id'] ?? 0) === $userId) {
-                return ['ok' => true, 'call' => $fresh];
-            }
             return ['ok' => false, 'error' => 'Bu çağrı başka bir ajan tarafından üstlenildi.', 'code' => 409];
         }
         callsLogEvent($pdo, $callId, $userId, 'claimed', 'Çağrı üstlenildi.');
