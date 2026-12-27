@@ -1,1 +1,1 @@
-<?php header('Location: crm/index.php');
+<?php header("Location: crm/index.php");
