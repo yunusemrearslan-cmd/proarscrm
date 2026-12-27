@@ -32,7 +32,7 @@ try {
 }
 
 try {
-    $stmt = $pdo->query("SELECT id, contract_no, end_date
+    $stmt = $pdo->query("SELECT id, contract_no, end_date, created_by
                           FROM contracts
                           WHERE status = 'active'
                             AND end_date IS NOT NULL
@@ -47,6 +47,7 @@ try {
                 'id' => (int)$c['id'],
                 'contract_no' => $c['contract_no'],
                 'end_date' => $c['end_date'],
+                'created_by' => (int)($c['created_by'] ?? 0),
             ], []);
             $pdo->prepare("UPDATE contracts SET reminder_sent_at = NOW() WHERE id = ?")
                 ->execute([(int)$c['id']]);

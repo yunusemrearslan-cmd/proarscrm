@@ -304,7 +304,7 @@ if (!function_exists('itsmMatrixImpactLabels')) {
     {
         $pdo = getDBConnection();
         // Breached ticketteleri önceden bul (UPDATE öncesi) - notification için
-        $breachedStmt = $pdo->prepare("SELECT t.id, u.email AS assignee_email, mgr.email AS manager_email
+        $breachedStmt = $pdo->prepare("SELECT t.id, t.assigned_user_id, t.created_by, u.email AS assignee_email, mgr.email AS manager_email
             FROM tickets t
             LEFT JOIN users u ON u.id = t.assigned_user_id
             LEFT JOIN users mgr ON mgr.id = u.manager_id
@@ -331,7 +331,7 @@ if (!function_exists('itsmMatrixImpactLabels')) {
                 require_once __DIR__ . '/../../crm/includes/notifications.php';
                 if (function_exists('notify')) {
                     try {
-                        notify('sla.breached', ['id' => (int)$ticket['id']], []);
+                        notify('sla.breached', ['id' => (int)$ticket['id'], 'assigned_to' => (int)($ticket['assigned_user_id'] ?? 0)], []);
                     } catch (Throwable $e) {
                     }
                 }
