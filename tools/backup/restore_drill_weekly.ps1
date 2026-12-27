@@ -61,9 +61,9 @@ try {
     $sw.Stop()
 
     # Tablo seti ve satir saylari canli ile karsilastirilir.
-    $tables = (Invoke-Sql "SELECT DISTINCT table_name FROM information_schema.tables WHERE table_schema IN ('$live', '$dumpDb') AND table_type='BASE TABLE'") -split "`n" | Where-Object { $_ }
     $liveTables = (Invoke-Sql "SELECT table_name FROM information_schema.tables WHERE table_schema='$live' AND table_type='BASE TABLE'") -split "`n" | Where-Object { $_ }
     $restTables = (Invoke-Sql "SELECT table_name FROM information_schema.tables WHERE table_schema='$dumpDb' AND table_type='BASE TABLE'") -split "`n" | Where-Object { $_ }
+    $tables = @($liveTables) + @($restTables) | Sort-Object -Unique
     $rLive = 0
     $rRest = 0
     foreach ($t in $tables) {
