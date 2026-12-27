@@ -169,9 +169,6 @@ try {
           $pAfterOutbox > $pBeforeOutbox,
           "before={$pBeforeOutbox} after={$pAfterOutbox}");
 
-    // sendInApp=false path: queue processing does not create in-app duplicates
-    // (verify by absence of extra notifications beyond what enqueue did not add)
-    // Already covered by processNotificationQueue calling notify(..., false).
 
 } catch (Throwable $e) {
     echo "[FAIL] Test çalıştırma hatası — " . $e->getMessage() . "\n";
