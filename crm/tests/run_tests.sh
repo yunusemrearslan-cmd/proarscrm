@@ -150,6 +150,16 @@ cleanup() {
 }
 trap cleanup EXIT
 
+mysql_option_value() {
+    local value="$1"
+    value="${value//\\/\\\\}"
+    value="${value//\"/\\\"}"
+    value="${value//$'\n'/\\n}"
+    value="${value//$'\r'/\\r}"
+    value="${value//$'\t'/\\t}"
+    printf '"%s"' "$value"
+}
+
 printf '[client]
 host=%s
 port=%s
@@ -157,7 +167,7 @@ user=%s
 password=%s
 max_allowed_packet=64M
 connect-timeout=30
-'     "$CRM_DB_HOST" "$CRM_DB_PORT" "$CRM_DB_ADMIN_USER" "$CRM_DB_ADMIN_PASS" > "$CRED_FILE"
+'     "$(mysql_option_value "$CRM_DB_HOST")" "$CRM_DB_PORT" "$(mysql_option_value "$CRM_DB_ADMIN_USER")" "$(mysql_option_value "$CRM_DB_ADMIN_PASS")" > "$CRED_FILE"
 
 ensure_template() {
     TT=$("$CRM_MYSQL_BIN" --defaults-extra-file="$CRED_FILE" -N -B -e "SELECT COUNT(*) FROM information_schema.schemata WHERE schema_name='$TEMPLATE_DB'")
@@ -239,8 +249,17 @@ FLAKY_TESTS=("calls" "calendar_delete" "calendar_permission")
 # Run a single test with optional flaky retry.
 run_test() {
     local name="$1" script="$2"
-    reset_db || return 1
     TEST_START=$(date +%s%N)
+    if ! reset_db; then
+        echo "[FAIL] $name (DB reset failed)"
+        FAILED=$((FAILED + 1))
+        FAILED_NAMES+=("$name")
+        FAILED_SET["$name"]=1
+        TEST_MESSAGES+=("DB reset failed")
+        record_time "$TEST_START"
+        TEST_NAMES_RUN+=("$name")
+        return 1
+    fi
     if timeout "$TEST_TIMEOUT" php "$script" > /tmp/test_output.txt 2>&1; then
         echo "[OK] $name"
         PASSED=$((PASSED + 1))
