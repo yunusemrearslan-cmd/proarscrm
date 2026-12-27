@@ -73,9 +73,8 @@ if (!function_exists('notify')) {
 
         // Sessiz saatler: acil olmayan bildirimleri ertele
         if (isQuietHours() && !isUrgentEvent($event)) {
-            $now = new DateTime();
             $nextMorning = new DateTime('today 08:00');
-            if ($nextMorning <= $now) {
+            if ($nextMorning <= new DateTime()) {
                 $nextMorning->modify('+1 day');
             }
             $qid = enqueueNotification($event, $data, $recipients, $nextMorning->format('Y-m-d H:i:s'));
