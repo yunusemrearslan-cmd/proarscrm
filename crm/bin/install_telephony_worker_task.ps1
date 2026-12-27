@@ -19,8 +19,8 @@
 [CmdletBinding()]
 param(
     [string]$TaskName = 'Proars CRM Telephony Worker',
-    [string]$PhpPath = 'C:\xampp\php\php.exe',
-    [string]$CrmRoot = 'C:\xampp\htdocs\crm',
+    [string]$PhpPath = '',
+    [string]$CrmRoot = '',
     [ValidateRange(1, 60)]
     [int]$IntervalSeconds = 3,
     [string]$UserId = "$env:USERDOMAIN\$env:USERNAME"
@@ -28,9 +28,21 @@ param(
 
 $ErrorActionPreference = 'Stop'
 
-$workerPath = Join-Path $CrmRoot 'crm\bin\telephony_worker.php'
-$crmConfig  = Join-Path $CrmRoot 'crm\config\local.php'
-$logsDir    = Join-Path $CrmRoot 'crm\logs'
+if (-not $CrmRoot) {
+    $CrmRoot = if ($env:PROARS_CRM_ROOT) { $env:PROARS_CRM_ROOT } else { Split-Path -Parent (Split-Path -Parent $PSScriptRoot) }
+}
+if (-not $PhpPath -and $env:PROARS_PHP_EXE) {
+    $PhpPath = $env:PROARS_PHP_EXE
+}
+if (-not $PhpPath) {
+    $phpCommand = Get-Command php -ErrorAction SilentlyContinue
+    $PhpPath = if ($phpCommand -and $phpCommand.Source) { $phpCommand.Source } else { 'php' }
+}
+
+$crmDir     = Join-Path $CrmRoot 'crm'
+$workerPath = Join-Path $crmDir 'bin\telephony_worker.php'
+$crmConfig  = Join-Path $crmDir 'config\local.php'
+$logsDir    = Join-Path $crmDir 'logs'
 $logPath    = Join-Path $logsDir 'telephony_worker.log'
 
 if (-not (Test-Path -LiteralPath $PhpPath -PathType Leaf)) {
@@ -48,7 +60,8 @@ if (-not (Test-Path -LiteralPath $logsDir -PathType Container)) {
 
 $arguments = '/c ""{0}" "{1}" --interval={2} >> "{3}" 2>&1"' -f $PhpPath, $workerPath, $IntervalSeconds, $logPath
 
-$action = New-ScheduledTaskAction -Execute 'C:\Windows\System32\cmd.exe' -Argument $arguments -WorkingDirectory $CrmRoot
+$cmdExe = if ($env:ComSpec) { $env:ComSpec } else { 'cmd.exe' }
+$action = New-ScheduledTaskAction -Execute $cmdExe -Argument $arguments -WorkingDirectory $CrmRoot
 
 $trigger = New-ScheduledTaskTrigger -AtStartup
 $trigger.Delay = 'PT1M'

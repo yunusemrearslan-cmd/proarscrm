@@ -158,6 +158,6 @@ There are five installer scripts. Each one prints `Gorev kuruldu: <task name>` a
 The daily backup, `bin/daily_backup.php`, has no installer. Register it once with
 the command in [docs/BACKUP_NEW_MACHINE.md](docs/BACKUP_NEW_MACHINE.md), step 9.
 
-`task_watchdog.ps1` also checks that the `Proars CRM Santral Saglik Kontrolu` task exists and ran within the last hour. It does not look at the exit code, because a PBX outage returns `1` by design.
+`task_watchdog.ps1` also checks the `Proars CRM Santral Saglik Kontrolu` and `Proars CRM Telephony Worker` tasks. It reports a missing task, a disabled task, a stopped worker, a non-zero health-check result, a stale last run, or a task that points to the wrong script. It sends failure alerts through the CRM email queue.
 
 To verify a task, read the user, command and schedule in the installer output. The drill installer also takes `-RunOnce`. With it, the task runs once and the output shows the last run time and the result code.
