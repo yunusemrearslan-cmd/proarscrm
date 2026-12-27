@@ -23,12 +23,20 @@ if (PHP_SAPI !== 'cli') {
     exit(1);
 }
 putenv('CRM_DB_THROW_ON_ERROR=1');
+$healthCheck = in_array('--health-check', $argv, true);
+if ($healthCheck) {
+    // Canlı sağlık kontrolü her zaman proars_crm kullanır; testler CRM_HEALTH_CHECK_DB_NAME ile QA veritabanını verir.
+    $healthDbName = getenv('CRM_HEALTH_CHECK_DB_NAME');
+    if ($healthDbName === false || $healthDbName === '') {
+        $healthDbName = 'proars_crm';
+    }
+    putenv('CRM_DB_NAME=' . $healthDbName);
+}
 require_once __DIR__ . '/../config/app.php';
 require_once INCLUDES_PATH . 'calls.php';
 
 $once = in_array('--once', $argv, true);
 $offline = in_array('--offline', $argv, true);
-$healthCheck = in_array('--health-check', $argv, true);
 $lockFileArg = '';
 $healthFileArg = '';
 $interval = 3;

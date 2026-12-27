@@ -33,6 +33,10 @@ function whc_run_worker(string $worker, array $args, string $outFile, ?string $d
     if ($dbName !== null) {
         $env['CRM_DB_NAME'] = $dbName;
     }
+    $checkDb = $dbName ?? getenv('CRM_DB_NAME');
+    if ($checkDb !== false && $checkDb !== '') {
+        $env['CRM_HEALTH_CHECK_DB_NAME'] = $checkDb;
+    }
     $cmd = array_merge([PHP_BINARY, $worker], $args);
     $proc = proc_open($cmd, [0 => ['pipe', 'r'], 1 => ['file', $outFile, 'w'], 2 => ['file', $outFile, 'a']], $pipes, dirname(__DIR__, 2), $env);
     if (!is_resource($proc)) {
