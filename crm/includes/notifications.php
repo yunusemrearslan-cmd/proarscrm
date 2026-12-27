@@ -107,17 +107,6 @@ if (!function_exists('notify')) {
 
         sendToExternalChannels($event, $data);
 
-        // Web Push to subscribed recipients (best-effort, non-blocking).
-        try {
-            if (!empty($recipientIds)) {
-                $tpl = notificationTemplate($event);
-                $pushTitle = $tpl ? (string)$tpl['subject'] : $event;
-                $pushBody = $tpl ? strip_tags((string)$tpl['body']) : '';
-                sendPushNotification($pushTitle, $pushBody, $recipientIds, $data);
-            }
-        } catch (Throwable $e) {
-        }
-
         $sent = 0;
         $failed = 0;
         foreach ($recipients as $r) {
@@ -629,84 +618,3 @@ if (!function_exists('incrementNotificationAnalytics')) {
     }
 }
 
-if (!function_exists('vapidKeys')) {
-    function vapidKeys(): array
-    {
-        $pub = '';
-        $priv = '';
-        try {
-            if (function_exists('getSettings')) {
-                $s = getSettings();
-                $g = $s['push'] ?? $s['notifications'] ?? [];
-                $pub = (string)($g['vapid_public_key'] ?? '');
-                $priv = (string)($g['vapid_private_key'] ?? '');
-            }
-        } catch (Throwable $e) {
-        }
-        if ($pub === '' || $priv === '') {
-            try {
-                $keys = \Minishlink\WebPush\VAPID::createVapidKeys();
-                $pub = (string)$keys['publicKey'];
-                $priv = (string)$keys['privateKey'];
-                updateSetting('vapid_public_key', $pub, 'push');
-                updateSetting('vapid_private_key', $priv, 'push');
-            } catch (Throwable $e) {
-                error_log('[push] vapid key generation failed: ' . $e->getMessage());
-            }
-        }
-        return ['public' => $pub, 'private' => $priv];
-    }
-}
-
-if (!function_exists('pushSubscriptionsForUsers')) {
-    function pushSubscriptionsForUsers(array $userIds): array
-    {
-        $ids = array_values(array_filter(array_map('intval', $userIds)));
-        if (empty($ids)) {
-            return [];
-        }
-        $out = [];
-        try {
-            $pdo = getDBConnection();
-            $ph = implode(',', array_fill(0, count($ids), '?'));
-            $stmt = $pdo->prepare("SELECT user_id, endpoint, p256dh, auth, content_encoding FROM push_subscriptions WHERE user_id IN ({$ph})");
-            $stmt->execute($ids);
-            $out = $stmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
-        } catch (Throwable $e) {
-        }
-        return $out;
-    }
-}
-
-if (!function_exists('sendPushNotification')) {
-    function sendPushNotification(string $title, string $body, array $userIds, array $data = []): void
-    {
-        $subs = pushSubscriptionsForUsers($userIds);
-        if (empty($subs)) {
-            return;
-        }
-        $keys = vapidKeys();
-        if ($keys['public'] === '' || $keys['private'] === '') {
-            return;
-        }
-        try {
-            $auth = [ 'VAPID' => [ 'subject' => 'mailto:admin@proars.local', 'publicKey' => $keys['public'], 'privateKey' => $keys['private'] ] ];
-            $webPush = new \Minishlink\WebPush\WebPush($auth);
-            foreach ($subs as $s) {
-                $subscription = \Minishlink\WebPush\Subscription::create([
-                    'endpoint' => (string)$s['endpoint'],
-                    'keys' => [ 'p256dh' => (string)$s['p256dh'], 'auth' => (string)$s['auth'] ],
-                    'contentEncoding' => (string)($s['content_encoding'] ?? 'aes128gcm'),
-                ]);
-                $webPush->queueNotification($subscription, json_encode(['title' => $title, 'body' => $body, 'data' => $data], JSON_UNESCAPED_UNICODE));
-            }
-            foreach ($webPush->flush() as $report) {
-                if (!$report->isSuccess()) {
-                    error_log('[push] failed: ' . $report->getReason());
-                }
-            }
-        } catch (Throwable $e) {
-            error_log('[push] send error: ' . $e->getMessage());
-        }
-    }
-}
