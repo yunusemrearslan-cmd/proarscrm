@@ -443,7 +443,7 @@ if (!function_exists('crmStaffUserIds')) {
 
 if (!function_exists('notificationRecipientIds')) {
     /**
-     * Olay için uygulama içi / push alıcı kullanıcı id'lerini döner.
+     * Olay için uygulama içi alıcı kullanıcı id'lerini döner.
      * Varsayılan: tüm aktif admin/manager. Olaya özel yönlendirme burada tanımlanır.
      */
     function notificationRecipientIds(array $data, PDO $pdo): array
