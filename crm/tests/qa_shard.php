@@ -1,6 +1,6 @@
 <?php
 /**
- * Split test names into contiguous shards, matching the old run_tests.sh logic.
+ * Split test names into contiguous shards, matching the regression runner sharding logic.
  * Every shard covers a disjoint range, and the shards together cover all tests.
  */
 function qaShardNames(array $tests, int $shardIndex, int $shardTotal): array
