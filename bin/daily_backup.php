@@ -162,8 +162,29 @@ if (empty($drill['ok'])) {
 }
 dailyBackupLog('Restore test passed: ' . $drill['message']);
 
-// File archive, so one routine covers the database and the application files.
+// Robocopy web file copy (from the removed crm_backup.ps1 step).
 $filesSource = backupFilesDefaultSource();
+$robocopyStage = $backupDir . DIRECTORY_SEPARATOR . '.work' . DIRECTORY_SEPARATOR . $stamp;
+$robocopyDest = $robocopyStage . DIRECTORY_SEPARATOR . 'files';
+if (!is_dir($robocopyStage) && !mkdir($robocopyStage, 0755, true) && !is_dir($robocopyStage)) {
+    dailyBackupFail('Cannot create robocopy stage directory: ' . $robocopyStage);
+}
+$robocopyCommand = 'robocopy.exe '
+    . escapeshellarg($filesSource) . ' '
+    . escapeshellarg($robocopyDest) . ' '
+    . '/E /R:1 /W:1 /NFL /NDL /NJH /NJS /NP '
+    . '/XD '
+    . escapeshellarg("$filesSource\\crm\\logs") . ' '
+    . escapeshellarg("$filesSource\\crm\\tmp") . ' '
+    . escapeshellarg("$filesSource\\crm\\storage\\tmp");
+$robocopyOutput = [];
+$robocopyExitCode = 0;
+exec($robocopyCommand, $robocopyOutput, $robocopyExitCode);
+if ($robocopyExitCode >= 8) {
+    dailyBackupFail('File copy failed (robocopy code ' . $robocopyExitCode . ').');
+}
+
+// File archive, so one routine covers the database and the application files.
 $filesZip = $backupDir . '/proars_crm_files_' . $stamp . '.zip';
 dailyBackupLog('File archive source: ' . $filesSource);
 try {
