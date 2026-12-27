@@ -176,16 +176,19 @@ ensure_template() {
         local attempt
         for attempt in 1 2 3; do
             if "$CRM_MYSQL_BIN" --defaults-extra-file="$CRED_FILE" "$TEMPLATE_DB" < "$ROOT_DIR/crm/sql/proars_crm_baseline.sql"; then
-                break
+                return 0
             fi
             sleep 1
             "$CRM_MYSQL_BIN" --defaults-extra-file="$CRED_FILE" -e "DROP DATABASE IF EXISTS \`$TEMPLATE_DB\`; CREATE DATABASE \`$TEMPLATE_DB\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;"
         done
+        echo "ERROR: template baseline import failed" >&2
+        return 1
     fi
+    return 0
 }
 
 reset_db() {
-    ensure_template
+    ensure_template || return 1
     SQL_FILE=$(mktemp)
     {
         echo "SET FOREIGN_KEY_CHECKS=0;"
@@ -202,13 +205,17 @@ reset_db() {
     "$CRM_MYSQL_BIN" --defaults-extra-file="$CRED_FILE" -e "DROP DATABASE IF EXISTS \`$CRM_DB_NAME\`; CREATE DATABASE \`$CRM_DB_NAME\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;"
     local rc=1 attempt
     for attempt in 1 2 3; do
-        "$CRM_MYSQL_BIN" --defaults-extra-file="$CRED_FILE" < "$SQL_FILE" && { rc=0; break; }
+        if "$CRM_MYSQL_BIN" --defaults-extra-file="$CRED_FILE" < "$SQL_FILE"; then
+            rc=0
+            break
+        fi
         sleep 1
     done
-    RC=$rc
     rm -f "$SQL_FILE"
-    [ "$RC" -ne 0 ] && { echo "ERROR: reset failed (rc=$RC)" >&2; return 1; }
-
+    if [ "$rc" -ne 0 ]; then
+        echo "ERROR: reset failed (rc=$rc)" >&2
+        return 1
+    fi
     return 0
 }
 
