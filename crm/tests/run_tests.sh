@@ -46,6 +46,18 @@ if [ "$SHARD_TOTAL" -gt 1 ]; then
     for ((i=START; i<END; i++)); do SHARDED+=("${SELECTED[$i]}"); done
     SELECTED=("${SHARDED[@]}")
 fi
+WORKER_INDEX="${CRM_WORKER_INDEX:-0}"
+WORKER_TOTAL="${CRM_WORKER_TOTAL:-1}"
+if [ "$WORKER_TOTAL" -gt 1 ]; then
+    TOTAL=${#SELECTED[@]}
+    CHUNK_SIZE=$(( (TOTAL + WORKER_TOTAL - 1) / WORKER_TOTAL ))
+    START=$(( WORKER_INDEX * CHUNK_SIZE ))
+    END=$(( START + CHUNK_SIZE ))
+    [ "$END" -gt "$TOTAL" ] && END=$TOTAL
+    WORKERED=()
+    for ((i=START; i<END; i++)); do WORKERED+=("${SELECTED[$i]}"); done
+    SELECTED=("${WORKERED[@]}")
+fi
 
 CRED_FILE=$(mktemp)
 SERVER_PID=""

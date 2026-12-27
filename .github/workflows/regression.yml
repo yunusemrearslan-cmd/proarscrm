@@ -58,6 +58,7 @@ jobs:
       fail-fast: false
       matrix:
         shard: [0, 1, 2, 3]
+        worker: [0, 1, 2, 3]
     services:
       mysql:
         image: mysql:8.0
@@ -97,7 +98,7 @@ jobs:
             sed -i "s/'encryption_key' => '[^']*'/'encryption_key' => '${ENCRYPTION_KEY}'/" crm/config/secrets.php
           fi
 
-      - name: Run regression suite (shard ${{ matrix.shard }})
+      - name: Run regression suite (shard ${{ matrix.shard }} / worker ${{ matrix.worker }})
         env:
           CRM_DB_NAME: proars_crm_qa
           CRM_DB_HOST: 127.0.0.1
@@ -109,7 +110,9 @@ jobs:
           CRM_TEST_PORT: 8099${{ matrix.shard }}
           CRM_SHARD_INDEX: ${{ matrix.shard }}
           CRM_SHARD_TOTAL: 4
-          CRM_JUNIT_FILE: /tmp/junit_${{ matrix.shard }}.xml
+          CRM_WORKER_INDEX: ${{ matrix.worker }}
+          CRM_WORKER_TOTAL: 4
+          CRM_JUNIT_FILE: /tmp/junit_${{ matrix.shard }}_w${{ matrix.worker }}.xml
         run: |
           set -o pipefail
           bash crm/tests/run_tests.sh 2>&1 | tee /tmp/final_run.log

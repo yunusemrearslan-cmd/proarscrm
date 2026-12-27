@@ -136,6 +136,22 @@ if ($shardTotal > 1) {
     $selected = $shardTests ?: $selected;
 }
 
+// Apply worker filtering if CRM_WORKER_INDEX and CRM_WORKER_TOTAL are set (4 workers per shard)
+$workerIndex = getenv('CRM_WORKER_INDEX') ?: 0;
+$workerTotal = getenv('CRM_WORKER_TOTAL') ?: 1;
+if ($workerTotal > 1) {
+    $worker = ($workerIndex % $workerTotal) + 1; // 1-based worker number
+    $workerTests = [];
+    foreach ($selected as $name => $_) {
+        // Distribute tests worker-by-worker using a different hash than shard
+        $hash = abs(crc32($name . '_w') % $workerTotal) + 1;
+        if ($hash === $worker) {
+            $workerTests[$name] = true;
+        }
+    }
+    $selected = $workerTests ?: $selected;
+}
+
 // Verify selected test scripts exist before any setup or test runs.
 $missingScripts = [];
 foreach (array_keys($selected) as $name) {
