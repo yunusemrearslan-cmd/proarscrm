@@ -1,16 +1,17 @@
 <?php
+/**
+ * Split test names into contiguous shards, matching the old run_tests.sh logic.
+ * Every shard covers a disjoint range, and the shards together cover all tests.
+ */
 function qaShardNames(array $tests, int $shardIndex, int $shardTotal): array
 {
-    if ($shardTotal < 1) {
-        return array_values($tests);
-    }
     $tests = array_values($tests);
-    sort($tests);
-    $out = [];
-    foreach ($tests as $i => $name) {
-        if (($i % $shardTotal) === $shardIndex) {
-            $out[] = $name;
-        }
+    if ($shardTotal < 1) {
+        return $tests;
     }
-    return $out;
+    if ($shardIndex < 0 || $shardIndex >= $shardTotal) {
+        return [];
+    }
+    $chunkSize = (int)ceil(count($tests) / $shardTotal);
+    return array_slice($tests, $shardIndex * $chunkSize, $chunkSize);
 }
