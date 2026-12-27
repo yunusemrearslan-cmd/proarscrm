@@ -38,6 +38,7 @@ CRM_JUNIT_FILE=/tmp/junit.xml php crm/tests/run_regression.php
 | Flag | Description |
 |---|---|
 | `--changed` | Run only tests whose source files changed since the last git commit. Useful for fast CI runs after editing files. |
+| `--timeout=N` | Per-test timeout in seconds. Default 60. A hung test is killed and marked failed.
 
 ### Usage examples
 
