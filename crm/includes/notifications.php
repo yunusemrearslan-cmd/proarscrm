@@ -84,7 +84,7 @@ if (!function_exists('notify')) {
         }
 
         // Sessiz saatler: acil olmayan bildirimleri ertele
-        if (isQuietHours() && !isUrgentEvent($event)) {
+        if (isQuietHours() && $event !== 'telephony.health_failed') {
             [, $endHour] = quietHoursRange();
             $nextMorning = new DateTime('today ' . sprintf('%02d:00', $endHour));
             if ($nextMorning <= new DateTime()) {
@@ -104,8 +104,6 @@ if (!function_exists('notify')) {
             enqueueNotification($event, $data, $recipients, null, $relId);
             return ['sent' => 0, 'failed' => 0, 'queued' => true, 'deduped' => false];
         }
-
-        sendToExternalChannels($event, $data);
 
         $sent = 0;
         $failed = 0;
@@ -129,7 +127,6 @@ if (!function_exists('notify')) {
                     $opts['attachments'] = $data['attachments'];
                 }
                                                 $ok = sendMailWithSettings($pdo, $opts);
-                incrementNotificationAnalytics($event, (bool)$ok);
                 if ($ok) {
                     $sent++;
                 } else {
@@ -137,7 +134,6 @@ if (!function_exists('notify')) {
                 }
             } catch (Throwable $e) {
                 error_log('[notify] ' . $event . ' mail failed: ' . $e->getMessage());
-                incrementNotificationAnalytics($event, false);
                 $failed++;
                             }
         }
@@ -546,75 +542,6 @@ if (!function_exists('isQuietHours')) {
             return false;
         }
         return $hour >= $start && $hour < $end;
-    }
-}
-
-if (!function_exists('isUrgentEvent')) {
-    function isUrgentEvent(string $event): bool
-    {
-        return in_array($event, ['telephony.health_failed'], true);
-    }
-}
-
-if (!function_exists('sendToExternalChannels')) {
-    function sendToExternalChannels(string $event, array $data): void
-    {
-        $settings = [];
-        try {
-            if (function_exists('getSettings')) {
-                $settings = getSettings();
-            }
-        } catch (Throwable $e) {
-        }
-        $urls = [];
-        foreach (['slack_webhook_url', 'teams_webhook_url', 'webhook_url'] as $k) {
-            if (!empty($settings[$k])) {
-                $urls[$k] = (string)$settings[$k];
-            }
-        }
-        // Also env vars
-        foreach (['SLACK_WEBHOOK_URL', 'TEAMS_WEBHOOK_URL', 'NOTIFICATION_WEBHOOK_URL'] as $k) {
-            $v = getenv($k);
-            if ($v) {
-                $urls[strtolower($k)] = $v;
-            }
-        }
-        if (empty($urls)) {
-            return;
-        }
-        $payload = json_encode(['event' => $event, 'data' => $data], JSON_UNESCAPED_UNICODE);
-        foreach ($urls as $url) {
-            try {
-                $ch = curl_init($url);
-                curl_setopt($ch, CURLOPT_POST, true);
-                curl_setopt($ch, CURLOPT_POSTFIELDS, $payload);
-                curl_setopt($ch, CURLOPT_HTTPHEADER, ['Content-Type: application/json']);
-                curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
-                curl_setopt($ch, CURLOPT_TIMEOUT, 5);
-                $response = curl_exec($ch);
-                $httpCode = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
-                $err = curl_error($ch);
-                curl_close($ch);
-                if ($httpCode < 200 || $httpCode >= 300) {
-                    error_log('[notify external] ' . $url . ' returned HTTP ' . $httpCode . ' ' . $err . ' ' . substr((string)$response, 0, 200));
-                }
-            } catch (Throwable $e) {
-            }
-        }
-    }
-}
-
-
-if (!function_exists('incrementNotificationAnalytics')) {
-    function incrementNotificationAnalytics(string $event, bool $success): void
-    {
-        try {
-            $pdo = getDBConnection();
-            $col = $success ? 'sent_count' : 'failed_count';
-            $stmt = $pdo->prepare("INSERT INTO notification_analytics (event, sent_count, failed_count, stat_date) VALUES (?, ?, ?, CURDATE()) ON DUPLICATE KEY UPDATE {$col} = {$col} + 1");
-            $stmt->execute([$event, $success ? 1 : 0, $success ? 0 : 1]);
-        } catch (Throwable $e) {
-        }
     }
 }
 
