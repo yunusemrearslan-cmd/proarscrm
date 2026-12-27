@@ -369,22 +369,27 @@ if (!function_exists('notificationRecipientIds')) {
     function notificationRecipientIds(string $event, array $data, PDO $pdo): array
     {
         $ids = [];
-        switch ($event) {
-            case 'ticket.assigned':
-                $aid = (int)($data['assigned_to'] ?? $data['assignee_id'] ?? $data['user_id'] ?? 0);
-                if ($aid > 0) {
-                    $ids = [$aid];
+        $ticketEvents = ['ticket.created', 'ticket.updated', 'ticket.assigned', 'ticket.reply', 'ticket.escalated', 'sla.breached'];
+        if (in_array($event, $ticketEvents, true)) {
+            $aid = (int)($data['assigned_to'] ?? $data['assignee_id'] ?? $data['user_id'] ?? 0);
+            if ($aid <= 0 && !empty($data['id'])) {
+                try {
+                    $st = $pdo->prepare('SELECT assigned_user_id FROM tickets WHERE id = ? LIMIT 1');
+                    $st->execute([(int)$data['id']]);
+                    $aid = (int)$st->fetchColumn();
+                } catch (Throwable $e) {
+                    $aid = 0;
                 }
-                break;
-            default:
-                $ids = crmStaffUserIds($pdo);
-                break;
+            }
+            if ($aid > 0) {
+                $ids = [$aid];
+            }
         }
         if (empty($ids)) {
             $ids = crmStaffUserIds($pdo);
         }
         $ids = array_values(array_unique(array_map('intval', $ids)));
-        return array_filter($ids, static fn($v) => $v > 0);
+        return array_values(array_filter($ids, static fn($v) => $v > 0));
     }
 }
 
