@@ -139,6 +139,7 @@ if (!function_exists('qaCleanup')) {
             $cleanupFn($pdo);
         } catch (Throwable $e) {
             error_log('[qaCleanup] ' . $e->getMessage());
+            throw $e;
         }
     }
 }
