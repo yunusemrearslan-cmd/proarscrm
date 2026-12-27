@@ -110,6 +110,24 @@ if (!function_exists('notify')) {
             }
             $name = trim((string)($r['name'] ?? ''));
             $body = notificationBody($event, $data, $name);
+            // Append unsubscribe link (GDPR/KVKK) when recipient is a known user.
+            $recipientUserId = 0;
+            if (isset($r['user_id'])) {
+                $recipientUserId = (int)$r['user_id'];
+            } elseif ($email !== '') {
+                try {
+                    $uStmt = $pdo->prepare('SELECT id FROM users WHERE email = ? LIMIT 1');
+                    $uStmt->execute([$email]);
+                    $recipientUserId = (int)$uStmt->fetchColumn();
+                } catch (Throwable $e) {
+                }
+            }
+            if ($recipientUserId > 0) {
+                $unsubUrl = notificationUnsubscribeUrl($recipientUserId, $event);
+                if ($unsubUrl !== '') {
+                    $body .= "<p style=\"font-size:11px;color:#888;margin-top:16px;\"><a href=\"" . htmlspecialchars($unsubUrl) . "\">Bildirim aboneliğini iptal et</a></p>";
+                }
+            }
             try {
                 $opts = [
                     'to' => $email,
@@ -294,6 +312,19 @@ if (!function_exists('portalRecipientsForCustomer')) {
             $out[] = ['email' => $r['email'] ?? '', 'name' => $r['full_name'] ?? ''];
         }
         return $out;
+    }
+}
+
+if (!function_exists('notificationUnsubscribeUrl')) {
+    function notificationUnsubscribeUrl(int $userId, string $event): string
+    {
+        if ($userId <= 0 || $event === '') {
+            return '';
+        }
+        $sig = hash_hmac('sha256', $userId . ':' . $event, 'proars-crm-unsubscribe');
+        $token = rtrim(strtr(base64_encode($userId . ':' . $event . ':' . $sig), '+/', '-_'), '=');
+        $base = defined('BASE_URL') ? BASE_URL : '';
+        return $base . 'modules/notifications/unsubscribe.php?token=' . urlencode($token);
     }
 }
 
