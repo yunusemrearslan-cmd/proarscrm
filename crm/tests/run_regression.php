@@ -226,6 +226,15 @@ $args = array_slice($argv, 1);
 $listOnly = in_array('--list', $args, true) || in_array('-h', $args, true);
 $changedOnly = in_array('--changed', $args, true);
 
+// Per-test timeout in seconds (default 60). Override with --timeout=N.
+$testTimeout = 60;
+foreach ($args as $a) {
+    if (preg_match('/^--timeout=(\d+)$/', $a, $tm)) {
+        $testTimeout = (int)$tm[1];
+        if ($testTimeout < 1) { $testTimeout = 60; }
+    }
+}
+
 // Parse --junit flag: enables JUnit XML output with path.
 if (preg_match('/--junit=(\S+)/', implode(' ', $args), $m)) {
     putenv('CRM_JUNIT_FILE=' . $m[1]);
@@ -669,7 +678,7 @@ foreach (array_keys($selected) as $name) {
     }
 
     // Wait for the child with a per-test timeout so one hang/crash cannot stall the suite.
-    $timeout = 180;
+    $timeout = $testTimeout;
     $start = time();
     $exitCode = null;
     while (true) {
@@ -735,7 +744,7 @@ foreach (array_keys($selected) as $name) {
             while (true) {
                 $rs = proc_get_status($retryProc);
                 if (!$rs['running']) { $retryExitCode = $rs['exitcode']; break; }
-                if (time() - $retryStart >= 180) { proc_terminate($retryProc, 9); $retryExitCode = 124; break; }
+                if (time() - $retryStart >= $testTimeout) { proc_terminate($retryProc, 9); $retryExitCode = 124; break; }
                 usleep(200000);
             }
             proc_close($retryProc);
