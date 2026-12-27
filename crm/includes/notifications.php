@@ -208,6 +208,8 @@ if (!function_exists('notificationBody')) {
             'contract.expiring' => "<p>Sözleşme süresi 30 gün içinde doluyor.</p>",
             'ticket.reply' => "<p>Talebinize yanıt geldi.</p>",
             'sla.breached' => "<p>Çağrı SLA süresini aştı.</p>",
+            'security.login_failed' => "<p>Başarısız giriş denemesi: " . htmlspecialchars((string)($data['username'] ?? '')) . "</p>",
+            'security.login_blocked' => "<p>Pasif hesapla giriş denemesi: " . htmlspecialchars((string)($data['username'] ?? '')) . "</p>",
             default => "<p>Bildirim: " . htmlspecialchars($event) . "</p>",
         };
     }
@@ -248,7 +250,7 @@ if (!function_exists('notificationUrl')) {
         $itsm = defined('ITSM_URL') ? ITSM_URL : $base;
         return match ($type) {
             'ticket' => $itsm . 'ticket.php?id=' . $relatedId,
-                        'invoice' => $base . 'modules/invoices/view.php?id=' . $relatedId,
+            'invoice' => $base . 'modules/invoices/view.php?id=' . $relatedId,
             'order' => $base . 'modules/orders/form.php?id=' . $relatedId,
             'customer' => $base . 'modules/customers/view.php?id=' . $relatedId,
             'contract' => $base . 'modules/contracts/form.php?id=' . $relatedId,
@@ -351,7 +353,7 @@ if (!function_exists('notificationRecipientIds')) {
      */
     function notificationRecipientIds(array $data, PDO $pdo): array
     {
-                $ids = [];
+        $ids = [];
         // Prefer an explicit assignee from data; fall back to all active staff.
         foreach (['assigned_to', 'assignee_id', 'owner_id', 'staff_id', 'recipient_id', 'user_id', 'created_by'] as $key) {
             $v = (int)($data[$key] ?? 0);
