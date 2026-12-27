@@ -1,6 +1,6 @@
 const { test, expect } = require('@playwright/test');
 
-test('create a ticket via portal', async ({ page }) => {
+test('portal ticket access', async ({ page }) => {
   const portalBase = (process.env.CRM_TEST_BASE_URL || 'http://127.0.0.1:8099/crm/').replace(/\/crm\/?$/, '/portal/');
   await page.goto(portalBase + 'index.php');
   await page.fill('input[name="email"]', 'e2e_portal@example.test');
