@@ -43,6 +43,7 @@ if (!function_exists('notify')) {
             return ['sent' => 0, 'failed' => 0, 'queued' => false, 'deduped' => false];
         }
         $meta = notificationMeta($event);
+        $staffIds = crmStaffUserIds($pdo);
 
         // Tekrar bildirim engelleme: aynı olay + kayıt son 5 dakikada gönderildiyse atla
         try {
@@ -72,7 +73,7 @@ if (!function_exists('notify')) {
             $inAppTitle = $subject;
             $inAppBody = strip_tags(notificationBody($event, $data, ''));
             try {
-                foreach (crmStaffUserIds($pdo) as $staffId) {
+                foreach ($staffIds as $staffId) {
                     if (!notificationPreferenceEnabled($pdo, $staffId, $event)) {
                         continue;
                     }
@@ -105,7 +106,6 @@ if (!function_exists('notify')) {
 
         // Web Push to subscribed staff (best-effort, non-blocking).
         try {
-            $staffIds = crmStaffUserIds($pdo);
             if (!empty($staffIds)) {
                 $tpl = notificationTemplate($event);
                 $pushTitle = $tpl ? (string)$tpl['subject'] : $event;
