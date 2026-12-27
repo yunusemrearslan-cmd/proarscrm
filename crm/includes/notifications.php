@@ -259,6 +259,7 @@ if (!function_exists('notificationMeta')) {
     [$context, $related] = match (true) {
         str_starts_with($event, 'ticket.') => ['ticket', 'ticket'],
         str_starts_with($event, 'quote.') => ['quote', 'quote'],
+        str_starts_with($event, 'invoice.') => ['invoice', 'invoice'],
         str_starts_with($event, 'telephony.') => ['telephony_health', ''],
         str_starts_with($event, 'security.') => ['security', ''],
         default => ['notification', ''],
