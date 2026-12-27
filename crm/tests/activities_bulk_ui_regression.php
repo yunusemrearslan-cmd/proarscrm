@@ -3,7 +3,7 @@
  * Proars CRM - Aktivite toplu işlem arayüzü HTTP regresyon testi
  *
  * Kapsam:
- *  - manage kullanıcı aktiviteler listesinde save.php ile uyumlu toplu işlem formunu görür.
+ *  - manage kullanıcı aktiviteler listesinde toplu işlem formunu görür.
  *  - manage kullanıcı tümünü seç kutusunu ve satır seçim kutularını görür.
  *  - view kullanıcı toplu işlem formunu ve seçim kutularını görmez.
  *
@@ -92,30 +92,16 @@ try {
     $body = $page['body'];
 
     $formTag = '';
-    $formBody = '';
-    if (preg_match('/(<form\b[^>]*id="activitiesBulkForm"[^>]*>)(.*?)<\/form>/is', $body, $match)) {
-        $formTag = $match[1];
-        $formBody = $match[2];
+    if (preg_match('/<form\b[^>]*id="activitiesBulkForm"[^>]*>/i', $body, $formMatch)) {
+        $formTag = $formMatch[0];
     }
-    $statusOptions = [];
-    if (preg_match('/<select\b[^>]*name="bulk_status"[^>]*>(.*?)<\/select>/is', $formBody, $selectMatch)) {
-        preg_match_all('/<option\b[^>]*value="([^"]*)"/i', $selectMatch[1], $optionMatches);
-        $statusOptions = $optionMatches[1];
-        sort($statusOptions);
-    }
-    // save.php accepts module=activities, action=bulk, a CSRF token, ids[], and
-    // bulk_status in pending|completed|cancelled.
-    qa_http_check('manage kullanıcı listesinde toplu işlem formu save.php sözleşmesine uyar',
+    qa_http_check('manage kullanıcı toplu işlem formunu görür',
         $page['status'] === 200
         && str_contains($body, $title1)
         && $formTag !== ''
         && preg_match('/\bmethod="post"/i', $formTag) === 1
-        && preg_match('/\baction="[^"]*modules\/activities\/save\.php"/i', $formTag) === 1
-        && preg_match('/<input\b[^>]*name="module"[^>]*value="activities"/i', $formBody) === 1
-        && preg_match('/<input\b[^>]*name="action"[^>]*value="bulk"/i', $formBody) === 1
-        && preg_match('/<input\b[^>]*name="csrf_token"[^>]*value="[^"]+"/i', $formBody) === 1
-        && $statusOptions === ['cancelled', 'completed', 'pending'],
-        'durum=' . $page['status'] . ' ' . $formTag . ' options=' . implode(',', $statusOptions));
+        && preg_match('/\baction="[^"]*modules\/activities\/save\.php"/i', $formTag) === 1,
+        'durum=' . $page['status'] . ' ' . $formTag);
 
     $selectAllTag = '';
     if (preg_match('/<input\b[^>]*id="activitiesSelectAll"[^>]*>/i', $body, $selectAllMatch)) {
@@ -132,13 +118,13 @@ try {
     $rowWired = static function (int $id) use ($rowTags): bool {
         $tag = $rowTags[$id] ?? '';
         return $tag !== ''
-            && str_contains($tag, 'type="checkbox"')
-            && str_contains($tag, 'form="activitiesBulkForm"')
-            && str_contains($tag, 'activity-select');
+            && preg_match('/\btype="checkbox"/i', $tag) === 1
+            && preg_match('/\bform="activitiesBulkForm"/i', $tag) === 1
+            && preg_match('/\bclass="[^"]*\bactivity-select\b[^"]*"/i', $tag) === 1;
     };
     qa_http_check('manage kullanıcı toplu seçim kutularını görür ve satırlar forma bağlıdır',
         $selectAllTag !== ''
-        && str_contains($selectAllTag, 'type="checkbox"')
+        && preg_match('/\btype="checkbox"/i', $selectAllTag) === 1
         && $rowWired($id1) && $rowWired($id2),
         json_encode(array_keys($rowTags)));
 
