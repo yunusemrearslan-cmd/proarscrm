@@ -16,23 +16,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['mark_all_read'])) {
     exit;
 }
 
-// Mark single as read then redirect to related record if possible
+// Mark single as read (stay on the list; use 'Kayda git' to open the record)
 if (isset($_GET['read']) && ctype_digit((string)$_GET['read'])) {
-    $rid = (int)$_GET['read'];
-    $target = '';
     try {
-        $st = $pdo->prepare('SELECT related_type, related_id, event FROM notifications WHERE id = ? AND user_id = ?');
-        $st->execute([$rid, $userId]);
-        $n = $st->fetch(PDO::FETCH_ASSOC);
-        if ($n) {
-            $target = notificationUrl((string)$n['event'], (string)($n['related_type'] ?? ''), (int)($n['related_id'] ?? 0));
-        }
-        $pdo->prepare('UPDATE notifications SET is_read = 1 WHERE id = ? AND user_id = ?')->execute([$rid, $userId]);
+        $pdo->prepare('UPDATE notifications SET is_read = 1, read_at = NOW() WHERE id = ? AND user_id = ?')->execute([(int)$_GET['read'], $userId]);
     } catch (Throwable $e) {
-    }
-    if ($target !== '') {
-        header('Location: ' . $target);
-        exit;
     }
     header('Location: ' . BASE_URL . 'modules/notifications/index.php');
     exit;
@@ -115,12 +103,11 @@ $totalPages = max(1, (int)ceil($total / $perPage));
                 <div class="list-group-item <?= empty($n['is_read']) ? 'fw-bold' : '' ?>">
                     <div class="d-flex justify-content-between align-items-start">
                         <div>
-                            <?php if ($url !== ''): ?>
-                                <a href="<?= e($url) ?>" class="text-decoration-none"><?= e((string)$n['title']) ?></a>
-                            <?php else: ?>
-                                <span><?= e((string)$n['title']) ?></span>
-                            <?php endif; ?>
+                            <span><?= e((string)$n['title']) ?></span>
                             <small class="text-muted ms-2"><?= e((string)$n['created_at']) ?></small>
+                            <?php if ($url !== ''): ?>
+                                <small class="d-block mt-1"><a href="<?= e($url) ?>" class="text-decoration-none"><i class="bi bi-box-arrow-up-right me-1"></i>Kayda git</a></small>
+                            <?php endif; ?>
                         </div>
                         <div class="d-flex gap-1">
                             <?php if (empty($n['is_read'])): ?>
