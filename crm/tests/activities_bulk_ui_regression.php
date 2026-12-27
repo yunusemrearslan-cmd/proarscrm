@@ -132,6 +132,7 @@ try {
     $rowWired = static function (int $id) use ($rowTags): bool {
         $tag = $rowTags[$id] ?? '';
         return $tag !== ''
+            && str_contains($tag, 'type="checkbox"')
             && str_contains($tag, 'form="activitiesBulkForm"')
             && str_contains($tag, 'activity-select');
     };
