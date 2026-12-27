@@ -68,7 +68,6 @@ $runRunner = static function (string $mode, string $junitFile) use ($runner, $wr
     $env['CRM_MYSQL_BIN'] = $wrapper;
     $env['CRM_JUNIT_FILE'] = $junitFile;
     $env['FAKE_MYSQL_MODE'] = $mode;
-    unset($env['CRM_BASELINE_DUMP']);
     $log = $junitFile . '.log';
     $proc = proc_open([PHP_BINARY, $runner, 'secrets'], [0 => ['pipe', 'r'], 1 => ['file', $log, 'w'], 2 => ['file', $log, 'a']], $pipes, dirname(__DIR__, 2), $env);
     $out = '';

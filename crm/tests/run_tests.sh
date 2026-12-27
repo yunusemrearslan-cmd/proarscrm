@@ -28,7 +28,6 @@ if [ -z "$CRM_MYSQL_BIN" ]; then
     echo "ERROR: mysql client not found. Set CRM_MYSQL_BIN." >&2
     exit 1
 fi
-CRM_BASELINE_DUMP="${CRM_BASELINE_DUMP:-crm/sql/proars_crm_baseline.sql}"
 TEMPLATE_DB="${CRM_DB_NAME}_tpl"
 
 ROOT_DIR="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -168,7 +167,7 @@ ensure_template() {
         "$CRM_MYSQL_BIN" --defaults-extra-file="$CRED_FILE" -e "CREATE DATABASE \`$TEMPLATE_DB\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;"
         local attempt
         for attempt in 1 2 3; do
-            if "$CRM_MYSQL_BIN" --defaults-extra-file="$CRED_FILE" "$TEMPLATE_DB" < "$ROOT_DIR/$CRM_BASELINE_DUMP"; then
+            if "$CRM_MYSQL_BIN" --defaults-extra-file="$CRED_FILE" "$TEMPLATE_DB" < "$ROOT_DIR/crm/sql/proars_crm_baseline.sql"; then
                 break
             fi
             sleep 1

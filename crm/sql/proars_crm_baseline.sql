@@ -1359,6 +1359,7 @@ CREATE TABLE `invoices` (
   `invoice_date` date NOT NULL,
   `due_date` date DEFAULT NULL,
   `paid_at` date DEFAULT NULL,
+  `reminder_sent_at` datetime DEFAULT NULL,
   `payment_method` varchar(50) DEFAULT NULL,
   `released_by` int(10) unsigned DEFAULT NULL,
   `released_at` datetime DEFAULT NULL,
@@ -1386,8 +1387,8 @@ CREATE TABLE `invoices` (
 LOCK TABLES `invoices` WRITE;
 /*!40000 ALTER TABLE `invoices` DISABLE KEYS */;
 INSERT INTO `invoices` VALUES
-(9998,'INV-2026-001',NULL,9999,NULL,'paid',NULL,'pending',178800.00,29800.00,0.00,0.00,'TRY',NULL,'TRY',NULL,1.000000,1.000000,'2026-01-01','2026-01-01','2026-02-15','2026-01-22','bank transfer',NULL,NULL,NULL,'Laptop ve monitor seti fatürası',NULL,'2026-01-20 07:00:00','2026-01-25 11:30:00'),
-(9999,'INV-2026-002',NULL,10000,NULL,'',NULL,'pending',12960.00,2160.00,0.00,0.00,'TRY',NULL,'TRY',NULL,1.000000,1.000000,'2026-01-01','2026-01-01','2026-03-15',NULL,'credit card',NULL,NULL,NULL,'Sunucu ve depolama çözümü fatürası - hâlâ bekliyor',NULL,'2026-02-15 11:30:00','2026-02-15 11:30:00');
+(9998,'INV-2026-001',NULL,9999,NULL,'paid',NULL,'pending',178800.00,29800.00,0.00,0.00,'TRY',NULL,'TRY',NULL,1.000000,1.000000,'2026-01-01','2026-01-01','2026-02-15','2026-01-22',NULL,'bank transfer',NULL,NULL,NULL,'Laptop ve monitor seti fatürası',NULL,'2026-01-20 07:00:00','2026-01-25 11:30:00'),
+(9999,'INV-2026-002',NULL,10000,NULL,'',NULL,'pending',12960.00,2160.00,0.00,0.00,'TRY',NULL,'TRY',NULL,1.000000,1.000000,'2026-01-01','2026-01-01','2026-03-15',NULL,NULL,'credit card',NULL,NULL,NULL,'Sunucu ve depolama çözümü fatürası - hâlâ bekliyor',NULL,'2026-02-15 11:30:00','2026-02-15 11:30:00');
 /*!40000 ALTER TABLE `invoices` ENABLE KEYS */;
 UNLOCK TABLES;
 
@@ -4904,9 +4905,11 @@ CREATE TABLE `notifications` (
   `related_type` varchar(50) DEFAULT NULL,
   `related_id` int(10) unsigned DEFAULT NULL,
   `is_read` tinyint(1) NOT NULL DEFAULT 0,
+  `digest_sent` tinyint(1) NOT NULL DEFAULT 0,
   `created_at` datetime NOT NULL DEFAULT current_timestamp(),
   PRIMARY KEY (`id`),
   KEY `idx_notifications_user_read` (`user_id`,`is_read`),
+  KEY `idx_notifications_digest` (`user_id`,`is_read`,`digest_sent`),
   KEY `idx_notifications_created` (`created_at`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
