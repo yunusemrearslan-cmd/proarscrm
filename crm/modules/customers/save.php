@@ -101,6 +101,12 @@ if (isset($_POST['contacts']) && is_array($_POST['contacts']) && isset($_POST['c
 
     $pdo->commit();
 
+    if (!$wasUpdate) {
+        require_once INCLUDES_PATH . 'notifications.php';
+        $custName = trim(($data['first_name'] ?? '') . ' ' . ($data['last_name'] ?? ''));
+        notify('customer.created', ['id' => (int)$id, 'name' => $custName], []);
+    }
+
     return [
         'id' => (int)$id,
         'action' => $wasUpdate ? 'update' : 'create',

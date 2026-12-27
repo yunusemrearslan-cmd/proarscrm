@@ -48,6 +48,11 @@ function invoice_release($pdo, int $invoiceId, int $userId, string $reason = '')
         ['status' => 'released', 'reason' => $reason],
         null,
         $userId);
+
+    if (!function_exists('notify')) {
+        require_once __DIR__ . '/../../includes/notifications.php';
+    }
+    notify('invoice.paid', ['id' => $invoiceId], []);
 }
 
 // --------------------------------------------------------------
