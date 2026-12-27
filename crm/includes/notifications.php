@@ -85,7 +85,7 @@ if (!function_exists('notify')) {
         }
 
         // Sessiz saatler: acil olmayan bildirimleri ertele
-        if (isQuietHours() && $event !== 'telephony.health_failed') {
+        if (isQuietHours()) {
             [, $endHour] = quietHoursRange();
             $nextMorning = new DateTime('today ' . sprintf('%02d:00', $endHour));
             if ($nextMorning <= new DateTime()) {
@@ -155,42 +155,12 @@ if (!function_exists('notify')) {
     }
 }
 
-if (!function_exists('notificationTemplate')) {
-    function notificationTemplate(string $event): ?array
-    {
-        static $cache = [];
-        if (array_key_exists($event, $cache)) {
-            return $cache[$event];
-        }
-        try {
-            $pdo = getDBConnection();
-            $stmt = $pdo->prepare('SELECT subject, body FROM notification_templates WHERE event = ?');
-            $stmt->execute([$event]);
-            $row = $stmt->fetch(PDO::FETCH_ASSOC);
-            if ($row) {
-                $cache[$event] = ['subject' => (string)$row['subject'], 'body' => (string)($row['body'] ?? '')];
-                return $cache[$event];
-            }
-        } catch (Throwable $e) {
-        }
-        $cache[$event] = null;
-        return null;
-    }
-}
-
 if (!function_exists('notificationSubject')) {
     function notificationSubject(string $event, array $data): string
     {
-        $tpl = notificationTemplate($event);
-        if ($tpl && $tpl['subject'] !== '') {
-            return $tpl['subject'];
-        }
         return match ($event) {
             'ticket.created' => 'Yeni bilet oluşturuldu: #' . ($data['id'] ?? ''),
             'ticket.updated' => 'Biletiniz güncellendi: #' . ($data['id'] ?? ''),
-            'telephony.health_failed' => 'Telefon sistemi sağlık kontrolü başarısız',
-            'telephony.health_reminder' => 'Telefon sistemi sağlık hatırlatması (24 saat)',
-            'telephony.health_recovery' => 'Telefon sistemi sağlık kontrolü toparlandı',
             'invoice.paid' => 'Fatura ödendi: ' . ($data['invoice_no'] ?? ''),
             'invoice.overdue' => 'Fatura vadesi geçti: ' . ($data['invoice_no'] ?? ''),
             'customer.created' => 'Yeni müşteri: ' . ($data['name'] ?? ''),
@@ -199,8 +169,6 @@ if (!function_exists('notificationSubject')) {
             'contract.updated' => 'Sözleşme güncellendi: ' . ($data['contract_no'] ?? ''),
             'contract.expiring' => 'Sözleşme süresi doluyor: ' . ($data['contract_no'] ?? ''),
             'ticket.reply' => 'Talebe yanıt: #' . ($data['id'] ?? ''),
-            'security.login_failed' => 'Başarısız giriş denemesi: ' . ($data['username'] ?? ''),
-            'security.login_blocked' => 'Pasif hesapla giriş: ' . ($data['username'] ?? ''),
             'sla.breached' => 'SLA ihlali: #' . ($data['id'] ?? ''),
             default => 'Bildirim: ' . $event,
         };
@@ -210,17 +178,6 @@ if (!function_exists('notificationSubject')) {
 if (!function_exists('notificationBody')) {
     function notificationBody(string $event, array $data, string $recipientName = ''): string
     {
-        $tpl = notificationTemplate($event);
-        if ($tpl && $tpl['body'] !== '') {
-            $body = $tpl['body'];
-            $body = str_replace(['{name}', '{id}', '{status}', '{detail}'], [
-                htmlspecialchars($recipientName),
-                (int)($data['id'] ?? 0),
-                htmlspecialchars((string)($data['status'] ?? '')),
-                htmlspecialchars((string)($data['detail'] ?? '')),
-            ], $body);
-            return $body;
-        }
         $id = (int)($data['id'] ?? 0);
         $name = htmlspecialchars($recipientName);
         $status = htmlspecialchars((string)($data['status'] ?? ''));
@@ -232,11 +189,6 @@ if (!function_exists('notificationBody')) {
             'ticket.updated' => "<p>Sayın {$name},</p>"
                 . "<p><strong>#{$id}</strong> numaralı biletinizin durumu güncellendi: {$status}.</p>"
                 . "<p>Detaylar için portalınıza giriş yapabilirsiniz.</p>",
-            'telephony.health_failed' => "<p>Telefon sistemi sağlık kontrolü başarısız oldu.</p>"
-                . "<p>Detay: " . htmlspecialchars((string)($data['detail'] ?? '')) . "</p>",
-            'telephony.health_reminder' => "<p>Telefon sistemi sağlık kontrolü 24 saattir başarısız.</p>"
-                . "<p>Detay: " . htmlspecialchars((string)($data['detail'] ?? '')) . "</p>",
-            'telephony.health_recovery' => "<p>Telefon sistemi sağlık kontrolü toparlandı.</p>",
             'invoice.paid' => "<p>Sayın {$name},</p><p>Faturanız ödendi.</p>",
             'invoice.overdue' => "<p>Fatura vadesi geçti.</p>",
             'customer.created' => "<p>Yeni müşteri oluşturuldu.</p>",
@@ -263,8 +215,6 @@ if (!function_exists('notificationMeta')) {
             str_starts_with($event, 'order.') => ['order', 'order'],
             str_starts_with($event, 'customer.') => ['customer', 'customer'],
             str_starts_with($event, 'contract.') => ['contract', 'contract'],
-            str_starts_with($event, 'telephony.') => ['telephony_health', ''],
-            str_starts_with($event, 'security.') => ['security', ''],
             str_starts_with($event, 'sla.') => ['ticket', 'ticket'],
             default => ['notification', ''],
         };
