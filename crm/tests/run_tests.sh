@@ -163,7 +163,7 @@ for name in "${SELECTED[@]}"; do
     reset_db || continue
 
     TEST_START=$(date +%s%N)
-    if php "$script" > /tmp/test_output.txt 2>&1; then
+    if timeout 120 php "$script" > /tmp/test_output.txt 2>&1; then
         echo "[OK] $name"
         PASSED=$((PASSED + 1))
         TEST_MESSAGES+=("")
@@ -171,7 +171,7 @@ for name in "${SELECTED[@]}"; do
         # Retry once for known flaky tests
         echo "[RETRY] $name testi ilk calisma basarisiz, bir kez deneme yapiliyor..."
         reset_db
-        if php "$script" > /tmp/test_output.txt 2>&1; then
+        if timeout 120 php "$script" > /tmp/test_output.txt 2>&1; then
             echo "[WARN] $name testi denemede gecti"
             PASSED=$((PASSED + 1))
             TEST_MESSAGES+=("")
