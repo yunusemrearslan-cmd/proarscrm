@@ -73,7 +73,8 @@ if (!function_exists('notify')) {
 
         // Sessiz saatler: acil olmayan bildirimleri ertele
         if (isQuietHours() && !isUrgentEvent($event)) {
-            $nextMorning = new DateTime('today 08:00');
+            $endHour = quietHoursEnd();
+            $nextMorning = new DateTime('today ' . sprintf('%02d:00', $endHour));
             if ($nextMorning <= new DateTime()) {
                 $nextMorning->modify('+1 day');
             }
@@ -443,20 +444,35 @@ if (!function_exists('processNotificationQueue')) {
 }
 
 
+if (!function_exists('quietHoursEnd')) {
+    function quietHoursEnd(): int
+    {
+        $end = 8;
+        try {
+            if (function_exists('getSettings')) {
+                $s = getSettings();
+                $g = $s['notifications'] ?? $s['general'] ?? [];
+                if (isset($g['quiet_hours_end'])) {
+                    $end = (int)$g['quiet_hours_end'];
+                }
+            }
+        } catch (Throwable $e) {
+        }
+        return $end;
+    }
+}
+
 if (!function_exists('isQuietHours')) {
     function isQuietHours(): bool
     {
         $start = 22;
-        $end = 8;
+        $end = quietHoursEnd();
         try {
             if (function_exists('getSettings')) {
                 $s = getSettings();
                 $g = $s['notifications'] ?? $s['general'] ?? [];
                 if (isset($g['quiet_hours_start'])) {
                     $start = (int)$g['quiet_hours_start'];
-                }
-                if (isset($g['quiet_hours_end'])) {
-                    $end = (int)$g['quiet_hours_end'];
                 }
             }
         } catch (Throwable $e) {
