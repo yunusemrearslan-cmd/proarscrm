@@ -458,7 +458,7 @@ try {
         $envMail = $envBase;
         $envMail['PROARS_TELEPHONY_WORKER'] = $fakeAmi;
         $envMail['PROARS_TELEPHONY_HEALTH_NO_MSG'] = '0';
-        $envMail['PROARS_TELEPHONY_HEALTH_FORCE_DESKTOP_FAIL'] = '1';
+        $envMail['PROARS_TELEPHONY_HEALTH_MSG_EXE'] = $missingMsg;
         $envMail['PROARS_TELEPHONY_ALERT_MAILER'] = $fakeMailer;
         [$mailFallbackExit, $mailFallbackOut] = hcc_run($psCmd, $envMail, $psOut);
         $logMailFallback = is_file($psLog) ? (string)@file_get_contents($psLog) : '';
@@ -480,7 +480,6 @@ try {
         $envMissingMsg['PROARS_TELEPHONY_HEALTH_NO_MSG'] = '0';
         $envMissingMsg['PROARS_TELEPHONY_ALERT_MAILER'] = $fakeMailer;
         $envMissingMsg['PROARS_TELEPHONY_HEALTH_MSG_EXE'] = $missingMsg;
-        unset($envMissingMsg['PROARS_TELEPHONY_HEALTH_FORCE_DESKTOP_FAIL']);
         [$missingMsgExit, $missingMsgOut] = hcc_run($psCmd, $envMissingMsg, $psOut);
         $logMissingMsg = is_file($psLog) ? (string)@file_get_contents($psLog) : '';
         $alertMissingMsg = is_file($psAlert) ? (string)@file_get_contents($psAlert) : '';

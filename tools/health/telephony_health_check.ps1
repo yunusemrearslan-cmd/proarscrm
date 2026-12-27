@@ -29,7 +29,6 @@ function Write-Health($status, $message) { Write-LogEntry $logFile $status $mess
 
 function Send-Desktop([string]$text) {
     if ($noDesktop) { return $false }
-    if ($env:PROARS_TELEPHONY_HEALTH_FORCE_DESKTOP_FAIL -eq '1') { return $false }
     $line = ($text -replace '\s+', ' ').Trim()
     if ($line.Length -gt 240) { $line = $line.Substring(0, 240) }
     try {
@@ -169,11 +168,9 @@ if (-not (Test-Path -LiteralPath $worker -PathType Leaf)) {
 
 if ($problems.Count -eq 0) {
     $healthTimeout = 30
-    if ($env:PROARS_TELEPHONY_HEALTH_TIMEOUT_SEC) {
-        $parsedTimeout = 0
-        if ([int]::TryParse($env:PROARS_TELEPHONY_HEALTH_TIMEOUT_SEC, [ref]$parsedTimeout) -and $parsedTimeout -gt 0) {
-            $healthTimeout = $parsedTimeout
-        }
+    $parsedTimeout = 0
+    if ([int]::TryParse([string]$env:PROARS_TELEPHONY_HEALTH_TIMEOUT_SEC, [ref]$parsedTimeout) -and $parsedTimeout -gt 0) {
+        $healthTimeout = $parsedTimeout
     }
     $check = Invoke-WorkerHealthCheck $phpExe $worker $healthTimeout
     if ($check.Error -ne '') {
