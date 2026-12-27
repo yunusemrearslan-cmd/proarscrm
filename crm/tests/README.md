@@ -42,6 +42,22 @@ CRM_JUNIT_FILE=/tmp/junit.xml php crm/tests/run_regression.php
 | `--quarantine-list` | List all test names currently in the quarantine file and exit. |
 | `--changed` | Run only tests whose source files changed since the last git commit. Useful for fast CI runs after editing files. |
 
+### Usage examples
+
+```bash
+# List quarantined tests
+php crm/tests/run_regression.php --quarantine-list
+
+# Remove a test from quarantine
+php crm/tests/run_regression.php --unquarantine=calls
+
+# Run quarantined tests too
+php crm/tests/run_regression.php --force
+
+# Run only changed tests
+php crm/tests/run_regression.php --changed
+```
+
 ## Sharding
 
 ```bash

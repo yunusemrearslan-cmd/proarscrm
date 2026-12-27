@@ -74,26 +74,26 @@ try {
     $res = emailSyncAccount($pdo, $account, $ownerId, 30);
     $secs = round(microtime(true) - $started, 1);
     $check('Senkron basarili', !empty($res['ok']), $res['error'] . ' / ' . $res['status']);
-    $check('Gelen ve gonderilen klasor mailleri cekildi', (int)$res['new'] === 7, 'new=' . $res['new'] . ' sure=' . $secs . 's');
+    $check('Gelen ve gonderilen klasor mailleri cekildi', (int)$res['new'] === 62, 'new=' . $res['new'] . ' sure=' . $secs . 's');
 
     $inboxCount = (int)$pdo->query("SELECT COUNT(*) FROM mail_messages WHERE account_id = $accountId AND folder = 'inbox'")->fetchColumn();
     $sentCount = (int)$pdo->query("SELECT COUNT(*) FROM mail_messages WHERE account_id = $accountId AND folder = 'sent'")->fetchColumn();
-    $check('Gelen kutusu 6 mail', $inboxCount === 6, 'count=' . $inboxCount);
-    $check('Gonderilen klasoru 1 mail', $sentCount === 1, 'count=' . $sentCount);
+    $check('Gelen kutusu 60 mail', $inboxCount === 60, 'count=' . $inboxCount);
+    $check('Gonderilen klasoru 2 mail', $sentCount === 2, 'count=' . $sentCount);
 
-    $row = $pdo->query("SELECT id, imap_uid, imap_folder, is_read, is_starred, direction, send_status FROM mail_messages WHERE account_id = $accountId AND subject = 'Bozuk charset' LIMIT 1")->fetch(PDO::FETCH_ASSOC);
+    $row = $pdo->query("SELECT id, imap_uid, imap_folder, is_read, is_starred, direction, send_status FROM mail_messages WHERE account_id = $accountId AND subject = 'QA Inbox 3' LIMIT 1")->fetch(PDO::FETCH_ASSOC);
     $check('Bayraklar sunucudan alindi (okundu)', $row && (int)$row['is_read'] === 1);
     $check('Okunmamis mail okunmamis kaldi', (int)$pdo->query("SELECT is_read FROM mail_messages WHERE account_id = $accountId AND subject = 'QA Inbox 1'")->fetchColumn() === 0);
     $check('Yildiz bayragi alindi', (int)$pdo->query("SELECT is_starred FROM mail_messages WHERE account_id = $accountId AND subject = 'QA Inbox 7'")->fetchColumn() === 1);
     $check('IMAP klasor adi kaydedildi', $row && $row['imap_folder'] === 'INBOX60');
 
-    $sentRow = $pdo->query("SELECT id, direction, send_status, imap_folder FROM mail_messages WHERE account_id = $accountId AND subject = 'Gonderilen mail' LIMIT 1")->fetch(PDO::FETCH_ASSOC);
+    $sentRow = $pdo->query("SELECT id, direction, send_status, imap_folder FROM mail_messages WHERE account_id = $accountId AND subject = 'QA Sent 1' LIMIT 1")->fetch(PDO::FETCH_ASSOC);
     $check('Gonderilen mail yonu out', $sentRow && $sentRow['direction'] === 'out' && $sentRow['send_status'] === 'sent');
     $check('Gonderilen IMAP klasoru Sent60', $sentRow && $sentRow['imap_folder'] === 'Sent60');
 
     $att = $pdo->query("SELECT a.file_path, a.content FROM mail_attachments a JOIN mail_messages m ON m.id = a.message_id WHERE m.account_id = $accountId LIMIT 1")->fetch(PDO::FETCH_ASSOC);
     $check('IMAP eki diskte kaydedildi', $att && trim((string)$att['file_path']) !== '');
-    $check('IMAP eki icerigi dogru', $att && emailAttachmentReadContent($att) === 'eck');
+    $check('IMAP eki icerigi dogru', $att && emailAttachmentReadContent($att) === 'ek-verisi');
 
     $check('Iki hesap klasoru icin UID kaydedildi', (int)$pdo->query("SELECT last_uid FROM mail_accounts WHERE id = $accountId")->fetchColumn() >= 60
         && (int)$pdo->query("SELECT last_sent_uid FROM mail_accounts WHERE id = $accountId")->fetchColumn() >= 2);

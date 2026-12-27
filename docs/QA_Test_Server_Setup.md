@@ -211,7 +211,30 @@ CRM_DB_NAME=proars_crm_qa php -S 127.0.0.1:8091 -t "C:/dev/Proars CRM" > /tmp/ph
 ### Run Regression Suite
 
 ```bash
-CRM_DB_HOST=127.0.0.1 CRM_DB_PORT=3307 CRM_DB_NAME=proars_crm_qa CRM_DB_USER=proars_app CRM_DB_PASS=<app_password> CRM_DB_ADMIN_USER=root CRM_DB_ADMIN_PASS=<admin_password> bash crm/tests/run_regression.php
+CRM_DB_HOST=127.0.0.1 CRM_DB_PORT=3307 CRM_DB_NAME=proars_crm_qa CRM_DB_USER=proars_app CRM_DB_PASS=<app_password> CRM_DB_ADMIN_USER=root CRM_DB_ADMIN_PASS=<admin_password> php crm/tests/run_regression.php
+```
+
+### CLI Flags
+
+| Flag | Description |
+|------|-------------|
+| `--force` | Run quarantined tests as well. Without this flag, quarantined tests are skipped. |
+| `--unquarantine=<name>` | Remove a test from the quarantine list and exit. |
+| `--quarantine-list` | List all test names currently in the quarantine file and exit. |
+| `--changed` | Run only tests whose source files changed since the last git commit. |
+
+```bash
+# List quarantined tests
+php crm/tests/run_regression.php --quarantine-list
+
+# Remove a test from quarantine
+php crm/tests/run_regression.php --unquarantine=calls
+
+# Run quarantined tests too
+php crm/tests/run_regression.php --force
+
+# Run only changed tests
+php crm/tests/run_regression.php --changed
 ```
 
 ### Notes
