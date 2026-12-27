@@ -1,15 +1,18 @@
 #!/usr/bin/env python3
 """Minimal fake IMAP server for Proars CRM regression tests.
 
-Serves one INBOX (4 messages) and one Sent folder (1 message) over plain TCP.
-Message 1 is already read, message 3 has a broken charset value, message 4 comes
-after it to prove one bad mail does not stop the sync.
+Serves INBOX (6 messages) and Sent (1 message) for read/parse tests, plus
+INBOX60 (60 messages) and Sent60 (2 messages) for batch-limit and flag tests.
+STORE updates the in-memory flags and writes the state to the temp folder.
 
 Usage: python fake_imap_server.py PORT
 """
+import json
+import os
 import re
 import socketserver
 import sys
+import tempfile
 
 
 def msg(headers: str, body: bytes) -> bytes:
@@ -141,6 +144,79 @@ SENT = [
 FOLDERS = {"INBOX": INBOX, "Sent": SENT}
 
 
+def plain_message(uid, subject, body, sent=False):
+    sender, to = ('bize@example.com', 'musteri@example.com') if sent else ('QA <qa@example.com>', 'bize@example.com')
+    return msg(
+        "From: %s\r\n"
+        "To: %s\r\n"
+        "Subject: %s\r\n"
+        "Date: Mon, 21 Dec 2026 %02d:%02d:00 +0300\r\n"
+        "Message-ID: <%s-%d@example.com>\r\n"
+        "MIME-Version: 1.0\r\n"
+        "Content-Type: text/plain; charset=UTF-8\r\n"
+        "\r\n" % (sender, to, subject, 9 + uid // 60, uid % 60, "bulk-sent" if sent else "bulk", uid),
+        body.encode("utf-8"),
+    )
+
+
+BULK_ATTACHMENT = (
+    "From: QA <qa@example.com>\r\n"
+    "To: bize@example.com\r\n"
+    "Subject: QA Inbox 5\r\n"
+    "Date: Mon, 21 Dec 2026 09:05:00 +0300\r\n"
+    "Message-ID: <bulk-5@example.com>\r\n"
+    "MIME-Version: 1.0\r\n"
+    "Content-Type: multipart/mixed; boundary=\"BULK5\"\r\n"
+    "\r\n"
+    "--BULK5\r\n"
+    "Content-Type: text/plain; charset=UTF-8\r\n"
+    "\r\n"
+    "Eki olan mail.\r\n"
+    "--BULK5\r\n"
+    "Content-Type: application/octet-stream\r\n"
+    "Content-Transfer-Encoding: base64\r\n"
+    "Content-Disposition: attachment; filename=\"ek.bin\"\r\n"
+    "\r\n"
+    "ZWstdmVyaXNp\r\n"
+    "--BULK5--\r\n"
+).encode("utf-8")
+
+
+def bulk_inbox():
+    items = []
+    for i in range(1, 61):
+        raw = BULK_ATTACHMENT if i == 5 else plain_message(i, "QA Inbox %d" % i, "QA Inbox govdesi %d" % i)
+        items.append({"uid": i, "seen": i == 3, "flagged": i == 7, "raw": raw})
+    return items
+
+
+def bulk_sent():
+    return [
+        {"uid": i, "seen": True, "raw": plain_message(i, "QA Sent %d" % i, "QA Sent govdesi %d" % i, sent=True)}
+        for i in (1, 2)
+    ]
+
+
+FOLDERS["INBOX60"] = bulk_inbox()
+FOLDERS["Sent60"] = bulk_sent()
+
+STATE_FILE = ""
+
+
+def write_state():
+    if not STATE_FILE:
+        return
+    state = {
+        name: {str(item["uid"]): {"seen": bool(item.get("seen")), "flagged": bool(item.get("flagged", False))} for item in items}
+        for name, items in FOLDERS.items()
+    }
+    try:
+        with open(STATE_FILE, "w", encoding="utf-8") as fh:
+            json.dump(state, fh)
+    except OSError:
+        pass
+
+
 class Handler(socketserver.StreamRequestHandler):
     def send(self, data: bytes) -> None:
         self.wfile.write(data)
@@ -150,7 +226,12 @@ class Handler(socketserver.StreamRequestHandler):
         return FOLDERS.get(folder, [])
 
     def flags(self, item):
-        return "\\Seen" if item["seen"] else ""
+        out = []
+        if item.get("seen"):
+            out.append("\\Seen")
+        if item.get("flagged"):
+            out.append("\\Flagged")
+        return " ".join(out)
 
     def handle(self):
         self.send(b"* OK fake IMAP ready\r\n")
@@ -229,6 +310,19 @@ class Handler(socketserver.StreamRequestHandler):
                     self.send(f"{tag} OK FETCH completed\r\n".encode())
                     continue
                 if subcmd == "STORE":
+                    m = re.match(r"(\d+)\s+([+-])FLAGS\s+\(([^)]*)\)", args, re.I)
+                    if m:
+                        uid = int(m.group(1))
+                        add = m.group(2) == "+"
+                        names = {f.strip().lstrip("\\").upper() for f in m.group(3).split()}
+                        for item in self.messages(self.folder):
+                            if item["uid"] != uid:
+                                continue
+                            if "SEEN" in names:
+                                item["seen"] = add
+                            if "FLAGGED" in names:
+                                item["flagged"] = add
+                        write_state()
                     self.send(f"{tag} OK STORE completed\r\n".encode())
                     continue
             self.send(f"{tag} BAD unknown command\r\n".encode())
@@ -249,6 +343,7 @@ class Server(socketserver.ThreadingTCPServer):
 
 if __name__ == "__main__":
     port = int(sys.argv[1]) if len(sys.argv) > 1 else 9145
+    STATE_FILE = os.path.join(tempfile.gettempdir(), f"fake_imap_state_{port}.json")
     with Server(("127.0.0.1", port), Handler) as server:
         print(f"fake IMAP on 127.0.0.1:{port}", flush=True)
         server.serve_forever()
