@@ -12,7 +12,7 @@
 | Yerel dosya arşivi | `crm/backup/proars_crm_files_*.zip` | Hayır |
 | Şifreli DB ve dosya kopyası | `OneDrive\Proars CRM Backups` | Evet (bulut eşitlemesi) |
 
-`bin/daily_backup.php` şifreli kopyaları OneDrive'a yazar. `.proars\offsite.txt`
+`bin/daily_backup.php` günlük görev olarak veritabanı dökümü ve uygulama dosyaları arşivi şifreli kopyalarını OneDrive'a yazar. `.proars\offsite.txt`
 dosyasının ilk satırı C: dışında bir klasör veya ağ paylaşımı gösteriyorsa aynı
 kopyalar oraya da yazılır ve SHA-256 ile doğrulanır. Bugün bu satır C: üzerinde
 bir klasör gösteriyor, bu yüzden ikinci kopya alınmıyor.

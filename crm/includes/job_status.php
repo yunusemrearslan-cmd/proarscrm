@@ -95,8 +95,8 @@ function jobStatusDefinitions(): array
             'timeout'     => 60,
         ],
         'daily_backup' => [
-            'name'        => 'Günlük Veritabanı Yedeği',
-            'description' => 'MariaDB yedeği alır, geri yükleme testi yapar ve OneDrive kopyası oluşturur.',
+            'name'        => 'Günlük Veritabanı ve Dosya Yedeği',
+            'description' => 'MariaDB yedeği, uygulama dosyaları arşivi (web dosyaları), geri yükleme testi ve OneDrive kopyaları oluşturur.',
             'task_name'   => 'Proars CRM Daily Backup',
             'schedule'    => 'Her gün 02:30',
             'max_age_minutes' => 1560,

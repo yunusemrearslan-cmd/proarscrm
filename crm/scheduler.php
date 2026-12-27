@@ -8,7 +8,7 @@
  * Günlük     : crm/logs/scheduler.log
  * Kilit      : crm/tmp/scheduler.lock (flock; çift çalışmayı engeller)
  *
- * Yedekleme bu betikte yapılmaz; günlük görev çalıştırır (bin/daily_backup.php).
+ * Yedekleme bu betikte yapılmaz; günlük görev çalıştırır (bin/daily_backup.php). Bu görev veritabanı ve uygulama dosyaları arşivini birlikte yapar.
  */
 
 if (PHP_SAPI !== 'cli') {

@@ -71,6 +71,7 @@ C:\tools\php83\php.exe bin\daily_backup.php
 ```
 
 Günlük dosya: `crm/backup/backup.log`.
+Günlük görev, veritabanı dökümü ve uygulama dosyaları arşivi (web dosyaları) birlikte çalışır.
 Başarılı koşuda şu satırlar yazılır:
 
 - `Dump written: ...`

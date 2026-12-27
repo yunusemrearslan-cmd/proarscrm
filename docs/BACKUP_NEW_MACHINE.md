@@ -7,6 +7,7 @@ The database users and their grants are in
 [docs/backup-db-user-setup.md](backup-db-user-setup.md). This guide does not
 repeat the grant statements. Read that document before step 3. Its
 `proars_backup` part is legacy: only the removed `crm_backup.ps1` used that user.
+The single daily backup job is `bin/daily_backup.php`.
 
 ## 1. What runs
 
@@ -43,9 +44,9 @@ it. The drill needs extra rights because it creates a temporary database.
 Create the user with the steps in
 [docs/backup-db-user-setup.md](backup-db-user-setup.md).
 
-`tools/backup/crm_backup.ps1` was removed on 2026-12-26. The `proars_backup`
-user and the `db-backup.cnf` file are no longer needed on a new machine. If they
-already exist here, keep them.
+`crm_backup.ps1` was removed on 2026-12-26. The single daily backup
+job is `bin/daily_backup.php`. The `proars_backup` user and the `db-backup.cnf`
+file are no longer needed on a new machine. If they already exist here, keep them.
 
 ## 4. Application settings
 
@@ -84,8 +85,8 @@ permissions to your user and SYSTEM only.
 
 ### `db-backup.cnf` (legacy, optional)
 
-Only the removed `crm_backup.ps1` read this file. Write it only if you still
-need the read-only user.
+Only the removed `crm_backup.ps1` read this file. The single daily backup job
+is `bin/daily_backup.php`. Write it only if you still need the read-only user.
 
 Write this file by hand at `C:\Users\yunemar\.proars\db-backup.cnf`:
 
