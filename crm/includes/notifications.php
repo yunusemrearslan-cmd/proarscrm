@@ -379,7 +379,7 @@ if (!function_exists('notificationRecipientIds')) {
         $ids = [];
         $ticketEvents = ['ticket.created', 'ticket.updated', 'ticket.assigned', 'ticket.reply', 'ticket.escalated', 'sla.breached'];
         if (in_array($event, $ticketEvents, true)) {
-            $aid = (int)($data['assigned_to'] ?? $data['assignee_id'] ?? $data['user_id'] ?? 0);
+            $aid = (int)($data['assigned_to'] ?? $data['assignee_id'] ?? 0);
             if ($aid <= 0 && !empty($data['id'])) {
                 try {
                     $st = $pdo->prepare('SELECT assigned_user_id FROM tickets WHERE id = ? LIMIT 1');
@@ -391,6 +391,15 @@ if (!function_exists('notificationRecipientIds')) {
             }
             if ($aid > 0) {
                 $ids = [$aid];
+            }
+        } else {
+            // Per-event recipient resolution from payload keys.
+            foreach (['assigned_to', 'assignee_id', 'owner_id', 'staff_id', 'recipient_id', 'user_id', 'created_by'] as $key) {
+                $v = (int)($data[$key] ?? 0);
+                if ($v > 0) {
+                    $ids = [$v];
+                    break;
+                }
             }
         }
         if (empty($ids)) {
