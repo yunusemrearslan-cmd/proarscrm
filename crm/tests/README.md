@@ -6,13 +6,13 @@ Shell-based runner that rebuilds the QA database per test from a committed basel
 
 ```bash
 # All tests
-CRM_DB_ADMIN_USER=proars_app CRM_DB_ADMIN_PASS='your-pass' bash crm/tests/run_regression.php
+CRM_DB_ADMIN_USER=proars_app CRM_DB_ADMIN_PASS='your-pass' php crm/tests/run_regression.php
 
 # Specific tests
-bash crm/tests/run_regression.php dashboard calls
+php crm/tests/run_regression.php dashboard calls
 
 # With JUnit output
-CRM_JUNIT_FILE=/tmp/junit.xml bash crm/tests/run_regression.php
+CRM_JUNIT_FILE=/tmp/junit.xml php crm/tests/run_regression.php
 ```
 
 ## Environment variables
@@ -32,6 +32,15 @@ CRM_JUNIT_FILE=/tmp/junit.xml bash crm/tests/run_regression.php
 | `CRM_SHARD_INDEX` | 0 | Shard index (0-based) |
 | `CRM_SHARD_TOTAL` | 1 | Total shards |
 | `CRM_PYTHON_BIN` | auto-detect | Python binary for fake IMAP server |
+
+## CLI flags
+
+| Flag | Description |
+|---|---|
+| `--force` | Run quarantined tests as well. Without this flag, quarantined tests are skipped. |
+| `--unquarantine=<name>` | Remove a test from the quarantine list and exit. The test name is removed from `quarantine.json`. |
+| `--quarantine-list` | List all test names currently in the quarantine file and exit. |
+| `--changed` | Run only tests whose source files changed since the last git commit. Useful for fast CI runs after editing files. |
 
 ## Sharding
 
