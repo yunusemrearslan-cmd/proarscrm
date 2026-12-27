@@ -36,7 +36,6 @@ $tests = [
     'email_attachment_cleanup' => ['label' => 'E-posta ek temizliği: kalıcı silmede ek dosyaları temizlenir', 'script' => 'email_attachment_cleanup_regression.php'],
     'email_task' => ['label' => 'E-posta görevi oluşturma yetkisi: manage oluşturur, view kart/form görmez ve POST 403', 'script' => 'email_task_permission_regression.php'],
     'email_sync' => ['label' => 'E-posta senkronizasyon regresyon testi (manuel, otomatik, tekrar kayıt, hata UI)', 'script' => 'email_sync_regression.php'],
-    
     'email_mime_charset' => ['label' => 'E-posta gövde okuma: eksik/geçersiz charset, UTF-8 ve JSON güvenliği', 'script' => 'email_mime_charset_regression.php'],
     'email_page_load_guard' => ['label' => 'E-posta sayfa acilisi guard regresyon testi: SMTP timeout/kilit butcesi', 'script' => 'email_page_load_guard_regression.php'],
     'email_outbox' => ['label' => 'E-posta gönderim kuyruğu: iş tanımı, status dosyası, hata kaydı', 'script' => 'email_outbox_regression.php'],
@@ -152,7 +151,6 @@ if ($missingScripts) {
 // Known flaky tests (documented in FLAKY_TESTS.md). Only these are retried
 // once on failure; all other failures are reported immediately.
 
-
 // Use a dedicated per-run QA database so parallel runs cannot reset each other.
 $baseDb = getenv('CRM_DB_NAME') ?: 'proars_crm_qa';
 $qaDb = $baseDb . '_' . getmypid();
@@ -191,7 +189,6 @@ if ($dbPass === null || $dbPass === '') {
 }
 $adminPass = $adminPass ?? '';
 
-
 if ($adminPass === '') {
     fwrite(STDERR, "CRM_DB_ADMIN_PASS is not set (no MYSQL_ROOT_PASS in local.php).
 ");
@@ -201,9 +198,9 @@ if ($adminPass === '') {
 }
 
 // Register cleanup + history persistence on shutdown so they survive early exits.
-register_shutdown_function(static function () use ($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $dbUser, $dbPass, $qaDb, &$fakeImapProc, &$serverProc): void {
+register_shutdown_function(static function () use ($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $dbUser, $dbPass, $qaDb, &$serverProc): void {
     if (function_exists('qaCleanupDatabase')) { qaCleanupDatabase($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $dbUser, $dbPass, $qaDb); }
-    foreach ([$serverProc, $fakeImapProc] as $proc) {
+    foreach ([$serverProc] as $proc) {
         if (is_resource($proc)) {
             @proc_terminate($proc);
             @proc_close($proc);
@@ -271,78 +268,17 @@ $baseUrl = 'http://' . $serverHost . ':' . $serverPort . '/crm/';
 echo "=== Proars CRM Regresyon Testleri ===\n";
 echo "PHP: " . PHP_BINARY . "\nHTTP tabanı: {$baseUrl}\n";
 
-// Start the fake IMAP server for the sync-save-failure test on demand.
-$fakeImapPort = 9000 + (getmypid() % 1000);
-$fakeImapProc = null;
-$fakeImapReady = false;
-$ensureFakeImap = static function () use (&$fakeImapProc, &$fakeImapReady, $fakeImapPort): bool {
-    $probe = @fsockopen('127.0.0.1', $fakeImapPort, $errno, $errstr, 0.3);
-    if ($probe) {
-        fclose($probe);
-        $fakeImapReady = true;
-        return true;
-    }
-    if ($fakeImapReady) {
-        // Previous fixture process is gone; clean it up and start again.
-        $fakeImapReady = false;
-        if (is_resource($fakeImapProc)) {
-            @proc_terminate($fakeImapProc);
-            @proc_close($fakeImapProc);
-        }
-        $fakeImapProc = null;
-    }
-    $pythonCandidates = [];
-    $envPython = getenv('CRM_PYTHON_BIN');
-    if ($envPython !== false && $envPython !== '') { $pythonCandidates[] = [$envPython]; }
-    if (PHP_OS_FAMILY === 'Windows') {
-        $pythonCandidates[] = ['python'];
-    } else {
-        $pythonCandidates[] = ['python3'];
-        $pythonCandidates[] = ['python'];
-    }
-    $imapScript = __DIR__ . '/fake_imap_server.py';
-    $imapLog = sys_get_temp_dir() . '/fake_imap_' . getmypid() . '.log';
-    foreach ($pythonCandidates as $pyCmd) {
-        $fakeImapCmd = array_merge($pyCmd, [$imapScript, (string)$fakeImapPort]);
-        $proc = @proc_open($fakeImapCmd, [0 => ['pipe', 'r'], 1 => ['file', $imapLog, 'w'], 2 => ['file', $imapLog, 'a']], $imapPipes);
-        if (!is_resource($proc)) { continue; }
-        if (isset($imapPipes[0]) && is_resource($imapPipes[0])) { fclose($imapPipes[0]); }
-        $deadline = microtime(true) + 5.0;
-        while (microtime(true) < $deadline) {
-            $probe = @fsockopen('127.0.0.1', $fakeImapPort, $errno, $errstr, 0.2);
-            if ($probe) {
-                fclose($probe);
-                $fakeImapReady = true;
-                break;
-            }
-            usleep(100000);
-        }
-        if ($fakeImapReady) {
-            $fakeImapProc = $proc;
-            return true;
-        }
-        @proc_terminate($proc);
-        @proc_close($proc);
-    }
-    return false;
-};
-
 $passed = 0;
 $failed = 0;
 $failedNames = [];
 $junitResults = [];
 $retryNeeded = false;
-// Expose to shutdown function for history persistence across early exits.
-$GLOBALS['runRegressionPassed'] = &$passed;
-$GLOBALS['runRegressionFailed'] = &$failed;
-$GLOBALS['runRegressionFailedNames'] = &$failedNames;
-$GLOBALS['runRegressionJunitResults'] = &$junitResults;
 
-$recordFailure = static function (string $name, string $message, float $duration = 0) use (&$failed, &$failedNames, &$junitResults): void {
+$recordFailure = static function (string $name, string $message) use (&$failed, &$failedNames, &$junitResults): void {
     echo "[FAIL] {$message}\n";
     $failed++;
     $failedNames[] = $name;
-    $junitResults[] = ['name' => $name, 'passed' => false, 'duration' => round($duration * 1000, 1)];
+    $junitResults[] = ['name' => $name, 'passed' => false];
 };
 $cwd = dirname(__DIR__, 2);
 
@@ -356,7 +292,6 @@ foreach (array_keys($selected) as $name) {
     echo "--- [{$name}] {$test['label']} ---\n";
     $command = array_merge($php, [$script]);
 
-
     // Rebuild the clean baseline before each test so rows cannot leak forward.
     if (function_exists('qaBuildBaseline') && !qaBuildBaseline($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $dbUser, $dbPass, $qaDb, $php)) {
         fwrite(STDERR, "QA DB rebuild failed before {$name}; stopping the run.
@@ -364,7 +299,6 @@ foreach (array_keys($selected) as $name) {
         exit(1);
     }
 
-    $testStart = microtime(true);
     $outLog = sys_get_temp_dir() . '/qa_test_' . $name . '_' . getmypid() . '.log';
     $descriptors = [0 => ['pipe', 'r'], 1 => ['file', $outLog, 'w'], 2 => ['file', $outLog, 'a']];
     $testEnv = getenv() ?: [];
@@ -431,7 +365,7 @@ foreach (array_keys($selected) as $name) {
 
 ";
         $passed++;
-        $junitResults[] = ['name' => $name, 'passed' => true, 'duration' => round((microtime(true) - $testStart) * 1000, 1)];
+        $junitResults[] = ['name' => $name, 'passed' => true];
     } elseif (in_array($name, $flakyTests, true)) {
         // Retry once for known flaky tests
         echo "[RETRY] {$name} testi ilk calisma basarisiz, bir kez deneme yapiliyor...
@@ -451,12 +385,12 @@ foreach (array_keys($selected) as $name) {
 ";
             $retryNeeded = true;
         } else {
-            $recordFailure($name, "{$name} testi deneme sonunda basarisiz (cikis kodu: {$retryExitCode})", microtime(true) - $testStart);
+            $recordFailure($name, "{$name} testi deneme sonunda basarisiz (cikis kodu: {$retryExitCode})");
             echo "
 ";
         }
     } else {
-        $recordFailure($name, "{$name} testi basarisiz (cikis kodu: {$exitCode})", microtime(true) - $testStart);
+        $recordFailure($name, "{$name} testi basarisiz (cikis kodu: {$exitCode})");
         echo "
 ";
     }
