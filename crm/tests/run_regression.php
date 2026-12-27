@@ -12,6 +12,7 @@
  *   php crm/tests/run_regression.php portal_roles # yalnız portal rol seçimi ve rol geçmişi
  *   php crm/tests/run_regression.php calendar_delete # takvimden aktivite silme yetkisi/CSRF
  *   php crm/tests/run_regression.php --list
+ *   php crm/tests/run_regression.php --changed  # yalnız değişen test betiklerini çalıştır
  * Her test kendi geçici QA kullanıcı/verisini oluşturur ve sonunda
  * temizler; çıkış kodu 0 ise tümü geçti.
  */
@@ -195,6 +196,7 @@ $tests = [
     'dashboard' => ['label' => 'Dashboard HTTP ve PHP hata kontrolü', 'script' => 'dashboard_regression.php'],
     'permission_matrix_rollback' => ['label' => 'İzin matrisi geçmiş kaydı başarısız olunca geri alma', 'script' => 'portal_permission_matrix_rollback_regression.php'],
     'jobs' => ['label' => 'Zamanlanmış iş sağlığı ve yönetici uyarısı', 'script' => 'job_health_regression.php'],
+    'notification_cleanup' => ['label' => 'Bildirim temizliği: dedup, sessiz saat erteleme, kuyruk işleme', 'script' => 'notification_cleanup_regression.php'],
     'portal' => ['label' => 'Müşteri portalı RBAC: admin/editor/viewer GET ve CSRF jetonlu POST/PUT/DELETE erişimleri', 'script' => 'portal_rbac_http_regression.php'],
     'portal_roles' => ['label' => 'Müşteri portalı rol seçimi, user_role geçmişi ve geri alma', 'script' => 'portal_role_history_regression.php'],
     'portal_rbac_audit_trail' => ['label' => 'Portal rol/yetki denetim izi: kim, eski/yeni değer, zaman, IP ve yönetici görünümü', 'script' => 'portal_rbac_audit_trail_http_regression.php'],
@@ -217,6 +219,7 @@ $tests = [
 $args = array_slice($argv, 1);
 
 $listOnly = in_array('--list', $args, true) || in_array('-h', $args, true);
+$changedOnly = in_array('--changed', $args, true);
 
 // Parse --junit flag: enables JUnit XML output with path.
 if (preg_match('/--junit=(\S+)/', implode(' ', $args), $m)) {
@@ -239,6 +242,41 @@ foreach ($args as $arg) {
 
 if (!$selected) {
     $selected = array_fill_keys(array_keys($tests), true);
+}
+
+// --changed: run only tests whose source files changed since the last commit.
+if ($changedOnly) {
+    $projectRoot = dirname(__DIR__, 2);
+    $changedFiles = [];
+    exec('git -C ' . escapeshellarg($projectRoot) . ' diff --name-only HEAD 2>&1', $changedFiles);
+    // Also include untracked new test files.
+    $untracked = [];
+    exec('git -C ' . escapeshellarg($projectRoot) . ' ls-files --others --exclude-standard 2>&1', $untracked);
+    $changedFiles = array_merge($changedFiles, $untracked);
+
+    // Build reverse map: script relative path => test key.
+    $scriptToTest = [];
+    foreach ($tests as $key => $t) {
+        $scriptToTest['crm/tests/' . $t['script']] = $key;
+    }
+
+    $changedTests = [];
+    foreach ($changedFiles as $file) {
+        $file = trim(str_replace('\\', '/', $file));
+        if (isset($scriptToTest[$file])) {
+            $changedTests[$scriptToTest[$file]] = true;
+        }
+    }
+
+    if (empty($changedTests)) {
+        echo "Degisen test betigi bulunamadi.\n";
+        exit(0);
+    }
+
+    $selected = array_intersect_key($selected, $changedTests);
+    if (empty($selected)) {
+        $selected = $changedTests;
+    }
 }
 
 // Apply optional CI sharding using the same contiguous chunks as run_tests.sh.
