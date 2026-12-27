@@ -181,7 +181,7 @@ Farklı sunucu adresi için:
 
 ```bash
   .localphp/php82/php.exe -c .localphp/php82/php.ini \
-  crm/tests/run_tests.sh email
+  crm/tests/run_regression.php email
 ```
 
 ### Composer (Composer ve doğru PHP PATH'teyse)
