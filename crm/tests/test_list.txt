@@ -55,7 +55,6 @@ portal_stale_permissions
 portal_ticket_object_access_http
 portal_viewer_ticket_object_access_http
 run_migration_ledger
-runner_history_guard
 save_permission_http
 secret_rotation
 sla_breach_email
