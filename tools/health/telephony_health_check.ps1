@@ -19,12 +19,11 @@ $stateFile = if ($env:PROARS_TELEPHONY_HEALTH_STATE) { $env:PROARS_TELEPHONY_HEA
 $noDesktop = ($env:PROARS_TELEPHONY_HEALTH_NO_MSG -eq '1') -or ($env:OS -ne 'Windows_NT')
 $phpCommand = Get-Command php -ErrorAction SilentlyContinue
 $phpExe    = if ($env:PROARS_PHP_EXE) { $env:PROARS_PHP_EXE } elseif ($phpCommand -and $phpCommand.Source) { $phpCommand.Source } else { 'php' }
-$liveWorker = 'C:\xampp\htdocs\crm\crm\bin\telephony_worker.php'
-$worker    = if ($env:PROARS_TELEPHONY_WORKER) { $env:PROARS_TELEPHONY_WORKER } elseif (Test-Path -LiteralPath $liveWorker -PathType Leaf) { $liveWorker } else { Join-Path $crmDir 'bin\telephony_worker.php' }
+$worker    = if ($env:PROARS_TELEPHONY_WORKER) { $env:PROARS_TELEPHONY_WORKER } else { Join-Path $crmDir 'bin\telephony_worker.php' }
 $alertMailer = if ($env:PROARS_TELEPHONY_ALERT_MAILER) { $env:PROARS_TELEPHONY_ALERT_MAILER } else { Join-Path $crmDir 'bin\telephony_health_alert_mail.php' }
 $msgExe    = if ($env:PROARS_TELEPHONY_HEALTH_MSG_EXE) { $env:PROARS_TELEPHONY_HEALTH_MSG_EXE } else { 'msg.exe' }
 
-. "$PSScriptRoot\..\common\load-log.ps1"
+. "$PSScriptRoot\..\common\log.ps1"
 
 function Write-Health($status, $message) { Write-LogEntry $logFile $status $message }
 
@@ -140,8 +139,12 @@ function Save-HealthState($state) {
     } catch { }
 }
 
-function Get-FailureSignature([string]$text) {
-    return ($text -replace '(?i)\b\d+(?:[.,]\d+)?\s*(?:milliseconds?|ms|seconds?|secs?|saniye|sn)\b', '<sure>')
+function Get-FailureSignature([string[]]$codes) {
+    $unique = @($codes | Where-Object { $_ -ne '' } | Sort-Object -Unique)
+    if ($unique.Count -eq 0) {
+        return ''
+    }
+    return ($unique -join '|')
 }
 
 foreach ($file in @($logFile, $alertFile, $stateFile)) {
@@ -154,11 +157,14 @@ Write-Health 'INFO' 'Santral saglik kontrolu basladi'
 try { [Console]::OutputEncoding = [System.Text.Encoding]::UTF8 } catch { }
 
 $problems = @()
+$failureCodes = @()
 if (-not (Test-Path -LiteralPath $phpExe -PathType Leaf)) {
     $problems += "PHP bulunamadi: $phpExe"
+    $failureCodes += 'php_missing'
 }
 if (-not (Test-Path -LiteralPath $worker -PathType Leaf)) {
     $problems += "Worker betigi bulunamadi: $worker"
+    $failureCodes += 'worker_missing'
 }
 
 if ($problems.Count -eq 0) {
@@ -172,12 +178,23 @@ if ($problems.Count -eq 0) {
     $check = Invoke-WorkerHealthCheck $phpExe $worker $healthTimeout
     if ($check.Error -ne '') {
         $problems += "health-check baslatilamadi: $($check.Error)"
+        $failureCodes += 'health_start_failed'
     } elseif ($check.TimedOut) {
         $problems += "AMI/ARI health-check zaman asimi (${healthTimeout} sn)"
+        $failureCodes += 'health_timeout'
     } else {
         $lines = $check.Lines
         $exitCode = $check.ExitCode
         if ($exitCode -ne 0) {
+            $codes = @()
+            foreach ($line in $lines) {
+                if ($line -match '^\s*Kod:\s*(.+?)\s*$') {
+                    foreach ($part in ($Matches[1] -split '[,\s]+')) {
+                        $code = $part.Trim().ToLowerInvariant()
+                        if ($code -ne '') { $codes += $code }
+                    }
+                }
+            }
             $warnings = @(
                 $lines |
                     Where-Object { $_ -match '^\s*Uyar' } |
@@ -186,10 +203,12 @@ if ($problems.Count -eq 0) {
             )
             if ($warnings.Count -gt 0) {
                 $problems += $warnings
+                if ($codes.Count -gt 0) { $failureCodes += $codes } else { $failureCodes += 'health_unclassified' }
             } else {
                 $text = (($lines | Where-Object { $_.Trim() -ne '' }) -join ' ').Trim()
                 if ($text -eq '') { $text = 'cikti yok' }
                 $problems += "health-check kod $exitCode : $text"
+                if ($codes.Count -gt 0) { $failureCodes += $codes } else { $failureCodes += 'health_unexpected' }
             }
         }
     }
@@ -212,7 +231,7 @@ if ($problems.Count -eq 0) {
 
 $detail = 'Santral saglik kontrolu basarisiz: ' + ($problems -join '; ')
 $cleanDetail = ($detail -replace '\s+', ' ').Trim()
-$signatureDetail = Get-FailureSignature $cleanDetail
+$signatureDetail = Get-FailureSignature $failureCodes
 Set-Content -LiteralPath $alertFile -Value "$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss') $cleanDetail" -Encoding UTF8
 
 $sameFailure = $state.failing -and ($state.signature -eq $signatureDetail)

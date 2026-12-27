@@ -290,7 +290,7 @@ Run the CLI health check to inspect the running worker, database and PBX connect
 php "crm/bin/telephony_worker.php" --health-check
 ```
 
-The command prints one `Uyarı: ...` line per issue: a free lock (worker not running), a missing or stale health record, an unreachable database, or failed AMI/ARI access. It exits `0` when healthy and `1` when any issue exists.
+The command prints one `Uyarı: ...` line and one `Kod: <error_code>` line per issue: a free lock (worker not running), a missing or stale health record, an unreachable database, or failed AMI/ARI access. It exits `0` when healthy and `1` when any issue exists.
 
 The worker writes its heartbeat to `crm/logs/telephony_worker_health.json` (PID, interval, database/telephony status, issues, `updated_at`). Use `--health-file=PATH` and `--lock-file=PATH` for test isolation.
 
@@ -302,11 +302,11 @@ The script runs `telephony_worker.php --health-check` with a 30-second timeout. 
 
 - Every failure, 24-hour reminder, and recovery alert calls `crm/bin/telephony_health_alert_mail.php`. It queues an email to active admin/manager users and `mail_admin_email` through `mail_outbox` (`context=telephony_health`). The SLA queue cron sends queued telephony emails. This email alert runs even when desktop alerts are disabled or `msg.exe` fails.
 - The same failure does not send another alert or `FAIL` log line. Later checks update the log and the alert file with the current detail.
-- Variable durations in timeout and age messages (for example `3012 milliseconds` or `12 sn`) are ignored when comparing failures, so they do not repeat the alert.
+- The failure signature is built from the structured `Kod:` error codes (sorted and unique), not from display text. Variable durations in timeout and age messages (for example `3012 milliseconds` or `12 sn`) therefore do not repeat the alert. Script-level failures use codes such as `php_missing`, `worker_missing`, `health_start_failed`, `health_timeout`, `health_unexpected`, or `health_unclassified`.
 - If the same failure lasts 24 hours since the last alert, one reminder is sent and the reminder time is reset, so repeats happen at most once every 24 hours.
 - A changed failure signature sends a new warning, even during an AMI/ARI outage.
 - A healthy check after a failure sends a `TOPARLANDI` message, removes the alert file, and logs the recovery.
-- State is kept in `$env:PROARS_LOG_DIR\telephony_health_state.json` (failing flag, normalized signature, last check, last alert).
+- State is kept in `$env:PROARS_LOG_DIR\telephony_health_state.json` (failing flag, structured error-code signature, last check, last alert).
 - Configuration and test overrides: `PROARS_PHP_EXE`, `PROARS_TELEPHONY_WORKER`, `PROARS_TELEPHONY_ALERT_MAILER`, `PROARS_LOG_DIR`, `PROARS_TELEPHONY_HEALTH_LOG`, `PROARS_TELEPHONY_HEALTH_ALERT`, `PROARS_TELEPHONY_HEALTH_STATE`, `PROARS_TELEPHONY_HEALTH_NO_MSG=1`, `PROARS_TELEPHONY_HEALTH_FORCE_DESKTOP_FAIL=1`, `PROARS_TELEPHONY_HEALTH_MSG_EXE`, and `PROARS_TELEPHONY_HEALTH_TIMEOUT_SEC`.
 
 The daily task watchdog (`task_watchdog.ps1`) checks the `Proars CRM Santral Saglik Kontrolu` task and the `Proars CRM Telephony Worker` task. It reports a problem when a task is missing, disabled, stopped (`Ready` worker), has a non-zero result (health check), has not run within its limit, or does not point to its expected repository script (`tools/health/telephony_health_check.ps1` or `crm/bin/telephony_worker.php`). It queues an email through `crm/bin/telephony_health_alert_mail.php` independently of the desktop, then tries the desktop message if enabled. If the email queue fails, the watchdog logs a WARN line.

@@ -97,6 +97,7 @@ try {
     whc_check('Kilit yokken sağlık kontrolü uyarı verir ve hata koduyla çıkar',
         $exit === 1
         && str_contains($out, 'Uyarı: Çağrı işçisi çalışmıyor (kilit boş).')
+        && str_contains($out, 'Kod: lock_empty')
         && str_contains($out, 'Sonuç: sorun var'),
         'exit=' . var_export($exit, true) . ' out=' . $out);
 
@@ -116,7 +117,8 @@ try {
         && str_contains($out, 'Veritabanı: sağlıklı')
         && str_contains($out, 'AMI/ARI: mock')
         && str_contains($out, 'Sonuç: sağlıklı')
-        && !str_contains($out, 'Uyarı:'),
+        && !str_contains($out, 'Uyarı:')
+        && !str_contains($out, 'Kod:'),
         'exit=' . var_export($exit, true) . ' out=' . $out);
 
     // 2b) Sağlık kaydı yokken uyarı verilmeli.
@@ -125,6 +127,7 @@ try {
     whc_check('Kilit dolu ama sağlık kaydı yokken uyarı verir',
         $exit === 1
         && str_contains($out, 'Uyarı: Sağlık kaydı bulunamadı')
+        && str_contains($out, 'Kod: health_record_missing')
         && !str_contains($out, 'kilit boş')
         && str_contains($out, 'Sonuç: sorun var'),
         'exit=' . var_export($exit, true) . ' out=' . $out);
@@ -135,6 +138,7 @@ try {
     whc_check('Bayat sağlık kaydı uyarı verir',
         $exit === 1
         && str_contains($out, 'Uyarı: Sağlık kaydı güncel değil')
+        && str_contains($out, 'Kod: health_record_stale')
         && str_contains($out, 'Sonuç: sorun var'),
         'exit=' . var_export($exit, true) . ' out=' . $out);
 
@@ -144,6 +148,7 @@ try {
     whc_check('İleri tarihli sağlık kaydı saat kayması uyarısı verir',
         $exit === 1
         && str_contains($out, 'Uyarı: Sağlık kaydı ileri tarihli')
+        && str_contains($out, 'Kod: health_record_future')
         && str_contains($out, 'Sonuç: sorun var'),
         'exit=' . var_export($exit, true) . ' out=' . $out);
 
@@ -153,6 +158,7 @@ try {
     whc_check('Veritabanı yokken sağlık kontrolü uyarı verir ve hata koduyla çıkar',
         $exit === 1
         && str_contains($out, 'Uyarı: Veritabanı bağlantısı kurulamadı:')
+        && str_contains($out, 'Kod: db_unavailable')
         && !str_contains($out, 'kilit boş')
         && str_contains($out, 'Sonuç: sorun var'),
         'exit=' . var_export($exit, true) . ' out=' . $out);
@@ -182,6 +188,7 @@ try {
     whc_check('Aynı AMI/ARI kesintisi tek uyarı satırı üretir',
         $exit === 1
         && $telephonyWarningCount === 1
+        && substr_count($out, 'Kod: telephony_unavailable') === 1
         && str_contains($out, 'AMI/ARI: asterisk — hata —')
         && str_contains($out, 'Sonuç: sorun var'),
         'exit=' . var_export($exit, true) . ' uyari=' . $telephonyWarningCount . ' out=' . $out);

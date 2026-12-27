@@ -135,8 +135,11 @@ file_put_contents($fakeMulti, "<?php\n"
     . "echo \"Veritabanı: hata\\n\";\n"
     . "echo \"AMI/ARI: hata\\n\";\n"
     . "echo \"Uyarı: Kilit test uyarisi\\n\";\n"
+    . "echo \"Kod: lock_empty\\n\";\n"
     . "echo \"Uyarı: Veritabani test uyarisi\\n\";\n"
+    . "echo \"Kod: db_unavailable\\n\";\n"
     . "echo \"Uyarı: AMI/ARI test uyarisi\\n\";\n"
+    . "echo \"Kod: telephony_unavailable\\n\";\n"
     . "echo \"Sonuç: sorun var\\n\";\n"
     . "exit(1);\n");
 file_put_contents($fakePlain, "<?php\n echo \"beklenmeyen cikti\\n\"; exit(1);\n");
@@ -145,6 +148,7 @@ file_put_contents($fakeAmi, "<?php\n"
     . "echo \"Çağrı İşçisi Sağlık Kontrolü\\n\";\n"
     . "echo \"AMI/ARI: hata\\n\";\n"
     . "echo \"Uyarı: AMI/ARI kesinti uyarisi\\n\";\n"
+    . "echo \"Kod: telephony_unavailable\\n\";\n"
     . "echo \"Sonuç: sorun var\\n\";\n"
     . "exit(1);\n");
 file_put_contents($fakeLockDb, "<?php\n"
@@ -152,7 +156,9 @@ file_put_contents($fakeLockDb, "<?php\n"
     . "echo \"Kilit: sorunlu\\n\";\n"
     . "echo \"Veritabanı: hata\\n\";\n"
     . "echo \"Uyarı: Kilit boş uyarisi\\n\";\n"
+    . "echo \"Kod: lock_empty\\n\";\n"
     . "echo \"Uyarı: Veritabani kesinti uyarisi\\n\";\n"
+    . "echo \"Kod: db_unavailable\\n\";\n"
     . "echo \"Sonuç: sorun var\\n\";\n"
     . "exit(1);\n");
 $timedBody = static function (string $ms, int $age): string {
@@ -160,7 +166,9 @@ $timedBody = static function (string $ms, int $age): string {
         . "echo \"Çağrı İşçisi Sağlık Kontrolü\\n\";\n"
         . "echo \"AMI/ARI: hata\\n\";\n"
         . "echo \"Uyarı: AMI/ARI erişimi başarısız: AMI: AMI bağlantısı kurulamadı (127.0.0.1:1). · ARI: ARI bağlantı hatası: Connection timed out after {$ms} milliseconds\\n\";\n"
+        . "echo \"Kod: telephony_unavailable\\n\";\n"
         . "echo \"Uyarı: Sağlık kaydı güncel değil ({$age} sn).\\n\";\n"
+        . "echo \"Kod: health_record_stale\\n\";\n"
         . "echo \"Sonuç: sorun var\\n\";\n"
         . "exit(1);\n";
 };
@@ -249,6 +257,7 @@ try {
     hcc_check('Worker sorun satırlarını "Uyarı: " ön ekiyle yazar',
         $exit === 1 && count($warningLines) >= 1
         && str_contains($outNorm, 'Uyarı: Çağrı işçisi çalışmıyor (kilit boş).')
+        && preg_match('/^Kod: lock_empty$/m', $outNorm) === 1
         && preg_match('/^Sonuç: sorun var$/m', $outNorm) === 1,
         'exit=' . var_export($exit, true) . ' out=' . $out);
 
@@ -296,6 +305,12 @@ try {
             && hcc_mail_count($mailCapture) === 1
             && is_array($stateData) && !empty($stateData['failing']),
             'exit=' . var_export($psExit2, true) . ' log=' . $logText2 . ' state=' . json_encode($stateData) . ' out=' . $psText2);
+        $multiSignature = is_array($stateData) ? (string)($stateData['signature'] ?? '') : '';
+        hcc_check('Hata imzası yapılandırılmış hata kodlarından kurulur',
+            $multiSignature === 'db_unavailable|lock_empty|telephony_unavailable'
+            && !str_contains($multiSignature, 'uyarisi')
+            && !str_contains($multiSignature, 'Kilit test'),
+            'signature=' . $multiSignature);
 
         // 5) Sorun sürerken hata değişirse yeni uyarı gönderilir.
         $envPlain = $envBase;
@@ -303,9 +318,11 @@ try {
         [$psExitPlain] = hcc_run($psCmd, $envPlain, $psOut);
         $logText3 = is_file($psLog) ? (string)@file_get_contents($psLog) : '';
         $alertPlain = is_file($psAlert) ? (string)@file_get_contents($psAlert) : '';
+        $statePlain = hcc_read_state($psState);
         hcc_check('Uyarı satırı olmayan hatalı çıktı yedek mesajla bildirilir',
             $psExitPlain === 1
             && str_contains($alertPlain, 'health-check kod 1 : beklenmeyen cikti')
+            && ($statePlain['signature'] ?? '') === 'health_unexpected'
             && substr_count($logText3, '[FAIL]') === 2,
             'exit=' . var_export($psExitPlain, true) . ' alert=' . $alertPlain . ' log=' . $logText3);
 
@@ -425,12 +442,12 @@ try {
             && substr_count($logTimed, '[FAIL]') === 1
             && substr_count($logTimed, 'Ayni hata suruyor') === 1
             && substr_count($logTimed, 'Masaustu bildirimi kapali') === 1
-            && $timedSignature !== ''
+            && $timedSignature === 'health_record_stale|telephony_unavailable'
             && !str_contains($timedSignature, '3006')
             && !str_contains($timedSignature, '3099')
             && !str_contains($timedSignature, '11 sn')
             && !str_contains($timedSignature, '12 sn')
-            && str_contains($timedSignature, '<sure>'),
+            && !str_contains($timedSignature, '<sure>'),
             'exit1=' . var_export($timedExit1, true) . ' exit2=' . var_export($timedExit2, true)
             . ' log=' . $logTimed . ' alert=' . $alertTimed . ' signature=' . $timedSignature);
 

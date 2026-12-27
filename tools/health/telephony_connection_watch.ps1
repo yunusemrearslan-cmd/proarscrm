@@ -26,7 +26,7 @@ $phpExe    = if ($env:PROARS_PHP_EXE) { $env:PROARS_PHP_EXE } elseif ($phpComman
 $alertMailer = if ($env:PROARS_TELEPHONY_ALERT_MAILER) { $env:PROARS_TELEPHONY_ALERT_MAILER } else { Join-Path $crmDir 'bin\telephony_health_alert_mail.php' }
 $msgExe    = if ($env:PROARS_TELEPHONY_CONNECTION_MSG_EXE) { $env:PROARS_TELEPHONY_CONNECTION_MSG_EXE } elseif ($env:PROARS_TELEPHONY_HEALTH_MSG_EXE) { $env:PROARS_TELEPHONY_HEALTH_MSG_EXE } else { 'msg.exe' }
 
-. "$PSScriptRoot\..\common\load-log.ps1"
+. "$PSScriptRoot\..\common\log.ps1"
 
 foreach ($dir in @((Split-Path -Parent $logFile), (Split-Path -Parent $alertFile), (Split-Path -Parent $stateFile))) {
     if ($dir -and -not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }

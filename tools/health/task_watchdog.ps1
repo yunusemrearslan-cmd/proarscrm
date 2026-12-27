@@ -24,7 +24,7 @@ $watch = @(
     @{ name = 'Proars CRM Telephony Worker';                maxHours = 0; requireRunning = $true; ignoreResult = $true; script = 'crm\bin\telephony_worker.php' }
 )
 
-. "$PSScriptRoot\..\common\load-log.ps1"
+. "$PSScriptRoot\..\common\log.ps1"
 
 $script:watchTasksOverride = $null
 if ($tasksFile -and (Test-Path -LiteralPath $tasksFile -PathType Leaf)) {

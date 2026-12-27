@@ -95,6 +95,9 @@ $readLockPid = static function () use ($lockPath): ?int {
 
 if ($healthCheck) {
     $issues = [];
+    $addIssue = static function (string $code, string $message) use (&$issues): void {
+        $issues[] = ['code' => $code, 'message' => $message];
+    };
     $pendingTelephonyIssue = '';
     $teleIssueAdded = false;
     $healthRecord = $readWorkerHealth();
@@ -103,30 +106,30 @@ if ($healthCheck) {
     $healthAge = null;
     $checkFp = @fopen($lockPath, 'c');
     if ($checkFp === false) {
-        $issues[] = 'Kilit dosyası açılamadı: ' . $lockPath;
+        $addIssue('lock_open_failed', 'Kilit dosyası açılamadı: ' . $lockPath);
     } elseif (flock($checkFp, LOCK_EX | LOCK_NB)) {
         flock($checkFp, LOCK_UN);
         fclose($checkFp);
-        $issues[] = 'Çağrı işçisi çalışmıyor (kilit boş).';
+        $addIssue('lock_empty', 'Çağrı işçisi çalışmıyor (kilit boş).');
     } else {
         $lockRunning = true;
         $lockPid = $readLockPid();
         fclose($checkFp);
         if ($healthRecord === null) {
-            $issues[] = 'Sağlık kaydı bulunamadı (' . $healthPath . ').';
+            $addIssue('health_record_missing', 'Sağlık kaydı bulunamadı (' . $healthPath . ').');
         } else {
             $lockPid ??= !empty($healthRecord['pid']) ? (int)$healthRecord['pid'] : null;
             $updatedTs = (int)($healthRecord['updated_ts'] ?? strtotime((string)($healthRecord['updated_at'] ?? '')));
             $nowTs = time();
             $maxAge = max(30, (int)($healthRecord['interval_seconds'] ?? $interval) * 4);
             if ($updatedTs <= 0) {
-                $issues[] = 'Sağlık kaydı güncel değil.';
+                $addIssue('health_record_invalid', 'Sağlık kaydı güncel değil.');
             } elseif ($updatedTs > $nowTs + 60) {
-                $issues[] = 'Sağlık kaydı ileri tarihli (' . ($updatedTs - $nowTs) . ' sn); makine saati kontrol edin.';
+                $addIssue('health_record_future', 'Sağlık kaydı ileri tarihli (' . ($updatedTs - $nowTs) . ' sn); makine saati kontrol edin.');
             } else {
                 $healthAge = max(0, $nowTs - $updatedTs);
                 if ($healthAge > $maxAge) {
-                    $issues[] = 'Sağlık kaydı güncel değil (' . $healthAge . ' sn).';
+                    $addIssue('health_record_stale', 'Sağlık kaydı güncel değil (' . $healthAge . ' sn).');
                 }
             }
             foreach ((array)($healthRecord['issues'] ?? []) as $issue) {
@@ -137,7 +140,15 @@ if ($healthCheck) {
                 if (is_array($issue) && ($issue['code'] ?? '') === 'telephony') {
                     $pendingTelephonyIssue = $issueMsg;
                 } else {
-                    $issues[] = $issueMsg;
+                    $issueCode = is_array($issue) ? strtolower((string)($issue['code'] ?? '')) : '';
+                    if ($issueCode === 'db') {
+                        $issueCode = 'db_unavailable';
+                    } elseif ($issueCode !== '') {
+                        $issueCode = 'worker_' . (preg_replace('/[^a-z0-9_]+/', '_', $issueCode) ?: 'issue');
+                    } else {
+                        $issueCode = 'worker_issue';
+                    }
+                    $addIssue($issueCode, $issueMsg);
                 }
             }
         }
@@ -148,7 +159,7 @@ if ($healthCheck) {
     } catch (Throwable $e) {
         $dbError = $sanitizeHealthText($e->getMessage()) ?: 'Bilinmeyen veritabanı hatası.';
         $dbLine = 'hata — ' . $dbError;
-        $issues[] = 'Veritabanı bağlantısı kurulamadı: ' . $dbError;
+        $addIssue('db_unavailable', 'Veritabanı bağlantısı kurulamadı: ' . $dbError);
     }
     $teleLine = 'mock (kontrol atlandı)';
     $checkSettings = telephonySettings(true);
@@ -174,12 +185,12 @@ if ($healthCheck) {
         }
         if ($teleError) {
             $teleLine = 'asterisk — hata — ' . $teleError;
-            $issues[] = 'AMI/ARI erişimi başarısız: ' . $teleError;
+            $addIssue('telephony_unavailable', 'AMI/ARI erişimi başarısız: ' . $teleError);
             $teleIssueAdded = true;
         }
     }
     if (!$teleIssueAdded && $pendingTelephonyIssue !== '') {
-        $issues[] = $pendingTelephonyIssue;
+        $addIssue('telephony_unavailable', $pendingTelephonyIssue);
     }
     echo 'Çağrı İşçisi Sağlık Kontrolü' . PHP_EOL;
     echo 'Zaman: ' . date('c') . PHP_EOL;
@@ -192,7 +203,8 @@ if ($healthCheck) {
     echo 'Veritabanı: ' . $dbLine . PHP_EOL;
     echo 'AMI/ARI: ' . $teleLine . PHP_EOL;
     foreach ($issues as $issue) {
-        echo 'Uyarı: ' . $issue . PHP_EOL;
+        echo 'Uyarı: ' . $issue['message'] . PHP_EOL;
+        echo 'Kod: ' . $issue['code'] . PHP_EOL;
     }
     echo 'Sonuç: ' . (empty($issues) ? 'sağlıklı' : 'sorun var') . PHP_EOL;
     exit(empty($issues) ? 0 : 1);

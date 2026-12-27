@@ -178,6 +178,7 @@ if (!function_exists('notificationSubject')) {
             'order.updated' => 'Sipariş güncellendi: ' . ($data['order_no'] ?? ''),
             'contract.created' => 'Yeni sözleşme: ' . ($data['contract_no'] ?? ''),
             'contract.updated' => 'Sözleşme güncellendi: ' . ($data['contract_no'] ?? ''),
+            'contract.expiring' => 'Sözleşme süresi doluyor: ' . ($data['contract_no'] ?? ''),
             'ticket.reply' => 'Talebe yanıt: #' . ($data['id'] ?? ''),
             'security.login_failed' => 'Başarısız giriş denemesi: ' . ($data['username'] ?? ''),
             'security.login_blocked' => 'Pasif hesapla giriş: ' . ($data['username'] ?? ''),
@@ -221,6 +222,7 @@ if (!function_exists('notificationBody')) {
             'order.updated' => "<p>Sipariş güncellendi.</p>",
             'contract.created' => "<p>Yeni sözleşme oluşturuldu.</p>",
             'contract.updated' => "<p>Sözleşme güncellendi.</p>",
+            'contract.expiring' => "<p>Sözleşme süresi 30 gün içinde doluyor.</p>",
             'ticket.reply' => "<p>Talebinize yanıt geldi.</p>",
             default => "<p>Bildirim: " . htmlspecialchars($event) . "</p>",
         };
