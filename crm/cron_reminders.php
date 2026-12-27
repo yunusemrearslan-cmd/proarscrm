@@ -29,6 +29,7 @@ try {
 }
 
 require_once INCLUDES_PATH . 'reminder_mailer.php';
+require_once INCLUDES_PATH . 'notifications.php';
 
 try {
     sendOverdueQuoteReminders($pdo);
@@ -36,6 +37,27 @@ try {
 } catch (Throwable $e) {
     error_log('Cron hatırlatıcılar: ' . $e->getMessage());
     exit(1);
+}
+
+// Contract expiry notifications via notify()
+try {
+    $stmt = $pdo->query("SELECT id, contract_no, end_date FROM contracts WHERE status = 'active' AND end_date IS NOT NULL AND end_date BETWEEN CURDATE() AND DATE_ADD(CURDATE(), INTERVAL 30 DAY) AND (reminder_sent_at IS NULL OR reminder_sent_at < DATE_SUB(NOW(), INTERVAL 7 DAY))");
+    foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $c) {
+        notify('contract.expiring', ['id' => (int)$c['id'], 'contract_no' => $c['contract_no'], 'end_date' => $c['end_date']], []);
+        $pdo->prepare("UPDATE contracts SET reminder_sent_at = NOW() WHERE id = ?")->execute([(int)$c['id']]);
+    }
+} catch (Throwable $e) {
+    error_log('Contract expiry check: ' . $e->getMessage());
+}
+
+// Invoice overdue notifications via notify()
+try {
+    $stmt = $pdo->query("SELECT id, invoice_no, due_date, total_amount, total_currency FROM invoices WHERE due_date IS NOT NULL AND due_date < CURDATE() AND payment_status != 'paid' AND status NOT IN ('cancelled','paid')");
+    foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $inv) {
+        notify('invoice.overdue', ['id' => (int)$inv['id'], 'invoice_no' => $inv['invoice_no'], 'due_date' => $inv['due_date'], 'total_amount' => $inv['total_amount'], 'total_currency' => $inv['total_currency']], []);
+    }
+} catch (Throwable $e) {
+    error_log('Invoice overdue check: ' . $e->getMessage());
 }
 
 error_log('Cron hatırlatıcılar: tamamlandı.');
