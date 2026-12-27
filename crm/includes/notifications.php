@@ -43,7 +43,7 @@ if (!function_exists('notify')) {
             return ['sent' => 0, 'failed' => 0, 'queued' => false, 'deduped' => false];
         }
         $meta = notificationMeta($event);
-        $staffIds = crmStaffUserIds($pdo);
+        $recipientIds = notificationRecipientIds($event, $data, $pdo);
 
         // Tekrar bildirim engelleme: aynı olay + kayıt son 5 dakikada gönderildiyse atla
         try {
@@ -73,7 +73,7 @@ if (!function_exists('notify')) {
             $inAppTitle = $subject;
             $inAppBody = strip_tags(notificationBody($event, $data, ''));
             try {
-                foreach ($staffIds as $staffId) {
+                foreach ($recipientIds as $staffId) {
                     if (!notificationPreferenceEnabled($pdo, $staffId, $event)) {
                         continue;
                     }
@@ -104,13 +104,13 @@ if (!function_exists('notify')) {
 
         sendToExternalChannels($event, $data);
 
-        // Web Push to subscribed staff (best-effort, non-blocking).
+        // Web Push to subscribed recipients (best-effort, non-blocking).
         try {
-            if (!empty($staffIds)) {
+            if (!empty($recipientIds)) {
                 $tpl = notificationTemplate($event);
                 $pushTitle = $tpl ? (string)$tpl['subject'] : $event;
                 $pushBody = $tpl ? strip_tags((string)$tpl['body']) : '';
-                sendPushNotification($pushTitle, $pushBody, $staffIds, $data);
+                sendPushNotification($pushTitle, $pushBody, $recipientIds, $data);
             }
         } catch (Throwable $e) {
         }
@@ -358,6 +358,33 @@ if (!function_exists('crmStaffUserIds')) {
         } catch (Throwable $e) {
             return [];
         }
+    }
+}
+
+if (!function_exists('notificationRecipientIds')) {
+    /**
+     * Olay için uygulama içi / push alıcı kullanıcı id'lerini döner.
+     * Varsayılan: tüm aktif admin/manager. Olaya özel yönlendirme burada tanımlanır.
+     */
+    function notificationRecipientIds(string $event, array $data, PDO $pdo): array
+    {
+        $ids = [];
+        switch ($event) {
+            case 'ticket.assigned':
+                $aid = (int)($data['assigned_to'] ?? $data['assignee_id'] ?? $data['user_id'] ?? 0);
+                if ($aid > 0) {
+                    $ids = [$aid];
+                }
+                break;
+            default:
+                $ids = crmStaffUserIds($pdo);
+                break;
+        }
+        if (empty($ids)) {
+            $ids = crmStaffUserIds($pdo);
+        }
+        $ids = array_values(array_unique(array_map('intval', $ids)));
+        return array_filter($ids, static fn($v) => $v > 0);
     }
 }
 
