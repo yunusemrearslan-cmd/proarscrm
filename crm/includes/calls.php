@@ -361,50 +361,50 @@ if (!function_exists('callsCreate')) {
              linked_type, linked_id, ticket_id, status, started_at, answered_at, created_by, created_at, updated_at)
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
         $callId = 0;
-        $maxAttempts = 10;
-        for ($attempt = 1; $attempt <= $maxAttempts; $attempt++) {
+        // Advisory lock: serialize call number generation to prevent race condition across concurrent PHP processes.
+        $acquired = $pdo->query("SELECT GET_LOCK('proars_calls_create', 10)")->fetchColumn();
+        if (!$acquired) {
+            error_log('[callsCreate] Could not acquire advisory lock proars_calls_create');
+            return [];
+        }
+        try {
             $callNo = callsNextNumber($pdo);
-            try {
-                $stmt->execute([
-                    $callNo,
-                    $direction,
-                    (string)($data['provider'] ?? 'mock'),
-                    $data['provider_call_id'] ?? null,
-                    $data['provider_uniqueid'] ?? null,
-                    $data['agent_channel_id'] ?? null,
-                    $data['originate_action_id'] ?? null,
-                    $data['from_number'] ?? null,
-                    $data['to_number'] ?? null,
-                    $data['extension'] ?? null,
-                    !empty($data['agent_user_id']) ? (int)$data['agent_user_id'] : null,
-                    !empty($data['customer_id']) ? (int)$data['customer_id'] : null,
-                    !empty($data['contact_id']) ? (int)$data['contact_id'] : null,
-                    $linkedType,
-                    $linkedId,
-                    $ticketId,
-                    in_array($data['status'] ?? '', ['ringing', 'answered', 'held', 'ended'], true) ? $data['status'] : 'ringing',
-                    $data['started_at'] ?? $now,
-                    $data['answered_at'] ?? null,
-                    $userId ?: null,
-                    $now,
-                    $now,
-                ]);
-                $callId = (int)$pdo->lastInsertId();
-                break;
-            } catch (PDOException $e) {
-                $isDuplicate = (int)($e->errorInfo[1] ?? 0) === 1062 || (string)$e->getCode() === '23000';
-                $isCallNoDup = $isDuplicate && stripos($e->getMessage(), 'uq_calls_no') !== false;
-                if ($isCallNoDup && $attempt < $maxAttempts) {
-                    usleep(random_int(2000, 12000));
-                    continue;
-                }
-                throw $e;
-            }
+            $stmt->execute([
+                $callNo,
+                $direction,
+                (string)($data['provider'] ?? 'mock'),
+                $data['provider_call_id'] ?? null,
+                $data['provider_uniqueid'] ?? null,
+                $data['agent_channel_id'] ?? null,
+                $data['originate_action_id'] ?? null,
+                $data['from_number'] ?? null,
+                $data['to_number'] ?? null,
+                $data['extension'] ?? null,
+                !empty($data['agent_user_id']) ? (int)$data['agent_user_id'] : null,
+                !empty($data['customer_id']) ? (int)$data['customer_id'] : null,
+                !empty($data['contact_id']) ? (int)$data['contact_id'] : null,
+                $linkedType,
+                $linkedId,
+                $ticketId,
+                in_array($data['status'] ?? '', ['ringing', 'answered', 'held', 'ended'], true) ? $data['status'] : 'ringing',
+                $data['started_at'] ?? $now,
+                $data['answered_at'] ?? null,
+                $userId ?: null,
+                $now,
+                $now,
+            ]);
+            $callId = (int)$pdo->lastInsertId();
+        } finally {
+            $pdo->query("SELECT RELEASE_LOCK('proars_calls_create')")->fetchColumn();
         }
         if ($callId <= 0) {
             return [];
         }
-        callsCreateActivity($pdo, $callId, $userId);
+        try {
+            callsCreateActivity($pdo, $callId, $userId);
+        } catch (Throwable $e) {
+            error_log('[callsCreate] Activity creation failed for call ' . $callId . ': ' . $e->getMessage());
+        }
         callsLogEvent($pdo, $callId, $userId, 'created', $direction === 'inbound' ? 'Gelen arama kaydı oluşturuldu.' : 'Giden arama kaydı oluşturuldu.');
         auditLog('crm.calls', 'calls', $callId, 'create', $data, null, $userId);
         return callsGet($pdo, $callId) ?? [];
@@ -439,41 +439,36 @@ if (!function_exists('callsCreate')) {
              status, completed_at, notes, billable, rate, customer_id, created_at, updated_at)
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, ?, NOW(), NOW())");
         $activityId = 0;
-        $maxAttempts = 10;
-        for ($attempt = 1; $attempt <= $maxAttempts; $attempt++) {
-            try {
-                $activityNo = activityNextNumber($pdo);
-                $stmt->execute([
-                    $activityNo,
-                    'call',
-                    $title,
-                    callsActivityDescription($call),
-                    $linked[0],
-                    $linked[1],
-                    $callId,
-                    $activityUser,
-                    date('Y-m-d', $startedTs),
-                    date('H:i:s', $startedTs),
-                    null,
-                    'pending',
-                    null,
-                    (string)($call['interaction_note'] ?? ''),
-                    !empty($call['customer_id']) ? (int)$call['customer_id'] : null,
-                ]);
-                $activityId = (int)$pdo->lastInsertId();
-                break;
-            } catch (PDOException $e) {
-                $isDup = ((int)($e->errorInfo[1] ?? 0) === 1062)
-                    && str_contains((string)($e->errorInfo[2] ?? $e->getMessage()), 'activity_no');
-                if ($isDup && $attempt < $maxAttempts) {
-                    usleep(random_int(2000, 12000));
-                    continue;
-                }
-                throw $e;
-            }
+        $acquired = $pdo->query("SELECT GET_LOCK('proars_activities_create', 10)")->fetchColumn();
+        if (!$acquired) {
+            error_log('[callsCreateActivity] Could not acquire advisory lock proars_activities_create');
+            return 0;
         }
-        $pdo->prepare('UPDATE calls SET activity_id = ? WHERE id = ?')->execute([$activityId, $callId]);
-        return $activityId;
+        try {
+            $activityNo = activityNextNumber($pdo);
+            $stmt->execute([
+                $activityNo,
+                'call',
+                $title,
+                callsActivityDescription($call),
+                $linked[0],
+                $linked[1],
+                $callId,
+                $activityUser,
+                date('Y-m-d', $startedTs),
+                date('H:i:s', $startedTs),
+                null,
+                'pending',
+                null,
+                (string)($call['interaction_note'] ?? ''),
+                !empty($call['customer_id']) ? (int)$call['customer_id'] : null,
+            ]);
+            $activityId = (int)$pdo->lastInsertId();
+            $pdo->prepare('UPDATE calls SET activity_id = ? WHERE id = ?')->execute([$activityId, $callId]);
+            return $activityId;
+        } finally {
+            $pdo->query("SELECT RELEASE_LOCK('proars_activities_create')")->fetchColumn();
+        }
     }
 
     function callsActivityTitle(array $call): string
