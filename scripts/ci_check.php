@@ -78,11 +78,6 @@ function validGitRef(string $ref): bool
 function changedPhpFiles(bool $all, string $baseRef): array
 {
     $files = [];
-    if ($baseRef !== '' && !validGitRef($baseRef) && $baseRef[0] !== '-') {
-        echo "WARN  CI base ref not found ({$baseRef}); linting every tracked PHP file.\n";
-        $all = true;
-    }
-
     if ($all) {
         [$code, $out] = runGit(['ls-files', '--', '*.php']);
         $files = $code === 0 ? $out : [];
@@ -94,11 +89,16 @@ function changedPhpFiles(bool $all, string $baseRef): array
         }
         $files = $code === 0 ? $out : [];
     } else {
-        [$code, $out] = runGit(['diff', '--name-only', '--diff-filter=ACMR', 'HEAD', '--', '*.php']);
-        $files = $code === 0 ? $out : [];
-        [$code, $untracked] = runGit(['ls-files', '--others', '--exclude-standard', '--', '*.php']);
-        if ($code === 0) {
-            $files = array_merge($files, $untracked);
+        if ($baseRef !== '' && !preg_match('/^0+$/', $baseRef)) {
+            echo "WARN  CI base ref not found ({$baseRef}); linting every tracked PHP file.\n";
+            [, $files] = runGit(['ls-files', '--', '*.php']);
+        } else {
+            [$code, $out] = runGit(['diff', '--name-only', '--diff-filter=ACMR', 'HEAD', '--', '*.php']);
+            $files = $code === 0 ? $out : [];
+            [$code, $untracked] = runGit(['ls-files', '--others', '--exclude-standard', '--', '*.php']);
+            if ($code === 0) {
+                $files = array_merge($files, $untracked);
+            }
         }
     }
 
@@ -390,10 +390,7 @@ check('no duplicate API route cases', $routeDupes === [], $routeDupes ? implode(
 
 
 // 5c) Unguarded ALTER TABLE ADD/DROP in migrate_*.sql files (whole tree)
-$migrationSqlFiles = [];
-foreach (glob('crm/sql/migrate_*.sql') ?: [] as $gf) {
-    if (is_file($gf)) { $migrationSqlFiles[] = $gf; }
-}
+$migrationSqlFiles = glob('crm/sql/migrate_*.sql') ?: [];
 sort($migrationSqlFiles);
 $unguardedAlterStatements = [];
 foreach ($migrationSqlFiles as $migrationSqlPath) {

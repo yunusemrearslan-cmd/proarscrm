@@ -100,11 +100,22 @@ if [ "$SHARD_TOTAL" -gt 1 ]; then
     for ((i=START; i<END; i++)); do SHARDED+=("${SELECTED[$i]}"); done
     SELECTED=("${SHARDED[@]}")
 fi
+WORKER_INDEX="${CRM_WORKER_INDEX:-0}"
+WORKER_TOTAL="${CRM_WORKER_TOTAL:-1}"
+if [ "$WORKER_TOTAL" -gt 1 ]; then
+    TOTAL=${#SELECTED[@]}
+    CHUNK_SIZE=$(( (TOTAL + WORKER_TOTAL - 1) / WORKER_TOTAL ))
+    START=$(( WORKER_INDEX * CHUNK_SIZE ))
+    END=$(( START + CHUNK_SIZE ))
+    [ "$END" -gt "$TOTAL" ] && END=$TOTAL
+    WORKERED=()
+    for ((i=START; i<END; i++)); do WORKERED+=("${SELECTED[$i]}"); done
+    SELECTED=("${WORKERED[@]}")
+fi
 
 CRED_FILE=$(mktemp)
 SERVER_PID=""
-FAKE_IMAP_PID=""
-PASSED=0; FAILED=0; SKIPPED=0
+PASSED=0; FAILED=0; SKIPPED=0; RETRY=0
 FAILED_NAMES=(); TEST_TIMES=(); TEST_MESSAGES=(); TEST_NAMES_RUN=()
 declare -A FAILED_SET=()
 
@@ -113,7 +124,6 @@ cleanup() {
         "$CRM_MYSQL_BIN" --defaults-extra-file="$CRED_FILE" -e "DROP DATABASE IF EXISTS \`$CRM_DB_NAME\`; DROP DATABASE IF EXISTS \`$TEMPLATE_DB\`;" >/dev/null 2>&1
     fi
     [ -n "${SERVER_PID:-}" ] && kill "$SERVER_PID" 2>/dev/null || true
-    [ -n "${FAKE_IMAP_PID:-}" ] && kill "$FAKE_IMAP_PID" 2>/dev/null || true
     rm -f "$CRED_FILE"
 
     JUNIT_FILE="${CRM_JUNIT_FILE:-/tmp/proars_regression_junit.xml}"
@@ -203,62 +213,68 @@ if ! kill -0 "$SERVER_PID" 2>/dev/null; then
     exit 1
 fi
 
-FAKE_IMAP_PORT=9145
-FAKE_IMAP_PID=""
-CRM_PYTHON_BIN="${CRM_PYTHON_BIN:-python3}"
-if [ -f "$TEST_DIR/fake_imap_server.py" ]; then
-    "$CRM_PYTHON_BIN" "$TEST_DIR/fake_imap_server.py" "$FAKE_IMAP_PORT" >/tmp/fake_imap_$$.log 2>&1 &
-    FAKE_IMAP_PID=$!
-    for attempt in $(seq 0 10); do
-        php -r "exit(@fsockopen('127.0.0.1', $FAKE_IMAP_PORT) ? 0 : 1);" 2>/dev/null && break
-        sleep 0.5
-    done
-fi
-
 if [ "$DRY_RUN" = "1" ]; then
     echo "Dry run - would run ${#SELECTED[@]} tests:"
     for name in "${SELECTED[@]:-}"; do echo "  $name"; done
     exit 0
 fi
 
-for name in "${SELECTED[@]:-}"; do
+build_template
+
+# Flaky test list: calls, calendar_delete, calendar_permission
+# These are the only tests retried once on failure.
+# To add/remove flaky tests: edit the FLAKY_TESTS array and FLAKY_TESTS.md manually.
+FLAKY_TESTS=("calls" "calendar_delete" "calendar_permission")
+
+# Run a single test with optional flaky retry.
+run_test() {
+    local name="$1" script="$2"
+    reset_db || return 1
+    TEST_START=$(date +%s%N)
+    if timeout "$TEST_TIMEOUT" php "$script" > /tmp/test_output.txt 2>&1; then
+        echo "[OK] $name"
+        PASSED=$((PASSED + 1))
+        TEST_MESSAGES+=("")
+        record_time "$TEST_START"
+        TEST_NAMES_RUN+=("$name")
+        return 0
+    fi
+    if [[ " ${FLAKY_TESTS[*]} " == *" $name "* ]]; then
+        echo "[RETRY] $name"
+        reset_db
+        if timeout "$TEST_TIMEOUT" php "$script" > /tmp/test_output.txt 2>&1; then
+            echo "[WARN] $name passed on retry"
+            PASSED=$((PASSED + 1))
+            TEST_MESSAGES+=("")
+            RETRY=1
+            record_time "$TEST_START"
+            TEST_NAMES_RUN+=("$name")
+            return 0
+        fi
+    fi
+    echo "[FAIL] $name"
+    tail -5 /tmp/test_output.txt
+    FAILED=$((FAILED + 1))
+    FAILED_NAMES+=("$name")
+    FAILED_SET["$name"]=1
+    TEST_MESSAGES+=("$(tail -20 /tmp/test_output.txt | sed 's/&/\&amp;/g; s/</\&lt;/g; s/>/\&gt;/g')")
+    record_time "$TEST_START"
+    TEST_NAMES_RUN+=("$name")
+    return 1
+}
+
+record_time() {
+    local ts="$1"
+    TEST_END=$(date +%s%N)
+    ELAPSED=$(awk "BEGIN {printf \"%.3f\", ($TEST_END - $ts) / 1000000000}")
+    TEST_TIMES+=("$ELAPSED")
+}
+
+for name in "${SELECTED[@]}"; do
     script="$TEST_DIR/${name}_regression.php"
     [ -f "$script" ] || { echo "[SKIP] $name (script not found)"; SKIPPED=$((SKIPPED + 1)); continue; }
 
-    reset_db || continue
-
-    TEST_START=$(date +%s%N)
-    if timeout "$TEST_TIMEOUT" php "$script" > /tmp/test_output.txt 2>&1; then
-        TEST_END=$(date +%s%N)
-        ELAPSED=$(awk "BEGIN {printf \"%.3f\", ($TEST_END - $TEST_START) / 1000000000}")
-        echo "[OK] $name (${ELAPSED}s)"
-        PASSED=$((PASSED + 1))
-        TEST_MESSAGES+=("")
-    else
-        TEST_END=$(date +%s%N)
-        ELAPSED=$(awk "BEGIN {printf \"%.3f\", ($TEST_END - $TEST_START) / 1000000000}")
-        echo "[RETRY] $name (${ELAPSED}s)"
-        reset_db
-        TEST_START=$(date +%s%N)
-        if timeout "$TEST_TIMEOUT" php "$script" > /tmp/test_output.txt 2>&1; then
-            TEST_END=$(date +%s%N)
-            ELAPSED=$(awk "BEGIN {printf \"%.3f\", ($TEST_END - $TEST_START) / 1000000000}")
-            echo "[OK] $name (retry) (${ELAPSED}s)"
-            PASSED=$((PASSED + 1))
-            TEST_MESSAGES+=("")
-        else
-            TEST_END=$(date +%s%N)
-            ELAPSED=$(awk "BEGIN {printf \"%.3f\", ($TEST_END - $TEST_START) / 1000000000}")
-            echo "[FAIL] $name (${ELAPSED}s)"
-            tail -5 /tmp/test_output.txt
-            FAILED=$((FAILED + 1))
-            FAILED_NAMES+=("$name")
-            FAILED_SET["$name"]=1
-            TEST_MESSAGES+=("$(tail -20 /tmp/test_output.txt | sed 's/&/\&amp;/g; s/</\&lt;/g; s/>/\&gt;/g')")
-        fi
-    fi
-    TEST_TIMES+=("$ELAPSED")
-    TEST_NAMES_RUN+=("$name")
+    run_test "$name" "$script" || true
 done
 
 echo ""

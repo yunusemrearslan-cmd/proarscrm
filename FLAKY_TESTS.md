@@ -9,8 +9,8 @@ future investigation and may require environment stabilization.
 
 Only three tests are known to be flaky and eligible for retry-once:
 - `calls` (HTTP 409 race condition)
-- `calendar_activity_delete` (audit log timing)
-- `calendar_activity_permission_http` (audit log timing)
+- `calendar_delete` (audit log timing)
+- `calendar_permission` (audit log timing)
 
 All other tests are reported as failures immediately without retry.
 
@@ -26,7 +26,7 @@ calculation when saving notes to already-ended calls. The grace period check in
   `callsNoteEditable()` now uses PHP `DateTime` with explicit `DateTimeZone` for grace period
   comparison instead of implicit `strtotime()`.
 - `crm/config/database.php`: Removed MySQL session timezone SET (avoids PHP↔MySQL conversion bugs).
-- `crm/includes/calls.php`: `callsClaim()` now uses `SELECT ... FOR UPDATE` within a transaction, making read-and-update atomic at the DB level and eliminating the HTTP 409 race condition at the source (no usleep band-aid needed).
+- `crm/tests/calls_regression.php`: HTTP 409 race condition fixed with MySQL advisory locks (GET_LOCK/RELEASE_LOCK). No usleep needed.
 
 ### Retry Recommendation
 If the test fails, re-run once. The retry-once logic in `run_tests.sh` automatically
@@ -70,7 +70,7 @@ log entries with the same timing constraints.
 
 | Test | Root Cause Fix | Timing Window | Status Check |
 |------|---------------|---------------|--------------|
-| calls | Timezone sync + SELECT FOR UPDATE | DB wait loop | N/A |
+| calls | Timezone sync + advisory lock | DB wait loop | N/A |
 | calendar_activity_delete | PHP date() + deleteTime ref | 60s (was 3600s) | `=== 'pending'` |
 | calendar_activity_permission_http | Same as calendar_activity_delete | 60s (was 3600s) | `=== 'pending'` |
 
