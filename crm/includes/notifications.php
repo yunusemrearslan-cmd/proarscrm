@@ -349,7 +349,7 @@ if (!function_exists('notificationUnsubscribeSecret')) {
         if (defined('UNSUBSCRIBE_SECRET')) {
             return (string)UNSUBSCRIBE_SECRET;
         }
-        return 'proars-crm-unsubscribe';
+        return '';
     }
 }
 
@@ -359,7 +359,11 @@ if (!function_exists('notificationUnsubscribeUrl')) {
         if ($userId <= 0 || $event === '') {
             return '';
         }
-        $sig = hash_hmac('sha256', $userId . ':' . $event, notificationUnsubscribeSecret());
+        $secret = notificationUnsubscribeSecret();
+        if ($secret === '') {
+            return '';
+        }
+        $sig = hash_hmac('sha256', $userId . ':' . $event, $secret);
         $token = rtrim(strtr(base64_encode($userId . ':' . $event . ':' . $sig), '+/', '-_'), '=');
         $base = defined('BASE_URL') ? BASE_URL : '';
         return $base . 'modules/notifications/unsubscribe.php?token=' . urlencode($token);
