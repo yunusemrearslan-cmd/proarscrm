@@ -9,6 +9,7 @@
  *  - "Uyarı:" satırı olmayan hatalı çıktıda yedek mesaj üretmesi
  *  - Aynı hatanın tekrarında masaüstü uyarısının tekrarlanmaması ve toparlanma bildirimi
  *  - Sağlıklı durumda uyarı dosyasının silinmesi
+ *  - Kuyruktaki telephony_health outbox satırının SLA cron'u ile mailer'a ulaşması
  *
  * PowerShell çağrıları geçici log/uyarı/durum dosyaları ve sahte worker betikleriyle yapılır;
  * masaüstü bildirimi kapatılır. Test yalnız QA veritabanında çalışır.
@@ -122,11 +123,15 @@ $mailCapture = $tmpDir . DIRECTORY_SEPARATOR . 'proars_hcc_mail_' . $suffix . '.
 $fakeMsg = $tmpDir . DIRECTORY_SEPARATOR . 'proars_hcc_fake_msg_' . $suffix . '.ps1';
 $msgCapture = $tmpDir . DIRECTORY_SEPARATOR . 'proars_hcc_msg_' . $suffix . '.json';
 $missingMsg = $tmpDir . DIRECTORY_SEPARATOR . 'proars_hcc_missing_msg_' . $suffix . '.exe';
+$queueStub = $tmpDir . DIRECTORY_SEPARATOR . 'proars_hcc_queue_stub_' . $suffix . '.php';
+$queueCapture = $tmpDir . DIRECTORY_SEPARATOR . 'proars_hcc_queue_capture_' . $suffix . '.jsonl';
 $mailerScript = __DIR__ . '/../bin/telephony_health_alert_mail.php';
 $alertUserUsername = 'qa_telephony_alert_' . $suffix;
 $alertUserEmail = $alertUserUsername . '@example.invalid';
 $createdAlertUserId = null;
 $lockFp = null;
+$cronStatusFile = $repoRootForTest . '/crm/cron/cron_status.json';
+$cronStatusBefore = is_file($cronStatusFile) ? (string)file_get_contents($cronStatusFile) : null;
 
 file_put_contents($fakeMulti, "<?php\n"
     . "echo \"Çağrı İşçisi Sağlık Kontrolü\\n\";\n"
@@ -177,6 +182,19 @@ file_put_contents($fakeTimedB, $timedBody('3099', 12));
 file_put_contents($fakeSleep, "<?php\nsleep(20);\necho \"Uyarı: AMI/ARI test uyarisi\\n\";\nexit(1);\n");
 file_put_contents($fakeMailer, "<?php\nfile_put_contents(" . var_export($mailCapture, true) . ", json_encode(['kind' => \$argv[1] ?? '', 'message' => base64_decode((string)(\$argv[2] ?? ''), true) ?: ''], JSON_UNESCAPED_UNICODE) . \"\\n\", FILE_APPEND); exit(0);\n");
 file_put_contents($fakeMsg, "Set-Content -LiteralPath " . var_export($msgCapture, true) . " -Value (ConvertTo-Json -InputObject @(\$args) -Compress) -Encoding UTF8\nexit 1\n");
+file_put_contents($queueStub, <<<'PHP'
+<?php
+function sendMailWithSettings(PDO $db, array $opts): bool
+{
+    $capture = getenv('PROARS_TEST_MAIL_CAPTURE');
+    if (is_string($capture) && $capture !== '') {
+        file_put_contents($capture, json_encode($opts, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) . "\n", FILE_APPEND | LOCK_EX);
+    }
+    return true;
+}
+function mailResolveDefaultAccountId(PDO $db, ?int $userId = null): int { return 0; }
+PHP
+);
 
 $isWindows = PHP_OS_FAMILY === 'Windows';
 
@@ -218,10 +236,40 @@ try {
         && str_contains((string)$queuedMail['body'], htmlspecialchars($mailDetail, ENT_QUOTES | ENT_HTML5, 'UTF-8')),
         'exit=' . var_export($mailExit, true) . ' out=' . $mailOut . ' row=' . json_encode($queuedMail));
 
+    // 0b) Kuyruktaki telephony_health outbox satırı SLA cron'u ile mailer'a doğru bağlam ve alıcıyla verilir.
+    $queuedSubject = 'QA santral kuyruk ' . $suffix;
+    $queuedBody = '<p>QA santral kuyruk govdesi ' . $suffix . '</p>';
+    $pdo->prepare("INSERT INTO mail_outbox (to_emails, subject, body, status, context, created_at) VALUES (?, ?, ?, 'queued', 'telephony_health', NOW())")
+        ->execute([$alertUserEmail, $queuedSubject, $queuedBody]);
+    $queuedOutboxId = (int)$pdo->lastInsertId();
+    $cronEnv = getenv() ?: [];
+    $cronEnv['PROARS_TEST_MAIL_CAPTURE'] = $queueCapture;
+    $slaQueueCron = $repoRootForTest . '/crm/cron/email_sla_queue.php';
+    [$cronExit, $cronOut] = hcc_run([PHP_BINARY, '-d', 'auto_prepend_file=' . $queueStub, $slaQueueCron], $cronEnv, $outFile);
+    $capturedOpts = null;
+    if (is_file($queueCapture)) {
+        foreach (file($queueCapture, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES) ?: [] as $line) {
+            $opts = json_decode($line, true);
+            if (is_array($opts) && (int)($opts['resend_outbox_id'] ?? 0) === $queuedOutboxId) {
+                $capturedOpts = $opts;
+                break;
+            }
+        }
+    }
+    hcc_check('Kuyruktaki telephony_health e-postası SLA cron tarafından mailer\'a doğru bağlam ve alıcıyla verilir',
+        $cronExit === 0
+        && is_array($capturedOpts)
+        && ($capturedOpts['context'] ?? '') === 'telephony_health'
+        && ($capturedOpts['to'] ?? '') === $alertUserEmail
+        && ($capturedOpts['subject'] ?? '') === $queuedSubject
+        && ($capturedOpts['body'] ?? '') === $queuedBody,
+        'exit=' . var_export($cronExit, true) . ' opts=' . json_encode($capturedOpts, JSON_UNESCAPED_UNICODE) . ' out=' . $cronOut);
+
     // 1) Worker --health-check çıktı sözleşmesi: sağlıklı durum.
     $fa = ['--health-check', '--lock-file=' . $lockFile, '--health-file=' . $healthFile];
     $workerEnv = getenv() ?: [];
     $workerEnv['CRM_HEALTH_CHECK_DB_NAME'] = (string)(getenv('CRM_DB_NAME') ?: DB_NAME);
+    $workerEnv['CRM_TELEPHONY_MOCK'] = '1';
     $lockFp = @fopen($lockFile, 'c');
     $locked = is_resource($lockFp) && flock($lockFp, LOCK_EX | LOCK_NB);
     if ($locked) {
@@ -453,46 +501,33 @@ try {
             'exit1=' . var_export($timedExit1, true) . ' exit2=' . var_export($timedExit2, true)
             . ' log=' . $logTimed . ' alert=' . $alertTimed . ' signature=' . $timedSignature);
 
-        // 11) Masaüstü uyarısı başarısız olunca e-posta yedeği çağrılır.
-        hcc_remove_files([$psLog, $psAlert, $psState, $mailCapture]);
-        $envMail = $envBase;
-        $envMail['PROARS_TELEPHONY_WORKER'] = $fakeAmi;
-        $envMail['PROARS_TELEPHONY_HEALTH_NO_MSG'] = '0';
-        $envMail['PROARS_TELEPHONY_HEALTH_MSG_EXE'] = $missingMsg;
-        $envMail['PROARS_TELEPHONY_ALERT_MAILER'] = $fakeMailer;
-        [$mailFallbackExit, $mailFallbackOut] = hcc_run($psCmd, $envMail, $psOut);
-        $logMailFallback = is_file($psLog) ? (string)@file_get_contents($psLog) : '';
-        $capturedRaw = is_file($mailCapture) ? trim((string)@file_get_contents($mailCapture)) : '';
-        $capturedLine = $capturedRaw !== '' ? explode("\n", $capturedRaw)[0] : '';
-        $captured = json_decode($capturedLine, true);
+        // 11) Masaüstü uyarısı başarısız olunca e-posta yedeği çağrılır; log ve uyarı dosyası korunur.
+        hcc_remove_files([$psLog, $psAlert, $psState, $mailCapture, $msgCapture]);
+        $envDesktopFail = $envBase;
+        $envDesktopFail['PROARS_TELEPHONY_WORKER'] = $fakeAmi;
+        $envDesktopFail['PROARS_TELEPHONY_HEALTH_NO_MSG'] = '0';
+        $envDesktopFail['PROARS_TELEPHONY_HEALTH_MSG_EXE'] = $missingMsg;
+        $envDesktopFail['PROARS_TELEPHONY_ALERT_MAILER'] = $fakeMailer;
+        [$desktopFailExit, $desktopFailOut] = hcc_run($psCmd, $envDesktopFail, $psOut);
+        $logDesktopFail = is_file($psLog) ? (string)@file_get_contents($psLog) : '';
+        $alertDesktopFail = is_file($psAlert) ? (string)@file_get_contents($psAlert) : '';
+        $mailFallback = hcc_last_mail($mailCapture);
         hcc_check('Masaüstü uyarısı başarısızken e-posta yedeği çağrılır',
-            $mailFallbackExit === 1
-            && str_contains($logMailFallback, 'Masaustu bildirimi gonderilemedi; e-posta kuyruguna eklendi')
-            && is_array($captured)
-            && ($captured['kind'] ?? '') === 'failure'
-            && str_contains((string)($captured['message'] ?? ''), 'AMI/ARI kesinti uyarisi'),
-            'exit=' . var_export($mailFallbackExit, true) . ' log=' . $logMailFallback . ' capture=' . $capturedRaw . ' out=' . $mailFallbackOut);
-
-        // 12) Gerçek masaüstü hatası: eksik msg.exe uyarı loglar ve uyarı dosyasını korur.
-        hcc_remove_files([$psLog, $psAlert, $psState, $mailCapture, $msgCapture]);
-        $envMissingMsg = $envBase;
-        $envMissingMsg['PROARS_TELEPHONY_WORKER'] = $fakeAmi;
-        $envMissingMsg['PROARS_TELEPHONY_HEALTH_NO_MSG'] = '0';
-        $envMissingMsg['PROARS_TELEPHONY_ALERT_MAILER'] = $fakeMailer;
-        $envMissingMsg['PROARS_TELEPHONY_HEALTH_MSG_EXE'] = $missingMsg;
-        [$missingMsgExit, $missingMsgOut] = hcc_run($psCmd, $envMissingMsg, $psOut);
-        $logMissingMsg = is_file($psLog) ? (string)@file_get_contents($psLog) : '';
-        $alertMissingMsg = is_file($psAlert) ? (string)@file_get_contents($psAlert) : '';
+            $desktopFailExit === 1
+            && str_contains($logDesktopFail, 'Masaustu bildirimi gonderilemedi; e-posta kuyruguna eklendi')
+            && ($mailFallback['kind'] ?? '') === 'failure'
+            && str_contains((string)($mailFallback['message'] ?? ''), 'AMI/ARI kesinti uyarisi'),
+            'exit=' . var_export($desktopFailExit, true) . ' log=' . $logDesktopFail
+            . ' capture=' . json_encode($mailFallback, JSON_UNESCAPED_UNICODE) . ' out=' . $desktopFailOut);
         hcc_check('Eksik msg.exe uyarı loglar ve uyarı dosyasını korur',
-            $missingMsgExit === 1
-            && str_contains($logMissingMsg, 'Masaustu bildirimi gonderilemedi; e-posta kuyruguna eklendi')
-            && is_file($psAlert)
-            && str_contains($alertMissingMsg, 'AMI/ARI kesinti uyarisi'),
-            'exit=' . var_export($missingMsgExit, true) . ' log=' . $logMissingMsg . ' alert=' . $alertMissingMsg . ' out=' . $missingMsgOut);
+            is_file($psAlert)
+            && str_contains($logDesktopFail, 'Masaustu bildirimi gonderilemedi; e-posta kuyruguna eklendi')
+            && str_contains($alertDesktopFail, 'AMI/ARI kesinti uyarisi'),
+            'log=' . $logDesktopFail . ' alert=' . $alertDesktopFail);
 
-        // 13) Başarısız msg.exe: argüman tek satır olur, satır sonları komutu bozmaz.
+        // 12) Başarısız msg.exe: argüman tek satır olur, satır sonları komutu bozmaz.
         hcc_remove_files([$psLog, $psAlert, $psState, $mailCapture, $msgCapture]);
-        $envFailMsg = $envMissingMsg;
+        $envFailMsg = $envDesktopFail;
         $envFailMsg['PROARS_TELEPHONY_WORKER'] = $fakeMulti;
         $envFailMsg['PROARS_TELEPHONY_HEALTH_MSG_EXE'] = $fakeMsg;
         [$failMsgExit, $failMsgOut] = hcc_run($psCmd, $envFailMsg, $psOut);
@@ -517,7 +552,7 @@ try {
             && !str_contains($msgLine, "\n"),
             'capture=' . json_encode($msgArgs));
 
-        // 14) Takılan worker sağlık kontrolü zaman aşımına uğrar ve uyarı yazar.
+        // 13) Takılan worker sağlık kontrolü zaman aşımına uğrar ve uyarı yazar.
         hcc_remove_files([$psLog, $psAlert, $psState]);
         $envSleep = $envBase;
         $envSleep['PROARS_TELEPHONY_WORKER'] = $fakeSleep;
@@ -536,7 +571,7 @@ try {
             'exit=' . var_export($sleepExit, true) . ' elapsed=' . round($sleepElapsed, 2)
             . ' log=' . $logSleep . ' alert=' . $alertSleep . ' out=' . $sleepOut);
 
-        // 15) Görev bekçisi: eksik, durmuş/devre dışı veya sağlıksız santral görevlerinde e-posta uyarısı.
+        // 14) Görev bekçisi: eksik, durmuş/devre dışı veya sağlıksız santral görevlerinde e-posta uyarısı.
         hcc_check('Görev bekçisi betiği bulunur', is_file($watchdogScript));
         $watchEnvBase = getenv() ?: [];
         $watchEnvBase['PROARS_PHP_EXE'] = PHP_BINARY;
@@ -667,7 +702,12 @@ try {
         } catch (Throwable $ignored) {
         }
     }
-    hcc_remove_files([$lockFile, $healthFile, $outFile, $psLog, $psAlert, $psState, $psOut, $watchLog, $watchAlert, $watchTasksFile, $watchOut, $fakeMulti, $fakePlain, $fakeOk, $fakeAmi, $fakeLockDb, $fakeTimedA, $fakeTimedB, $fakeSleep, $fakeMailer, $mailCapture, $fakeMsg, $msgCapture]);
+    if ($cronStatusBefore !== null) {
+        file_put_contents($cronStatusFile, $cronStatusBefore);
+    } elseif (is_file($cronStatusFile)) {
+        @unlink($cronStatusFile);
+    }
+    hcc_remove_files([$lockFile, $healthFile, $outFile, $psLog, $psAlert, $psState, $psOut, $watchLog, $watchAlert, $watchTasksFile, $watchOut, $fakeMulti, $fakePlain, $fakeOk, $fakeAmi, $fakeLockDb, $fakeTimedA, $fakeTimedB, $fakeSleep, $fakeMailer, $mailCapture, $fakeMsg, $msgCapture, $queueStub, $queueCapture]);
 }
 
 echo "\nSonuç: {$pass} geçti, {$fail} başarısız.\n";

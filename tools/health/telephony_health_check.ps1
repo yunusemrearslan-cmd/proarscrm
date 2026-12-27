@@ -55,26 +55,19 @@ function Send-HealthAlert([string]$kind, [string]$text) {
     $prefix = if ($kind -eq 'recovery') { 'Toparlanma bildirimi: ' } else { '' }
     $mailed = Send-AlertEmail $kind $text
     if ($noDesktop) {
-        if ($mailed) {
-            Write-Health 'INFO' "${prefix}Masaustu bildirimi kapali. E-posta kuyruguna eklendi."
-        } else {
-            Write-Health 'WARN' "${prefix}Masaustu bildirimi kapali. E-posta kuyruguna da eklenemedi."
-        }
+        $level = if ($mailed) { 'INFO' } else { 'WARN' }
+        $mailText = if ($mailed) { 'E-posta kuyruguna eklendi.' } else { 'E-posta kuyruguna da eklenemedi.' }
+        Write-Health $level "${prefix}Masaustu bildirimi kapali. $mailText"
         return $mailed
     }
     if (Send-Desktop $text) {
-        if ($mailed) {
-            Write-Health 'INFO' "${prefix}Masaustu uyari penceresi gonderildi. E-posta kuyruguna eklendi."
-        } else {
-            Write-Health 'WARN' "${prefix}Masaustu uyari penceresi gonderildi. E-posta kuyruguna eklenemedi."
-        }
+        $level = if ($mailed) { 'INFO' } else { 'WARN' }
+        $mailText = if ($mailed) { 'E-posta kuyruguna eklendi.' } else { 'E-posta kuyruguna eklenemedi.' }
+        Write-Health $level "${prefix}Masaustu uyari penceresi gonderildi. $mailText"
         return $mailed
     }
-    if ($mailed) {
-        Write-Health 'WARN' "${prefix}Masaustu bildirimi gonderilemedi; e-posta kuyruguna eklendi."
-    } else {
-        Write-Health 'WARN' "${prefix}Masaustu bildirimi gonderilemedi; e-posta kuyruguna da eklenemedi."
-    }
+    $mailText = if ($mailed) { 'e-posta kuyruguna eklendi.' } else { 'e-posta kuyruguna da eklenemedi.' }
+    Write-Health 'WARN' "${prefix}Masaustu bildirimi gonderilemedi; $mailText"
     return $mailed
 }
 
