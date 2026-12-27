@@ -66,12 +66,21 @@ if (!function_exists('notify')) {
             }
         } catch (Throwable $e) {
         }
-        $subject = notificationSubject($event, $data);
+        $templateOverride = notificationTemplateOverride($pdo, $event);
+        if ($templateOverride !== null) {
+            $subject = notificationRenderTemplate((string)$templateOverride['subject'], $data);
+        } else {
+            $subject = notificationSubject($event, $data);
+        }
 
         // Uygulama içi bildirim: CRM personeline de bildir.
         if ($sendInApp) {
             $inAppTitle = $subject;
-            $inAppBody = strip_tags(notificationBody($event, $data, ''));
+            if ($templateOverride !== null) {
+                $inAppBody = strip_tags(notificationRenderTemplate((string)$templateOverride['body'], array_merge($data, ['name' => ''])));
+            } else {
+                $inAppBody = strip_tags(notificationBody($event, $data, ''));
+            }
             try {
                 foreach ($recipientIds as $staffId) {
                     if (!notificationPreferenceEnabled($pdo, $staffId, $event)) {
@@ -103,13 +112,19 @@ if (!function_exists('notify')) {
 
         $sent = 0;
         $failed = 0;
+        // Low-priority events are batched into a daily digest instead of one email per event.
+        if (!isDigestEvent($event)) {
         foreach ($recipients as $r) {
             $email = trim((string)($r['email'] ?? ''));
             if ($email === '') {
                 continue;
             }
             $name = trim((string)($r['name'] ?? ''));
-            $body = notificationBody($event, $data, $name);
+            if ($templateOverride !== null) {
+                $body = notificationRenderTemplate((string)$templateOverride['body'], array_merge($data, ['name' => $name]));
+            } else {
+                $body = notificationBody($event, $data, $name);
+            }
             // Append unsubscribe link (GDPR/KVKK) when recipient is a known user.
             $recipientUserId = 0;
             if (isset($r['user_id'])) {
@@ -151,6 +166,7 @@ if (!function_exists('notify')) {
                 $failed++;
                 }
         }
+        }
         return ['sent' => $sent, 'failed' => $failed, 'queued' => false, 'deduped' => false];
     }
 }
@@ -177,6 +193,34 @@ if (!function_exists('notificationSubject')) {
             'sla.breached' => 'SLA ihlali: #' . ($data['id'] ?? ''),
             default => 'Bildirim: ' . $event,
         };
+    }
+}
+
+
+if (!function_exists('notificationRenderTemplate')) {
+    function notificationRenderTemplate(string $template, array $data): string
+    {
+        return preg_replace_callback('/\{([a-zA-Z0-9_]+)\}/', static function (array $m) use ($data): string {
+            $key = $m[1];
+            $val = $data[$key] ?? '';
+            return htmlspecialchars((string)$val);
+        }, $template) ?? $template;
+    }
+}
+
+if (!function_exists('notificationTemplateOverride')) {
+    function notificationTemplateOverride(PDO $pdo, string $event): ?array
+    {
+        try {
+            $stmt = $pdo->prepare('SELECT subject, body FROM notification_templates WHERE event = ? LIMIT 1');
+            $stmt->execute([$event]);
+            $row = $stmt->fetch(PDO::FETCH_ASSOC);
+            if (is_array($row) && isset($row['subject'])) {
+                return ['subject' => (string)$row['subject'], 'body' => (string)($row['body'] ?? '')];
+            }
+        } catch (Throwable $e) {
+        }
+        return null;
     }
 }
 
@@ -236,6 +280,23 @@ if (!function_exists('notificationMeta')) {
     }
 }
 
+if (!function_exists('isDigestEvent')) {
+    /**
+     * Low-priority events are batched into a daily digest email instead of
+     * sending one email per event.
+     */
+    function isDigestEvent(string $event): bool
+    {
+        return in_array($event, [
+            'ticket.updated',
+            'customer.created',
+            'order.updated',
+            'contract.created',
+            'contract.updated',
+        ], true);
+    }
+}
+
 if (!function_exists('notificationUrl')) {
     /**
      * Bildirimin ilgili kaydına giden URL'yi döner (yoksa boş string).
@@ -279,13 +340,27 @@ if (!function_exists('portalRecipientsForCustomer')) {
     }
 }
 
+if (!function_exists('notificationUnsubscribeSecret')) {
+    function notificationUnsubscribeSecret(): string
+    {
+        $s = getenv('CRM_UNSUBSCRIBE_SECRET');
+        if ($s !== false && $s !== '') {
+            return $s;
+        }
+        if (defined('UNSUBSCRIBE_SECRET')) {
+            return (string)UNSUBSCRIBE_SECRET;
+        }
+        return 'proars-crm-unsubscribe';
+    }
+}
+
 if (!function_exists('notificationUnsubscribeUrl')) {
     function notificationUnsubscribeUrl(int $userId, string $event): string
     {
         if ($userId <= 0 || $event === '') {
             return '';
         }
-        $sig = hash_hmac('sha256', $userId . ':' . $event, 'proars-crm-unsubscribe');
+        $sig = hash_hmac('sha256', $userId . ':' . $event, notificationUnsubscribeSecret());
         $token = rtrim(strtr(base64_encode($userId . ':' . $event . ':' . $sig), '+/', '-_'), '=');
         $base = defined('BASE_URL') ? BASE_URL : '';
         return $base . 'modules/notifications/unsubscribe.php?token=' . urlencode($token);
@@ -322,6 +397,26 @@ if (!function_exists('unreadNotificationCount')) {
             return (int)$stmt->fetchColumn();
         } catch (Throwable $e) {
             return 0;
+        }
+    }
+}
+
+if (!function_exists('crmStaffRecipients')) {
+    /**
+     * Aktif admin/manager kullanıcıların e-posta alıcı listesini döner.
+     * @return array<int,array{email:string,name:string}>
+     */
+    function crmStaffRecipients(PDO $pdo): array
+    {
+        try {
+            $rows = $pdo->query("SELECT email, username FROM users WHERE is_active = 1 AND role IN ('admin','manager') AND email IS NOT NULL AND email <> ''")->fetchAll(PDO::FETCH_ASSOC);
+            $out = [];
+            foreach ($rows as $u) {
+                $out[] = ['email' => $u['email'], 'name' => $u['username']];
+            }
+            return $out;
+        } catch (Throwable $e) {
+            return [];
         }
     }
 }

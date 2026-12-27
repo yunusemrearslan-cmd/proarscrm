@@ -82,9 +82,10 @@ try {
 // 2b. Sözleşme süresi dolma ve fatura vadesi geçme bildirimleri (notify)
 require_once INCLUDES_PATH . 'notifications.php';
 try {
+    $staffRecipients = crmStaffRecipients($pdo);
     $stmt = $pdo->query("SELECT id, contract_no, end_date, created_by FROM contracts WHERE status = 'active' AND end_date IS NOT NULL AND end_date BETWEEN CURDATE() AND DATE_ADD(CURDATE(), INTERVAL 30 DAY) AND (reminder_sent_at IS NULL OR reminder_sent_at < DATE_SUB(NOW(), INTERVAL 7 DAY))");
     foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $c) {
-        notify('contract.expiring', ['id' => (int)$c['id'], 'contract_no' => $c['contract_no'], 'end_date' => $c['end_date'], 'created_by' => (int)($c['created_by'] ?? 0)], []);
+        notify('contract.expiring', ['id' => (int)$c['id'], 'contract_no' => $c['contract_no'], 'end_date' => $c['end_date'], 'created_by' => (int)($c['created_by'] ?? 0)], $staffRecipients);
         $pdo->prepare("UPDATE contracts SET reminder_sent_at = NOW() WHERE id = ?")->execute([(int)$c['id']]);
     }
     schedulerLog('Sözleşme süresi dolma bildirimleri tamamlandı.');
@@ -92,9 +93,11 @@ try {
     schedulerLog('Sözleşme süresi dolma bildirimi hatası: ' . $e->getMessage());
 }
 try {
-    $stmt = $pdo->query("SELECT id, invoice_no, due_date, total_amount, total_currency FROM invoices WHERE due_date IS NOT NULL AND due_date < CURDATE() AND payment_status != 'paid' AND status NOT IN ('cancelled','paid')");
+    $staffRecipients = crmStaffRecipients($pdo);
+    $stmt = $pdo->query("SELECT id, invoice_no, due_date, total_amount, total_currency FROM invoices WHERE due_date IS NOT NULL AND due_date < CURDATE() AND payment_status != 'paid' AND status NOT IN ('cancelled','paid') AND (reminder_sent_at IS NULL OR reminder_sent_at < DATE_SUB(NOW(), INTERVAL 7 DAY))");
     foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $inv) {
-        notify('invoice.overdue', ['id' => (int)$inv['id'], 'invoice_no' => $inv['invoice_no'], 'due_date' => $inv['due_date'], 'total_amount' => $inv['total_amount'], 'total_currency' => $inv['total_currency']], []);
+        notify('invoice.overdue', ['id' => (int)$inv['id'], 'invoice_no' => $inv['invoice_no'], 'due_date' => $inv['due_date'], 'total_amount' => $inv['total_amount'], 'total_currency' => $inv['total_currency']], $staffRecipients);
+        $pdo->prepare("UPDATE invoices SET reminder_sent_at = NOW() WHERE id = ?")->execute([(int)$inv['id']]);
     }
     schedulerLog('Fatura vadesi geçme bildirimleri tamamlandı.');
 } catch (Throwable $e) {

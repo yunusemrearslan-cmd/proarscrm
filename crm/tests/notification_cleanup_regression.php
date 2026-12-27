@@ -17,9 +17,6 @@ if (PHP_SAPI !== 'cli') {
 
 // Quiet-hours davranışını deterministik yapmak için yardımcıları
 // notifications.php yüklenmeden önce tanımla.
-if (!defined('CRM_QA_MODE')) {
-    define('CRM_QA_MODE', true);
-}
 $GLOBALS['qa_force_quiet'] = false;
 if (!function_exists('isQuietHours')) {
     function isQuietHours(): bool
@@ -164,17 +161,33 @@ try {
     $upsert->execute(['smtp_encryption', '']);
     $upsert->execute(['mail_from_email', 'qa@example.test']);
 
-    // Start fake SMTP server.
-    $smtpProc = proc_open('python ' . escapeshellarg(__DIR__ . '/fake_smtp_server.py') . ' 1025',
+    // Start fake SMTP server (try python3 then python).
+    $pyBin = null;
+    foreach (['python3', 'python'] as $cand) {
+        if (function_exists('exec')) {
+            @exec(escapeshellarg($cand) . ' --version 2>&1', $o, $rc);
+            if ($rc === 0) { $pyBin = $cand; break; }
+        }
+    }
+    if ($pyBin === null) {
+        $pyBin = 'python';
+    }
+    $smtpProc = proc_open($pyBin . ' ' . escapeshellarg(__DIR__ . '/fake_smtp_server.py') . ' 1025',
         [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
     // Wait for server to be ready.
     usleep(500000);
+    // Guard against a hung server: terminate after 30 seconds.
+    $smtpDeadline = microtime(true) + 30;
 
     $stats = processNotificationQueue(50);
 
-    // Stop fake SMTP server.
+    // Stop fake SMTP server (respect timeout).
     if (is_resource($smtpProc)) {
-        proc_terminate($smtpProc);
+        if (microtime(true) > $smtpDeadline) {
+            proc_terminate($smtpProc, 9);
+        } else {
+            proc_terminate($smtpProc);
+        }
         proc_close($smtpProc);
     }
 

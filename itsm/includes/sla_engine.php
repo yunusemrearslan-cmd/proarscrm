@@ -325,7 +325,7 @@ if (!function_exists('itsmMatrixImpactLabels')) {
 
         // E-postaları kuyruğa al (zamanlanmış işçici tarafından gönderilecek)
         foreach ($breachedTickets as $ticket) {
-            // Uygulama içi bildirim (CRM personeline) + e-posta (notify)
+            // Uygulama içi bildirim (CRM personeline) — e-posta itsmQueueSLAEmail ile kuyruğa alınır, tekrar gönderilmez.
             if (is_file(__DIR__ . '/../../crm/includes/notifications.php')) {
                 require_once __DIR__ . '/../../crm/includes/notifications.php';
                 if (function_exists('notify')) {

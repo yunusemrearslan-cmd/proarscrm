@@ -12,6 +12,7 @@ function Write-LogEntry {
 function Trim-LogFile {
     param([string]$Path)
     if (-not (Test-Path -LiteralPath $Path)) { return }
-    Set-Content -Path $Path -Value (Get-Content -Path $Path -Tail 500) -Encoding UTF8
+    $tail = Get-Content -Path $Path -Tail 500
+    Set-Content -Path $Path -Value $tail -Encoding UTF8
 }
 

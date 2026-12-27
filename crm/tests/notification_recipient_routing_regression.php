@@ -15,9 +15,6 @@ if (PHP_SAPI !== 'cli') {
     exit(1);
 }
 
-if (!defined('CRM_QA_MODE')) {
-    define('CRM_QA_MODE', true);
-}
 $GLOBALS['qa_force_quiet'] = false;
 if (!function_exists('isQuietHours')) {
     function isQuietHours(): bool

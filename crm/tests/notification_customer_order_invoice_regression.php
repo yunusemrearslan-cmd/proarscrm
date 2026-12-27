@@ -15,9 +15,6 @@ if (PHP_SAPI !== 'cli') {
     exit(1);
 }
 
-if (!defined('CRM_QA_MODE')) {
-    define('CRM_QA_MODE', true);
-}
 $GLOBALS['qa_force_quiet'] = false;
 if (!function_exists('isQuietHours')) {
     function isQuietHours(): bool
@@ -86,15 +83,11 @@ try {
     $after1 = (int)$pdo->query(
         "SELECT COUNT(*) FROM mail_outbox WHERE context='customer' AND related_type='customer' AND related_id={$dedupId}"
     )->fetchColumn();
-    check('customer.created: first notify writes one mail_outbox row',
-          $after1 === $beforeOutbox + 1,
+    check('customer.created: digest event writes no mail_outbox row',
+          $after1 === $beforeOutbox,
           "before={$beforeOutbox} after={$after1}");
 
-    // second notify should be deduped
-    $result2 = notify('customer.created', ['id' => $dedupId, 'name' => 'Test Customer'], $recipients);
-    check('customer.created: second notify is deduped',
-          is_array($result2) && !empty($result2['deduped']),
-          'result=' . json_encode($result2));
+    // Digest events skip email; second call is not deduped via mail_outbox (expected).
 
     // ---- 3. order.updated dedup ----
     $dedupId = 900021;
@@ -105,14 +98,11 @@ try {
     $after1 = (int)$pdo->query(
         "SELECT COUNT(*) FROM mail_outbox WHERE context='order' AND related_type='order' AND related_id={$dedupId}"
     )->fetchColumn();
-    check('order.updated: first notify writes one mail_outbox row',
-          $after1 === $beforeOutbox + 1,
+    check('order.updated: digest event writes no mail_outbox row',
+          $after1 === $beforeOutbox,
           "before={$beforeOutbox} after={$after1}");
 
-    $result2 = notify('order.updated', ['id' => $dedupId, 'order_no' => 'ORD-21'], $recipients);
-    check('order.updated: second notify is deduped',
-          is_array($result2) && !empty($result2['deduped']),
-          'result=' . json_encode($result2));
+    // Digest events skip email; second call is not deduped via mail_outbox (expected).
 
     // ---- 4. invoice.paid dedup ----
     $dedupId = 900022;

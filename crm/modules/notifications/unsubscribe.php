@@ -1,6 +1,7 @@
 <?php
 require_once __DIR__ . '/../../config/app.php';
 require_once __DIR__ . '/../../includes/functions.php';
+require_once INCLUDES_PATH . 'notifications.php';
 
 $pdo = getDBConnection();
 
@@ -21,7 +22,8 @@ if (count($parts) === 3) {
 
 $valid = false;
 if ($userId > 0 && $event !== '' && $sig !== '') {
-    $expected = hash_hmac('sha256', $userId . ':' . $event, 'proars-crm-unsubscribe');
+    $secret = function_exists('notificationUnsubscribeSecret') ? notificationUnsubscribeSecret() : (getenv('CRM_UNSUBSCRIBE_SECRET') ?: 'proars-crm-unsubscribe');
+    $expected = hash_hmac('sha256', $userId . ':' . $event, $secret);
     if (hash_equals($expected, $sig)) {
         $valid = true;
     }
