@@ -164,8 +164,9 @@ if ($missingScripts) {
     fwrite(STDERR, "Test betiği bulunamadı; suite başlatılmadı:\n  - " . implode("\n  - ", $missingScripts) . "\n");
     exit(2);
 }
-// Known flaky tests (documented in FLAKY_TESTS.md). Only these are retried
-// once on failure; all other failures are reported immediately.
+// Flaky test list: calls, calendar_delete, calendar_permission
+// These are the only tests retried once on failure.
+// To add/remove flaky tests: edit the $flakyTests array and FLAKY_TESTS.md manually.
 
 // Use a dedicated per-run QA database so parallel runs cannot reset each other.
 $baseDb = getenv('CRM_DB_NAME') ?: 'proars_crm_qa';
@@ -296,8 +297,9 @@ $recordFailure = static function (string $name, string $message) use (&$failed, 
 };
 $cwd = dirname(__DIR__, 2);
 
-// Known flaky tests (documented in FLAKY_TESTS.md)
-// Only these are retried once on failure; all other failures are reported immediately.
+// Flaky test list: calls, calendar_delete, calendar_permission
+// These are the only tests retried once on failure.
+// To add/remove flaky tests: edit the $flakyTests array and FLAKY_TESTS.md manually.
 $flakyTests = ['calls', 'calendar_delete', 'calendar_permission'];
 
 foreach (array_keys($selected) as $name) {

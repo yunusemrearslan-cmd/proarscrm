@@ -146,7 +146,9 @@ done
 
 build_template
 
-# Known flaky tests (documented in FLAKY_TESTS.md). Only these are retried once.
+# Flaky test list: calls, calendar_delete, calendar_permission
+# These are the only tests retried once on failure.
+# To add/remove flaky tests: edit the FLAKY_TESTS array and FLAKY_TESTS.md manually.
 FLAKY_TESTS=("calls" "calendar_delete" "calendar_permission")
 
 # Run a single test with optional flaky retry.
