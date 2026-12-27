@@ -38,10 +38,21 @@ if (isset($_GET['read']) && ctype_digit((string)$_GET['read'])) {
     exit;
 }
 
+// Mark single as unread
+if (isset($_GET['unread']) && ctype_digit((string)$_GET['unread'])) {
+    try {
+        $pdo->prepare('UPDATE notifications SET is_read = 0, read_at = NULL WHERE id = ? AND user_id = ?')->execute([(int)$_GET['unread'], $userId]);
+    } catch (Throwable $e) {
+    }
+    header('Location: ' . BASE_URL . 'modules/notifications/index.php');
+    exit;
+}
+
 $filter = $_GET['filter'] ?? 'all';
 if (!in_array($filter, ['all', 'unread'], true)) {
     $filter = 'all';
 }
+$q = trim((string)($_GET['q'] ?? ''));
 $page = isset($_GET['page']) ? max(1, (int)$_GET['page']) : 1;
 $perPage = 25;
 $offset = ($page - 1) * $perPage;
@@ -56,6 +67,11 @@ try {
     $params = [$userId];
     if ($filter === 'unread') {
         $where .= ' AND (is_read = 0 OR is_read IS NULL)';
+    }
+    if ($q !== '') {
+        $where .= ' AND (title LIKE ? OR body LIKE ? OR event LIKE ?)';
+        $like = '%' . $q . '%';
+        array_push($params, $like, $like, $like);
     }
     $cst = $pdo->prepare("SELECT COUNT(*) FROM notifications WHERE {$where}");
     $cst->execute($params);
@@ -73,9 +89,14 @@ $totalPages = max(1, (int)ceil($total / $perPage));
         <h1 class="h4 mb-0"><i class="bi bi-bell me-2"></i>Bildirimler</h1>
         <div class="d-flex gap-2 flex-wrap">
             <a href="<?= BASE_URL ?>modules/notifications/preferences.php" class="btn btn-sm btn-outline-secondary"><i class="bi bi-sliders me-1"></i>Tercihler</a>
+            <form method="get" class="d-flex gap-1 m-0">
+                <input type="hidden" name="filter" value="<?= e($filter) ?>">
+                <input type="search" name="q" value="<?= e($q) ?>" class="form-control form-control-sm" placeholder="Ara..." style="width:160px">
+                <button type="submit" class="btn btn-sm btn-outline-secondary"><i class="bi bi-search"></i></button>
+            </form>
             <div class="btn-group btn-group-sm">
-                <a href="<?= BASE_URL ?>modules/notifications/index.php?filter=all" class="btn btn-outline-secondary <?= $filter === 'all' ? 'active' : '' ?>">Tümü</a>
-                <a href="<?= BASE_URL ?>modules/notifications/index.php?filter=unread" class="btn btn-outline-secondary <?= $filter === 'unread' ? 'active' : '' ?>">Okunmamış</a>
+                <a href="<?= BASE_URL ?>modules/notifications/index.php?filter=all<?= $q !== '' ? '&q=' . urlencode($q) : '' ?>" class="btn btn-outline-secondary <?= $filter === 'all' ? 'active' : '' ?>">Tümü</a>
+                <a href="<?= BASE_URL ?>modules/notifications/index.php?filter=unread<?= $q !== '' ? '&q=' . urlencode($q) : '' ?>" class="btn btn-outline-secondary <?= $filter === 'unread' ? 'active' : '' ?>">Okunmamış</a>
             </div>
             <form method="post" class="m-0">
                 <button type="submit" name="mark_all_read" value="1" class="btn btn-sm btn-outline-secondary">
@@ -102,7 +123,11 @@ $totalPages = max(1, (int)ceil($total / $perPage));
                             <small class="text-muted ms-2"><?= e((string)$n['created_at']) ?></small>
                         </div>
                         <div class="d-flex gap-1">
-                            <a href="<?= BASE_URL ?>modules/notifications/index.php?read=<?= (int)$n['id'] ?>" class="btn btn-sm btn-outline-secondary" title="Okundu işaretle"><i class="bi bi-check2"></i></a>
+                            <?php if (empty($n['is_read'])): ?>
+                                <a href="<?= BASE_URL ?>modules/notifications/index.php?read=<?= (int)$n['id'] ?>" class="btn btn-sm btn-outline-secondary" title="Okundu işaretle"><i class="bi bi-check2"></i></a>
+                            <?php else: ?>
+                                <a href="<?= BASE_URL ?>modules/notifications/index.php?unread=<?= (int)$n['id'] ?>" class="btn btn-sm btn-outline-secondary" title="Okunmadı işaretle"><i class="bi bi-circle"></i></a>
+                            <?php endif; ?>
                         </div>
                     </div>
                     <?php if (!empty($n['body'])): ?>

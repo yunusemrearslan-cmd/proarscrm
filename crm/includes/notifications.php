@@ -17,7 +17,7 @@ if (!function_exists('notify')) {
     /**
      * @return array{sent:int,failed:int,queued:bool,deduped:bool}
      */
-    function notify(string $event, array $data, array $recipients, bool $sendInApp = true): array
+    function notify(string $event, array $data, array $recipients, bool $sendInApp = true, bool $dedup = true): array
     {
         if (empty($recipients)) {
             return ['sent' => 0, 'failed' => 0, 'queued' => false, 'deduped' => false];
@@ -47,11 +47,20 @@ if (!function_exists('notify')) {
         // Tekrar bildirim engelleme: aynı olay + kayıt son 5 dakikada gönderildiyse atla
         try {
             $relId = (int)($data['id'] ?? 0);
-            if ($relId > 0) {
+            if ($dedup && $relId > 0) {
                 $stmt = $pdo->prepare("SELECT COUNT(*) FROM mail_outbox WHERE context = ? AND related_type = ? AND related_id = ? AND created_at > DATE_SUB(NOW(), INTERVAL 5 MINUTE)");
                 $stmt->execute([$meta[0], $meta[1], $relId]);
                 if ((int)$stmt->fetchColumn() > 0) {
                     return ['sent' => 0, 'failed' => 0, 'queued' => false, 'deduped' => true];
+                }
+                // Also dedup against recently queued rows (async / deferred path).
+                try {
+                    $qstmt = $pdo->prepare("SELECT COUNT(*) FROM notification_queue WHERE event = ? AND JSON_UNQUOTE(JSON_EXTRACT(data_json, '$.id')) = ? AND created_at >= (NOW() - INTERVAL 5 MINUTE)");
+                    $qstmt->execute([$event, (string)$relId]);
+                    if ((int)$qstmt->fetchColumn() > 0) {
+                        return ['sent' => 0, 'failed' => 0, 'queued' => false, 'deduped' => true];
+                    }
+                } catch (Throwable $e) {
                 }
             }
         } catch (Throwable $e) {
@@ -431,7 +440,7 @@ if (!function_exists('processNotificationQueue')) {
             $prev = getenv('NOTIFICATION_ASYNC');
             putenv('NOTIFICATION_ASYNC=0');
             try {
-                $res = notify($event, $data, $recipients, false);
+                $res = notify($event, $data, $recipients, false, false);
                 $delivered = is_array($res) && (int)($res['sent'] ?? 0) > 0;
                 $requeued = is_array($res) && !empty($res['queued']);
                 if ($requeued || $delivered) {
@@ -549,8 +558,13 @@ if (!function_exists('sendToExternalChannels')) {
                 curl_setopt($ch, CURLOPT_HTTPHEADER, ['Content-Type: application/json']);
                 curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
                 curl_setopt($ch, CURLOPT_TIMEOUT, 5);
-                curl_exec($ch);
+                $response = curl_exec($ch);
+                $httpCode = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
+                $err = curl_error($ch);
                 curl_close($ch);
+                if ($httpCode < 200 || $httpCode >= 300) {
+                    error_log('[notify external] ' . $url . ' returned HTTP ' . $httpCode . ' ' . $err . ' ' . substr((string)$response, 0, 200));
+                }
             } catch (Throwable $e) {
             }
         }
