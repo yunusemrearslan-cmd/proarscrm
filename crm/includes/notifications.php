@@ -109,16 +109,28 @@ if (!function_exists('notify')) {
         // Only for direct calls (dedup=true); queue processing (dedup=false) skips this
         // to avoid duplicate pushes for deferred notifications.
         if ($dedup) {
-            try {
-                $staffIds = notificationRecipientIds($event, $data, $pdo);
-                if (!empty($staffIds)) {
-                    $tpl = notificationTemplate($event);
-                    $pushTitle = $tpl ? (string)$tpl['subject'] : $event;
-                    $pushBody = $tpl ? strip_tags((string)$tpl['body']) : notificationSubject($event, $data);
-                    sendPushNotification($pushTitle, $pushBody, $staffIds, $data);
+            // High-frequency events: skip push to avoid spam.
+            $highFreq = ['ticket.updated', 'security.login_failed', 'telephony.health_reminder'];
+            if (!in_array($event, $highFreq, true)) {
+                try {
+                    $staffIds = notificationRecipientIds($event, $data, $pdo);
+                    if (!empty($staffIds)) {
+                        static $subscriberCache = [];
+                        $cacheKey = implode(',', $staffIds);
+                        if (!array_key_exists($cacheKey, $subscriberCache)) {
+                            $subs = pushSubscriptionsForUsers($staffIds);
+                            $subscriberCache[$cacheKey] = !empty($subs);
+                        }
+                        if ($subscriberCache[$cacheKey]) {
+                            $tpl = notificationTemplate($event);
+                            $pushTitle = $tpl ? (string)$tpl['subject'] : $event;
+                            $pushBody = $tpl ? strip_tags((string)$tpl['body']) : notificationSubject($event, $data);
+                            sendPushNotification($pushTitle, $pushBody, $staffIds, $data);
+                        }
+                    }
+                } catch (Throwable $e) {
+                    error_log('[push] ' . $e->getMessage());
                 }
-            } catch (Throwable $e) {
-                error_log('[push] ' . $e->getMessage());
             }
         }
 
