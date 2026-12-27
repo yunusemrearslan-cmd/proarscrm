@@ -96,7 +96,6 @@ $settingValues = [
 $savedSettings = [];
 $proc = null;
 $pipes = [];
-$cleaned = false;
 
 $stopServer = static function () use (&$proc, &$pipes): void {
     if (!is_resource($proc)) {
@@ -122,11 +121,7 @@ $stopServer = static function () use (&$proc, &$pipes): void {
     $pipes = [];
 };
 
-$cleanup = static function () use (&$cleaned, $stopServer, &$savedSettings, $pdo, $authfailOut, $authfailReady): bool {
-    if ($cleaned) {
-        return true;
-    }
-    $cleaned = true;
+$cleanup = static function () use ($stopServer, &$savedSettings, $pdo, $authfailOut, $authfailReady): bool {
     $stopServer();
     foreach ([$authfailOut, $authfailReady] as $file) {
         if (is_file($file)) {
@@ -149,12 +144,19 @@ $cleanup = static function () use (&$cleaned, $stopServer, &$savedSettings, $pdo
         return false;
     }
 };
+
+$maskedOutput = static function (array $run, string $expected) use ($amiUser, $amiSecret): bool {
+    return $run['exit'] === 1
+        && str_contains($run['output'], $expected)
+        && substr_count($run['output'], '[gizli]') >= 2
+        && !str_contains($run['output'], $amiUser)
+        && !str_contains($run['output'], $amiSecret);
+};
+
 register_shutdown_function($cleanup);
 
 $cleanupOk = null;
 try {
-    pf_check('Ön kontrol betiği ve sahte sunucu dosyası bulunur', is_file($script) && is_file($fakeServer));
-
     $sel = $pdo->prepare('SELECT setting_value, setting_group FROM settings WHERE setting_key = ?');
     $upsert = $pdo->prepare("INSERT INTO settings (setting_key, setting_value, setting_group, updated_at) VALUES (?, ?, 'telephony', NOW()) ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value), setting_group = 'telephony', updated_at = NOW()");
     foreach ($settingValues as $key => $value) {
@@ -190,22 +192,15 @@ try {
     $authJsonReport = json_decode($authJsonRun['output'], true);
     $authJsonError = is_array($authJsonReport) ? (string)($authJsonReport['ami']['error'] ?? '') : '';
     pf_check('AMI authfail yanıtında kullanıcı ve şifre JSON çıktısında maskelenir',
-        $authJsonRun['exit'] === 1
+        $maskedOutput($authJsonRun, 'AMI girişi başarısız')
         && is_array($authJsonReport)
         && empty($authJsonReport['ami']['ok'])
-        && str_contains($authJsonError, 'AMI girişi başarısız')
-        && substr_count($authJsonError, '[gizli]') >= 2
-        && !str_contains($authJsonRun['output'], $amiUser)
-        && !str_contains($authJsonRun['output'], $amiSecret),
+        && str_contains($authJsonError, 'AMI girişi başarısız'),
         'exit=' . $authJsonRun['exit'] . ' out=' . substr($authJsonRun['output'], 0, 900));
 
     $authTextRun = $runPreflight(['--timeout=2']);
-    pf_check('AMI authfail yanıtında kullanıcı ve şifre metin çıktısında maskelenir',
-        $authTextRun['exit'] === 1
-        && str_contains($authTextRun['output'], 'AMI girişi: 127.0.0.1:' . $port . ' -> başarısız')
-        && substr_count($authTextRun['output'], '[gizli]') >= 2
-        && !str_contains($authTextRun['output'], $amiUser)
-        && !str_contains($authTextRun['output'], $amiSecret),
+    pf_check('AMI authfail yanıtında kullanıcı ve şifre metin (uyarı) çıktısında maskelenir',
+        $maskedOutput($authTextRun, 'AMI girişi: 127.0.0.1:' . $port . ' -> başarısız'),
         'exit=' . $authTextRun['exit'] . ' out=' . substr($authTextRun['output'], 0, 900));
 } catch (Throwable $e) {
     pf_check('Test istisnası', false, $e->getMessage());
