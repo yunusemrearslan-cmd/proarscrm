@@ -22,12 +22,7 @@ if (isset($_GET['read']) && ctype_digit((string)$_GET['read'])) {
         $pdo->prepare('UPDATE notifications SET is_read = 1 WHERE id = ? AND user_id = ?')->execute([(int)$_GET['read'], $userId]);
     } catch (Throwable $e) {
     }
-    $redir = (string)($_GET['back'] ?? '');
-    if ($redir !== '' && str_starts_with($redir, BASE_URL)) {
-        header('Location: ' . $redir);
-    } else {
-        header('Location: ' . BASE_URL . 'modules/notifications/index.php');
-    }
+    header('Location: ' . BASE_URL . 'modules/notifications/index.php');
     exit;
 }
 
@@ -61,7 +56,7 @@ try {
     <?php else: ?>
         <div class="list-group">
             <?php foreach ($rows as $n): ?>
-                <a href="<?= BASE_URL ?>modules/notifications/index.php?read=<?= (int)$n['id'] ?>&back=<?= urlencode(BASE_URL . 'modules/notifications/index.php') ?>"
+                <a href="<?= BASE_URL ?>modules/notifications/index.php?read=<?= (int)$n['id'] ?>"
                    class="list-group-item list-group-item-action <?= empty($n['is_read']) ? 'fw-bold' : '' ?>">
                     <div class="d-flex justify-content-between">
                         <span><?= e((string)$n['title']) ?></span>

@@ -4,6 +4,8 @@
  * Asterisk AMI/ARI olaylarını tek kalıcı bağlantı üzerinden dinler, gelen arama /
  * cevaplama / kapanma / originate sonuçlarını calls tablosuna işler.
  * Tek örnek kilidi ve çöken işçiden kalan çağrılar için kurtarma çalıştırır.
+ * Asterisk kurtarması başarılı AMI/ARI aktif kanal sorgusu ister; mock ve
+ * --offline modda kurtarma santral bağlantısı olmadan çalışır.
  *
  * Kullanım:
  *   php crm/bin/telephony_worker.php            (sürekli)

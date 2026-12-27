@@ -14,7 +14,7 @@ if (!function_exists('notify')) {
      * @param array  $data    Olay verisi (id, title, status, vb.)
      * @param array  $recipients Alıcı listesi: [['email' => ..., 'name' => ...], ...]
      */
-    function notify(string $event, array $data, array $recipients): void
+    function notify(string $event, array $data, array $recipients, bool $sendInApp = true): void
     {
         if (empty($recipients)) {
             return;
@@ -39,11 +39,12 @@ if (!function_exists('notify')) {
             error_log('[notify] db connection failed: ' . $e->getMessage());
             return;
         }
+        $meta = notificationMeta($event);
+
         // Tekrar bildirim engelleme: aynı olay + kayıt son 5 dakikada gönderildiyse atla
         try {
             $relId = (int)($data['id'] ?? 0);
             if ($relId > 0) {
-                $meta = notificationMeta($event);
                 $stmt = $pdo->prepare("SELECT COUNT(*) FROM mail_outbox WHERE context = ? AND related_type = ? AND related_id = ? AND created_at > DATE_SUB(NOW(), INTERVAL 5 MINUTE)");
                 $stmt->execute([$meta[0], $meta[1], $relId]);
                 if ((int)$stmt->fetchColumn() > 0) {
@@ -52,32 +53,33 @@ if (!function_exists('notify')) {
             }
         } catch (Throwable $e) {
         }
-
         $subject = notificationSubject($event, $data);
 
         // Uygulama içi bildirim: CRM personeline de bildir.
-        $inAppTitle = $subject;
-        $inAppBody = strip_tags(notificationBody($event, $data, ''));
-        try {
-            foreach (crmStaffUserIds($pdo) as $staffId) {
-                if (!notificationPreferenceEnabled($pdo, $staffId, $event)) {
-                    continue;
+        if ($sendInApp) {
+            $inAppTitle = $subject;
+            $inAppBody = strip_tags(notificationBody($event, $data, ''));
+            try {
+                foreach (crmStaffUserIds($pdo) as $staffId) {
+                    if (!notificationPreferenceEnabled($pdo, $staffId, $event)) {
+                        continue;
+                    }
+                    createInAppNotification($pdo, $staffId, $event, $inAppTitle, $inAppBody, $meta[1], (int)($data['id'] ?? 0));
                 }
-                createInAppNotification($pdo, $staffId, $event, $inAppTitle, $inAppBody, notificationMeta($event)[1], (int)($data['id'] ?? 0));
+            } catch (Throwable $e) {
+                error_log('[notify] in-app failed: ' . $e->getMessage());
             }
-        } catch (Throwable $e) {
-            error_log('[notify] in-app failed: ' . $e->getMessage());
         }
 
         // Sessiz saatler: acil olmayan bildirimleri ertele
-        if (isQuietHours() && !isUrgentEvent($event) && function_exists('enqueueNotification')) {
-            $qid = enqueueNotification($event, $data, $recipients);
+        if (isQuietHours() && !isUrgentEvent($event)) {
+            $now = new DateTime();
+            $nextMorning = new DateTime('today 08:00');
+            if ($nextMorning <= $now) {
+                $nextMorning->modify('+1 day');
+            }
+            $qid = enqueueNotification($event, $data, $recipients, $nextMorning->format('Y-m-d H:i:s'));
             if ($qid > 0) {
-                try {
-                    $pdoQ = getDBConnection();
-                    $pdoQ->prepare("UPDATE notification_queue SET next_attempt_at = DATE_ADD(CURDATE(), INTERVAL 8 HOUR) WHERE id = ?")->execute([$qid]);
-                } catch (Throwable $e) {
-                }
                 return;
             }
         }
@@ -88,7 +90,6 @@ if (!function_exists('notify')) {
         }
 
         sendToExternalChannels($event, $data);
-        sendPushNotification(notificationSubject($event, $data), strip_tags(notificationBody($event, $data, '')));
 
         foreach ($recipients as $r) {
             $email = trim((string)($r['email'] ?? ''));
@@ -102,8 +103,8 @@ if (!function_exists('notify')) {
                     'to' => $email,
                     'subject' => $subject,
                     'body' => $body,
-                    'context' => notificationMeta($event)[0],
-                    'related_type' => notificationMeta($event)[1],
+                    'context' => $meta[0],
+                    'related_type' => $meta[1],
                     'related_id' => (int)($data['id'] ?? 0),
                 ];
                 if (!empty($data['attachments']) && is_array($data['attachments'])) {
@@ -197,7 +198,7 @@ if (!function_exists('notificationBody')) {
             'telephony.health_reminder' => "<p>Telefon sistemi sağlık kontrolü 24 saattir başarısız.</p>"
                 . "<p>Detay: " . htmlspecialchars((string)($data['detail'] ?? '')) . "</p>",
             'telephony.health_recovery' => "<p>Telefon sistemi sağlık kontrolü toparlandı.</p>",
-            'invoice.paid' => "<p>Sayın {name},</p><p>Faturanız ödendi.</p>",
+            'invoice.paid' => "<p>Sayın {$name},</p><p>Faturanız ödendi.</p>",
             'contract.expiring' => "<p>Sözleşme süresi doluyor.</p>",
             'ticket.assigned' => "<p>Talep size atandı: #" . (int)($data['id'] ?? 0) . "</p>",
             'customer.created' => "<p>Yeni müşteri oluşturuldu.</p>",
@@ -332,15 +333,16 @@ if (!function_exists('setNotificationPreference')) {
 }
 
 if (!function_exists('enqueueNotification')) {
-    function enqueueNotification(string $event, array $data, array $recipients): int
+    function enqueueNotification(string $event, array $data, array $recipients, ?string $nextAttemptAt = null): int
     {
         try {
             $pdo = getDBConnection();
-            $stmt = $pdo->prepare('INSERT INTO notification_queue (event, data_json, recipients_json) VALUES (?, ?, ?)');
+            $stmt = $pdo->prepare('INSERT INTO notification_queue (event, data_json, recipients_json, next_attempt_at) VALUES (?, ?, ?, COALESCE(?, CURRENT_TIMESTAMP))');
             $stmt->execute([
                 $event,
                 json_encode($data, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
                 json_encode($recipients, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
+                $nextAttemptAt,
             ]);
             return (int)$pdo->lastInsertId();
         } catch (Throwable $e) {
@@ -383,13 +385,11 @@ if (!function_exists('processNotificationQueue')) {
             $recipients = json_decode((string)$row['recipients_json'], true) ?: [];
             $attempts = (int)$row['attempts'] + 1;
             $max = (int)$row['max_attempts'];
-            // Re-run notify in sync mode by calling the core sender directly.
-            // We delegate to notify() but force sync by temporarily setting env.
+            // Force sync mode for this call so notify sends inline.
             $prev = getenv('NOTIFICATION_ASYNC');
             putenv('NOTIFICATION_ASYNC=0');
-            // notify will send inline and create mail_outbox rows.
             try {
-                notify($event, $data, $recipients);
+                notify($event, $data, $recipients, false);
                 $pdo->prepare("UPDATE notification_queue SET status='sent', processed_at=NOW(), last_error=NULL WHERE id=?")->execute([(int)$row['id']]);
                 $stats['sent']++;
             } catch (Throwable $e) {
@@ -401,24 +401,18 @@ if (!function_exists('processNotificationQueue')) {
                     $pdo->prepare("UPDATE notification_queue SET status='failed', next_attempt_at=DATE_ADD(NOW(), INTERVAL ? SECOND), last_error=? WHERE id=?")->execute([$delay, $err, (int)$row['id']]);
                 }
                 $stats['failed']++;
-            }
-            if ($prev === false) {
-                putenv('NOTIFICATION_ASYNC');
-            } else {
-                putenv('NOTIFICATION_ASYNC=' . $prev);
+            } finally {
+                if ($prev === false) {
+                    putenv('NOTIFICATION_ASYNC');
+                } else {
+                    putenv('NOTIFICATION_ASYNC=' . $prev);
+                }
             }
         }
         return $stats;
     }
 }
 
-if (!function_exists('flushGroupedNotifications')) {
-    function flushGroupedNotifications(): void
-    {
-        // Not implemented as auto-flush; grouping cache is request-scoped and discarded.
-        // Grouped notifications are logged for follow-up.
-    }
-}
 
 if (!function_exists('isQuietHours')) {
     function isQuietHours(): bool
@@ -479,13 +473,6 @@ if (!function_exists('sendToExternalChannels')) {
     }
 }
 
-if (!function_exists('sendPushNotification')) {
-    function sendPushNotification(string $title, string $body): void
-    {
-        // Web Push requires VAPID keys + service worker; log intent for now.
-        error_log('[push] ' . $title . ' - ' . $body);
-    }
-}
 
 if (!function_exists('incrementNotificationAnalytics')) {
     function incrementNotificationAnalytics(string $event, bool $success): void

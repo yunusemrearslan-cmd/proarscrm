@@ -44,10 +44,25 @@ function qaLeakCount(string $dbHost, string $dbPort, string $dbUser, string $dbP
     }
 }
 
+function qaMysqlOptionValue(string $value): string
+{
+    // MySQL option files accept double-quoted values with backslash escapes.
+    $escaped = str_replace(
+        ['\\', '"', "\n", "\r", "\t"],
+        ['\\\\', '\\"', '\\n', '\\r', '\\t'],
+        $value
+    );
+    return '"' . $escaped . '"';
+}
+
 function qaMysqlBase(string $mysqlBin, string $dbHost, string $dbPort, string $adminUser, string $adminPass): string
 {
-    // Pass the password via the MYSQL_PWD env var instead of --password=,
-    // so shell-special characters in the password are not mangled by cmd.exe.
+    // Read the password from the run's private option file, so shell-special
+    // characters in the password are not mangled by cmd.exe.
+    $defaults = (string)($GLOBALS['qaMysqlDefaultsFile'] ?? '');
+    if ($defaults !== '' && is_file($defaults)) {
+        return escapeshellarg($mysqlBin) . ' --defaults-extra-file=' . escapeshellarg($defaults);
+    }
     putenv('MYSQL_PWD=' . $adminPass);
     return escapeshellarg($mysqlBin)
         . ' -h' . escapeshellarg($dbHost)
@@ -72,21 +87,50 @@ function qaProvisionDatabase(string $mysqlBin, string $dbHost, string $dbPort, s
     return $rc === 0;
 }
 
-function qaBuildBaseline(string $mysqlBin, string $dbHost, string $dbPort, string $adminUser, string $adminPass, string $qaDb): bool
+function qaBuildBaseline(string $mysqlBin, string $dbHost, string $dbPort, string $adminUser, string $adminPass, string $qaDb, ?string &$error = null): bool
 {
+    $error = null;
     $baseline = dirname(__DIR__, 2) . '/crm/sql/proars_crm_baseline.sql';
-    if (!is_file($baseline)) { return false; }
+    if (!is_file($baseline)) {
+        $error = 'baseline dump not found: ' . $baseline;
+        return false;
+    }
     $cmd = qaMysqlBase($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass)
         . ' ' . escapeshellarg($qaDb)
         . ' < ' . escapeshellarg($baseline);
     exec($cmd . ' 2>&1', $out, $rc);
     if ($rc !== 0) {
-        fwrite(STDERR, "qaBuildBaseline failed (rc=$rc):
-" . implode("
-", array_slice($out, -5)) . "
-");
+        $error = "mysql import exited with rc={$rc}: " . implode(' | ', array_slice($out, -5));
+        return false;
     }
-    return $rc === 0;
+    // An import that returns 0 but leaves no core tables is still a broken setup.
+    $checkCmd = qaMysqlBase($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass)
+        . ' -N -B -e ' . escapeshellarg("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = '{$qaDb}' AND table_name IN ('users','settings','migrations')");
+    $checkOut = [];
+    $checkRc = 0;
+    exec($checkCmd . ' 2>&1', $checkOut, $checkRc);
+    $tableCount = $checkRc === 0 ? (int)trim((string)($checkOut[0] ?? '0')) : 0;
+    if ($checkRc !== 0 || $tableCount < 3) {
+        $error = 'baseline schema missing after import (core tables found: ' . $tableCount . ')';
+        return false;
+    }
+    return true;
+}
+
+function qaBaselineFailure(string $stage, string $detail): never
+{
+    $message = 'QA DB baseline import failed' . ($stage !== '' ? " ({$stage})" : '') . ': ' . $detail;
+    fwrite(STDERR, "qaBuildBaseline failed: {$message}\n");
+    echo "[FAIL] {$message}\n";
+    $GLOBALS['runRegressionJunitResults'][] = [
+        'name' => 'qa_baseline_import',
+        'passed' => false,
+        'duration' => 0.0,
+        'message' => $message,
+    ];
+    $GLOBALS['runRegressionFailed'] = 1;
+    $GLOBALS['runRegressionFailedNames'] = ['qa_baseline_import'];
+    exit(1);
 }
 
 function qaCleanupDatabase(string $mysqlBin, string $dbHost, string $dbPort, string $adminUser, string $adminPass, string $qaDb): void
@@ -124,6 +168,8 @@ $tests = [
     'telephony_worker_connection_log' => ['label' => 'Santral işçisi bağlantı hatası logu: hata bir kez yazılır, tekrar basılmaz', 'script' => 'telephony_worker_connection_log_regression.php'],
     'telephony_worker_db_reconnect' => ['label' => 'Santral işçisi veritabanı kopma/yeniden bağlanma: tek log, tekrar yok, çalışmaya devam', 'script' => 'telephony_worker_db_reconnect_regression.php'],
     'telephony_worker_health_check' => ['label' => 'Santral işçisi --health-check: kilit yok, bayat/ileri tarihli kayıt, veritabanı yok ve sağlıklı durum (salt okunur QA)', 'script' => 'telephony_worker_health_check_regression.php'],
+    'telephony_worker_stale_closes' => ['label' => 'Santral işçisi eski mock çağrı kurtarma: yalnız eski ringing mock çağrı kapatılır', 'script' => 'telephony_worker_stale_closes_regression.php'],
+    'runner_baseline_failure' => ['label' => 'Regresyon koşucusu baseline içe aktarma hatası: hemen sıfır dışı çıkış, sıfır hata raporu yok', 'script' => 'runner_baseline_failure_regression.php'],
     'telephony_health_contract' => ['label' => 'Santral sağlık kontrolü çıktı sözleşmesi ve uyarı kanalı: ayrı uyarılar, tekrar azaltma, toparlanma', 'script' => 'telephony_health_contract_regression.php'],
     'telephony_preflight' => ['label' => 'Santral salt okunur ön kontrol: DNS, TCP, AMI, ARI ve WebSocket erişimi', 'script' => 'telephony_preflight_regression.php'],
     'asterisk_ami_variables' => ['label' => 'Asterisk AMI Originate çoklu kanal değişkeni gönderimi', 'script' => 'asterisk_ami_variables_regression.php'],
@@ -264,8 +310,29 @@ if ($adminPass === '') {
 
 $runStartedAt = microtime(true);
 
+// Each run gets a private temp folder for logs and the MySQL option file.
+$qaRunTmpDir = rtrim(sys_get_temp_dir(), '/\\') . DIRECTORY_SEPARATOR . 'proars_regression_' . getmypid() . '_' . bin2hex(random_bytes(4));
+if (!is_dir($qaRunTmpDir) && !mkdir($qaRunTmpDir, 0700, true) && !is_dir($qaRunTmpDir)) {
+    fwrite(STDERR, "QA run temp folder could not be created: {$qaRunTmpDir}\n");
+    exit(1);
+}
+$GLOBALS['qaRunTmpDir'] = $qaRunTmpDir;
+$qaMysqlDefaultsFile = $qaRunTmpDir . DIRECTORY_SEPARATOR . 'mysql.cnf';
+$qaMysqlDefaults = "[client]\n"
+    . 'host=' . qaMysqlOptionValue($dbHost) . "\n"
+    . 'port=' . (int)$dbPort . "\n"
+    . 'user=' . qaMysqlOptionValue($adminUser) . "\n"
+    . 'password=' . qaMysqlOptionValue($adminPass) . "\n";
+if (file_put_contents($qaMysqlDefaultsFile, $qaMysqlDefaults) === false) {
+    fwrite(STDERR, "QA MySQL option file could not be written: {$qaMysqlDefaultsFile}\n");
+    exit(1);
+}
+@chmod($qaMysqlDefaultsFile, 0600);
+$GLOBALS['qaMysqlDefaultsFile'] = $qaMysqlDefaultsFile;
+putenv('CRM_TEST_TMP_DIR=' . $qaRunTmpDir);
+
 // Register cleanup + history persistence on shutdown so they survive early exits.
-register_shutdown_function(static function () use ($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $dbUser, $dbPass, $qaDb, $runStartedAt, &$fakeImapProc, &$serverProc): void {
+register_shutdown_function(static function () use ($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $dbUser, $dbPass, $qaDb, $runStartedAt, $qaRunTmpDir, &$fakeImapProc, &$serverProc): void {
     $testsRan = isset($GLOBALS['runRegressionPassed']);
     $leakCount = $testsRan ? qaLeakCount($dbHost, $dbPort, $dbUser, (string)$dbPass, $qaDb) : null;
     qaCleanupDatabase($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $qaDb);
@@ -275,6 +342,10 @@ register_shutdown_function(static function () use ($mysqlBin, $dbHost, $dbPort, 
             @proc_close($proc);
         }
     }
+    foreach (glob($qaRunTmpDir . DIRECTORY_SEPARATOR . '*') ?: [] as $tmpFile) {
+        if (is_file($tmpFile)) { @unlink($tmpFile); }
+    }
+    @rmdir($qaRunTmpDir);
 
     // Append this run to qa_test_history.json for analyze_test_history.php.
     if ($testsRan) {
@@ -309,7 +380,7 @@ register_shutdown_function(static function () use ($mysqlBin, $dbHost, $dbPort, 
         foreach ($jr as $r) {
             $xml .= '<testcase name="' . htmlspecialchars($r['name'], ENT_XML1) . '">';
             if (!$r['passed']) {
-                $xml .= '<failure message="exit code non-zero"/>';
+                $xml .= '<failure message="' . htmlspecialchars((string)($r['message'] ?? 'exit code non-zero'), ENT_XML1) . '"/>';
             }
             $xml .= '</testcase>';
         }
@@ -324,10 +395,10 @@ if (!qaProvisionDatabase($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $d
 }
 echo "QA DB: {$qaDb}\n";
 echo "Building QA DB from baseline schema ...\n";
-if (!qaBuildBaseline($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $qaDb)) {
-        fwrite(STDERR, "QA DB build failed.\n");
-        exit(1);
-    }
+$baselineError = null;
+if (!qaBuildBaseline($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $qaDb, $baselineError)) {
+    qaBaselineFailure('startup', (string)$baselineError);
+}
 // Clear any stale login attempts (e.g. from a crashed previous run).
 $cleanupCmd = qaMysqlBase($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass)
     . ' ' . escapeshellarg($qaDb)
@@ -341,9 +412,10 @@ $serverPort = (int)(getenv('CRM_TEST_PORT') ?: (8099 + (getmypid() % 500)));
 
 // Start our own built-in PHP server on the QA database.
 $projectRoot = dirname(__DIR__, 2);
-$serverLog = sys_get_temp_dir() . '/proars_regression_server_' . getmypid() . '.log';
+$serverLog = $qaRunTmpDir . DIRECTORY_SEPARATOR . 'server.log';
 $serverEnv = getenv() ?: [];
 $serverEnv['CRM_DB_NAME'] = $qaDb;
+$serverEnv['CRM_TEST_TMP_DIR'] = $qaRunTmpDir;
 $serverProc = null;
 
 // Port sahibi: Windows'ta dinleyen surecin PID'i, yoksa 0.
@@ -431,7 +503,7 @@ echo "PHP: " . PHP_BINARY . "\nHTTP tabanı: {$baseUrl}\n";
 
 // Start the fake IMAP server for the sync-save-failure tests on demand.
 $fakeImapTests = ['email_sync_save_failure', 'email_sync_save_failure_repeat'];
-$fakeImapPort = 9000 + (getmypid() % 1000);
+$fakeImapPort = (int)(getenv('CRM_FAKE_IMAP_PORT') ?: qaFreeTcpPort());
 $fakeImapProc = null;
 $fakeImapReady = false;
 $ensureFakeImap = static function () use (&$fakeImapProc, &$fakeImapReady, $fakeImapPort): bool {
@@ -491,10 +563,9 @@ foreach (array_keys($selected) as $name) {
     $test = $tests[$name];
     $script = $cwd . '/crm/tests/' . $test['script'];
     // Rebuild the clean baseline before each test so rows cannot leak forward.
-    if (!qaBuildBaseline($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $qaDb)) {
-        fwrite(STDERR, "QA DB rebuild failed before {$name}; stopping the run.
-");
-        exit(1);
+    $rebuildError = null;
+    if (!qaBuildBaseline($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $qaDb, $rebuildError)) {
+        qaBaselineFailure("before {$name}", (string)$rebuildError);
     }
     // Clear login attempts so the IP/username throttle does not carry
     // over between tests (each test runs in its own process).
@@ -515,11 +586,12 @@ foreach (array_keys($selected) as $name) {
     }
 
     $testStart = microtime(true);
-    $outLog = sys_get_temp_dir() . '/qa_test_' . $name . '_' . getmypid() . '.log';
+    $outLog = $qaRunTmpDir . DIRECTORY_SEPARATOR . 'test_' . $name . '.log';
     $descriptors = [0 => ['pipe', 'r'], 1 => ['file', $outLog, 'w'], 2 => ['file', $outLog, 'a']];
     $testEnv = getenv() ?: [];
     $testEnv['CRM_DB_NAME'] = $qaDb;
     $testEnv['CRM_TEST_BASE_URL'] = $baseUrl;
+    $testEnv['CRM_TEST_TMP_DIR'] = $qaRunTmpDir;
     $proc = proc_open($command, $descriptors, $pipes, $cwd, $testEnv);
     if (!is_resource($proc)) {
         $recordFailure($name, "Test başlatılamadı: {$name}");
@@ -587,7 +659,7 @@ foreach (array_keys($selected) as $name) {
         echo "[RETRY] {$name} testi ilk calisma basarisiz, bir kez deneme yapiliyor...
 
 ";
-        $retryOutLog = sys_get_temp_dir() . '/qa_retry_' . $name . '_' . getmypid() . '.log';
+        $retryOutLog = $qaRunTmpDir . DIRECTORY_SEPARATOR . 'retry_' . $name . '.log';
         $retryDesc = [0 => ['pipe', 'r'], 1 => ['file', $retryOutLog, 'w'], 2 => ['file', $retryOutLog, 'a']];
         $retryPipes = [];
         $retryProc = proc_open($command, $retryDesc, $retryPipes, $cwd, $testEnv);

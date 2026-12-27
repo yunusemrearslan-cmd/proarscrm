@@ -19,15 +19,32 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/../config/app.php';
 require_once INCLUDES_PATH . 'email_module.php';
+require_once __DIR__ . '/fake_imap_helper.php';
 
-$port = (int)(getenv('CRM_FAKE_IMAP_PORT') ?: ($argv[1] ?? 9145));
+$port = (int)(getenv('CRM_FAKE_IMAP_PORT') ?: ($argv[1] ?? 0));
 $failUid = 4;
-$probe = @fsockopen('127.0.0.1', $port, $errno, $errstr, 1.0);
-if (!$probe) {
-    echo "[SKIP] Sahte IMAP sunucusu 127.0.0.1:{$port} erişilebilir değil; test atlandı.\n";
-    exit(0);
+$imapProc = null;
+register_shutdown_function(static function () use (&$imapProc): void {
+    if (is_array($imapProc) && isset($imapProc[0]) && is_resource($imapProc[0])) {
+        @proc_terminate($imapProc[0]);
+        @proc_close($imapProc[0]);
+    }
+});
+if ($port <= 0) {
+    $imapProc = qaStartFakeImapServer();
+    if (!$imapProc) {
+        echo "[SKIP] Sahte IMAP sunucusu başlatılamadı; test atlandı.\n";
+        exit(0);
+    }
+    $port = (int)$imapProc[1];
+} else {
+    $probe = @fsockopen('127.0.0.1', $port, $errno, $errstr, 1.0);
+    if (!$probe) {
+        echo "[SKIP] Sahte IMAP sunucusu 127.0.0.1:{$port} erişilebilir değil; test atlandı.\n";
+        exit(0);
+    }
+    fclose($probe);
 }
-fclose($probe);
 $pdo = getDBConnection();
 $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
 
@@ -67,7 +84,7 @@ $uids = static function (string $folder) use ($pdo, &$accountId): array {
     return array_map('intval', $st->fetchAll(PDO::FETCH_COLUMN));
 };
 
-$logFile = (sys_get_temp_dir() . '/email_sync_repeat_' . getmypid() . '.log');
+$logFile = (qaTestTempDir() . DIRECTORY_SEPARATOR . 'email_sync_repeat_' . getmypid() . '.log');
 try {
     if ($ownerId <= 0) {
         $pdo->prepare("INSERT INTO users (username, email, password, full_name, role, is_active, created_at, updated_at) VALUES (?, ?, 'x', 'QA Email', 'admin', 1, NOW(), NOW())")

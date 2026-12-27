@@ -5,9 +5,40 @@
  * Provides qaStartFakeImapServer(int $port): ?array which returns
  * [$proc, $port] on success or null on failure.
  */
-if (!function_exists('qaStartFakeImapServer')) {
-    function qaStartFakeImapServer(int $port): ?array
+if (!function_exists('qaTestTempDir')) {
+    function qaTestTempDir(): string
     {
+        $dir = getenv('CRM_TEST_TMP_DIR');
+        if ($dir !== false && $dir !== '' && is_dir($dir)) {
+            return rtrim($dir, '/\\');
+        }
+        return rtrim(sys_get_temp_dir(), '/\\');
+    }
+
+    function qaFreeTcpPort(): int
+    {
+        $sock = @stream_socket_server('tcp://127.0.0.1:0', $errno, $errstr);
+        if (!$sock) {
+            return 0;
+        }
+        $addr = (string)stream_socket_get_name($sock, false);
+        fclose($sock);
+        return (int)substr((string)strrchr($addr, ':'), 1);
+    }
+
+    function qaFakeImapStateFile(int $port): string
+    {
+        return qaTestTempDir() . DIRECTORY_SEPARATOR . 'fake_imap_state_' . $port . '.json';
+    }
+
+    function qaStartFakeImapServer(?int $port = null): ?array
+    {
+        if ($port === null || $port <= 0) {
+            $port = qaFreeTcpPort();
+            if ($port <= 0) {
+                return null;
+            }
+        }
         $candidates = [];
         $envPython = getenv('CRM_PYTHON_BIN');
         if ($envPython !== false && $envPython !== '') {
@@ -20,7 +51,7 @@ if (!function_exists('qaStartFakeImapServer')) {
             $candidates[] = ['python'];
         }
         $imapScript = __DIR__ . '/fake_imap_server.py';
-        $logFile = sys_get_temp_dir() . '/fake_imap_' . getmypid() . '.log';
+        $logFile = qaTestTempDir() . DIRECTORY_SEPARATOR . 'fake_imap_' . getmypid() . '.log';
         foreach ($candidates as $pyCmd) {
             $cmd = array_merge($pyCmd, [$imapScript, (string)$port]);
             $proc = @proc_open($cmd, [0 => ['pipe', 'r'], 1 => ['file', $logFile, 'w'], 2 => ['file', $logFile, 'a']], $pipes);
