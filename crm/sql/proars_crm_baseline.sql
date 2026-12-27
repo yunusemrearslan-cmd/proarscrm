@@ -4951,13 +4951,3 @@ CREATE TABLE `notification_templates` (
   UNIQUE KEY `uq_nt_event` (`event`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
-DROP TABLE IF EXISTS `notification_analytics`;
-CREATE TABLE `notification_analytics` (
-  `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
-  `event` varchar(60) NOT NULL,
-  `sent_count` int(10) unsigned NOT NULL DEFAULT 0,
-  `failed_count` int(10) unsigned NOT NULL DEFAULT 0,
-  `stat_date` date NOT NULL,
-  PRIMARY KEY (`id`),
-  UNIQUE KEY `uq_na_event_date` (`event`,`stat_date`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
