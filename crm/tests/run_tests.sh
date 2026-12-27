@@ -154,21 +154,22 @@ fi
 build_template
 
 # Known flaky tests (documented in FLAKY_TESTS.md). Only these are retried once.
-FLAKY_TESTS="calls calendar_delete calendar_permission"
+FLAKY_TESTS=("calls" "calendar_delete" "calendar_permission")
 
-for name in "${SELECTED[@]}"; do
-    script="$TEST_DIR/${name}_regression.php"
-    [ -f "$script" ] || { echo "[SKIP] $name (script not found)"; continue; }
-
-    reset_db || continue
-
+# Run a single test with optional flaky retry.
+run_test() {
+    local name="$1" script="$2"
+    reset_db || return 1
     TEST_START=$(date +%s%N)
     if timeout 120 php "$script" > /tmp/test_output.txt 2>&1; then
         echo "[OK] $name"
         PASSED=$((PASSED + 1))
         TEST_MESSAGES+=("")
-    elif echo "$FLAKY_TESTS" | grep -qw "$name"; then
-        # Retry once for known flaky tests
+        record_time "$TEST_START"
+        TEST_NAMES_RUN+=("$name")
+        return 0
+    fi
+    if [[ " ${FLAKY_TESTS[*]} " == *" $name "* ]]; then
         echo "[RETRY] $name testi ilk calisma basarisiz, bir kez deneme yapiliyor..."
         reset_db
         if timeout 120 php "$script" > /tmp/test_output.txt 2>&1; then
@@ -176,26 +177,34 @@ for name in "${SELECTED[@]}"; do
             PASSED=$((PASSED + 1))
             TEST_MESSAGES+=("")
             RETRY=1
-        else
-            echo "[FAIL] $name"
-            tail -5 /tmp/test_output.txt
-            FAILED=$((FAILED + 1))
-            FAILED_NAMES+=("$name")
-            FAILED_SET["$name"]=1
-            TEST_MESSAGES+=("$(tail -20 /tmp/test_output.txt | sed 's/&/\&amp;/g; s/</\&lt;/g; s/>/\&gt;/g')")
+            record_time "$TEST_START"
+            TEST_NAMES_RUN+=("$name")
+            return 0
         fi
-    else
-        echo "[FAIL] $name"
-        tail -5 /tmp/test_output.txt
-        FAILED=$((FAILED + 1))
-        FAILED_NAMES+=("$name")
-        FAILED_SET["$name"]=1
-        TEST_MESSAGES+=("$(tail -20 /tmp/test_output.txt | sed 's/&/\&amp;/g; s/</\&lt;/g; s/>/\&gt;/g')")
     fi
-    TEST_END=$(date +%s%N)
-    ELAPSED=$(awk "BEGIN {printf \"%.3f\", ($TEST_END - $TEST_START) / 1000000000}")
-    TEST_TIMES+=("$ELAPSED")
+    echo "[FAIL] $name"
+    tail -5 /tmp/test_output.txt
+    FAILED=$((FAILED + 1))
+    FAILED_NAMES+=("$name")
+    FAILED_SET["$name"]=1
+    TEST_MESSAGES+=("$(tail -20 /tmp/test_output.txt | sed 's/&/\&amp;/g; s/</\&lt;/g; s/>/\&gt;/g')")
+    record_time "$TEST_START"
     TEST_NAMES_RUN+=("$name")
+    return 1
+}
+
+record_time() {
+    local ts="$1"
+    TEST_END=$(date +%s%N)
+    ELAPSED=$(awk "BEGIN {printf \"%.3f\", ($TEST_END - $ts) / 1000000000}")
+    TEST_TIMES+=("$ELAPSED")
+}
+
+for name in "${SELECTED[@]}"; do
+    script="$TEST_DIR/${name}_regression.php"
+    [ -f "$script" ] || { echo "[SKIP] $name (script not found)"; continue; }
+
+    run_test "$name" "$script" || true
 done
 
 echo ""

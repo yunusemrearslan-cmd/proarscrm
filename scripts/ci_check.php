@@ -91,8 +91,7 @@ function changedPhpFiles(bool $all, string $baseRef): array
     } else {
         if ($baseRef !== '' && !preg_match('/^0+$/', $baseRef)) {
             echo "WARN  CI base ref not found ({$baseRef}); linting every tracked PHP file.\n";
-            [, $tracked] = runGit(['ls-files', '--', '*.php']);
-            $files = $tracked;
+            [, $files] = runGit(['ls-files', '--', '*.php']);
         } else {
             [$code, $out] = runGit(['diff', '--name-only', '--diff-filter=ACMR', 'HEAD', '--', '*.php']);
             $files = $code === 0 ? $out : [];
@@ -391,10 +390,7 @@ check('no duplicate API route cases', $routeDupes === [], $routeDupes ? implode(
 
 
 // 5c) Unguarded ALTER TABLE ADD/DROP in migrate_*.sql files (whole tree)
-$migrationSqlFiles = [];
-foreach (glob('crm/sql/migrate_*.sql') ?: [] as $gf) {
-    if (is_file($gf)) { $migrationSqlFiles[] = $gf; }
-}
+$migrationSqlFiles = glob('crm/sql/migrate_*.sql') ?: [];
 sort($migrationSqlFiles);
 $unguardedAlterStatements = [];
 foreach ($migrationSqlFiles as $migrationSqlPath) {

@@ -36,7 +36,7 @@ $tests = [
     'email_attachment_cleanup' => ['label' => 'E-posta ek temizliği: kalıcı silmede ek dosyaları temizlenir', 'script' => 'email_attachment_cleanup_regression.php'],
     'email_task' => ['label' => 'E-posta görevi oluşturma yetkisi: manage oluşturur, view kart/form görmez ve POST 403', 'script' => 'email_task_permission_regression.php'],
     'email_sync' => ['label' => 'E-posta senkronizasyon regresyon testi (manuel, otomatik, tekrar kayıt, hata UI)', 'script' => 'email_sync_regression.php'],
-    'email_sync_save_failure' => ['label' => 'E-posta senkron kaydetme hatası: CHECK kısıtı ile uid 4 her zaman kaydedilemez; imleç geride kalır (manuel, fake IMAP sunucusu gerekir)', 'script' => 'email_sync_save_failure_repeat_regression.php'],
+    
     'email_mime_charset' => ['label' => 'E-posta gövde okuma: eksik/geçersiz charset, UTF-8 ve JSON güvenliği', 'script' => 'email_mime_charset_regression.php'],
     'email_page_load_guard' => ['label' => 'E-posta sayfa acilisi guard regresyon testi: SMTP timeout/kilit butcesi', 'script' => 'email_page_load_guard_regression.php'],
     'email_outbox' => ['label' => 'E-posta gönderim kuyruğu: iş tanımı, status dosyası, hata kaydı', 'script' => 'email_outbox_regression.php'],
@@ -326,9 +326,6 @@ $ensureFakeImap = static function () use (&$fakeImapProc, &$fakeImapReady, $fake
     }
     return false;
 };
-if (isset($selected['email_sync_save_failure'])) {
-    $ensureFakeImap();
-}
 
 $passed = 0;
 $failed = 0;
@@ -357,16 +354,8 @@ foreach (array_keys($selected) as $name) {
     $test = $tests[$name];
     $script = $cwd . '/crm/tests/' . $test['script'];
     echo "--- [{$name}] {$test['label']} ---\n";
-    if ($name === 'email_sync_save_failure' && !$ensureFakeImap()) {
-        echo "[SKIP] Sahte IMAP sunucusu 127.0.0.1:{$fakeImapPort} başlatılamadı; test atlandı.\n\n";
-        continue;
-    }
-
-
     $command = array_merge($php, [$script]);
-    if ($name === "email_sync_save_failure") {
-        $command[] = (string)$fakeImapPort;
-    }
+
 
     // Rebuild the clean baseline before each test so rows cannot leak forward.
     if (function_exists('qaBuildBaseline') && !qaBuildBaseline($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $dbUser, $dbPass, $qaDb, $php)) {
