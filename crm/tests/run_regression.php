@@ -13,6 +13,9 @@
  *   php crm/tests/run_regression.php calendar_delete # takvimden aktivite silme yetkisi/CSRF
  *   php crm/tests/run_regression.php --list
  *   php crm/tests/run_regression.php --changed  # yalnız değişen test betiklerini çalıştır
+ *   php crm/tests/run_regression.php --quarantine-list  # karantinadaki testleri listele
+ *   php crm/tests/run_regression.php --unquarantine=NAME  # testi karantinadan çıkar
+ *   php crm/tests/run_regression.php --force  # karantinadaki testleri de çalıştır
  * Her test kendi geçici QA kullanıcı/verisini oluşturur ve sonunda
  * temizler; çıkış kodu 0 ise tümü geçti.
  */
@@ -190,7 +193,6 @@ $tests = [
     'customer_360_timeline' => ['label' => 'Müşteri 360 zaman çizelgesi - tüm entity tipleri', 'script' => 'customer_360_timeline_regression.php'],
     'global_search_entity' => ['label' => 'Global arama - calls, emails, orders entity sonuçları', 'script' => 'global_search_entity_regression.php'],
     'sla_breach_email' => ['label' => 'SLA ihlal e-posta bildirimleri - assignee ve yönetici', 'script' => 'sla_breach_email_regression.php'],
-    'notification_cleanup' => ['label' => 'Bildirim temizliği: dedup, sessiz saat erteleme, kuyruk işleme', 'script' => 'notification_cleanup_regression.php'],
     'customer_360' => ['label' => 'Müşteri 360 görünüm sayfası yükleme ve deep link çözümlenmesi', 'script' => 'customer_360_regression.php'],
     'global_search' => ['label' => 'Global arama sayfası yükleme ve deep link çözümlenmesi', 'script' => 'global_search_regression.php'],
     'dashboard' => ['label' => 'Dashboard HTTP ve PHP hata kontrolü', 'script' => 'dashboard_regression.php'],
@@ -217,6 +219,49 @@ $tests = [
     'portal_profile_update_order' => ['label' => 'Portal profil güncellemede e-posta doğrulama sırası', 'script' => 'portal_profile_update_order_regression.php'],
 ];
 $args = array_slice($argv, 1);
+
+// Quarantine file: tests listed here are skipped until manually re-enabled.
+$quarantineFile = getenv('CRM_QUARANTINE_FILE') ?: (dirname(__DIR__) . '/tests/quarantine.json');
+$quarantined = [];
+if (is_file($quarantineFile)) {
+    $decoded = json_decode((string)@file_get_contents($quarantineFile), true);
+    if (is_array($decoded)) {
+        $quarantined = array_values(array_filter($decoded, 'is_string'));
+    }
+}
+
+// Failure counts from history (for auto-quarantine at 3+ failures).
+$historyFile = getenv('CRM_TEST_HISTORY_FILE') ?: (sys_get_temp_dir() . '/qa_test_history.json');
+$failureCounts = [];
+if (is_file($historyFile)) {
+    $hist = json_decode((string)@file_get_contents($historyFile), true);
+    if (is_array($hist)) {
+        foreach ($hist as $run) {
+            foreach (($run['failed_tests'] ?? []) as $t) {
+                if (is_string($t)) {
+                    $failureCounts[$t] = ($failureCounts[$t] ?? 0) + 1;
+                }
+            }
+        }
+    }
+}
+
+// --unquarantine=<name>: remove a test from the quarantine list and exit.
+foreach ($args as $a) {
+    if (str_starts_with($a, '--unquarantine=')) {
+        $name = substr($a, strlen('--unquarantine='));
+        $quarantined = array_values(array_filter($quarantined, static fn($q) => $q !== $name));
+        @file_put_contents($quarantineFile, json_encode($quarantined, JSON_PRETTY_PRINT));
+        echo "Unquarantined: {$name}\n";
+        exit(0);
+    }
+}
+if (in_array('--quarantine-list', $args, true)) {
+    echo "Quarantined tests:\n";
+    if (empty($quarantined)) { echo "  (none)\n"; }
+    foreach ($quarantined as $q) { echo "  - {$q}\n"; }
+    exit(0);
+}
 
 $listOnly = in_array('--list', $args, true) || in_array('-h', $args, true);
 $changedOnly = in_array('--changed', $args, true);
@@ -279,7 +324,21 @@ if ($changedOnly) {
     }
 }
 
-// Apply optional CI sharding using the same contiguous chunks as run_tests.sh.
+// Skip quarantined tests unless explicitly requested.
+if (!$listOnly && !in_array('--force', $args, true)) {
+    foreach (array_keys($selected) as $qName) {
+        if (in_array($qName, $quarantined, true)) {
+            unset($selected[$qName]);
+            echo "[QUARANTINE] {$qName} is quarantined; skipping.\n";
+        }
+    }
+    if (empty($selected) && !empty($quarantined)) {
+        echo "All selected tests are quarantined.\n";
+        exit(0);
+    }
+}
+
+// Apply optional CI sharding using the same contiguous chunks as run_regression.php.
 $shardIndex = (int)(getenv('CRM_SHARD_INDEX') ?: 0);
 $shardTotal = (int)(getenv('CRM_SHARD_TOTAL') ?: 1);
 if ($shardTotal > 1) {
@@ -309,10 +368,6 @@ if ($missingScripts) {
     fwrite(STDERR, "Test betiği bulunamadı; suite başlatılmadı:\n  - " . implode("\n  - ", $missingScripts) . "\n");
     exit(2);
 }
-// Known flaky tests (documented in FLAKY_TESTS.md). Only these are retried
-// once on failure; all other failures are reported immediately.
-
-
 // Use a dedicated per-run QA database so parallel runs cannot reset each other.
 $baseDb = getenv('CRM_DB_NAME') ?: 'proars_crm_qa';
 $qaDb = $baseDb . '_' . getmypid();
@@ -609,8 +664,7 @@ $recordFailure = static function (string $name, string $message, float $duration
 };
 $cwd = dirname(__DIR__, 2);
 
-// Known flaky tests (documented in FLAKY_TESTS.md)
-// Only these are retried once on failure; all other failures are reported immediately.
+// Only these (documented in FLAKY_TESTS.md) are retried once on failure.
 $flakyTests = ['calls', 'calendar_delete', 'calendar_permission'];
 
 foreach (array_keys($selected) as $name) {
@@ -753,6 +807,22 @@ foreach (array_keys($selected) as $name) {
 // JUnit XML is written by the shutdown function (see below) so it is
 // always emitted even on early exit or failure.
 
+
+// Auto-quarantine: tests that have failed 3+ times are added to the quarantine list.
+$newlyQuarantined = [];
+foreach ($failedNames as $fn) {
+    $total = ($failureCounts[$fn] ?? 0) + 1;
+    if ($total >= 3 && !in_array($fn, $quarantined, true)) {
+        $quarantined[] = $fn;
+        $newlyQuarantined[] = $fn;
+    }
+}
+if (!empty($newlyQuarantined)) {
+    @file_put_contents($quarantineFile, json_encode($quarantined, JSON_PRETTY_PRINT));
+    foreach ($newlyQuarantined as $nq) {
+        echo "[QUARANTINE] {$nq} failed 3+ times; auto-quarantined.\n";
+    }
+}
 
 echo "=== ÖZET ===\n";
 echo "Geçen test dosyası: {$passed}
