@@ -17,6 +17,9 @@ if (PHP_SAPI !== 'cli') {
 
 // Quiet-hours davranışını deterministik yapmak için yardımcıları
 // notifications.php yüklenmeden önce tanımla.
+if (!defined('CRM_QA_MODE')) {
+    define('CRM_QA_MODE', true);
+}
 $GLOBALS['qa_force_quiet'] = false;
 if (!function_exists('isQuietHours')) {
     function isQuietHours(): bool
