@@ -4916,6 +4916,7 @@ CREATE TABLE `notification_queue` (
   `event` varchar(60) NOT NULL,
   `data_json` mediumtext DEFAULT NULL,
   `recipients_json` mediumtext DEFAULT NULL,
+  `related_id` bigint(20) unsigned DEFAULT NULL,
   `status` enum('queued','processing','sent','failed','dead') NOT NULL DEFAULT 'queued',
   `attempts` int(10) unsigned NOT NULL DEFAULT 0,
   `max_attempts` int(10) unsigned NOT NULL DEFAULT 5,
@@ -4924,7 +4925,8 @@ CREATE TABLE `notification_queue` (
   `created_at` datetime NOT NULL DEFAULT current_timestamp(),
   `processed_at` datetime DEFAULT NULL,
   PRIMARY KEY (`id`),
-  KEY `idx_nq_status_next` (`status`,`next_attempt_at`)
+  KEY `idx_nq_status_next` (`status`,`next_attempt_at`),
+  KEY `idx_nq_related` (`event`,`related_id`,`created_at`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 DROP TABLE IF EXISTS `notification_preferences`;

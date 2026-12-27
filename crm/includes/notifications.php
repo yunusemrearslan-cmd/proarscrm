@@ -55,8 +55,8 @@ if (!function_exists('notify')) {
                 }
                 // Also dedup against recently queued rows (async / deferred path).
                 try {
-                    $qstmt = $pdo->prepare("SELECT COUNT(*) FROM notification_queue WHERE event = ? AND JSON_UNQUOTE(JSON_EXTRACT(data_json, '$.id')) = ? AND created_at >= (NOW() - INTERVAL 5 MINUTE)");
-                    $qstmt->execute([$event, (string)$relId]);
+                    $qstmt = $pdo->prepare('SELECT COUNT(*) FROM notification_queue WHERE event = ? AND related_id = ? AND created_at >= (NOW() - INTERVAL 5 MINUTE)');
+                    $qstmt->execute([$event, $relId]);
                     if ((int)$qstmt->fetchColumn() > 0) {
                         return ['sent' => 0, 'failed' => 0, 'queued' => false, 'deduped' => true];
                     }
@@ -85,13 +85,13 @@ if (!function_exists('notify')) {
 
         // Sessiz saatler: acil olmayan bildirimleri ertele
         if (isQuietHours() && !isUrgentEvent($event)) {
-            $endHour = quietHoursEnd();
+            [, $endHour] = quietHoursRange();
             $nextMorning = new DateTime('today ' . sprintf('%02d:00', $endHour));
             if ($nextMorning <= new DateTime()) {
                 $nextMorning->modify('+1 day');
             }
             if ($hasRecipients) {
-                $qid = enqueueNotification($event, $data, $recipients, $nextMorning->format('Y-m-d H:i:s'));
+                $qid = enqueueNotification($event, $data, $recipients, $nextMorning->format('Y-m-d H:i:s'), $relId);
             } else {
                 $qid = 0;
             }
@@ -101,7 +101,7 @@ if (!function_exists('notify')) {
         }
 
         if (getenv('NOTIFICATION_ASYNC') === '1' && $hasRecipients) {
-            enqueueNotification($event, $data, $recipients);
+            enqueueNotification($event, $data, $recipients, null, $relId);
             return ['sent' => 0, 'failed' => 0, 'queued' => true, 'deduped' => false];
         }
 
@@ -437,15 +437,16 @@ if (!function_exists('setNotificationPreference')) {
 }
 
 if (!function_exists('enqueueNotification')) {
-    function enqueueNotification(string $event, array $data, array $recipients, ?string $nextAttemptAt = null): int
+    function enqueueNotification(string $event, array $data, array $recipients, ?string $nextAttemptAt = null, ?int $relatedId = null): int
     {
         try {
             $pdo = getDBConnection();
-            $stmt = $pdo->prepare('INSERT INTO notification_queue (event, data_json, recipients_json, next_attempt_at) VALUES (?, ?, ?, COALESCE(?, CURRENT_TIMESTAMP))');
+            $stmt = $pdo->prepare('INSERT INTO notification_queue (event, data_json, recipients_json, related_id, next_attempt_at) VALUES (?, ?, ?, ?, COALESCE(?, CURRENT_TIMESTAMP))');
             $stmt->execute([
                 $event,
                 json_encode($data, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
                 json_encode($recipients, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
+                $relatedId,
                 $nextAttemptAt,
             ]);
             return (int)$pdo->lastInsertId();
@@ -527,29 +528,14 @@ if (!function_exists('processNotificationQueue')) {
 }
 
 
-if (!function_exists('quietHoursEnd')) {
-    function quietHoursEnd(): int
-    {
-        $end = 8;
-        try {
-            if (function_exists('getSettings')) {
-                $s = getSettings();
-                $g = $s['notifications'] ?? $s['general'] ?? [];
-                if (isset($g['quiet_hours_end'])) {
-                    $end = (int)$g['quiet_hours_end'];
-                }
-            }
-        } catch (Throwable $e) {
-        }
-        return $end;
-    }
-}
-
-if (!function_exists('isQuietHours')) {
-    function isQuietHours(): bool
+if (!function_exists('quietHoursRange')) {
+    /**
+     * @return array{0:int,1:int} [start, end]
+     */
+    function quietHoursRange(): array
     {
         $start = 22;
-        $end = quietHoursEnd();
+        $end = 8;
         try {
             if (function_exists('getSettings')) {
                 $s = getSettings();
@@ -557,9 +543,20 @@ if (!function_exists('isQuietHours')) {
                 if (isset($g['quiet_hours_start'])) {
                     $start = (int)$g['quiet_hours_start'];
                 }
+                if (isset($g['quiet_hours_end'])) {
+                    $end = (int)$g['quiet_hours_end'];
+                }
             }
         } catch (Throwable $e) {
         }
+        return [$start, $end];
+    }
+}
+
+if (!function_exists('isQuietHours')) {
+    function isQuietHours(): bool
+    {
+        [$start, $end] = quietHoursRange();
         $hour = (int)date('G');
         if ($start > $end) {
             // wraps midnight, e.g. 22..8
