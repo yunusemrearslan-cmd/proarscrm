@@ -17,7 +17,7 @@ if (-not (Test-Path -LiteralPath $script)) { Write-Error "Betik bulunamadi: $scr
 
 Register-ScheduledTask -TaskName $task -Action $action -Trigger $trigger `
     -Principal $principal -Settings $settings `
-    -Description 'Proars CRM yedek ve saglik gorevlerini her gun denetler' -Force | Out-Null
+    -Description 'Proars CRM yedek, saglik ve santral gorevlerini her gun denetler' -Force | Out-Null
 
 Write-Output "Gorev kuruldu: $task"
 $t = Get-ScheduledTask -TaskName $task

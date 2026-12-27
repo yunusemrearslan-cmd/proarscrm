@@ -1,19 +1,26 @@
 # Proars CRM - santral iscisi saglik kontrolu
 # telephony_worker.php --health-check calistirir; kilit, veritabani veya AMI/ARI hatasi varsa uyarir.
-# Ayni hata surerken masaustu uyarisi yalniz ilk seferde gonderilir; sonraki denemeler log ve
+# Her uyari CRM e-posta kuyruguna eklenir; masaustu bildirimi istege baglidir.
+# Ayni hata surerken uyari yalniz ilk seferde gonderilir; sonraki denemeler log ve
 # uyari dosyasini gunceller. Sorun degisince yeni uyari gonderilir. Sorun duzelince
 # "TOPARLANDI" bildirimi gonderilir ve uyari dosyasi silinir.
-# Sonuc: 0 = saglikli, 1 = sorun var. Log: C:\Users\yunemar\logs\telephony_health.log
-# Uyari dosyasi (basarisizlikta her zaman yazilir): C:\Users\yunemar\logs\telephony_health_alert.txt
-# Durum dosyasi: C:\Users\yunemar\logs\telephony_health_state.json
+# Sonuc: 0 = saglikli, 1 = sorun var.
+# Loglar: PROARS_LOG_DIR (varsayilan: kullanici profilindeki logs klasoru)
+# Uyari dosyasi: log klasoru altinda telephony_health_alert.txt (basarisizlikta her zaman yazilir)
+# Durum dosyasi: log klasoru altinda telephony_health_state.json
 
-$logFile   = if ($env:PROARS_TELEPHONY_HEALTH_LOG) { $env:PROARS_TELEPHONY_HEALTH_LOG } else { 'C:\Users\yunemar\logs\telephony_health.log' }
-$alertFile = if ($env:PROARS_TELEPHONY_HEALTH_ALERT) { $env:PROARS_TELEPHONY_HEALTH_ALERT } else { 'C:\Users\yunemar\logs\telephony_health_alert.txt' }
-$stateFile = if ($env:PROARS_TELEPHONY_HEALTH_STATE) { $env:PROARS_TELEPHONY_HEALTH_STATE } else { 'C:\Users\yunemar\logs\telephony_health_state.json' }
-$noDesktop = ($env:PROARS_TELEPHONY_HEALTH_NO_MSG -eq '1')
-$phpExe    = if ($env:PROARS_PHP_EXE) { $env:PROARS_PHP_EXE } else { 'C:\xampp\php\php.exe' }
-$worker    = if ($env:PROARS_TELEPHONY_WORKER) { $env:PROARS_TELEPHONY_WORKER } else { 'C:\xampp\htdocs\crm\crm\bin\telephony_worker.php' }
-$alertMailer = if ($env:PROARS_TELEPHONY_ALERT_MAILER) { $env:PROARS_TELEPHONY_ALERT_MAILER } else { Join-Path (Split-Path -Parent $worker) 'telephony_health_alert_mail.php' }
+$repoRoot  = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
+$crmDir    = Join-Path $repoRoot 'crm'
+$userHome  = if ($HOME) { $HOME } else { [Environment]::GetFolderPath('UserProfile') }
+$logDir    = if ($env:PROARS_LOG_DIR) { $env:PROARS_LOG_DIR } else { Join-Path $userHome 'logs' }
+$logFile   = if ($env:PROARS_TELEPHONY_HEALTH_LOG) { $env:PROARS_TELEPHONY_HEALTH_LOG } else { Join-Path $logDir 'telephony_health.log' }
+$alertFile = if ($env:PROARS_TELEPHONY_HEALTH_ALERT) { $env:PROARS_TELEPHONY_HEALTH_ALERT } else { Join-Path $logDir 'telephony_health_alert.txt' }
+$stateFile = if ($env:PROARS_TELEPHONY_HEALTH_STATE) { $env:PROARS_TELEPHONY_HEALTH_STATE } else { Join-Path $logDir 'telephony_health_state.json' }
+$noDesktop = ($env:PROARS_TELEPHONY_HEALTH_NO_MSG -eq '1') -or ($env:OS -ne 'Windows_NT')
+$phpCommand = Get-Command php -ErrorAction SilentlyContinue
+$phpExe    = if ($env:PROARS_PHP_EXE) { $env:PROARS_PHP_EXE } elseif ($phpCommand -and $phpCommand.Source) { $phpCommand.Source } else { 'php' }
+$worker    = if ($env:PROARS_TELEPHONY_WORKER) { $env:PROARS_TELEPHONY_WORKER } else { Join-Path $crmDir 'bin\telephony_worker.php' }
+$alertMailer = if ($env:PROARS_TELEPHONY_ALERT_MAILER) { $env:PROARS_TELEPHONY_ALERT_MAILER } else { Join-Path $crmDir 'bin\telephony_health_alert_mail.php' }
 $msgExe    = if ($env:PROARS_TELEPHONY_HEALTH_MSG_EXE) { $env:PROARS_TELEPHONY_HEALTH_MSG_EXE } else { 'msg.exe' }
 
 . "$PSScriptRoot\..\common\load-log.ps1"
@@ -42,6 +49,34 @@ function Send-AlertEmail([string]$kind, [string]$text) {
     } catch {
         return $false
     }
+}
+
+# E-posta her zaman kuyruga eklenir; masaustu bildirimi istege baglidir.
+function Send-HealthAlert([string]$kind, [string]$text) {
+    $prefix = if ($kind -eq 'recovery') { 'Toparlanma bildirimi: ' } else { '' }
+    $mailed = Send-AlertEmail $kind $text
+    if ($noDesktop) {
+        if ($mailed) {
+            Write-Health 'INFO' "${prefix}Masaustu bildirimi kapali. E-posta kuyruguna eklendi."
+        } else {
+            Write-Health 'WARN' "${prefix}Masaustu bildirimi kapali. E-posta kuyruguna da eklenemedi."
+        }
+        return $mailed
+    }
+    if (Send-Desktop $text) {
+        if ($mailed) {
+            Write-Health 'INFO' "${prefix}Masaustu uyari penceresi gonderildi. E-posta kuyruguna eklendi."
+        } else {
+            Write-Health 'WARN' "${prefix}Masaustu uyari penceresi gonderildi. E-posta kuyruguna eklenemedi."
+        }
+        return $mailed
+    }
+    if ($mailed) {
+        Write-Health 'WARN' "${prefix}Masaustu bildirimi gonderilemedi; e-posta kuyruguna eklendi."
+    } else {
+        Write-Health 'WARN' "${prefix}Masaustu bildirimi gonderilemedi; e-posta kuyruguna da eklenemedi."
+    }
+    return $mailed
 }
 
 function Invoke-WorkerHealthCheck([string]$php, [string]$script, [int]$timeoutSec) {
@@ -162,19 +197,7 @@ if ($problems.Count -eq 0) {
 if ($problems.Count -eq 0) {
     Write-Health 'OK' 'Kilit, veritabani ve AMI/ARI saglikli'
     if ($state.failing) {
-        $recovered = Send-Desktop 'Proars CRM santral saglik kontrolu TOPARLANDI: Kilit, veritabani ve AMI/ARI saglikli.'
-        if ($noDesktop) {
-            Write-Health 'INFO' 'Toparlanma bildirimi (masaustu kapali): sorun duzeldi.'
-        } elseif ($recovered) {
-            Write-Health 'INFO' 'Toparlanma masaustu bildirimi gonderildi.'
-        } else {
-            $mailed = Send-AlertEmail 'recovery' 'Proars CRM santral saglik kontrolu TOPARLANDI: Kilit, veritabani ve AMI/ARI saglikli.'
-            if ($mailed) {
-                Write-Health 'WARN' 'Toparlanma masaustu bildirimi gonderilemedi; e-posta kuyruguna eklendi.'
-            } else {
-                Write-Health 'WARN' 'Toparlanma masaustu bildirimi gonderilemedi; e-posta kuyruguna da eklenemedi.'
-            }
-        }
+        [void](Send-HealthAlert 'recovery' 'Proars CRM santral saglik kontrolu TOPARLANDI: Kilit, veritabani ve AMI/ARI saglikli.')
     }
     Remove-Item -LiteralPath $alertFile -Force -ErrorAction SilentlyContinue
     $state.failing = $false
@@ -203,19 +226,7 @@ if ($sameFailure) {
     if ($remind) {
         Write-Health 'FAIL' "Uzun sureli hata hatirlatmasi (24 saat): $cleanDetail"
         $state.last_alert = (Get-Date).ToString('o')
-        $sent = Send-Desktop "Proars CRM santral saglik kontrolu HATIRLATMA (24 saattir suruyor): $cleanDetail"
-        if ($noDesktop) {
-            Write-Health 'INFO' "Masaustu hatirlatma bildirimi kapali; uyari dosyasi: $alertFile"
-        } elseif ($sent) {
-            Write-Health 'INFO' "Masaustu hatirlatma penceresi gonderildi; uyari dosyasi: $alertFile"
-        } else {
-            $mailed = Send-AlertEmail 'reminder' "Proars CRM santral saglik kontrolu HATIRLATMA (24 saattir suruyor): $cleanDetail"
-            if ($mailed) {
-                Write-Health 'WARN' "Masaustu hatirlatma bildirimi gonderilemedi; e-posta kuyruguna eklendi; uyari dosyasi: $alertFile"
-            } else {
-                Write-Health 'WARN' "Masaustu hatirlatma bildirimi gonderilemedi; e-posta kuyruguna da eklenemedi; uyari dosyasi: $alertFile"
-            }
-        }
+        [void](Send-HealthAlert 'reminder' "Proars CRM santral saglik kontrolu HATIRLATMA (24 saattir suruyor): $cleanDetail")
     } else {
         Write-Health 'INFO' "Ayni hata suruyor; masaustu uyarisi tekrar gonderilmedi: $cleanDetail"
     }
@@ -224,19 +235,7 @@ if ($sameFailure) {
     $state.failing = $true
     $state.signature = $signatureDetail
     $state.last_alert = (Get-Date).ToString('o')
-    $sent = Send-Desktop "Proars CRM santral saglik kontrolu BASARISIZ: $cleanDetail"
-    if ($noDesktop) {
-        Write-Health 'INFO' "Masaustu bildirimi kapali; uyari dosyasi: $alertFile"
-    } elseif ($sent) {
-        Write-Health 'INFO' "Masaustu uyari penceresi gonderildi; uyari dosyasi: $alertFile"
-    } else {
-        $mailed = Send-AlertEmail 'failure' "Proars CRM santral saglik kontrolu BASARISIZ: $cleanDetail"
-        if ($mailed) {
-            Write-Health 'WARN' "Masaustu bildirimi gonderilemedi; e-posta kuyruguna eklendi; uyari dosyasi: $alertFile"
-        } else {
-            Write-Health 'WARN' "Masaustu bildirimi gonderilemedi; e-posta kuyruguna da eklenemedi; uyari dosyasi: $alertFile"
-        }
-    }
+    [void](Send-HealthAlert 'failure' "Proars CRM santral saglik kontrolu BASARISIZ: $cleanDetail")
 }
 $state.last_check = (Get-Date).ToString('o')
 Save-HealthState $state

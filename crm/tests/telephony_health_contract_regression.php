@@ -48,6 +48,23 @@ function hcc_remove_files(array $files): void {
     }
 }
 
+function hcc_last_mail(string $file): array {
+    if (!is_file($file)) {
+        return [];
+    }
+    $lines = file($file, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES) ?: [];
+    $last = end($lines);
+    $data = is_string($last) ? json_decode($last, true) : null;
+    return is_array($data) ? $data : [];
+}
+
+function hcc_mail_count(string $file): int {
+    if (!is_file($file)) {
+        return 0;
+    }
+    return count(file($file, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES) ?: []);
+}
+
 function hcc_run(array $cmd, array $env, string $outFile, float $timeout = 30.0): array {
     @unlink($outFile);
     $proc = proc_open($cmd, [0 => ['pipe', 'r'], 1 => ['file', $outFile, 'w'], 2 => ['file', $outFile, 'a']], $pipes, dirname(__DIR__, 2), $env);
@@ -75,6 +92,10 @@ function hcc_run(array $cmd, array $env, string $outFile, float $timeout = 30.0)
 
 $worker = __DIR__ . '/../bin/telephony_worker.php';
 $psScript = dirname(__DIR__, 2) . '/tools/health/telephony_health_check.ps1';
+$repoRootForTest = dirname(__DIR__, 2);
+$watchdogScript = $repoRootForTest . '/tools/health/task_watchdog.ps1';
+$expectedHealthScript = $repoRootForTest . DIRECTORY_SEPARATOR . 'tools' . DIRECTORY_SEPARATOR . 'health' . DIRECTORY_SEPARATOR . 'telephony_health_check.ps1';
+$expectedWorkerScript = $repoRootForTest . DIRECTORY_SEPARATOR . 'crm' . DIRECTORY_SEPARATOR . 'bin' . DIRECTORY_SEPARATOR . 'telephony_worker.php';
 $suffix = bin2hex(random_bytes(4));
 $tmpDir = sys_get_temp_dir();
 $lockFile = $tmpDir . DIRECTORY_SEPARATOR . 'proars_hcc_' . $suffix . '.lock';
@@ -84,6 +105,10 @@ $psLog = $tmpDir . DIRECTORY_SEPARATOR . 'proars_hcc_' . $suffix . '.pslog';
 $psAlert = $tmpDir . DIRECTORY_SEPARATOR . 'proars_hcc_' . $suffix . '.alert';
 $psState = $tmpDir . DIRECTORY_SEPARATOR . 'proars_hcc_' . $suffix . '.state';
 $psOut = $tmpDir . DIRECTORY_SEPARATOR . 'proars_hcc_' . $suffix . '.psout';
+$watchLog = $tmpDir . DIRECTORY_SEPARATOR . 'proars_hcc_watch_' . $suffix . '.log';
+$watchAlert = $tmpDir . DIRECTORY_SEPARATOR . 'proars_hcc_watch_' . $suffix . '.alert';
+$watchTasksFile = $tmpDir . DIRECTORY_SEPARATOR . 'proars_hcc_watch_' . $suffix . '.json';
+$watchOut = $tmpDir . DIRECTORY_SEPARATOR . 'proars_hcc_watch_' . $suffix . '.out';
 $fakeMulti = $tmpDir . DIRECTORY_SEPARATOR . 'proars_hcc_fake_multi_' . $suffix . '.php';
 $fakePlain = $tmpDir . DIRECTORY_SEPARATOR . 'proars_hcc_fake_plain_' . $suffix . '.php';
 $fakeOk = $tmpDir . DIRECTORY_SEPARATOR . 'proars_hcc_fake_ok_' . $suffix . '.php';
@@ -149,6 +174,24 @@ $isWindows = PHP_OS_FAMILY === 'Windows';
 
 try {
     hcc_check('Worker ve sağlık betiği bulunur', is_file($worker) && is_file($psScript));
+    $psScriptText = is_file($psScript) ? (string)@file_get_contents($psScript) : '';
+    $watchdogScriptText = is_file($watchdogScript) ? (string)@file_get_contents($watchdogScript) : '';
+    hcc_check('Sağlık betiği makineye özel Windows yolu içermez',
+        $psScriptText !== ''
+        && !str_contains($psScriptText, 'C:\\Users\\yunemar')
+        && !str_contains($psScriptText, 'C:\\xampp')
+        && !str_contains($psScriptText, 'C:\\tools')
+        && str_contains($psScriptText, 'PROARS_LOG_DIR')
+        && str_contains($psScriptText, 'PROARS_PHP_EXE'),
+        'Sağlık betiği sabit yol veya yapılandırma değişkeni kontrolü başarısız');
+    hcc_check('Görev bekçisi betiği makineye özel Windows yolu içermez',
+        $watchdogScriptText !== ''
+        && !str_contains($watchdogScriptText, 'C:\\Users\\yunemar')
+        && !str_contains($watchdogScriptText, 'C:\\xampp')
+        && !str_contains($watchdogScriptText, 'C:\\tools')
+        && str_contains($watchdogScriptText, 'PROARS_LOG_DIR')
+        && str_contains($watchdogScriptText, 'PROARS_PHP_EXE'),
+        'Görev bekçisi sabit yol veya yapılandırma değişkeni kontrolü başarısız');
     hcc_check('E-posta kuyruk betiği bulunur', is_file($mailerScript));
 
     // 0) Masaüstü uyarısı başarısızken e-posta bildirim betiği mail_outbox'a yazar.
@@ -216,6 +259,7 @@ try {
         $envBase['PROARS_TELEPHONY_HEALTH_ALERT'] = $psAlert;
         $envBase['PROARS_TELEPHONY_HEALTH_STATE'] = $psState;
         $envBase['PROARS_TELEPHONY_HEALTH_NO_MSG'] = '1';
+        $envBase['PROARS_TELEPHONY_ALERT_MAILER'] = $fakeMailer;
         $psCmd = ['powershell.exe', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $psScript];
 
         // 3) Uyarı satırları ayrı ayrı iletilir; ilk hatada uyarı dosyası ve FAIL log yazılır.
@@ -234,16 +278,22 @@ try {
             str_contains($alertText, 'Veritabani test uyarisi'), $alertDetail);
         hcc_check('AMI/ARI uyarısı uyarı dosyasına ulaşır',
             str_contains($alertText, 'AMI/ARI test uyarisi'), $alertDetail);
+        $firstMail = hcc_last_mail($mailCapture);
+        hcc_check('Masaüstü kapalıyken de e-posta uyarısı kuyruğa eklenir',
+            ($firstMail['kind'] ?? '') === 'failure'
+            && str_contains((string)($firstMail['message'] ?? ''), 'Kilit test uyarisi'),
+            json_encode($firstMail));
 
         // 4) Aynı hata tekrarında masaüstü uyarısı tekrarlanmaz; FAIL logu bir kez kalır.
         usleep(1100000);
         [$psExit2, $psText2] = hcc_run($psCmd, $env, $psOut);
         $logText2 = is_file($psLog) ? (string)@file_get_contents($psLog) : '';
         $stateData = hcc_read_state($psState);
-        hcc_check('Aynı hata tekrarında masaüstü uyarısı tekrarlanmaz',
+        hcc_check('Aynı hata tekrarında masaüstü ve e-posta uyarısı tekrarlanmaz',
             $psExit2 === 1
             && substr_count($logText2, '[FAIL]') === 1
             && substr_count($logText2, 'Ayni hata suruyor') === 1
+            && hcc_mail_count($mailCapture) === 1
             && is_array($stateData) && !empty($stateData['failing']),
             'exit=' . var_export($psExit2, true) . ' log=' . $logText2 . ' state=' . json_encode($stateData) . ' out=' . $psText2);
 
@@ -272,6 +322,10 @@ try {
             && str_contains($logText4, 'Toparlanma bildirimi')
             && is_array($stateOk) && empty($stateOk['failing']),
             'exit=' . var_export($psExitOk, true) . ' alert_var=' . var_export(is_file($psAlert), true) . ' log=' . $logText4 . ' state=' . json_encode($stateOk));
+        $recoveryMail = hcc_last_mail($mailCapture);
+        hcc_check('Toparlanma e-postası masaüstü kapalıyken de kuyruğa eklenir',
+            ($recoveryMail['kind'] ?? '') === 'recovery',
+            json_encode($recoveryMail));
         // 7) Süregelen AMI/ARI kesintisi tekrar uyarmaz; hata değişince ve toparlanma sonrası yeni hata uyarır.
         hcc_remove_files([$psLog, $psAlert, $psState]);
         $envAmi = $envBase;
@@ -318,7 +372,7 @@ try {
             $againExit === 1
             && str_contains($alertAgain, 'AMI/ARI kesinti uyarisi')
             && substr_count($logAgain, '[FAIL]') === 3
-            && substr_count($logAgain, 'Masaustu bildirimi kapali') === 3,
+            && substr_count($logAgain, 'Masaustu bildirimi kapali') === 4,
             'exit=' . var_export($againExit, true) . ' log=' . $logAgain . ' alert=' . $alertAgain);
 
         // 9) 24 saatten uzun süren aynı hata masaüstü hatırlatması gönderir; hemen sonraki kontrolde tekrarlanmaz.
@@ -349,7 +403,7 @@ try {
             $afterRemindExit === 1
             && substr_count($logAfterRemind, '[FAIL]') === 2
             && substr_count($logAfterRemind, 'Ayni hata suruyor') === 1
-            && substr_count($logAfterRemind, 'Masaustu bildirimi kapali') === 1,
+            && substr_count($logAfterRemind, 'Masaustu bildirimi kapali') === 2,
             'exit=' . var_export($afterRemindExit, true) . ' log=' . $logAfterRemind);
 
         // 10) Değişken süreler uyarı imzasını değiştirmez; aynı kesinti tekrar uyarmaz.
@@ -463,6 +517,119 @@ try {
             && str_contains($alertSleep, 'zaman asimi'),
             'exit=' . var_export($sleepExit, true) . ' elapsed=' . round($sleepElapsed, 2)
             . ' log=' . $logSleep . ' alert=' . $alertSleep . ' out=' . $sleepOut);
+
+        // 15) Görev bekçisi: eksik, durmuş/devre dışı veya sağlıksız santral görevlerinde e-posta uyarısı.
+        hcc_check('Görev bekçisi betiği bulunur', is_file($watchdogScript));
+        $watchEnvBase = getenv() ?: [];
+        $watchEnvBase['PROARS_PHP_EXE'] = PHP_BINARY;
+        $watchEnvBase['PROARS_TELEPHONY_ALERT_MAILER'] = $fakeMailer;
+        $watchEnvBase['PROARS_WATCHDOG_LOG'] = $watchLog;
+        $watchEnvBase['PROARS_WATCHDOG_ALERT'] = $watchAlert;
+        $watchEnvBase['PROARS_WATCHDOG_TASKS_FILE'] = $watchTasksFile;
+        $watchEnvBase['PROARS_WATCHDOG_NO_MSG'] = '1';
+        $watchCmd = ['powershell.exe', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $watchdogScript];
+        $makeTasks = static function (array $overrides) use ($expectedHealthScript, $expectedWorkerScript) {
+            $now = date('c');
+            $base = [
+                'Proars CRM Gunluk Yedek' => ['State' => 'Ready', 'LastRunTime' => $now, 'LastTaskResult' => 0],
+                'Proars CRM Saglik Kontrolu' => ['State' => 'Ready', 'LastRunTime' => $now, 'LastTaskResult' => 0],
+                'Proars CRM Haftalik Geri Yukleme Testi' => ['State' => 'Ready', 'LastRunTime' => $now, 'LastTaskResult' => 0],
+                'Proars CRM Santral Saglik Kontrolu' => [
+                    'State' => 'Ready', 'LastRunTime' => $now, 'LastTaskResult' => 0,
+                    'Actions' => [['Execute' => 'powershell.exe', 'Arguments' => '-NoProfile -ExecutionPolicy Bypass -File "' . $expectedHealthScript . '"']],
+                ],
+                'Proars CRM Telephony Worker' => [
+                    'State' => 'Running', 'LastRunTime' => $now, 'LastTaskResult' => 267009,
+                    'Actions' => [['Execute' => 'C:\\Windows\\System32\\cmd.exe', 'Arguments' => '/c ""C:\\xampp\\php\\php.exe" "' . $expectedWorkerScript . '" --interval=3"', 'WorkingDirectory' => 'C:\\xampp\\htdocs\\crm']],
+                ],
+            ];
+            $rows = [];
+            foreach ($base as $name => $row) {
+                if (array_key_exists($name, $overrides) && $overrides[$name] === null) { continue; }
+                $row = array_merge($row, $overrides[$name] ?? []);
+                $rows[] = ['name' => $name] + $row;
+            }
+            return json_encode($rows);
+        };
+
+        hcc_remove_files([$watchLog, $watchAlert, $watchOut, $mailCapture]);
+        file_put_contents($watchTasksFile, $makeTasks([
+            'Proars CRM Santral Saglik Kontrolu' => null,
+            'Proars CRM Telephony Worker' => null,
+        ]));
+        [$watchMissingExit] = hcc_run($watchCmd, $watchEnvBase, $watchOut);
+        $watchLogMissing = is_file($watchLog) ? (string)@file_get_contents($watchLog) : '';
+        $watchMailMissing = hcc_last_mail($mailCapture);
+        hcc_check('Görev bekçisi eksik santral görevlerini e-posta ile bildirir',
+            $watchMissingExit === 1
+            && str_contains($watchLogMissing, 'gorev yok: Proars CRM Santral Saglik Kontrolu')
+            && str_contains($watchLogMissing, 'gorev yok: Proars CRM Telephony Worker')
+            && ($watchMailMissing['kind'] ?? '') === 'failure'
+            && str_contains((string)($watchMailMissing['message'] ?? ''), 'Proars CRM Telephony Worker'),
+            'exit=' . var_export($watchMissingExit, true) . ' log=' . $watchLogMissing . ' mail=' . json_encode($watchMailMissing));
+
+        file_put_contents($watchTasksFile, $makeTasks([
+            'Proars CRM Telephony Worker' => ['State' => 'Ready'],
+        ]));
+        [$watchStoppedExit] = hcc_run($watchCmd, $watchEnvBase, $watchOut);
+        $watchLogStopped = is_file($watchLog) ? (string)@file_get_contents($watchLog) : '';
+        hcc_check('Görev bekçisi durmuş santral işçisi görevini bildirir',
+            $watchStoppedExit === 1
+            && str_contains($watchLogStopped, 'Proars CRM Telephony Worker: calismiyor'),
+            'exit=' . var_export($watchStoppedExit, true) . ' log=' . $watchLogStopped);
+
+        file_put_contents($watchTasksFile, $makeTasks([
+            'Proars CRM Santral Saglik Kontrolu' => ['State' => 'Disabled'],
+        ]));
+        [$watchDisabledExit] = hcc_run($watchCmd, $watchEnvBase, $watchOut);
+        $watchLogDisabled = is_file($watchLog) ? (string)@file_get_contents($watchLog) : '';
+        hcc_check('Görev bekçisi devre dışı santral sağlık görevini bildirir',
+            $watchDisabledExit === 1
+            && str_contains($watchLogDisabled, 'Proars CRM Santral Saglik Kontrolu: gorev devre disi'),
+            'exit=' . var_export($watchDisabledExit, true) . ' log=' . $watchLogDisabled);
+
+        file_put_contents($watchTasksFile, $makeTasks([
+            'Proars CRM Santral Saglik Kontrolu' => ['LastTaskResult' => 1],
+        ]));
+        [$watchUnhealthyExit] = hcc_run($watchCmd, $watchEnvBase, $watchOut);
+        $watchLogUnhealthy = is_file($watchLog) ? (string)@file_get_contents($watchLog) : '';
+        hcc_check('Görev bekçisi sağlıksız santral sağlık görevini bildirir',
+            $watchUnhealthyExit === 1
+            && str_contains($watchLogUnhealthy, 'Proars CRM Santral Saglik Kontrolu: sonuc 1'),
+            'exit=' . var_export($watchUnhealthyExit, true) . ' log=' . $watchLogUnhealthy);
+
+        hcc_remove_files([$watchLog, $watchAlert, $watchOut, $mailCapture]);
+        file_put_contents($watchTasksFile, $makeTasks([
+            'Proars CRM Santral Saglik Kontrolu' => ['Actions' => [['Execute' => 'powershell.exe', 'Arguments' => '-File "C:\\old\\telephony_health_check.ps1"']]],
+        ]));
+        [$watchWrongHealthExit] = hcc_run($watchCmd, $watchEnvBase, $watchOut);
+        $watchLogWrongHealth = is_file($watchLog) ? (string)@file_get_contents($watchLog) : '';
+        hcc_check('Görev bekçisi sağlık görevinin yanlış betiğini bildirir',
+            $watchWrongHealthExit === 1
+            && str_contains($watchLogWrongHealth, 'Proars CRM Santral Saglik Kontrolu: beklenen betik degil')
+            && str_contains($watchLogWrongHealth, 'tools\\health\\telephony_health_check.ps1'),
+            'exit=' . var_export($watchWrongHealthExit, true) . ' log=' . $watchLogWrongHealth);
+
+        hcc_remove_files([$watchLog, $watchAlert, $watchOut, $mailCapture]);
+        file_put_contents($watchTasksFile, $makeTasks([
+            'Proars CRM Telephony Worker' => ['Actions' => [['Execute' => 'C:\\Windows\\System32\\cmd.exe', 'Arguments' => '/c ""C:\\xampp\\php\\php.exe" "C:\\old\\telephony_worker.php" --interval=3"']]],
+        ]));
+        [$watchWrongWorkerExit] = hcc_run($watchCmd, $watchEnvBase, $watchOut);
+        $watchLogWrongWorker = is_file($watchLog) ? (string)@file_get_contents($watchLog) : '';
+        hcc_check('Görev bekçisi santral işçisi görevinin yanlış betiğini bildirir',
+            $watchWrongWorkerExit === 1
+            && str_contains($watchLogWrongWorker, 'Proars CRM Telephony Worker: beklenen betik degil')
+            && str_contains($watchLogWrongWorker, 'crm\\bin\\telephony_worker.php'),
+            'exit=' . var_export($watchWrongWorkerExit, true) . ' log=' . $watchLogWrongWorker);
+
+        hcc_remove_files([$watchLog, $watchAlert, $watchOut, $mailCapture]);
+        file_put_contents($watchTasksFile, $makeTasks([]));
+        [$watchOkExit] = hcc_run($watchCmd, $watchEnvBase, $watchOut);
+        $watchLogOk = is_file($watchLog) ? (string)@file_get_contents($watchLog) : '';
+        hcc_check('Görev bekçisi sağlıklı görevlerde temiz çıkar',
+            $watchOkExit === 0
+            && str_contains($watchLogOk, '[OK]'),
+            'exit=' . var_export($watchOkExit, true) . ' log=' . $watchLogOk);
     } else {
         echo "[SKIP] PowerShell uyarı kanalı testleri yalnız Windows'ta çalışır.\n";
     }
@@ -482,7 +649,7 @@ try {
         } catch (Throwable $ignored) {
         }
     }
-    hcc_remove_files([$lockFile, $healthFile, $outFile, $psLog, $psAlert, $psState, $psOut, $fakeMulti, $fakePlain, $fakeOk, $fakeAmi, $fakeLockDb, $fakeTimedA, $fakeTimedB, $fakeSleep, $fakeMailer, $mailCapture, $fakeMsg, $msgCapture]);
+    hcc_remove_files([$lockFile, $healthFile, $outFile, $psLog, $psAlert, $psState, $psOut, $watchLog, $watchAlert, $watchTasksFile, $watchOut, $fakeMulti, $fakePlain, $fakeOk, $fakeAmi, $fakeLockDb, $fakeTimedA, $fakeTimedB, $fakeSleep, $fakeMailer, $mailCapture, $fakeMsg, $msgCapture]);
 }
 
 echo "\nSonuç: {$pass} geçti, {$fail} başarısız.\n";
