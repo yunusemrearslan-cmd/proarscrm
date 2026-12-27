@@ -93,9 +93,9 @@ try {
 
     $formTag = '';
     $formBody = '';
-    if (preg_match('/<form\b[^>]*id="activitiesBulkForm"[^>]*>(.*?)<\/form>/is', $body, $match)) {
-        $formTag = explode('>', $match[0], 2)[0] . '>';
-        $formBody = $match[1];
+    if (preg_match('/(<form\b[^>]*id="activitiesBulkForm"[^>]*>)(.*?)<\/form>/is', $body, $match)) {
+        $formTag = $match[1];
+        $formBody = $match[2];
     }
     $statusOptions = [];
     if (preg_match('/<select\b[^>]*name="bulk_status"[^>]*>(.*?)<\/select>/is', $formBody, $selectMatch)) {
@@ -132,12 +132,12 @@ try {
     $rowWired = static function (int $id) use ($rowTags): bool {
         $tag = $rowTags[$id] ?? '';
         return $tag !== ''
-            && preg_match('/\bform="activitiesBulkForm"/i', $tag) === 1
+            && str_contains($tag, 'form="activitiesBulkForm"')
             && str_contains($tag, 'activity-select');
     };
     qa_http_check('manage kullanıcı toplu seçim kutularını görür ve satırlar forma bağlıdır',
         $selectAllTag !== ''
-        && preg_match('/\btype="checkbox"/i', $selectAllTag) === 1
+        && str_contains($selectAllTag, 'type="checkbox"')
         && $rowWired($id1) && $rowWired($id2),
         json_encode(array_keys($rowTags)));
 
@@ -146,9 +146,7 @@ try {
     qa_http_check('view kullanıcı toplu formu ve seçim kutularını görmez',
         $viewPage['status'] === 200
         && str_contains($viewBody, $title1)
-        && !str_contains($viewBody, 'id="activitiesBulkForm"')
-        && !str_contains($viewBody, 'id="activitiesSelectAll"')
-        && !str_contains($viewBody, 'name="ids[]"'),
+        && !preg_match('/id="activitiesBulkForm"|id="activitiesSelectAll"|name="ids\[\]"/', $viewBody),
         'durum=' . $viewPage['status']);
 } catch (Throwable $e) {
     qa_http_check('Test çalıştırma hatası', false, $e->getMessage());
