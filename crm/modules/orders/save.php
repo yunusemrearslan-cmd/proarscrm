@@ -64,7 +64,9 @@ if ($id > 0) {
     $auditStmt->execute([$userId, $id, json_encode(["status" => $status]), json_encode(["status" => $previousStatus]), $ipAddress, $userAgent]); 
 
     setFlashMessage("Sipariş #$orderNo güncellendi.", 'success');
-    notify('order.updated', ['id' => $id, 'order_no' => $orderNo], []); 
+    if ($status !== $previousStatus) {
+        notify('order.updated', ['id' => $id, 'order_no' => $orderNo], []);
+    } 
 
     // === Stock management (independent of email sending) ===
 

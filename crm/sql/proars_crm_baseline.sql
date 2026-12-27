@@ -4910,21 +4910,6 @@ CREATE TABLE `notifications` (
   KEY `idx_notifications_created` (`created_at`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
-DROP TABLE IF EXISTS `push_subscriptions`;
-CREATE TABLE `push_subscriptions` (
-  `id` int(11) NOT NULL AUTO_INCREMENT,
-  `user_id` int(11) NOT NULL,
-  `endpoint` text NOT NULL,
-  `p256dh` varchar(255) NOT NULL,
-  `auth` varchar(255) NOT NULL,
-  `content_encoding` varchar(50) NOT NULL DEFAULT 'aes128gcm',
-  `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
-  `updated_at` timestamp NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
-  PRIMARY KEY (`id`),
-  UNIQUE KEY `uq_push_endpoint` (`endpoint`(255)),
-  KEY `idx_push_user` (`user_id`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
 DROP TABLE IF EXISTS `notification_queue`;
 CREATE TABLE `notification_queue` (
   `id` bigint(20) unsigned NOT NULL AUTO_INCREMENT,

@@ -8,8 +8,7 @@
         "masterminds/html5": "*",
         "phpmailer/phpmailer": "*",
         "sabberworm/php-css-parser": "*",
-        "thecodingmachine/safe": "*",
-        "minishlink/web-push": "^11.0"
+        "thecodingmachine/safe": "*"
     },
     "autoload": {
         "files": [

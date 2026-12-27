@@ -270,7 +270,7 @@ function mailResolveDefaultAccountId(PDO $db, ?int $userId = null): int
 function sendMailWithSettings(PDO $db, array $opts): bool
 {
     $GLOBALS['__mailer_last_error'] = '';
-    if (!empty($GLOBALS['__qa_force_mail_success'])) {
+    if (PHP_SAPI === 'cli' && !empty($GLOBALS['__qa_force_mail_success'])) {
         $logBase = [
             'to' => $opts['to'] ?? [],
             'cc' => (array)($opts['cc'] ?? []),

@@ -124,7 +124,6 @@ $roleLabels = ['admin' => 'Yönetici', 'manager' => 'İşletme Yöneticisi', 'us
     <!-- Favicon -->
     <link rel="icon" href="<?= ASSETS_URL ?>icons/favicon.png" type="image/x-icon">
     <script>window.CRM_BASE_URL = '<?= BASE_URL ?>';</script>
-    <script src="<?= ASSETS_URL ?>js/push-register.js" defer></script>
 </head>
 <body<?= !empty($bodyClass) ? ' class="' . e($bodyClass) . '"' : '' ?>>
 
