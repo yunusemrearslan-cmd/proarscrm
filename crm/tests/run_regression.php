@@ -338,6 +338,25 @@ if (!$listOnly && !in_array('--force', $args, true)) {
     }
 }
 
+// Migration guard: portal tests need portal_role_capabilities table.
+$portalTests = array_filter(array_keys($selected), static fn($k) => str_starts_with($k, 'portal'));
+if (!empty($portalTests)) {
+    try {
+        $guardPdo = new PDO(
+            'mysql:host=' . (getenv('CRM_DB_HOST') ?: '127.0.0.1') . ';port=' . (getenv('CRM_DB_PORT') ?: '3306') . ';dbname=' . (getenv('CRM_DB_NAME') ?: 'proars_crm') . ';charset=utf8mb4',
+            getenv('CRM_DB_USER') ?: 'root',
+            getenv('CRM_DB_PASS') ?: '',
+            [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]
+        );
+        $cnt = (int)$guardPdo->query('SELECT COUNT(*) FROM portal_role_capabilities')->fetchColumn();
+        if ($cnt === 0) {
+            fwrite(STDERR, "WARNING: portal_role_capabilities table is empty. Run e2e_seed.php or migrate_116.\n");
+        }
+    } catch (Throwable $e) {
+        fwrite(STDERR, "WARNING: portal_role_capabilities table missing: " . $e->getMessage() . "\n");
+    }
+}
+
 // Apply optional CI sharding using the same contiguous chunks as run_regression.php.
 $shardIndex = (int)(getenv('CRM_SHARD_INDEX') ?: 0);
 $shardTotal = (int)(getenv('CRM_SHARD_TOTAL') ?: 1);
