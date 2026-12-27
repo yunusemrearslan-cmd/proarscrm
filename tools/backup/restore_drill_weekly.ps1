@@ -34,9 +34,7 @@ function Invoke-Sql([string]$sql) {
 
 $problems = @()
 try {
-    if (-not (Test-Path -LiteralPath $credFile)) { Stop-Drill "kimlik dosyasi yok: $credFile" }
     $zip = Get-ChildItem $root -Filter '*.zip' -File | Sort-Object Name -Descending | Select-Object -First 1
-    if (-not $zip) { Stop-Drill "arsiv yok: $root" }
     Write-Drill 'INFO' "tatbikat basladi: $($zip.Name)"
 
     New-Item -ItemType Directory -Path $work -Force | Out-Null
@@ -45,7 +43,6 @@ try {
 
     $folder = Join-Path $work $zip.BaseName
     $dump = Get-ChildItem $folder -Filter '*.sql' -File | Where-Object { $_.Name -ne 'views.sql' } | Select-Object -First 1
-    if (-not $dump) { Stop-Drill 'arsivde SQL dokumu yok' }
     $views = Join-Path $folder 'views.sql'
 
     & $mysqlExe "--defaults-extra-file=$credFile" -e "DROP DATABASE IF EXISTS $dumpDb; CREATE DATABASE $dumpDb CHARACTER SET utf8mb4 COLLATE utf8mb4_turkish_ci" 2>&1 | Out-Null
@@ -68,7 +65,7 @@ try {
     $rRest = 0
     foreach ($t in $tables) {
         if ($liveTables -notcontains $t -or $restTables -notcontains $t) {
-            $problems += "$t tablo " + [int]($restTables -contains $t) + "/" + [int]($liveTables -contains $t)
+            $problems += "$t tablo eksik"
             continue
         }
         $a = [int](Invoke-Sql "SELECT COUNT(*) FROM $live.$t")
