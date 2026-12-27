@@ -95,12 +95,12 @@ Run the verification query from `scripts/check_schema_counts.php`:
 
 ## Regression Runner Steps (internal)
 
-The `run_tests.sh` performs these steps automatically:
+The `run_regression.php` performs these steps automatically:
 
-1. **Template**: Build a template database once from `crm/sql/proars_crm_baseline.sql`.
-2. **Per-test reset**: Before each test, copy all template tables into the QA database.
+1. **Baseline**: Build the QA database from `crm/sql/proars_crm_baseline.sql`.
+2. **Per-test reset**: Before each test, rebuild the QA database from the committed baseline.
 3. **Run**: Execute the test PHP file against the QA database.
-4. **Cleanup**: Drop the QA and template databases on exit.
+4. **Cleanup**: Drop the QA database on exit.
 
 ## Quick Start Commands
 
