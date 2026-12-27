@@ -326,15 +326,12 @@ if (!function_exists('itsmMatrixImpactLabels')) {
 
         // E-postaları kuyruğa al (zamanlanmış işçici tarafından gönderilecek)
         foreach ($breachedTickets as $ticket) {
-            // Uygulama içi bildirim (CRM personeline)
+            // Uygulama içi bildirim (CRM personeline) + e-posta (notify)
             if (is_file(__DIR__ . '/../../crm/includes/notifications.php')) {
                 require_once __DIR__ . '/../../crm/includes/notifications.php';
-                if (function_exists('createInAppNotification') && function_exists('crmStaffUserIds')) {
+                if (function_exists('notify')) {
                     try {
-                        $nPDO = getDBConnection();
-                        foreach (crmStaffUserIds($nPDO) as $sid) {
-                            createInAppNotification($nPDO, $sid, 'sla.breached', 'SLA ihlali: #' . (int)$ticket['id'], 'Çağrı #' . (int)$ticket['id'] . ' SLA süresini aştı.', 'ticket', (int)$ticket['id']);
-                        }
+                        notify('sla.breached', ['id' => (int)$ticket['id']], []);
                     } catch (Throwable $e) {
                     }
                 }

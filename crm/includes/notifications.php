@@ -183,6 +183,7 @@ if (!function_exists('notificationSubject')) {
             'ticket.reply' => 'Talebe yanıt: #' . ($data['id'] ?? ''),
             'security.login_failed' => 'Başarısız giriş denemesi: ' . ($data['username'] ?? ''),
             'security.login_blocked' => 'Pasif hesapla giriş: ' . ($data['username'] ?? ''),
+            'sla.breached' => 'SLA ihlali: #' . ($data['id'] ?? ''),
             default => 'Bildirim: ' . $event,
         };
     }
@@ -226,6 +227,7 @@ if (!function_exists('notificationBody')) {
             'contract.updated' => "<p>Sözleşme güncellendi.</p>",
             'contract.expiring' => "<p>Sözleşme süresi 30 gün içinde doluyor.</p>",
             'ticket.reply' => "<p>Talebinize yanıt geldi.</p>",
+            'sla.breached' => "<p>Çağrı SLA süresini aştı.</p>",
             default => "<p>Bildirim: " . htmlspecialchars($event) . "</p>",
         };
     }
@@ -245,6 +247,7 @@ if (!function_exists('notificationMeta')) {
             str_starts_with($event, 'contract.') => ['contract', 'contract'],
             str_starts_with($event, 'telephony.') => ['telephony_health', ''],
             str_starts_with($event, 'security.') => ['security', ''],
+            str_starts_with($event, 'sla.') => ['ticket', 'ticket'],
             default => ['notification', ''],
         };
     return [$context, $related];

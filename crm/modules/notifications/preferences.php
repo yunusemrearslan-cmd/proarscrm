@@ -18,6 +18,7 @@ $events = [
     'customer.created' => 'Yeni müşteri oluşturuldu',
     'security.login_failed' => 'Başarısız giriş denemesi',
     'security.login_blocked' => 'Pasif hesapla giriş',
+    'sla.breached' => 'SLA ihlali',
     'telephony.health_failed' => 'Telefon sağlık kontrolü başarısız',
     'telephony.health_reminder' => 'Telefon sağlık hatırlatması',
     'telephony.health_recovery' => 'Telefon sağlık kontrolü toparlandı',

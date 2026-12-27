@@ -178,9 +178,10 @@ try {
         file_put_contents($stateFile, json_encode($state5));
     }
     [$exit5b] = tcw_run($psCmd, $envBase, $outFile);
+    $state5b = is_file($stateFile) ? json_decode((string)preg_replace('/^\xEF\xBB\xBF/', '', (string)@file_get_contents($stateFile)), true) : null;
     tcw_check('Durum dosyasındaki başlangıç zamanı 60 saniyeyi aşınca uyarı verir',
         $exit5b === 1 && is_file($alertFile) && count(tcw_mails($mailFile)) === 1
-        && is_file($stateFile) && str_contains((string)@file_get_contents($stateFile), '"signature": "telephony_unavailable"'),
+        && is_array($state5b) && ($state5b['signature'] ?? '') === 'telephony_unavailable',
         'exit=' . var_export($exit5b, true) . ' alert=' . var_export(is_file($alertFile), true) . ' mails=' . json_encode(tcw_mails($mailFile)));
 } catch (Throwable $e) {
     tcw_check('Test istisnası', false, $e->getMessage());
