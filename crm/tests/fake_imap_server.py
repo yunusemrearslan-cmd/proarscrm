@@ -15,6 +15,7 @@ import re
 import socketserver
 import sys
 import tempfile
+import threading
 
 
 def msg(headers: str, body: bytes) -> bytes:
@@ -343,8 +344,18 @@ class Server(socketserver.ThreadingTCPServer):
     daemon_threads = True
 
 
+def exit_on_stdin_eof():
+    try:
+        sys.stdin.buffer.read()
+    except Exception:
+        pass
+    os._exit(0)
+
+
 if __name__ == "__main__":
     port = int(sys.argv[1]) if len(sys.argv) > 1 else 0
+    if "--exit-on-stdin-eof" in sys.argv[1:]:
+        threading.Thread(target=exit_on_stdin_eof, daemon=True).start()
     with Server(("127.0.0.1", port), Handler) as server:
         port = server.server_address[1]
         tmp_dir = os.environ.get("CRM_TEST_TMP_DIR") or tempfile.gettempdir()
