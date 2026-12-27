@@ -38,16 +38,6 @@ if (isset($_GET['read']) && ctype_digit((string)$_GET['read'])) {
     exit;
 }
 
-// Delete single
-if (isset($_GET['delete']) && ctype_digit((string)$_GET['delete'])) {
-    try {
-        $pdo->prepare('DELETE FROM notifications WHERE id = ? AND user_id = ?')->execute([(int)$_GET['delete'], $userId]);
-    } catch (Throwable $e) {
-    }
-    header('Location: ' . BASE_URL . 'modules/notifications/index.php');
-    exit;
-}
-
 $filter = $_GET['filter'] ?? 'all';
 if (!in_array($filter, ['all', 'unread'], true)) {
     $filter = 'all';
@@ -113,14 +103,10 @@ $totalPages = max(1, (int)ceil($total / $perPage));
                         </div>
                         <div class="d-flex gap-1">
                             <a href="<?= BASE_URL ?>modules/notifications/index.php?read=<?= (int)$n['id'] ?>" class="btn btn-sm btn-outline-secondary" title="Okundu işaretle"><i class="bi bi-check2"></i></a>
-                            <a href="<?= BASE_URL ?>modules/notifications/index.php?delete=<?= (int)$n['id'] ?>" class="btn btn-sm btn-outline-danger" title="Sil" onclick="return confirm('Silinsin mi?')"><i class="bi bi-trash"></i></a>
                         </div>
                     </div>
                     <?php if (!empty($n['body'])): ?>
                         <small class="text-muted d-block mt-1"><?= e((string)$n['body']) ?></small>
-                    <?php endif; ?>
-                    <?php if ($url !== ''): ?>
-                        <small class="d-block mt-1"><a href="<?= e($url) ?>" class="text-decoration-none"><i class="bi bi-box-arrow-up-right me-1"></i>Kayda git</a></small>
                     <?php endif; ?>
                 </div>
             <?php endforeach; ?>

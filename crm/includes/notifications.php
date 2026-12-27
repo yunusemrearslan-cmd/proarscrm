@@ -14,17 +14,14 @@ if (!function_exists('notify')) {
      * @param array  $data    Olay verisi (id, title, status, vb.)
      * @param array  $recipients Alıcı listesi: [['email' => ..., 'name' => ...], ...]
      */
-    /**
-     * @return array{sent:int,failed:int,queued:bool,deduped:bool}
-     */
-    function notify(string $event, array $data, array $recipients, bool $sendInApp = true): array
+    function notify(string $event, array $data, array $recipients, bool $sendInApp = true): void
     {
         if (empty($recipients)) {
-            return ['sent' => 0, 'failed' => 0, 'queued' => false, 'deduped' => false];
+            return;
         }
 
         if (!defined('INCLUDES_PATH')) {
-            return ['sent' => 0, 'failed' => 0, 'queued' => false, 'deduped' => false];
+            return;
         }
 
         if (is_file(INCLUDES_PATH . 'mailer.php')) {
@@ -33,14 +30,14 @@ if (!function_exists('notify')) {
 
         if (!function_exists('sendMailWithSettings')) {
             error_log('[notify] mailer unavailable');
-            return ['sent' => 0, 'failed' => 0, 'queued' => false, 'deduped' => false];
+            return;
         }
 
         try {
             $pdo = getDBConnection();
         } catch (Throwable $e) {
             error_log('[notify] db connection failed: ' . $e->getMessage());
-            return ['sent' => 0, 'failed' => 0, 'queued' => false, 'deduped' => false];
+            return;
         }
         $meta = notificationMeta($event);
 
@@ -51,7 +48,7 @@ if (!function_exists('notify')) {
                 $stmt = $pdo->prepare("SELECT COUNT(*) FROM mail_outbox WHERE context = ? AND related_type = ? AND related_id = ? AND created_at > DATE_SUB(NOW(), INTERVAL 5 MINUTE)");
                 $stmt->execute([$meta[0], $meta[1], $relId]);
                 if ((int)$stmt->fetchColumn() > 0) {
-                    return ['sent' => 0, 'failed' => 0, 'queued' => false, 'deduped' => true];
+                    return;
                 }
             }
         } catch (Throwable $e) {
@@ -82,19 +79,17 @@ if (!function_exists('notify')) {
             }
             $qid = enqueueNotification($event, $data, $recipients, $nextMorning->format('Y-m-d H:i:s'));
             if ($qid > 0) {
-                return ['sent' => 0, 'failed' => 0, 'queued' => true, 'deduped' => false];
+                return;
             }
         }
 
         if (getenv('NOTIFICATION_ASYNC') === '1') {
             enqueueNotification($event, $data, $recipients);
-            return ['sent' => 0, 'failed' => 0, 'queued' => true, 'deduped' => false];
+            return;
         }
 
         sendToExternalChannels($event, $data);
 
-        $sent = 0;
-        $failed = 0;
         foreach ($recipients as $r) {
             $email = trim((string)($r['email'] ?? ''));
             if ($email === '') {
@@ -114,20 +109,13 @@ if (!function_exists('notify')) {
                 if (!empty($data['attachments']) && is_array($data['attachments'])) {
                     $opts['attachments'] = $data['attachments'];
                 }
-                $ok = sendMailWithSettings($pdo, $opts);
+                                $ok = sendMailWithSettings($pdo, $opts);
                 incrementNotificationAnalytics($event, (bool)$ok);
-                if ($ok) {
-                    $sent++;
-                } else {
-                    $failed++;
-                }
             } catch (Throwable $e) {
                 error_log('[notify] ' . $event . ' mail failed: ' . $e->getMessage());
                 incrementNotificationAnalytics($event, false);
-                $failed++;
                             }
         }
-        return ['sent' => $sent, 'failed' => $failed, 'queued' => false, 'deduped' => false];
     }
 }
 
@@ -329,14 +317,9 @@ if (!function_exists('crmStaffUserIds')) {
      */
     function crmStaffUserIds(PDO $pdo): array
     {
-        static $cache = null;
-        if (is_array($cache)) {
-            return $cache;
-        }
         try {
             $rows = $pdo->query("SELECT id FROM users WHERE is_active = 1 AND role IN ('admin','manager')")->fetchAll(PDO::FETCH_COLUMN);
-            $cache = array_map('intval', $rows ?: []);
-            return $cache;
+            return array_map('intval', $rows ?: []);
         } catch (Throwable $e) {
             return [];
         }
