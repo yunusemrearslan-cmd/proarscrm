@@ -111,22 +111,15 @@ if (!function_exists('notify')) {
         if ($dedup) {
             // High-frequency events: skip push to avoid spam.
             $highFreq = ['ticket.updated', 'security.login_failed', 'telephony.health_reminder'];
-            if (!in_array($event, $highFreq, true)) {
+            if (!in_array($event, $highFreq, true) && !empty($recipientIds)) {
                 try {
-                    $staffIds = notificationRecipientIds($event, $data, $pdo);
-                    if (!empty($staffIds)) {
-                        static $subscriberCache = [];
-                        $cacheKey = implode(',', $staffIds);
-                        if (!array_key_exists($cacheKey, $subscriberCache)) {
-                            $subs = pushSubscriptionsForUsers($staffIds);
-                            $subscriberCache[$cacheKey] = !empty($subs);
-                        }
-                        if ($subscriberCache[$cacheKey]) {
-                            $tpl = notificationTemplate($event);
-                            $pushTitle = $tpl ? (string)$tpl['subject'] : $event;
-                            $pushBody = $tpl ? strip_tags((string)$tpl['body']) : notificationSubject($event, $data);
-                            sendPushNotification($pushTitle, $pushBody, $staffIds, $data);
-                        }
+                    static $subscriberCache = [];
+                    $cacheKey = implode(',', $recipientIds);
+                    if (!array_key_exists($cacheKey, $subscriberCache)) {
+                        $subscriberCache[$cacheKey] = !empty(pushSubscriptionsForUsers($recipientIds));
+                    }
+                    if ($subscriberCache[$cacheKey]) {
+                        sendPushNotification($subject, strip_tags(notificationBody($event, $data, '')), $recipientIds, $data);
                     }
                 } catch (Throwable $e) {
                     error_log('[push] ' . $e->getMessage());
