@@ -45,8 +45,8 @@ if (!function_exists('notify')) {
         $recipientIds = notificationRecipientIds($event, $data, $pdo);
 
         // Tekrar bildirim engelleme: aynı olay + kayıt son 5 dakikada gönderildiyse atla
+        $relId = (int)($data['id'] ?? 0);
         try {
-            $relId = (int)($data['id'] ?? 0);
             if ($dedup && $relId > 0) {
                 $stmt = $pdo->prepare("SELECT COUNT(*) FROM mail_outbox WHERE context = ? AND related_type = ? AND related_id = ? AND created_at > DATE_SUB(NOW(), INTERVAL 5 MINUTE)");
                 $stmt->execute([$meta[0], $meta[1], $relId]);
