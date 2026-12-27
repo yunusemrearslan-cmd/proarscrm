@@ -220,6 +220,8 @@ try {
 
     // 1) Worker --health-check çıktı sözleşmesi: sağlıklı durum.
     $fa = ['--health-check', '--lock-file=' . $lockFile, '--health-file=' . $healthFile];
+    $workerEnv = getenv() ?: [];
+    $workerEnv['CRM_HEALTH_CHECK_DB_NAME'] = (string)(getenv('CRM_DB_NAME') ?: DB_NAME);
     $lockFp = @fopen($lockFile, 'c');
     $locked = is_resource($lockFp) && flock($lockFp, LOCK_EX | LOCK_NB);
     if ($locked) {
@@ -232,7 +234,7 @@ try {
         'status' => 'healthy', 'pid' => getmypid(), 'interval_seconds' => 3, 'issues' => [],
         'updated_at' => date('c'), 'updated_ts' => time(),
     ]));
-    [$exit, $out] = hcc_run(array_merge([PHP_BINARY, $worker], $fa), getenv() ?: [], $outFile);
+    [$exit, $out] = hcc_run(array_merge([PHP_BINARY, $worker], $fa), $workerEnv, $outFile);
     $outNorm = str_replace(["\r\n", "\r"], "\n", $out);
     hcc_check('Worker sağlıklı çıktı sözleşmesini taşır',
         $exit === 0
@@ -251,7 +253,7 @@ try {
         fclose($lockFp);
         $lockFp = null;
     }
-    [$exit, $out] = hcc_run(array_merge([PHP_BINARY, $worker], $fa), getenv() ?: [], $outFile);
+    [$exit, $out] = hcc_run(array_merge([PHP_BINARY, $worker], $fa), $workerEnv, $outFile);
     $outNorm = str_replace(["\r\n", "\r"], "\n", $out);
     $warningLines = preg_grep('/^\s*Uyarı: /m', preg_split('/\n/', $outNorm) ?: []);
     hcc_check('Worker sorun satırlarını "Uyarı: " ön ekiyle yazar',
