@@ -2,6 +2,7 @@
 require_once __DIR__ . '/../../config/app.php';
 require_once __DIR__ . '/../../includes/auth_check.php';
 require_once INCLUDES_PATH . 'notifications.php';
+require_once INCLUDES_PATH . 'functions.php';
 
 $pdo = getDBConnection();
 $userId = (int)($_SESSION['user_id'] ?? 0);
@@ -10,14 +11,33 @@ $userId = (int)($_SESSION['user_id'] ?? 0);
 $events = [
     'ticket.created' => 'Yeni talep oluşturuldu',
     'ticket.updated' => 'Talep güncellendi',
+    'ticket.assigned' => 'Talep atandı',
+    'ticket.reply' => 'Talebe yanıt geldi',
+    'ticket.escalated' => 'Talep eskale edildi',
+    'ticket.status_changed' => 'Talep durumu değişti',
+    'quote.created' => 'Yeni teklif oluşturuldu',
     'quote.approved' => 'Teklif onaylandı',
+    'quote.rejected' => 'Teklif reddedildi',
+    'quote.status_changed' => 'Teklif durumu değişti',
+    'invoice.paid' => 'Fatura ödendi',
+    'contract.expiring' => 'Sözleşme süresi doluyor',
+    'customer.created' => 'Yeni müşteri oluşturuldu',
+    'sla.breached' => 'SLA ihlali',
+    'security.login_failed' => 'Başarısız giriş denemesi',
+    'security.login_blocked' => 'Pasif hesapla giriş',
     'telephony.health_failed' => 'Telefon sağlık kontrolü başarısız',
+    'telephony.health_reminder' => 'Telefon sağlık hatırlatması',
+    'telephony.health_recovery' => 'Telefon sağlık kontrolü toparlandı',
 ];
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     foreach (array_keys($events) as $ev) {
         $enabled = isset($_POST['pref'][$ev]) ? 1 : 0;
         setNotificationPreference($pdo, $userId, $ev, (bool)$enabled);
+    }
+    if (isset($_POST['quiet_start'], $_POST['quiet_end'])) {
+        updateSetting('quiet_hours_start', (string)(int)$_POST['quiet_start'], 'notifications');
+        updateSetting('quiet_hours_end', (string)(int)$_POST['quiet_end'], 'notifications');
     }
     header('Location: ' . BASE_URL . 'modules/notifications/preferences.php?saved=1');
     exit;
@@ -33,6 +53,15 @@ try {
 } catch (Throwable $e) {
 }
 
+$settings = [];
+try {
+    $settings = getSettings();
+} catch (Throwable $e) {
+}
+$g = $settings['notifications'] ?? $settings['general'] ?? [];
+$quietStart = isset($g['quiet_hours_start']) ? (int)$g['quiet_hours_start'] : 22;
+$quietEnd = isset($g['quiet_hours_end']) ? (int)$g['quiet_hours_end'] : 8;
+
 $pageTitle = 'Bildirim Tercihleri';
 require_once __DIR__ . '/../../includes/header.php';
 ?>
@@ -43,6 +72,7 @@ require_once __DIR__ . '/../../includes/header.php';
     <?php endif; ?>
     <form method="post" class="card">
         <div class="card-body">
+            <h6 class="mb-2">Olay bazlı bildirimler</h6>
             <?php foreach ($events as $ev => $label): ?>
                 <?php $on = $prefs[$ev] ?? true; ?>
                 <div class="form-check form-switch mb-2">
@@ -50,6 +80,28 @@ require_once __DIR__ . '/../../includes/header.php';
                     <label class="form-check-label" for="pref_<?= e($ev) ?>"><?= e($label) ?></label>
                 </div>
             <?php endforeach; ?>
+
+            <hr>
+            <h6 class="mb-2">Sessiz saatler</h6>
+            <div class="row g-2">
+                <div class="col-auto">
+                    <label class="form-label small">Başlangıç</label>
+                    <select name="quiet_start" class="form-select form-select-sm">
+                        <?php for ($h = 0; $h < 24; $h++): ?>
+                            <option value="<?= $h ?>" <?= $h === $quietStart ? 'selected' : '' ?>><?= sprintf('%02d:00', $h) ?></option>
+                        <?php endfor; ?>
+                    </select>
+                </div>
+                <div class="col-auto">
+                    <label class="form-label small">Bitiş</label>
+                    <select name="quiet_end" class="form-select form-select-sm">
+                        <?php for ($h = 0; $h < 24; $h++): ?>
+                            <option value="<?= $h ?>" <?= $h === $quietEnd ? 'selected' : '' ?>><?= sprintf('%02d:00', $h) ?></option>
+                        <?php endfor; ?>
+                    </select>
+                </div>
+            </div>
+            <small class="text-muted">Acil olmayan bildirimler bu saatlerde ertelenir.</small>
         </div>
         <div class="card-footer">
             <button type="submit" class="btn btn-sm btn-app">Kaydet</button>

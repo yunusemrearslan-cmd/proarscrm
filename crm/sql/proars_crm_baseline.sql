@@ -4948,18 +4948,6 @@ CREATE TABLE `notification_templates` (
   UNIQUE KEY `uq_nt_event` (`event`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
-DROP TABLE IF EXISTS `push_subscriptions`;
-CREATE TABLE `push_subscriptions` (
-  `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
-  `user_id` int(10) unsigned NOT NULL,
-  `endpoint` varchar(500) NOT NULL,
-  `p256dh` varchar(255) DEFAULT NULL,
-  `auth` varchar(255) DEFAULT NULL,
-  `created_at` datetime NOT NULL DEFAULT current_timestamp(),
-  PRIMARY KEY (`id`),
-  KEY `idx_ps_user` (`user_id`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
 DROP TABLE IF EXISTS `notification_analytics`;
 CREATE TABLE `notification_analytics` (
   `id` int(10) unsigned NOT NULL AUTO_INCREMENT,

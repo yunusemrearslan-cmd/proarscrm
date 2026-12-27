@@ -14,14 +14,17 @@ if (!function_exists('notify')) {
      * @param array  $data    Olay verisi (id, title, status, vb.)
      * @param array  $recipients Alıcı listesi: [['email' => ..., 'name' => ...], ...]
      */
-    function notify(string $event, array $data, array $recipients, bool $sendInApp = true): void
+    /**
+     * @return array{sent:int,failed:int,queued:bool,deduped:bool}
+     */
+    function notify(string $event, array $data, array $recipients, bool $sendInApp = true): array
     {
         if (empty($recipients)) {
-            return;
+            return ['sent' => 0, 'failed' => 0, 'queued' => false, 'deduped' => false];
         }
 
         if (!defined('INCLUDES_PATH')) {
-            return;
+            return ['sent' => 0, 'failed' => 0, 'queued' => false, 'deduped' => false];
         }
 
         if (is_file(INCLUDES_PATH . 'mailer.php')) {
@@ -30,14 +33,14 @@ if (!function_exists('notify')) {
 
         if (!function_exists('sendMailWithSettings')) {
             error_log('[notify] mailer unavailable');
-            return;
+            return ['sent' => 0, 'failed' => 0, 'queued' => false, 'deduped' => false];
         }
 
         try {
             $pdo = getDBConnection();
         } catch (Throwable $e) {
             error_log('[notify] db connection failed: ' . $e->getMessage());
-            return;
+            return ['sent' => 0, 'failed' => 0, 'queued' => false, 'deduped' => false];
         }
         $meta = notificationMeta($event);
 
@@ -48,7 +51,7 @@ if (!function_exists('notify')) {
                 $stmt = $pdo->prepare("SELECT COUNT(*) FROM mail_outbox WHERE context = ? AND related_type = ? AND related_id = ? AND created_at > DATE_SUB(NOW(), INTERVAL 5 MINUTE)");
                 $stmt->execute([$meta[0], $meta[1], $relId]);
                 if ((int)$stmt->fetchColumn() > 0) {
-                    return;
+                    return ['sent' => 0, 'failed' => 0, 'queued' => false, 'deduped' => true];
                 }
             }
         } catch (Throwable $e) {
@@ -79,17 +82,19 @@ if (!function_exists('notify')) {
             }
             $qid = enqueueNotification($event, $data, $recipients, $nextMorning->format('Y-m-d H:i:s'));
             if ($qid > 0) {
-                return;
+                return ['sent' => 0, 'failed' => 0, 'queued' => true, 'deduped' => false];
             }
         }
 
         if (getenv('NOTIFICATION_ASYNC') === '1') {
             enqueueNotification($event, $data, $recipients);
-            return;
+            return ['sent' => 0, 'failed' => 0, 'queued' => true, 'deduped' => false];
         }
 
         sendToExternalChannels($event, $data);
 
+        $sent = 0;
+        $failed = 0;
         foreach ($recipients as $r) {
             $email = trim((string)($r['email'] ?? ''));
             if ($email === '') {
@@ -111,27 +116,40 @@ if (!function_exists('notify')) {
                 }
                 $ok = sendMailWithSettings($pdo, $opts);
                 incrementNotificationAnalytics($event, (bool)$ok);
+                if ($ok) {
+                    $sent++;
+                } else {
+                    $failed++;
+                }
             } catch (Throwable $e) {
                 error_log('[notify] ' . $event . ' mail failed: ' . $e->getMessage());
                 incrementNotificationAnalytics($event, false);
-            }
+                $failed++;
+                            }
         }
+        return ['sent' => $sent, 'failed' => $failed, 'queued' => false, 'deduped' => false];
     }
 }
 
 if (!function_exists('notificationSubject')) {
     function notificationTemplate(string $event): ?array
     {
+        static $cache = [];
+        if (array_key_exists($event, $cache)) {
+            return $cache[$event];
+        }
         try {
             $pdo = getDBConnection();
             $stmt = $pdo->prepare('SELECT subject, body FROM notification_templates WHERE event = ?');
             $stmt->execute([$event]);
             $row = $stmt->fetch(PDO::FETCH_ASSOC);
             if ($row) {
-                return ['subject' => (string)$row['subject'], 'body' => (string)($row['body'] ?? '')];
+                $cache[$event] = ['subject' => (string)$row['subject'], 'body' => (string)($row['body'] ?? '')];
+                return $cache[$event];
             }
         } catch (Throwable $e) {
         }
+        $cache[$event] = null;
         return null;
     }
 
@@ -227,6 +245,30 @@ if (!function_exists('notificationMeta')) {
     }
 }
 
+if (!function_exists('notificationUrl')) {
+    /**
+     * Bildirimin ilgili kaydına giden URL'yi döner (yoksa boş string).
+     */
+    function notificationUrl(string $event, string $relatedType = '', int $relatedId = 0): string
+    {
+        if ($relatedId <= 0) {
+            return '';
+        }
+        $type = $relatedType !== '' ? $relatedType : notificationMeta($event)[1];
+        $base = defined('BASE_URL') ? BASE_URL : '';
+        $itsm = defined('ITSM_URL') ? ITSM_URL : $base;
+        return match ($type) {
+            'ticket' => $itsm . 'ticket.php?id=' . $relatedId,
+            'quote' => $base . 'modules/quotes/view.php?id=' . $relatedId,
+            'invoice' => $base . 'modules/invoices/view.php?id=' . $relatedId,
+            'contract' => $base . 'modules/contracts/form.php?id=' . $relatedId,
+            'customer' => $base . 'modules/customers/view.php?id=' . $relatedId,
+            'order' => $base . 'modules/orders/form.php?id=' . $relatedId,
+            default => '',
+        };
+    }
+}
+
 if (!function_exists('portalRecipientsForCustomer')) {
     /**
      * Bir müşterinin aktif portal kullanıcılarını alıcı listesi olarak döner.
@@ -287,9 +329,14 @@ if (!function_exists('crmStaffUserIds')) {
      */
     function crmStaffUserIds(PDO $pdo): array
     {
+        static $cache = null;
+        if (is_array($cache)) {
+            return $cache;
+        }
         try {
             $rows = $pdo->query("SELECT id FROM users WHERE is_active = 1 AND role IN ('admin','manager')")->fetchAll(PDO::FETCH_COLUMN);
-            return array_map('intval', $rows ?: []);
+            $cache = array_map('intval', $rows ?: []);
+            return $cache;
         } catch (Throwable $e) {
             return [];
         }
@@ -416,9 +463,30 @@ if (!function_exists('processNotificationQueue')) {
 if (!function_exists('isQuietHours')) {
     function isQuietHours(): bool
     {
+        $start = 22;
+        $end = 8;
+        try {
+            if (function_exists('getSettings')) {
+                $s = getSettings();
+                $g = $s['notifications'] ?? $s['general'] ?? [];
+                if (isset($g['quiet_hours_start'])) {
+                    $start = (int)$g['quiet_hours_start'];
+                }
+                if (isset($g['quiet_hours_end'])) {
+                    $end = (int)$g['quiet_hours_end'];
+                }
+            }
+        } catch (Throwable $e) {
+        }
         $hour = (int)date('G');
-        // Varsayılan sessiz saatler: 22:00-08:00
-        return $hour >= 22 || $hour < 8;
+        if ($start > $end) {
+            // wraps midnight, e.g. 22..8
+            return $hour >= $start || $hour < $end;
+        }
+        if ($start === $end) {
+            return false;
+        }
+        return $hour >= $start && $hour < $end;
     }
 }
 
