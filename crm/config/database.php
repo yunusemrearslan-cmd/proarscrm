@@ -17,19 +17,20 @@ if ($guardScript !== false && $guardTestsDir !== false
     }
 }
 
-// Varsayılan: QA veritabanı (proars_crm_qa). Ortam değişkeni CRM_DB_NAME ayarlıysa o önceliklidir.
+// Veritabanı adı yalnızca ortam değişkeninden veya local.php'den gelir.
+// Varsayılan QA veritabanı yoktur; eksikse bağlantı kurulmaz.
 $envDbName = getenv('CRM_DB_NAME');
-if ($envDbName === false || $envDbName === '') {
-    $envDbName = 'proars_crm_qa';
-    putenv('CRM_DB_NAME=' . $envDbName);
-}
-if (!defined('DB_NAME')) {
+if ($envDbName !== false && $envDbName !== '' && !defined('DB_NAME')) {
     define('DB_NAME', $envDbName);
 }
 
 // Lokal ayarlar (local.php .gitignore'dadır, prod bilgilerini içermemeli)
 if (file_exists(__DIR__ . '/local.php')) {
     require_once __DIR__ . '/local.php';
+}
+
+if (!defined('DB_NAME')) {
+    die('Hata: Veritabanı adı (CRM_DB_NAME) ortam değişkeninde veya local.php içinde tanımlı değil.');
 }
 
 // Ortam değişkenleri (CRM_DB_* ) veya local.php'den alınan değerler kullanılır.

@@ -68,7 +68,6 @@ $recipients = [['email' => 'qa-coi@example.invalid', 'name' => 'QA Coi']];
 
 try {
     $GLOBALS['qa_force_quiet'] = false;
-    $GLOBALS['__qa_force_mail_success'] = true;
 
     // ---- 1. Recipient routing: all three events fall back to staff ----
     foreach (['customer.created', 'order.updated', 'invoice.paid'] as $ev) {
@@ -132,8 +131,6 @@ try {
     check('invoice.paid: second notify is deduped',
           is_array($result2) && !empty($result2['deduped']),
           'result=' . json_encode($result2));
-
-    unset($GLOBALS['__qa_force_mail_success']);
 
 } catch (Throwable $e) {
     echo "[FAIL] Test çalıştırma hatası — " . $e->getMessage() . "\n";

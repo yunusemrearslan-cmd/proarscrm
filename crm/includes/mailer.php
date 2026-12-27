@@ -270,21 +270,6 @@ function mailResolveDefaultAccountId(PDO $db, ?int $userId = null): int
 function sendMailWithSettings(PDO $db, array $opts): bool
 {
     $GLOBALS['__mailer_last_error'] = '';
-    if (defined('CRM_QA_MODE') && CRM_QA_MODE && PHP_SAPI === 'cli' && !empty($GLOBALS['__qa_force_mail_success'])) {
-        $logBase = [
-            'to' => $opts['to'] ?? [],
-            'cc' => (array)($opts['cc'] ?? []),
-            'subject' => (string)($opts['subject'] ?? 'ProARS Email'),
-            'body' => (string)($opts['body'] ?? ''),
-            'context' => (string)($opts['context'] ?? ''),
-            'related_type' => (string)($opts['related_type'] ?? ''),
-            'related_id' => (int)($opts['related_id'] ?? 0),
-            'user_id' => (int)($opts['user_id'] ?? ($_SESSION['user_id'] ?? 0)),
-            'status' => 'sent',
-        ];
-        mailOutboxLog($db, $logBase);
-        return true;
-    }
     $resendOutboxId = (int)($opts['resend_outbox_id'] ?? 0);
 
     $to = $opts['to'] ?? [];

@@ -84,7 +84,6 @@ try {
 
     // ---- 3. notify() creates in-app rows for customer.created ----
     $GLOBALS['qa_force_quiet'] = false;
-    $GLOBALS['__qa_force_mail_success'] = true;
 
     $beforeNotif = (int)$pdo->query('SELECT COUNT(*) FROM notifications')->fetchColumn();
     $result = notify('customer.created', ['id' => 900010, 'name' => 'Test Customer'], [], true, false);
@@ -109,8 +108,6 @@ try {
     check('notify invoice.paid creates in-app rows',
           $afterNotif > $beforeNotif,
           "before={$beforeNotif} after={$afterNotif}");
-
-    unset($GLOBALS['__qa_force_mail_success']);
 
 } catch (Throwable $e) {
     echo "[FAIL] Test çalıştırma hatası — " . $e->getMessage() . "\n";

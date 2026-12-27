@@ -151,15 +151,45 @@ try {
         "SELECT COUNT(*) FROM mail_outbox WHERE context='ticket' AND related_type='ticket' AND related_id={$queueId}"
     )->fetchColumn();
 
-    // Exercise the delivery-success path by forcing sendMailWithSettings to succeed.
-    $GLOBALS['__qa_force_mail_success'] = true;
+    // Exercise the delivery-success path via a local fake SMTP server.
+    // Save and set SMTP settings to point at the fake server.
+    $savedSettings = [];
+    foreach (['smtp_host', 'smtp_port', 'smtp_encryption', 'mail_from_email'] as $k) {
+        $v = $pdo->query("SELECT setting_value FROM settings WHERE setting_key = " . $pdo->quote($k) . " LIMIT 1")->fetchColumn();
+        $savedSettings[$k] = $v === false ? null : (string)$v;
+    }
+    $upsert = $pdo->prepare("INSERT INTO settings (setting_key, setting_value, setting_group) VALUES (?, ?, 'mail') ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value)");
+    $upsert->execute(['smtp_host', '127.0.0.1']);
+    $upsert->execute(['smtp_port', '1025']);
+    $upsert->execute(['smtp_encryption', '']);
+    $upsert->execute(['mail_from_email', 'qa@example.test']);
+
+    // Start fake SMTP server.
+    $smtpProc = proc_open('python ' . escapeshellarg(__DIR__ . '/fake_smtp_server.py') . ' 1025',
+        [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
+    // Wait for server to be ready.
+    usleep(500000);
 
     $stats = processNotificationQueue(50);
+
+    // Stop fake SMTP server.
+    if (is_resource($smtpProc)) {
+        proc_terminate($smtpProc);
+        proc_close($smtpProc);
+    }
+
+    // Restore SMTP settings.
+    foreach ($savedSettings as $k => $v) {
+        if ($v === null) {
+            $pdo->prepare('DELETE FROM settings WHERE setting_key = ?')->execute([$k]);
+        } else {
+            $upsert->execute([$k, $v]);
+        }
+    }
 
     check('Queue processing: at least one row processed',
           (int)($stats['processed'] ?? 0) >= 1,
           "processed=" . ($stats['processed'] ?? 0));
-    unset($GLOBALS['__qa_force_mail_success']);
 
     check('Queue processing: at least one row sent',
           (int)($stats['sent'] ?? 0) >= 1,
