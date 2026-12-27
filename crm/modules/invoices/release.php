@@ -52,7 +52,14 @@ function invoice_release($pdo, int $invoiceId, int $userId, string $reason = '')
     if (!function_exists('notify')) {
         require_once __DIR__ . '/../../includes/notifications.php';
     }
-    notify('invoice.paid', ['id' => $invoiceId], []);
+    $invNo = '';
+    try {
+        $st = $pdo->prepare('SELECT invoice_no FROM invoices WHERE id = ? LIMIT 1');
+        $st->execute([$invoiceId]);
+        $invNo = (string)$st->fetchColumn();
+    } catch (Throwable $e) {
+    }
+    notify('invoice.paid', ['id' => $invoiceId, 'invoice_no' => $invNo], []);
 }
 
 // --------------------------------------------------------------
