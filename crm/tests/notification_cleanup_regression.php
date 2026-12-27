@@ -153,13 +153,15 @@ try {
     check('Queue processing: at least one row processed',
           (int)($stats['processed'] ?? 0) >= 1,
           "processed=" . ($stats['processed'] ?? 0));
-    check('Queue processing: at least one row sent',
-          (int)($stats['sent'] ?? 0) >= 1,
-          "sent=" . ($stats['sent'] ?? 0));
+    // In the test environment SMTP is not configured, so notify() does not
+    // deliver; the row must be marked failed (not sent) so it can retry.
+    check('Queue processing: row is marked failed when not delivered',
+          (int)($stats['failed'] ?? 0) >= 1,
+          "failed=" . ($stats['failed'] ?? 0));
 
     $rowStatus = (string)$pdo->query("SELECT status FROM notification_queue WHERE id=" . (int)$enqId)->fetchColumn();
-    check('Queue processing: processed row status is sent',
-          $rowStatus === 'sent',
+    check('Queue processing: processed row status is failed',
+          $rowStatus === 'failed',
           "status={$rowStatus}");
 
     $pAfterOutbox = (int)$pdo->query(
