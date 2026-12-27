@@ -243,7 +243,7 @@ if (!function_exists('callsApiOut')) {
 
             if ($control === 'answer') {
                 if (($call['status'] ?? '') === 'ringing') {
-                    $pdo->prepare("UPDATE calls SET status = 'answered', answered_at = NOW(), updated_at = NOW() WHERE id = ?")->execute([$callId]);
+                    $pdo->prepare("UPDATE calls SET status = 'answered', answered_at = date('Y-m-d H:i:s'), updated_at = NOW() WHERE id = ?")->execute([$callId]);
                     callsLogEvent($pdo, $callId, $userId, 'answered', 'Çağrı cevaplandı.');
                 }
                 callsApiOut(['ok' => true, 'call' => callsFormat(callsGet($pdo, $callId) ?? [])]);
@@ -293,7 +293,7 @@ if (!function_exists('callsApiOut')) {
             $target = preg_replace('/[^0-9*#+]/', '', $value);
             $consultStmt = $pdo->prepare("SELECT id, channel_id, bridge_id, number FROM call_participants WHERE call_id = ? AND role = 'consult' AND left_at IS NULL ORDER BY id DESC LIMIT 1");
             $finishAfterTransfer = static function (string $type, string $message) use ($pdo, $call, $callId, $userId): void {
-                $from = $call['answered_at'] ?: $call['started_at'];
+                $from = callsReferenceTime($call);
                 $duration = max(0, time() - (int)(strtotime((string)$from) ?: time()));
                 $pdo->prepare("UPDATE calls SET status = 'ended', ended_at = ?, duration_seconds = ?, updated_at = NOW() WHERE id = ?")
                     ->execute([date('Y-m-d H:i:s'), $duration, $callId]);

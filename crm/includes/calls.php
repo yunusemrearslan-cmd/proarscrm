@@ -62,13 +62,17 @@ if (!function_exists('callsCsrfToken')) {
         return $elapsedSeconds >= 0 && $elapsedSeconds <= CALLS_NOTE_GRACE_SECONDS;
     }
 
+    function callsReferenceTime(array $call): string
+    {
+        return !empty($call['answered_at']) ? (string)$call['answered_at'] : (string)($call['started_at'] ?? '');
+    }
+
     function callsElapsedSeconds(array $call): int
     {
         if (($call['status'] ?? '') === 'ended') {
             return max(0, (int)($call['duration_seconds'] ?? 0));
         }
-        $from = !empty($call['answered_at']) ? (string)$call['answered_at'] : (string)($call['started_at'] ?? '');
-        $ts = strtotime($from) ?: time();
+        $ts = strtotime(callsReferenceTime($call)) ?: time();
         return max(0, time() - $ts);
     }
 }
@@ -641,7 +645,7 @@ if (!function_exists('callsSaveNote')) {
         }
         $hangupError = null;
         if (($call['status'] ?? '') !== 'ended') {
-            $from = $call['answered_at'] ?: $call['started_at'];
+            $from = callsReferenceTime($call);
             $duration = max(0, time() - (int)(strtotime((string)$from) ?: time()));
             // Kayıt her durumda önce CRM'de kapatılır; worker veya santral erişimi gerekmez.
             $pdo->prepare("UPDATE calls SET status = 'ended', ended_at = ?, duration_seconds = ?, updated_at = NOW() WHERE id = ?")
@@ -756,7 +760,7 @@ if (!function_exists('callsFormat')) {
             'elapsed_seconds' => callsElapsedSeconds($call),
             'note_editable' => callsNoteEditable($call),
             'started_at' => (string)$call['started_at'],
-            'answered_at' => $call['answered_at'] ? (string)$call['answered_at'] : null,
+            'answered_at' => $call['answered_at'] ?: null,
             'ended_at' => $call['ended_at'] ? (string)$call['ended_at'] : null,
             'agent_user_id' => (int)($call['agent_user_id'] ?? 0),
             'agent_name' => (string)($call['agent_name'] ?? ''),
@@ -919,7 +923,7 @@ if (!function_exists('callsFormat')) {
                 if ($now - max($started, $updated) < max(180, $graceSeconds * 3)) {
                     continue;
                 }
-                $from = !empty($row['answered_at']) ? (string)$row['answered_at'] : (string)$row['started_at'];
+                $from = callsReferenceTime($row);
                 $duration = max(0, $now - (strtotime($from) ?: $now));
                 $endStmt->execute([date('Y-m-d H:i:s', $now), $duration, (int)$row['id']]);
                 if ($endStmt->rowCount() > 0) {
@@ -953,7 +957,7 @@ if (!function_exists('callsFormat')) {
                     continue;
                 }
             }
-            $from = !empty($row['answered_at']) ? (string)$row['answered_at'] : (string)$row['started_at'];
+            $from = callsReferenceTime($row);
             $duration = max(0, $now - (strtotime($from) ?: $now));
             $endStmt->execute([date('Y-m-d H:i:s', $now), $duration, (int)$row['id']]);
             if ($endStmt->rowCount() > 0) {
@@ -1089,7 +1093,7 @@ if (!function_exists('callsFormat')) {
                 return $callId;
             }
             if (($call['status'] ?? '') === 'ringing') {
-                $pdo->prepare("UPDATE calls SET status = 'answered', answered_at = NOW(), updated_at = NOW() WHERE id = ?")->execute([$callId]);
+                $pdo->prepare("UPDATE calls SET status = 'answered', answered_at = date('Y-m-d H:i:s'), updated_at = NOW() WHERE id = ?")->execute([$callId]);
                 callsLogEvent($pdo, $callId, null, 'answered', 'Çağrı cevaplandı.');
             }
             return $callId;
@@ -1106,7 +1110,7 @@ if (!function_exists('callsFormat')) {
             return null;
         }
         if ($type === 'answered' && $call['status'] === 'ringing') {
-            $pdo->prepare("UPDATE calls SET status = 'answered', answered_at = NOW(), updated_at = NOW() WHERE id = ?")->execute([$callId]);
+            $pdo->prepare("UPDATE calls SET status = 'answered', answered_at = date('Y-m-d H:i:s'), updated_at = NOW() WHERE id = ?")->execute([$callId]);
             callsLogEvent($pdo, $callId, null, 'answered', 'Çağrı cevaplandı.');
         } elseif ($type === 'hangup' && $call['status'] !== 'ended') {
             callsEndCall($pdo, $callId, null, null, false);
