@@ -191,7 +191,6 @@ if (!function_exists('notificationSubject')) {
     {
         return match ($event) {
             'ticket.created' => 'Yeni bilet oluşturuldu: #' . ($data['id'] ?? ''),
-            'ticket.updated' => 'Biletiniz güncellendi: #' . ($data['id'] ?? ''),
             'telephony.health_failed' => 'Telefon sistemi sağlık kontrolü başarısız',
             'telephony.health_reminder' => 'Telefon sistemi sağlık hatırlatması (24 saat)',
             'telephony.health_recovery' => 'Telefon sistemi sağlık kontrolü toparlandı',
@@ -202,7 +201,6 @@ if (!function_exists('notificationSubject')) {
             'contract.created' => 'Yeni sözleşme: ' . ($data['contract_no'] ?? ''),
             'contract.updated' => 'Sözleşme güncellendi: ' . ($data['contract_no'] ?? ''),
             'contract.expiring' => 'Sözleşme süresi doluyor: ' . ($data['contract_no'] ?? ''),
-            'ticket.reply' => 'Talebe yanıt: #' . ($data['id'] ?? ''),
             'security.login_failed' => 'Başarısız giriş denemesi: ' . ($data['username'] ?? ''),
             'security.login_blocked' => 'Pasif hesapla giriş: ' . ($data['username'] ?? ''),
             'sla.breached' => 'SLA ihlali: #' . ($data['id'] ?? ''),
@@ -221,9 +219,6 @@ if (!function_exists('notificationBody')) {
         return match ($event) {
             'ticket.created' => "<p>Sayın {$name},</p>"
                 . "<p>Yeni bir bilet oluşturuldu: <strong>#{$id}</strong>.</p>"
-                . "<p>Detaylar için portalınıza giriş yapabilirsiniz.</p>",
-            'ticket.updated' => "<p>Sayın {$name},</p>"
-                . "<p><strong>#{$id}</strong> numaralı biletinizin durumu güncellendi: {$status}.</p>"
                 . "<p>Detaylar için portalınıza giriş yapabilirsiniz.</p>",
             'telephony.health_failed' => "<p>Telefon sistemi sağlık kontrolü başarısız oldu.</p>"
                 . "<p>Detay: " . htmlspecialchars((string)($data['detail'] ?? '')) . "</p>",
@@ -274,7 +269,6 @@ if (!function_exists('digestEvents')) {
     function digestEvents(): array
     {
         return [
-            'ticket.updated',
             'customer.created',
             'order.updated',
             'contract.created',

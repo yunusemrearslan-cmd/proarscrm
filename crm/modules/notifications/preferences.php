@@ -10,8 +10,6 @@ $userId = (int)($_SESSION['user_id'] ?? 0);
 // All known events
 $events = [
     'ticket.created' => 'Yeni talep oluşturuldu',
-    'ticket.updated' => 'Talep güncellendi',
-    'ticket.reply' => 'Talebe yanıt geldi',
     'invoice.paid' => 'Fatura ödendi',
     'invoice.overdue' => 'Fatura vadesi geçti',
     'contract.created' => 'Yeni sözleşme oluşturuldu',

@@ -77,7 +77,6 @@ $totalPages = max(1, (int)ceil($total / $perPage));
         <h1 class="h4 mb-0"><i class="bi bi-bell me-2"></i>Bildirimler</h1>
         <div class="d-flex gap-2 flex-wrap">
             <a href="<?= BASE_URL ?>modules/notifications/preferences.php" class="btn btn-sm btn-outline-secondary"><i class="bi bi-sliders me-1"></i>Tercihler</a>
-            <a href="<?= BASE_URL ?>modules/notifications/templates.php" class="btn btn-sm btn-outline-secondary"><i class="bi bi-file-earmark-text me-1"></i>Şablonlar</a>
             <form method="get" class="d-flex gap-1 m-0">
                 <input type="hidden" name="filter" value="<?= e($filter) ?>">
                 <input type="search" name="q" value="<?= e($q) ?>" class="form-control form-control-sm" placeholder="Ara..." style="width:160px">
