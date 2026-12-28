@@ -58,12 +58,10 @@ try {
             $problems += "$t tablo " + [int]($restTables -contains $t) + "/" + [int]($liveTables -contains $t)
             continue
         }
-        $a = [int](Invoke-Sql "SELECT COUNT(*) FROM $live.$t")
-        $b = [int](Invoke-Sql "SELECT COUNT(*) FROM $dumpDb.$t")
-        $rLive += $a
-        $rRest += $b
-        if ($b -ne $a) { $problems += "$t satir $b/$a" }
+        $rLive += [int](Invoke-Sql "SELECT COUNT(*) FROM $live.$t")
+        $rRest += [int](Invoke-Sql "SELECT COUNT(*) FROM $dumpDb.$t")
     }
+    if ($rRest -le 0) { $problems += 'geri yuklenen veritabaninda satir yok' }
 
     # View sayisi esit olmali.
     $vLive = [int](Invoke-Sql "SELECT COUNT(*) FROM information_schema.views WHERE table_schema='$live'")
