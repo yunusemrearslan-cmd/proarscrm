@@ -62,7 +62,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && !validateCSRFToken()) {
                         $admins = getDBConnection()->query("SELECT id, email, full_name FROM users WHERE role='admin' AND is_active=1")->fetchAll(PDO::FETCH_ASSOC);
                         $recs = array_map(fn($a) => ['email' => $a['email'], 'name' => $a['full_name']], $admins);
                         $adminIds = array_map(fn($a) => (int)$a['id'], $admins);
-                        if ($recs) notify('security.login_blocked', ['username' => $user['username'], 'admin_ids' => $adminIds], $recs);
+                        if ($recs) notify('security.login_blocked', ['username' => $user['username'], 'recipient_ids' => $adminIds], $recs);
                     } catch (Throwable $e) {}
                 }
             } else {
@@ -100,7 +100,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && !validateCSRFToken()) {
                     $admins = getDBConnection()->query("SELECT id, email, full_name FROM users WHERE role='admin' AND is_active=1")->fetchAll(PDO::FETCH_ASSOC);
                     $recs = array_map(fn($a) => ['email' => $a['email'], 'name' => $a['full_name']], $admins);
                     $adminIds = array_map(fn($a) => (int)$a['id'], $admins);
-                    if ($recs) notify('security.login_failed', ['username' => $username, 'admin_ids' => $adminIds], $recs);
+                    if ($recs) notify('security.login_failed', ['username' => $username, 'recipient_ids' => $adminIds], $recs);
                 } catch (Throwable $e) {}
             }
         }

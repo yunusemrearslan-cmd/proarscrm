@@ -330,8 +330,13 @@ if (!function_exists('itsmMatrixImpactLabels')) {
                 require_once __DIR__ . '/../../crm/includes/notifications.php';
                 if (function_exists('notify')) {
                     try {
-                        $adminIds = function_exists('crmStaffUserIds') ? crmStaffUserIds($pdo) : [];
-                    notify('sla.breached', ['id' => (int)$ticket['id'], 'assigned_to' => (int)($ticket['assigned_user_id'] ?? 0), 'admin_ids' => $adminIds], []);
+                        $adminIds = [];
+                        try {
+                            $rows = $pdo->query("SELECT id FROM users WHERE is_active = 1 AND role IN ('admin','manager')")->fetchAll(PDO::FETCH_COLUMN);
+                            $adminIds = array_map('intval', $rows ?: []);
+                        } catch (Throwable $e) {
+                        }
+                    notify('sla.breached', ['id' => (int)$ticket['id'], 'assigned_to' => (int)($ticket['assigned_user_id'] ?? 0), 'recipient_ids' => $adminIds], []);
                     } catch (Throwable $e) {
                     }
                 }

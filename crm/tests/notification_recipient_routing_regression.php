@@ -52,14 +52,6 @@ function check(string $name, bool $cond, string $detail = ''): void
     }
 }
 
-// Create an admin user so crmStaffUserIds returns at least one id.
-$suffix = bin2hex(random_bytes(4));
-$username = "qa_notifroute_{$suffix}";
-$password = 'QaNotifRoute123!';
-$pdo->prepare("INSERT INTO users (username, email, password, full_name, role, is_active, created_at, updated_at) VALUES (?, ?, ?, ?, 'admin', 1, NOW(), NOW())")
-    ->execute([$username, "{$username}@example.test", password_hash($password, PASSWORD_DEFAULT), "QA NotifRoute {$suffix}"]);
-$userId = (int)$pdo->lastInsertId();
-
 try {
     // ---- 1. notificationRecipientIds: ticket event with assigned_to ----
     $ids = notificationRecipientIds(['id' => 1, 'assigned_to' => 777], $pdo);
@@ -115,7 +107,7 @@ try {
     }
     // Cleanup
     $pdo->exec("DELETE FROM notifications WHERE related_id IN (900010, 900011, 900012)");
-    $pdo->exec("DELETE FROM users WHERE id = " . (int)$userId);
+
 }
 
 echo "\nSonuç: {$passed} geçti, {$failed} başarısız.\n";

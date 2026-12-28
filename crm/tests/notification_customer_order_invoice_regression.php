@@ -52,15 +52,6 @@ function check(string $name, bool $cond, string $detail = ''): void
     }
 }
 
-// Create an admin user so crmStaffUserIds returns at least one id.
-$suffix = bin2hex(random_bytes(4));
-$username = "qa_coi_{$suffix}";
-$password = 'QaCoi123!';
-$pdo->prepare("INSERT INTO users (username, email, password, full_name, role, is_active, created_at, updated_at) VALUES (?, ?, ?, ?, 'admin', 1, NOW(), NOW())")
-    ->execute([$username, "{$username}@example.test", password_hash($password, PASSWORD_DEFAULT), "QA Coi {$suffix}"]);
-$userId = (int)$pdo->lastInsertId();
-
-$staffIds = crmStaffUserIds($pdo);
 $recipients = [['email' => 'qa-coi@example.invalid', 'name' => 'QA Coi']];
 
 try {
@@ -129,7 +120,7 @@ try {
     $pdo->exec("DELETE FROM notifications WHERE related_id IN (900010, 900011, 900012, 900020, 900021, 900022, 900050)");
     $pdo->exec("DELETE FROM mail_outbox WHERE related_id IN (900020, 900021, 900022, 900050)");
     $pdo->exec("DELETE FROM notification_queue WHERE related_id IN (900020, 900021, 900022, 900050)");
-    $pdo->exec("DELETE FROM users WHERE id = " . (int)$userId);
+
 }
 
 echo "\nSonuç: {$passed} geçti, {$failed} başarısız.\n";

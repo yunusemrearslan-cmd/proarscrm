@@ -58,7 +58,6 @@ $pdo->prepare("INSERT INTO users (username, email, password, full_name, role, is
     ->execute([$username, "{$username}@example.test", password_hash('QaBe123!', PASSWORD_DEFAULT), "QA Be {$suffix}"]);
 $userId = (int)$pdo->lastInsertId();
 
-$staffIds = crmStaffUserIds($pdo);
 $recipients = [['email' => 'qa-be@example.invalid', 'name' => 'QA Be']];
 
 try {

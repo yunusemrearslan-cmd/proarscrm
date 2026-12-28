@@ -54,8 +54,13 @@ try {
     }
     $recipients = array_map(static fn($e) => ['email' => $e, 'name' => ''], $emails);
     $pdo = getDBConnection();
-    $adminIds = function_exists('crmStaffUserIds') ? crmStaffUserIds($pdo) : [];
-    notify($eventMap[$kind], ['detail' => $message, 'admin_ids' => $adminIds], $recipients);
+    $adminIds = [];
+    try {
+        $rows = $pdo->query("SELECT id FROM users WHERE is_active = 1 AND role IN ('admin','manager')")->fetchAll(PDO::FETCH_COLUMN);
+        $adminIds = array_map('intval', $rows ?: []);
+    } catch (Throwable $e) {
+    }
+    notify($eventMap[$kind], ['detail' => $message, 'recipient_ids' => $adminIds], $recipients);
     echo "Bildirim gönderildi: " . count($recipients) . " alıcı\n";
     exit(0);
 } catch (Throwable $e) {

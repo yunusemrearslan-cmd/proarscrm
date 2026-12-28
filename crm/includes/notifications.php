@@ -449,14 +449,17 @@ if (!function_exists('crmStaffRecipients')) {
 if (!function_exists('notificationRecipientIds')) {
     /**
      * Olay için uygulama içi alıcı kullanıcı id'lerini döner.
+     *
+     * KURAL: Hiçbir olay için personele otomatik yayın (staff broadcast) yapılmaz.
      * Yalnızca veride açıkça belirtilen alıcı döner; çözümlenemezse boş dizi döner
-     * (tüm personele yayılma engellenir).
+     * ve in-app bildirim atlanır. Kritik olaylar da dahil olmak üzere tüm personel
+     * alıcıları çağıran tarafından açıkça (recipient_ids) verilmelidir.
      */
     function notificationRecipientIds(array $data, PDO $pdo): array
     {
         $ids = [];
     // Array of explicit recipient IDs (e.g. admin/manager user IDs passed by callers).
-    foreach (['admin_ids', 'manager_ids', 'recipient_ids', 'user_ids'] as $arrKey) {
+    foreach (['manager_ids', 'recipient_ids', 'user_ids'] as $arrKey) {
         if (isset($data[$arrKey]) && is_array($data[$arrKey])) {
             foreach ($data[$arrKey] as $v) {
                 $v = (int)$v;
