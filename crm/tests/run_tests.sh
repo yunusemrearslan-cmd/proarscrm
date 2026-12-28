@@ -4,6 +4,14 @@ set -uo pipefail
 CRM_DB_HOST="${CRM_DB_HOST:-localhost}"
 CRM_DB_PORT="${CRM_DB_PORT:-3307}"
 if [ -z "${CRM_DB_NAME:-}" ]; then CRM_DB_NAME="proars_crm_qa_$$"; fi
+
+assert_test_db_safe() {
+    case "$1" in
+        proars_crm_qa|proars_crm_qa_*|proars_crm_test|proars_crm_test_*|proars_crm_restore_test|proars_crm_restore_test_*) return 0 ;;
+        *) echo "GÜVENLİK: Test veritabanı adı reddedildi: '$1' (proars_crm_qa... olmalı). Canlı proars_crm'ye dokunulmaz." >&2; return 1 ;;
+    esac
+}
+assert_test_db_safe "$CRM_DB_NAME" || exit 2
 CRM_DB_USER="${CRM_DB_USER:-proars_app}"
 CRM_DB_PASS="${CRM_DB_PASS:-}"
 CRM_DB_ADMIN_USER="${CRM_DB_ADMIN_USER:-proars_app}"
@@ -115,9 +123,10 @@ SERVER_PID=""
 PASSED=0; FAILED=0; SKIPPED=0
 FAILED_NAMES=(); TEST_TIMES=(); TEST_MESSAGES=(); TEST_NAMES_RUN=()
 declare -A FAILED_SET=()
+RETRY_NAMES=()
 
 cleanup() {
-    if [ "${KEEP_DB:-0}" != "1" ]; then
+    if [ "${KEEP_DB:-0}" != "1" ] && assert_test_db_safe "$CRM_DB_NAME" && assert_test_db_safe "$TEMPLATE_DB"; then
         "$CRM_MYSQL_BIN" --defaults-extra-file="$CRED_FILE" -e "DROP DATABASE IF EXISTS \`$CRM_DB_NAME\`; DROP DATABASE IF EXISTS \`$TEMPLATE_DB\`;" >/dev/null 2>&1
     fi
     [ -n "${SERVER_PID:-}" ] && kill "$SERVER_PID" 2>/dev/null || true
@@ -168,6 +177,8 @@ connect-timeout=30
 '     "$(mysql_option_value "$CRM_DB_HOST")" "$CRM_DB_PORT" "$(mysql_option_value "$CRM_DB_ADMIN_USER")" "$(mysql_option_value "$CRM_DB_ADMIN_PASS")" > "$CRED_FILE"
 
 ensure_template() {
+    assert_test_db_safe "$CRM_DB_NAME" || return 1
+    assert_test_db_safe "$TEMPLATE_DB" || return 1
     TT=$("$CRM_MYSQL_BIN" --defaults-extra-file="$CRED_FILE" -N -B -e "SELECT COUNT(*) FROM information_schema.schemata WHERE schema_name='$TEMPLATE_DB'")
     TC=$("$CRM_MYSQL_BIN" --defaults-extra-file="$CRED_FILE" -N -B -e "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='$TEMPLATE_DB' AND table_type='BASE TABLE'")
     if [ "${TC:-0}" -eq 0 ]; then
@@ -188,6 +199,8 @@ ensure_template() {
 }
 
 reset_db() {
+    assert_test_db_safe "$CRM_DB_NAME" || return 1
+    assert_test_db_safe "$TEMPLATE_DB" || return 1
     ensure_template || return 1
     SQL_FILE=$(mktemp)
     {
@@ -202,6 +215,7 @@ reset_db() {
         done
         echo "SET FOREIGN_KEY_CHECKS=1;"
     } > "$SQL_FILE"
+    assert_test_db_safe "$CRM_DB_NAME" || return 1
     "$CRM_MYSQL_BIN" --defaults-extra-file="$CRED_FILE" -e "DROP DATABASE IF EXISTS \`$CRM_DB_NAME\`; CREATE DATABASE \`$CRM_DB_NAME\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;"
     local rc=1 attempt
     for attempt in 1 2 3; do
@@ -278,10 +292,7 @@ run_test() {
         reset_db
         if timeout "$TEST_TIMEOUT" php "$script" > /tmp/test_output.txt 2>&1; then
             echo "[WARN] $name passed on retry"
-            PASSED=$((PASSED + 1))
-            TEST_MESSAGES+=("")
-            record_time "$TEST_START"
-            TEST_NAMES_RUN+=("$name")
+            RETRY_NAMES+=("$name")
             return 0
         fi
     fi
@@ -316,6 +327,8 @@ echo "Passed: $PASSED"
 echo "Failed: $FAILED"
 echo "Skipped: $SKIPPED"
 [ ${#FAILED_NAMES[@]} -gt 0 ] && echo "Failed tests: ${FAILED_NAMES[*]:-}"
+[ ${#RETRY_NAMES[@]} -gt 0 ] && echo "Warning: ${RETRY_NAMES[*]}"
 
 [ "$FAILED" -gt 0 ] && exit 1
+[ ${#RETRY_NAMES[@]} -gt 0 ] && exit 1
 exit 0

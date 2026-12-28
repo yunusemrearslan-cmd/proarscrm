@@ -9,6 +9,8 @@
  */
 declare(strict_types=1);
 
+require_once __DIR__ . '/qa_shard.php';
+
 $results = ['pass' => 0, 'fail' => 0, 'failures' => []];
 
 function rs_check(string $name, bool $condition, string $detail = ''): void
@@ -61,7 +63,7 @@ $baseEnv['CRM_DB_HOST'] = '127.0.0.1';
 $baseEnv['CRM_DB_PORT'] = '3307';
 $baseEnv['CRM_DB_USER'] = 'proars_app';
 $baseEnv['CRM_DB_PASS'] = 'proars_app';
-$baseEnv['CRM_DB_NAME'] = 'proars_crm';
+$baseEnv['CRM_DB_NAME'] = 'proars_crm_qa';
 $baseEnv['CRM_DB_ADMIN_USER'] = 'root';
 $baseEnv['CRM_DB_ADMIN_PASS'] = 'XyZ9!mP2@qW4#eR7$kL5%v8^uI1&o0';
 unset($baseEnv['CRM_SHARD_INDEX'], $baseEnv['CRM_SHARD_TOTAL']);
@@ -102,6 +104,12 @@ rs_check(
     count($seen) === count($all),
     'toplam=' . count($all) . ' dagilan=' . count($seen) . ' shardlar=' . implode('/', $counts)
 );
+
+$synthetic = ['a', 'b', 'c', 'd'];
+rs_check('Dogrulama: eksik test reddedilir', qaShardCoverageErrors($synthetic, [['a', 'b'], ['c']]) !== []);
+rs_check('Dogrulama: tekrar eden test reddedilir', qaShardCoverageErrors($synthetic, [['a', 'b'], ['b', 'c', 'd']]) !== []);
+rs_check('Dogrulama: bos shard reddedilir', qaShardCoverageErrors($synthetic, [['a', 'b'], [], ['c', 'd']]) !== []);
+rs_check('Dogrulama: tam kapsam kabul edilir', qaShardCoverageErrors($synthetic, [['a', 'b'], ['c', 'd']]) === []);
 
 echo "\nSonuc: {$results['pass']} gecti, {$results['fail']} basarisiz.\n";
 if ($results['fail'] > 0) {

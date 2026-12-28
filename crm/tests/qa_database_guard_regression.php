@@ -2,9 +2,10 @@
 /**
  * Proars CRM - QA veritabanı koruması regresyon testi
  *
- * crm/tests altındaki bir betik crm/config/database.php dosyasını doğrudan
- * yüklediğinde QA dışı CRM_DB_NAME değeriyle engellenmeli; QA adıyla ve
- * e2e_seed.php istisnasıyla geçmeli.
+ * crm/tests altındaki betikler crm/config/database.php dosyasını yüklerken
+ * QA/test dışı CRM_DB_NAME değeriyle engellenmeli; e2e_seed.php de istisna
+ * değildir. run_regression.php canlı proars_crm adını reddetmeli, QA adıyla
+ * çalışmalıdır.
  *
  * Calistirma: php crm/tests/run_regression.php qa_database_guard
  */
@@ -33,10 +34,10 @@ function qdg_check(string $name, bool $condition, string $detail = ''): void
     }
 }
 
-function qdg_run(string $script, array $env): array
+function qdg_run(string $script, array $env, array $args = []): array
 {
     $proc = proc_open(
-        [PHP_BINARY, $script],
+        array_merge([PHP_BINARY, $script], $args),
         [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
         $pipes,
         dirname(__DIR__, 2),
@@ -58,6 +59,7 @@ $suffix = bin2hex(random_bytes(4));
 $probe = __DIR__ . '/.qa_guard_probe_' . $suffix . '.php';
 $seedDir = __DIR__ . '/.qa_guard_seed_' . $suffix;
 $seedProbe = $seedDir . '/e2e_seed.php';
+$runner = __DIR__ . '/run_regression.php';
 $qaDb = (string)(getenv('CRM_DB_NAME') ?: '');
 if ($qaDb === '') {
     $qaDb = 'proars_crm_qa_guard';
@@ -93,9 +95,29 @@ try {
     file_put_contents($seedProbe, "<?php\nrequire __DIR__ . '/../../config/database.php';\necho 'LOADED';\n");
     [$exit, $out, $err] = qdg_run($seedProbe, $baseEnv);
     qdg_check(
-        'e2e_seed.php istisnasi dogrudan yuklemeye izin verir',
+        'e2e_seed.php non-QA veritabanini reddeder',
+        $exit === 2 && !str_contains($out, 'LOADED') && str_contains($err, 'Bu test yalnız QA veritabanında çalışır'),
+        "exit={$exit} out={$out} err={$err}"
+    );
+    [$exit, $out, $err] = qdg_run($seedProbe, $qaEnv);
+    qdg_check(
+        'e2e_seed.php QA veritabaniyla yuklenir',
         $exit === 0 && str_contains($out, 'LOADED'),
         "exit={$exit} out={$out} err={$err}"
+    );
+
+    [$exit, $out, $err] = qdg_run($runner, $baseEnv, ['--list']);
+    qdg_check(
+        'run_regression.php canli proars_crm adini reddeder',
+        $exit === 2 && $out === '' && str_contains($err, 'Güvenlik: Bu test yalnız QA veritabanında çalışır'),
+        "exit={$exit} out={$out} err={$err}"
+    );
+
+    [$exit, $out, $err] = qdg_run($runner, $qaEnv, ['--list']);
+    qdg_check(
+        'run_regression.php QA adiyla listelemeye izin verir',
+        $exit === 0 && str_contains($out, 'secrets:'),
+        "exit={$exit} err={$err}"
     );
 } finally {
     if (is_file($probe)) {

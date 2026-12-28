@@ -306,15 +306,21 @@ if ($changedOnly) {
     }
 }
 
-// Apply optional CI sharding using the same contiguous chunks as run_regression.php.
-$shardIndex = (int)(getenv('CRM_SHARD_INDEX') ?: 0);
-$shardTotal = (int)(getenv('CRM_SHARD_TOTAL') ?: 1);
-if ($shardTotal > 1) {
-    if ($shardIndex < 0 || $shardIndex >= $shardTotal) {
-        fwrite(STDERR, "Gecersiz shard indeksi: {$shardIndex} (toplam {$shardTotal})\n");
-        exit(2);
-    }
-    $selected = array_fill_keys(qaShardNames(array_keys($selected), $shardIndex, $shardTotal), true);
+// Split selected tests into the configured CI shard.
+$shardIndexEnv = getenv('CRM_SHARD_INDEX');
+$shardTotalEnv = getenv('CRM_SHARD_TOTAL');
+$shardIndex = trim((string)($shardIndexEnv === false ? '' : $shardIndexEnv));
+$shardTotal = trim((string)($shardTotalEnv === false ? '' : $shardTotalEnv));
+$shardIndex = $shardIndex === '' ? 0 : (int)$shardIndex;
+$shardTotal = $shardTotal === '' ? 1 : (int)$shardTotal;
+if ($shardTotal < 1 || $shardIndex < 0 || $shardIndex >= $shardTotal) {
+    fwrite(STDERR, "Gecersiz shard: {$shardIndex}/{$shardTotal}\n");
+    exit(2);
+}
+$selected = array_fill_keys(qaShardNames(array_keys($selected), $shardIndex, $shardTotal), true);
+if ($selected === []) {
+    fwrite(STDERR, "Shard {$shardIndex}/{$shardTotal} bos.\n");
+    exit(2);
 }
 
 if ($listOnly) {
@@ -322,22 +328,6 @@ if ($listOnly) {
         echo "{$name}: {$tests[$name]['label']}\n";
     }
     exit(0);
-}
-
-// Apply worker filtering if CRM_WORKER_INDEX and CRM_WORKER_TOTAL are set (4 workers per shard)
-$workerIndex = getenv('CRM_WORKER_INDEX') ?: 0;
-$workerTotal = getenv('CRM_WORKER_TOTAL') ?: 1;
-if ($workerTotal > 1) {
-    $worker = ($workerIndex % $workerTotal) + 1; // 1-based worker number
-    $workerTests = [];
-    foreach ($selected as $name => $_) {
-        // Distribute tests worker-by-worker using a different hash than shard
-        $hash = abs(crc32($name . '_w') % $workerTotal) + 1;
-        if ($hash === $worker) {
-            $workerTests[$name] = true;
-        }
-    }
-    $selected = $workerTests ?: $selected;
 }
 
 // Verify selected test scripts exist before any setup or test runs.
