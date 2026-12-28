@@ -138,41 +138,66 @@ foreach ($file in @($logFile, $alertFile)) {
 }
 
 # E-posta kuyrugu basarisiz olursa proje mail ayarlariyla dogrudan SMTP dener.
+# Oncelik: proje ayar adlarindaki ortam degiskenleri (smtp_host, smtp_port,
+# smtp_username, smtp_password, smtp_encryption, mail_from_email,
+# mail_from_name, mail_admin_email). Eksikse CRM ayarlari PHP betiginden okunur.
 function Send-MailAlert {
     param([string]$Text)
-    $mailSettingsScript = Join-Path $crmDir 'bin\task_watchdog_mail_settings.php'
-    if (-not (Test-Path -LiteralPath $mailSettingsScript -PathType Leaf)) { return $false }
-    try {
-        $settingsJson = & $phpExe $mailSettingsScript 2>$null
-        if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace([string]$settingsJson)) { return $false }
-        $settings = $settingsJson | ConvertFrom-Json
-    } catch {
-        return $false
+    $smtpHost = [string]$env:smtp_host
+    $smtpPortRaw = [string]$env:smtp_port
+    $smtpUser = [string]$env:smtp_username
+    $smtpPassword = [string]$env:smtp_password
+    if ([string]::IsNullOrWhiteSpace($smtpPassword)) { $smtpPassword = [string]$env:SMTP_PASSWORD }
+    $encryption = [string]$env:smtp_encryption
+    $fromEmail = [string]$env:mail_from_email
+    $fromName = [string]$env:mail_from_name
+    $mailAdminEmail = [string]$env:mail_admin_email
+    $recipients = @()
+    if (-not [string]::IsNullOrWhiteSpace($mailAdminEmail)) { $recipients += $mailAdminEmail }
+
+    $needSettings = [string]::IsNullOrWhiteSpace($smtpHost) -or [string]::IsNullOrWhiteSpace($fromEmail) -or [string]::IsNullOrWhiteSpace($encryption) -or [string]::IsNullOrWhiteSpace($smtpPortRaw) -or $recipients.Count -eq 0
+    if ($needSettings) {
+        $mailSettingsScript = Join-Path $crmDir 'bin\task_watchdog_mail_settings.php'
+        if (Test-Path -LiteralPath $mailSettingsScript -PathType Leaf) {
+            try {
+                $settingsJson = & $phpExe $mailSettingsScript 2>$null
+                if ($LASTEXITCODE -eq 0 -and -not [string]::IsNullOrWhiteSpace([string]$settingsJson)) {
+                    $settings = $settingsJson | ConvertFrom-Json
+                    if ($null -ne $settings) {
+                        if ([string]::IsNullOrWhiteSpace($smtpHost)) { $smtpHost = [string]$settings.smtp_host }
+                        if ([string]::IsNullOrWhiteSpace($smtpPortRaw) -and $null -ne $settings.smtp_port) { $smtpPortRaw = [string]$settings.smtp_port }
+                        if ([string]::IsNullOrWhiteSpace($smtpUser)) { $smtpUser = [string]$settings.smtp_username }
+                        if ([string]::IsNullOrWhiteSpace($smtpPassword)) { $smtpPassword = [string]$settings.smtp_password }
+                        if ([string]::IsNullOrWhiteSpace($encryption)) { $encryption = [string]$settings.smtp_encryption }
+                        if ([string]::IsNullOrWhiteSpace($fromEmail)) { $fromEmail = [string]$settings.mail_from_email }
+                        if ([string]::IsNullOrWhiteSpace($fromName)) { $fromName = [string]$settings.mail_from_name }
+                        if ($recipients.Count -eq 0) { $recipients = @($settings.recipients) }
+                    }
+                }
+            } catch {
+            }
+        }
     }
-    if ($null -eq $settings) { return $false }
-    $smtpHost = [string]$settings.smtp_host
-    $fromEmail = [string]$settings.mail_from_email
-    if ([string]::IsNullOrWhiteSpace($fromEmail)) { $fromEmail = [string]$settings.smtp_username }
+
+    if ([string]::IsNullOrWhiteSpace($fromEmail)) { $fromEmail = $smtpUser }
     if ([string]::IsNullOrWhiteSpace($smtpHost) -or [string]::IsNullOrWhiteSpace($fromEmail)) { return $false }
-    $recipients = @($settings.recipients | Where-Object { -not [string]::IsNullOrWhiteSpace([string]$_) })
+    $recipients = @($recipients | Where-Object { -not [string]::IsNullOrWhiteSpace([string]$_) } | Select-Object -Unique)
     if ($recipients.Count -eq 0) { return $false }
     $port = 587
-    if ($null -ne $settings.smtp_port -and [string]$settings.smtp_port -ne '') {
-        try { $port = [int]$settings.smtp_port } catch { $port = 587 }
+    if (-not [string]::IsNullOrWhiteSpace($smtpPortRaw)) {
+        try { $port = [int]$smtpPortRaw } catch { $port = 587 }
     }
-    $encryption = ([string]$settings.smtp_encryption).ToLowerInvariant()
+    $encryption = $encryption.ToLowerInvariant()
     $smtp = New-Object System.Net.Mail.SmtpClient
     $smtp.Host = $smtpHost
     $smtp.Port = $port
     $smtp.EnableSsl = ($encryption -eq 'tls' -or $encryption -eq 'ssl')
     $smtp.Timeout = 15000
-    $smtpUser = [string]$settings.smtp_username
     if (-not [string]::IsNullOrWhiteSpace($smtpUser)) {
-        $smtp.Credentials = New-Object System.Net.NetworkCredential($smtpUser, [string]$settings.smtp_password)
+        $smtp.Credentials = New-Object System.Net.NetworkCredential($smtpUser, $smtpPassword)
     }
     try {
         $mail = New-Object System.Net.Mail.MailMessage
-        $fromName = [string]$settings.mail_from_name
         if ([string]::IsNullOrWhiteSpace($fromName)) {
             $mail.From = New-Object System.Net.Mail.MailAddress($fromEmail)
         } else {

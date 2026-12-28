@@ -239,13 +239,14 @@ try {
     hcc_check('Görev bekçisi SMTP yedeği proje mail ayarlarını kullanır',
         is_file($watchMailSettingsScript)
         && str_contains($watchdogScriptText, 'task_watchdog_mail_settings.php')
-        && str_contains($watchdogScriptText, 'smtp_host')
-        && str_contains($watchdogScriptText, 'smtp_port')
-        && str_contains($watchdogScriptText, 'smtp_username')
-        && str_contains($watchdogScriptText, 'smtp_password')
-        && str_contains($watchdogScriptText, 'smtp_encryption')
-        && str_contains($watchdogScriptText, 'mail_from_email')
-        && str_contains($watchdogScriptText, 'mail_from_name')
+        && str_contains($watchdogScriptText, '$env:smtp_host')
+        && str_contains($watchdogScriptText, '$env:smtp_port')
+        && str_contains($watchdogScriptText, '$env:smtp_username')
+        && str_contains($watchdogScriptText, '$env:smtp_password')
+        && str_contains($watchdogScriptText, '$env:smtp_encryption')
+        && str_contains($watchdogScriptText, '$env:mail_from_email')
+        && str_contains($watchdogScriptText, '$env:mail_from_name')
+        && str_contains($watchdogScriptText, '$env:mail_admin_email')
         && !str_contains($watchdogScriptText, '$env:ALERT_TO')
         && !str_contains($watchdogScriptText, '$env:MAIL_FROM')
         && !str_contains($watchdogScriptText, '$env:SMTP_USER'),
@@ -874,6 +875,9 @@ PHP;
             $watchEnvFallback = $watchEnvBase;
             $watchEnvFallback['PROARS_TELEPHONY_ALERT_MAILER'] = $tmpDir . DIRECTORY_SEPARATOR . 'proars_hcc_missing_mailer_' . $suffix . '.php';
             $watchEnvFallback['SMTP_PASSWORD'] = 'unused-test-password';
+            foreach (['smtp_host', 'smtp_port', 'smtp_username', 'smtp_password', 'smtp_encryption', 'mail_from_email', 'mail_from_name', 'mail_admin_email'] as $envKey) {
+                $watchEnvFallback[$envKey] = '';
+            }
             $writeHeartbeat();
             file_put_contents($watchTasksFile, $makeTasks([
                 'Proars CRM Santral Saglik Kontrolu' => null,
@@ -892,6 +896,32 @@ PHP;
                 && str_contains($smtpCaptured, 'Proars CRM Telephony Worker'),
                 'ready=' . $smtpReady . ' exit=' . var_export($watchFallbackExit, true)
                 . ' log=' . $watchLogFallback . ' smtp=' . $smtpCaptured . ' out=' . $watchFallbackOut);
+
+            // 16) Eski ortam değişkeni yedeği proje ayar adlarıyla, DB ayarlarına ihtiyaç duymadan çalışır.
+            hcc_remove_files([$smtpCapture, $watchLog, $watchAlert, $watchOut]);
+            $upsertSetting->execute(['smtp_host', '127.0.0.1']);
+            $upsertSetting->execute(['smtp_port', '1']);
+            $watchEnvLegacy = $watchEnvBase;
+            $watchEnvLegacy['PROARS_TELEPHONY_ALERT_MAILER'] = $tmpDir . DIRECTORY_SEPARATOR . 'proars_hcc_missing_mailer_' . $suffix . '.php';
+            $watchEnvLegacy['smtp_host'] = '127.0.0.1';
+            $watchEnvLegacy['smtp_port'] = (string)$smtpPort;
+            $watchEnvLegacy['smtp_username'] = '';
+            $watchEnvLegacy['smtp_password'] = 'legacy-test-password';
+            $watchEnvLegacy['smtp_encryption'] = 'none';
+            $watchEnvLegacy['mail_from_email'] = 'watchdog@example.test';
+            $watchEnvLegacy['mail_from_name'] = 'Proars Test';
+            $watchEnvLegacy['mail_admin_email'] = $smtpAdmin;
+            [$watchLegacyExit, $watchLegacyOut] = hcc_run($watchCmd, $watchEnvLegacy, $watchOut, 40.0);
+            $watchLogLegacy = is_file($watchLog) ? (string)@file_get_contents($watchLog) : '';
+            $smtpCapturedLegacy = is_file($smtpCapture) ? (string)@file_get_contents($smtpCapture) : '';
+            hcc_check('Görev bekçisi eski SMTP yedeğini proje ayar adlarıyla gönderir',
+                $watchLegacyExit === 1
+                && str_contains($watchLogLegacy, 'e-posta SMTP yedegi ile gonderildi')
+                && str_contains($smtpCapturedLegacy, 'Subject: Proars CRM gorev uyarisi')
+                && str_contains($smtpCapturedLegacy, $smtpAdmin)
+                && str_contains($smtpCapturedLegacy, 'Proars CRM Telephony Worker'),
+                'exit=' . var_export($watchLegacyExit, true) . ' log=' . $watchLogLegacy
+                . ' smtp=' . $smtpCapturedLegacy . ' out=' . $watchLegacyOut);
         } finally {
             foreach ($smtpSettingsBefore as $key => $val) {
                 if ($val === null) {

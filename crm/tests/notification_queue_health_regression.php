@@ -41,6 +41,19 @@ $cronPath = __DIR__ . '/../cron/notification_queue_health.php';
 
 // Clean any leftover stuck rows from prior runs for a deterministic baseline.
 $pdo->exec("DELETE FROM notification_queue WHERE status IN ('queued','processing','failed')");
+$pdo->exec("DELETE FROM mail_outbox WHERE context = 'notification_queue_health'");
+
+// Save and set SMTP settings to point at the fake server.
+$savedSettings = [];
+foreach (['smtp_host', 'smtp_port', 'smtp_encryption', 'mail_from_email'] as $k) {
+    $v = $pdo->query("SELECT setting_value FROM settings WHERE setting_key = " . $pdo->quote($k) . " LIMIT 1")->fetchColumn();
+    $savedSettings[$k] = $v === false ? null : (string)$v;
+}
+$upsert = $pdo->prepare("INSERT INTO settings (setting_key, setting_value, setting_group) VALUES (?, ?, 'mail') ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value)");
+$upsert->execute(['smtp_host', '127.0.0.1']);
+$upsert->execute(['smtp_port', '1025']);
+$upsert->execute(['smtp_encryption', '']);
+$upsert->execute(['mail_from_email', 'qa@example.test']);
 
 try {
     // ---- Scenario A: Stuck queue ----
@@ -55,6 +68,21 @@ try {
     $pdo->prepare("INSERT INTO notification_queue (event, related_id, status, created_at) VALUES ('test.process', 8888, 'processing', DATE_SUB(NOW(), INTERVAL 20 MINUTE))")->execute();
 
     $beforeAlerts = (int)$pdo->query("SELECT COUNT(*) FROM mail_outbox WHERE context = 'notification_queue_health'")->fetchColumn();
+
+    // Start fake SMTP server.
+    $pyBin = null;
+    foreach (['python3', 'python'] as $cand) {
+        if (function_exists('exec')) {
+            @exec(escapeshellarg($cand) . ' --version 2>&1', $o, $rc);
+            if ($rc === 0) { $pyBin = $cand; break; }
+        }
+    }
+    if ($pyBin === null) {
+        $pyBin = 'python';
+    }
+    $smtpProc = proc_open($pyBin . ' ' . escapeshellarg(__DIR__ . '/fake_smtp_server.py') . ' 1025',
+        [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
+    usleep(500000);
 
     $env = getenv();
     $descriptors = [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']];
@@ -71,8 +99,18 @@ try {
     }
     check('stuck case: cron exits 0', $rc === 0, "rc={$rc}");
 
+    // Stop fake SMTP server.
+    if (is_resource($smtpProc)) {
+        proc_terminate($smtpProc);
+        proc_close($smtpProc);
+    }
+
     $afterAlerts = (int)$pdo->query("SELECT COUNT(*) FROM mail_outbox WHERE context = 'notification_queue_health'")->fetchColumn();
     check('stuck case: alert email sent to admins', $afterAlerts > $beforeAlerts, "before={$beforeAlerts} after={$afterAlerts}");
+
+    // Verify the alert email was actually sent (not just logged as failed).
+    $lastStatus = $pdo->query("SELECT status FROM mail_outbox WHERE context = 'notification_queue_health' ORDER BY id DESC LIMIT 1")->fetchColumn();
+    check('stuck case: alert email status is sent', $lastStatus === 'sent', "status=" . ($lastStatus ?: 'null'));
 
     $pdo->exec("DELETE FROM notification_queue WHERE event LIKE 'test.%'");
 
@@ -104,8 +142,17 @@ try {
         $pdo->exec("DELETE FROM notification_queue WHERE event LIKE 'test.%'");
         $pdo->exec("DELETE FROM notification_queue WHERE status IN ('queued','processing','failed')");
         $pdo->exec("DELETE FROM users WHERE id = " . (int)$managerId);
+        $pdo->exec("DELETE FROM mail_outbox WHERE context = 'notification_queue_health'");
     } catch (Throwable $e) {
         // ignore
+    }
+    // Restore SMTP settings.
+    foreach ($savedSettings as $k => $v) {
+        if ($v === null) {
+            $pdo->prepare('DELETE FROM settings WHERE setting_key = ?')->execute([$k]);
+        } else {
+            $upsert->execute([$k, $v]);
+        }
     }
 }
 
