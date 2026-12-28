@@ -186,6 +186,7 @@ $tests = [
     'telephony_worker_stale_closes' => ['label' => 'Santral işçisi eski mock çağrı kurtarma: yalnız eski ringing mock çağrı kapatılır', 'script' => 'telephony_worker_stale_closes_regression.php'],
     'runner_baseline_failure' => ['label' => 'Regresyon koşucusu baseline içe aktarma hatası: hemen sıfır dışı çıkış, sıfır hata raporu yok', 'script' => 'runner_baseline_failure_regression.php'],
     'runner_sharding' => ['label' => 'Regresyon koşucusu shard bölme: tüm shardlar eksiksiz ve kesişimsiz', 'script' => 'runner_sharding_regression.php'],
+    'ci_shard_check' => ['label' => 'CI shard kapsam kontrolü: eksik, tekrar eden ve boş shard reddedilir', 'script' => 'ci_shard_check_regression.php'],
     'qa_database_guard' => ['label' => 'QA veritabanı koruması: crm/tests altındaki non-QA betikler database.php yüklemeyi reddeder', 'script' => 'qa_database_guard_regression.php'],
     'telephony_health_contract' => ['label' => 'Santral sağlık kontrolü çıktı sözleşmesi ve uyarı kanalı: ayrı uyarılar, tekrar azaltma, toparlanma', 'script' => 'telephony_health_contract_regression.php'],
     'telephony_preflight' => ['label' => 'Santral salt okunur ön kontrol: DNS, TCP, AMI, ARI ve WebSocket erişimi', 'script' => 'telephony_preflight_regression.php'],

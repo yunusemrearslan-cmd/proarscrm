@@ -4,17 +4,14 @@
  * PDO ile güvenli MySQL bağlantısı 
  */ 
 
-// Regression tests must never run against a non-QA database.
+require_once __DIR__ . '/test_db_guard.php';
+
+// Regression tests and E2E seeds must never run against a non-QA database.
 $guardScript = realpath((string)($_SERVER['SCRIPT_FILENAME'] ?? ''));
 $guardTestsDir = realpath(__DIR__ . '/../tests');
 if ($guardScript !== false && $guardTestsDir !== false
-    && str_starts_with($guardScript, $guardTestsDir . DIRECTORY_SEPARATOR)
-    && basename($guardScript) !== 'e2e_seed.php') {
-    $guardDbName = (string)getenv('CRM_DB_NAME');
-    if ($guardDbName !== 'proars_crm_qa' && !str_starts_with($guardDbName, 'proars_crm_qa_')) {
-        fwrite(STDERR, "Bu test yalnız QA veritabanında çalışır (CRM_DB_NAME=proars_crm_qa_... veya run_regression.php).\n");
-        exit(2);
-    }
+    && str_starts_with($guardScript, $guardTestsDir . DIRECTORY_SEPARATOR)) {
+    crmRequireTestDatabaseName(getenv('CRM_DB_NAME') ?: '', 'crm/tests/' . basename($guardScript));
 }
 
 // Lokal ayarlar önce yüklenir (local.php .gitignore'dadır, prod bilgilerini içermemeli).

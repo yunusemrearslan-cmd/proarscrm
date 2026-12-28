@@ -9,6 +9,7 @@ calendar_token
 calendar_token_page
 calls
 calls_widget_js
+ci_shard_check
 customer_360
 customer_360_timeline
 dashboard

@@ -63,6 +63,9 @@ if ($action === 'cancel') {
     }
 
     $pdo->prepare("UPDATE contracts SET status = 'cancelled', updated_at = NOW() WHERE id = ?")->execute([$id]);
+    if (function_exists('resolveNotifications')) {
+        resolveNotifications($pdo, 'contract', $id);
+    }
     setFlashMessage($contract['contract_no'] . ' iptal edildi.', 'success');
     redirect($listUrl);
 }
@@ -76,6 +79,9 @@ if ($action === 'delete') {
     }
 
     // Audit history is intentionally kept when a contract is deleted.
+    if (function_exists('resolveNotifications')) {
+        resolveNotifications($pdo, 'contract', $id);
+    }
     $pdo->prepare('DELETE FROM contracts WHERE id = ?')->execute([$id]);
     setFlashMessage($contract['contract_no'] . ' silindi.', 'success');
     redirect($listUrl);

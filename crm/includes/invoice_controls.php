@@ -582,6 +582,9 @@ function invoiceExecutePaymentRelease(
         'invoice_no' => (string)($invoice['invoice_no'] ?? ''),
         'user_id' => $userId,
     ], []);
+    if (function_exists('resolveNotifications')) {
+        resolveNotifications($pdo, 'invoice', $invoiceId);
+    }
 
     return ['ok' => true, 'released' => true, 'invoice_id' => $invoiceId, 'message' => 'Ödeme serbest bırakıldı.'];
 }
