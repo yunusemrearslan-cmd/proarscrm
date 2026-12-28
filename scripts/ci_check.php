@@ -389,12 +389,66 @@ if (is_file($routeFile)) {
 }
 check('no duplicate API route cases', $routeDupes === [], $routeDupes ? implode(', ', $routeDupes) : count($seenRoutes) . ' route(s)');
 
+// 5b) Regression shard coverage: every test once, every shard non-empty
+$shardTotal = 4; // Matches the regression.yml matrix.
+$runner = $root . '/crm/tests/run_regression.php';
+require_once $root . '/crm/tests/qa_shard.php';
+$listRunner = static function (array $extraEnv) use ($runner, $root): array {
+    $env = getenv() ?: [];
+    $env['CRM_DB_NAME'] = 'proars_crm_qa';
+    unset($env['CRM_SHARD_INDEX'], $env['CRM_SHARD_TOTAL']);
+    foreach ($extraEnv as $key => $value) {
+        $env[$key] = $value;
+    }
+    $proc = proc_open(
+        [PHP_BINARY, $runner, '--list'],
+        [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
+        $pipes,
+        $root,
+        $env
+    );
+    if (!is_resource($proc)) {
+        return [1, [], 'runner baslatilamadi'];
+    }
+    fclose($pipes[0]);
+    $out = (string)stream_get_contents($pipes[1]);
+    $err = trim((string)stream_get_contents($pipes[2]));
+    fclose($pipes[1]);
+    fclose($pipes[2]);
+    $exit = proc_close($proc);
+    $names = [];
+    foreach (preg_split('/\R/', $out) as $line) {
+        if (trim($line) !== '') {
+            $names[] = trim(explode(':', $line, 2)[0]);
+        }
+    }
+    return [$exit, $names, $err];
+};
 
-// 5c) (removed) Unguarded ALTER TABLE check - MySQL 8.0 does not support
-// IF NOT EXISTS in ALTER TABLE, so the migration runner handles
-// duplicate/unknown errors as non-fatal instead.
+[$listExit, $allTests, $listErr] = $listRunner([]);
+$shardErrors = [];
+if ($listExit !== 0) {
+    $shardErrors[] = "runner --list failed (exit {$listExit}): {$listErr}";
+}
+$shards = [];
+for ($shard = 0; $shard < $shardTotal; $shard++) {
+    [$shardExit, $names, $shardErr] = $listRunner([
+        'CRM_SHARD_INDEX' => (string)$shard,
+        'CRM_SHARD_TOTAL' => (string)$shardTotal,
+    ]);
+    if ($shardExit !== 0) {
+        $shardErrors[] = "shard {$shard} failed (exit {$shardExit}): {$shardErr}";
+    }
+    $shards[$shard] = $names;
+}
+$shardErrors = array_merge($shardErrors, qaShardCoverageErrors($allTests, $shards));
+check(
+    'regression shards cover every test once and are non-empty',
+    $shardErrors === [],
+    $shardErrors ? implode('; ', array_slice($shardErrors, 0, 4)) : count($allTests) . ' test(s), ' . $shardTotal . ' shard(s)'
+);
 
-// 5d) Baseline dump exists and is non-empty
+// 5c) Baseline dump exists and is non-empty
 $baselineDumpPath = 'crm/sql/proars_crm_baseline.sql';
 $baselineDumpOk = is_file($baselineDumpPath) && filesize($baselineDumpPath) > 10000;
 $baselineHasTables = $baselineDumpOk && strpos((string)file_get_contents($baselineDumpPath), 'CREATE TABLE') !== false;

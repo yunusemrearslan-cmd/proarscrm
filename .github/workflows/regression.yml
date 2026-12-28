@@ -41,9 +41,14 @@ jobs:
           php-version: '8.3'
           coverage: none
       - run: composer install --no-interaction --prefer-dist
-      - name: Apply schema and all migrations to an empty database
+      - name: Run static checks
+        run: php scripts/ci_check.php --all
+      - name: Create QA database for migrate check
+        run: |
+          mysql -h 127.0.0.1 -P 3307 -u root -proot -e "CREATE DATABASE IF NOT EXISTS proars_crm_qa_migrate CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci; GRANT ALL PRIVILEGES ON proars_crm_qa_migrate.* TO 'proars_app'@'%'; FLUSH PRIVILEGES;"
+      - name: Apply schema and all migrations to an empty QA database
         env:
-          CRM_DB_NAME: proars_crm
+          CRM_DB_NAME: proars_crm_qa_migrate
           CRM_DB_HOST: 127.0.0.1
           CRM_DB_PORT: 3307
           CRM_DB_USER: proars_app
@@ -58,7 +63,6 @@ jobs:
       fail-fast: false
       matrix:
         shard: [0, 1, 2, 3]
-        worker: [0, 1, 2, 3]
     services:
       mysql:
         image: mysql:8.0
@@ -98,19 +102,7 @@ jobs:
             sed -i "s/'encryption_key' => '[^']*'/'encryption_key' => '${ENCRYPTION_KEY}'/" crm/config/secrets.php
           fi
 
-      - name: Run ci_check
-        run: php scripts/ci_check.php --all
-
-      - name: Generate secrets.php from example
-        env:
-          ENCRYPTION_KEY: ${{ secrets.ENCRYPTION_KEY }}
-        run: |
-          cp crm/config/secrets.example.php crm/config/secrets.php
-          if [ -n "${ENCRYPTION_KEY:-}" ]; then
-            sed -i "s/'encryption_key' => '[^']*'/'encryption_key' => '${ENCRYPTION_KEY}'/" crm/config/secrets.php
-          fi
-
-      - name: Run regression suite (shard ${{ matrix.shard }} / worker ${{ matrix.worker }})
+      - name: Run regression suite (shard ${{ matrix.shard }})
         env:
           CRM_DB_NAME: proars_crm_qa
           CRM_DB_HOST: 127.0.0.1
