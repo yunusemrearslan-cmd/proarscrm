@@ -105,6 +105,7 @@ $outFile = $tmpDir . DIRECTORY_SEPARATOR . 'proars_hcc_' . $suffix . '.log';
 $psLog = $tmpDir . DIRECTORY_SEPARATOR . 'proars_hcc_' . $suffix . '.pslog';
 $psAlert = $tmpDir . DIRECTORY_SEPARATOR . 'proars_hcc_' . $suffix . '.alert';
 $psState = $tmpDir . DIRECTORY_SEPARATOR . 'proars_hcc_' . $suffix . '.state';
+$heartbeatFile = $tmpDir . DIRECTORY_SEPARATOR . 'proars_hcc_' . $suffix . '.heartbeat.json';
 $psOut = $tmpDir . DIRECTORY_SEPARATOR . 'proars_hcc_' . $suffix . '.psout';
 $watchLog = $tmpDir . DIRECTORY_SEPARATOR . 'proars_hcc_watch_' . $suffix . '.log';
 $watchAlert = $tmpDir . DIRECTORY_SEPARATOR . 'proars_hcc_watch_' . $suffix . '.alert';
@@ -269,7 +270,6 @@ try {
     $fa = ['--health-check', '--lock-file=' . $lockFile, '--health-file=' . $healthFile];
     $workerEnv = getenv() ?: [];
     $workerEnv['CRM_HEALTH_CHECK_DB_NAME'] = (string)(getenv('CRM_DB_NAME') ?: DB_NAME);
-    $workerEnv['CRM_TELEPHONY_MOCK'] = '1';
     $lockFp = @fopen($lockFile, 'c');
     $locked = is_resource($lockFp) && flock($lockFp, LOCK_EX | LOCK_NB);
     if ($locked) {
@@ -317,6 +317,7 @@ try {
         $envBase['PROARS_TELEPHONY_HEALTH_LOG'] = $psLog;
         $envBase['PROARS_TELEPHONY_HEALTH_ALERT'] = $psAlert;
         $envBase['PROARS_TELEPHONY_HEALTH_STATE'] = $psState;
+        $envBase['PROARS_TELEPHONY_HEALTH_HEARTBEAT'] = $heartbeatFile;
         $envBase['PROARS_TELEPHONY_HEALTH_NO_MSG'] = '1';
         $envBase['PROARS_TELEPHONY_ALERT_MAILER'] = $fakeMailer;
         $psCmd = ['powershell.exe', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $psScript];
@@ -337,6 +338,13 @@ try {
             str_contains($alertText, 'Veritabani test uyarisi'), $alertDetail);
         hcc_check('AMI/ARI uyarısı uyarı dosyasına ulaşır',
             str_contains($alertText, 'AMI/ARI test uyarisi'), $alertDetail);
+        $heartbeatData = hcc_read_state($heartbeatFile);
+        hcc_check('Sağlık betiği başarısız kontrolde kalp atışı yazar',
+            is_file($heartbeatFile)
+            && ($heartbeatData['status'] ?? '') === 'failed'
+            && (int)($heartbeatData['exit_code'] ?? -1) === 1
+            && (int)($heartbeatData['last_run_ts'] ?? 0) > 0,
+            'heartbeat=' . json_encode($heartbeatData));
         $firstMail = hcc_last_mail($mailCapture);
         hcc_check('Masaüstü kapalıyken de e-posta uyarısı kuyruğa eklenir',
             ($firstMail['kind'] ?? '') === 'failure'
@@ -580,6 +588,17 @@ try {
         $watchEnvBase['PROARS_WATCHDOG_ALERT'] = $watchAlert;
         $watchEnvBase['PROARS_WATCHDOG_TASKS_FILE'] = $watchTasksFile;
         $watchEnvBase['PROARS_WATCHDOG_NO_MSG'] = '1';
+        $watchEnvBase['PROARS_TELEPHONY_HEALTH_HEARTBEAT'] = $heartbeatFile;
+        $writeHeartbeat = static function (int $ts = 0) use ($heartbeatFile): void {
+            $at = $ts > 0 ? $ts : time();
+            file_put_contents($heartbeatFile, json_encode([
+                'last_run' => date('c', $at),
+                'last_run_ts' => $at,
+                'status' => 'healthy',
+                'exit_code' => 0,
+            ]));
+        };
+        $writeHeartbeat();
         $watchCmd = ['powershell.exe', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $watchdogScript];
         $makeTasks = static function (array $overrides) use ($expectedHealthScript, $expectedWorkerScript) {
             $now = date('c');
@@ -664,6 +683,54 @@ try {
             'exit=' . var_export($watchWrongHealthExit, true) . ' log=' . $watchLogWrongHealth);
 
         hcc_remove_files([$watchLog, $watchAlert, $watchOut, $mailCapture]);
+        $writeHeartbeat();
+        file_put_contents($watchTasksFile, $makeTasks([
+            'Proars CRM Santral Saglik Kontrolu' => ['LastRunTime' => date('c', time() - 7200)],
+        ]));
+        [$watchStaleExit] = hcc_run($watchCmd, $watchEnvBase, $watchOut);
+        $watchLogStale = is_file($watchLog) ? (string)@file_get_contents($watchLog) : '';
+        hcc_check('Görev bekçisi kaçırılmış santral sağlık kontrolünü bildirir',
+            $watchStaleExit === 1
+            && str_contains($watchLogStale, 'Proars CRM Santral Saglik Kontrolu: son calisma')
+            && str_contains($watchLogStale, 'dk once (sinir 45 dk)'),
+            'exit=' . var_export($watchStaleExit, true) . ' log=' . $watchLogStale);
+
+        hcc_remove_files([$watchLog, $watchAlert, $watchOut, $mailCapture]);
+        $writeHeartbeat();
+        file_put_contents($watchTasksFile, $makeTasks([
+            'Proars CRM Santral Saglik Kontrolu' => ['NextRunTime' => date('c', time() - 3600)],
+        ]));
+        [$watchMissedExit] = hcc_run($watchCmd, $watchEnvBase, $watchOut);
+        $watchLogMissed = is_file($watchLog) ? (string)@file_get_contents($watchLog) : '';
+        hcc_check('Görev bekçisi zamanı geçen sağlık çalışmasını kaçırılmış sayar',
+            $watchMissedExit === 1
+            && str_contains($watchLogMissed, 'Proars CRM Santral Saglik Kontrolu: zamanlanmis calisma kacirildi'),
+            'exit=' . var_export($watchMissedExit, true) . ' log=' . $watchLogMissed);
+
+        hcc_remove_files([$watchLog, $watchAlert, $watchOut, $mailCapture]);
+        $writeHeartbeat(time() - 7200);
+        file_put_contents($watchTasksFile, $makeTasks([]));
+        [$watchHeartbeatExit] = hcc_run($watchCmd, $watchEnvBase, $watchOut);
+        $watchLogHeartbeat = is_file($watchLog) ? (string)@file_get_contents($watchLog) : '';
+        hcc_check('Görev bekçisi eski sağlık kalp atışını bildirir',
+            $watchHeartbeatExit === 1
+            && str_contains($watchLogHeartbeat, 'Proars CRM Santral Saglik Kontrolu: saglik kalp atisi gecikmis'),
+            'exit=' . var_export($watchHeartbeatExit, true) . ' log=' . $watchLogHeartbeat);
+
+        hcc_remove_files([$watchLog, $watchAlert, $watchOut, $mailCapture]);
+        $writeHeartbeat();
+        file_put_contents($watchTasksFile, $makeTasks([
+            'Proars CRM Santral Saglik Kontrolu' => ['State' => 'Unknown'],
+        ]));
+        [$watchStoppedHealthExit] = hcc_run($watchCmd, $watchEnvBase, $watchOut);
+        $watchLogStoppedHealth = is_file($watchLog) ? (string)@file_get_contents($watchLog) : '';
+        hcc_check('Görev bekçisi durmuş santral sağlık görevini bildirir',
+            $watchStoppedHealthExit === 1
+            && str_contains($watchLogStoppedHealth, 'Proars CRM Santral Saglik Kontrolu: gorev durdu'),
+            'exit=' . var_export($watchStoppedHealthExit, true) . ' log=' . $watchLogStoppedHealth);
+
+        hcc_remove_files([$watchLog, $watchAlert, $watchOut, $mailCapture]);
+        $writeHeartbeat();
         file_put_contents($watchTasksFile, $makeTasks([
             'Proars CRM Telephony Worker' => ['Actions' => [['Execute' => 'C:\\Windows\\System32\\cmd.exe', 'Arguments' => '/c ""C:\\xampp\\php\\php.exe" "C:\\old\\telephony_worker.php" --interval=3"']]],
         ]));
@@ -676,6 +743,7 @@ try {
             'exit=' . var_export($watchWrongWorkerExit, true) . ' log=' . $watchLogWrongWorker);
 
         hcc_remove_files([$watchLog, $watchAlert, $watchOut, $mailCapture]);
+        $writeHeartbeat();
         file_put_contents($watchTasksFile, $makeTasks([]));
         [$watchOkExit] = hcc_run($watchCmd, $watchEnvBase, $watchOut);
         $watchLogOk = is_file($watchLog) ? (string)@file_get_contents($watchLog) : '';
@@ -707,7 +775,7 @@ try {
     } elseif (is_file($cronStatusFile)) {
         @unlink($cronStatusFile);
     }
-    hcc_remove_files([$lockFile, $healthFile, $outFile, $psLog, $psAlert, $psState, $psOut, $watchLog, $watchAlert, $watchTasksFile, $watchOut, $fakeMulti, $fakePlain, $fakeOk, $fakeAmi, $fakeLockDb, $fakeTimedA, $fakeTimedB, $fakeSleep, $fakeMailer, $mailCapture, $fakeMsg, $msgCapture, $queueStub, $queueCapture]);
+    hcc_remove_files([$lockFile, $healthFile, $outFile, $psLog, $psAlert, $psState, $heartbeatFile, $psOut, $watchLog, $watchAlert, $watchTasksFile, $watchOut, $fakeMulti, $fakePlain, $fakeOk, $fakeAmi, $fakeLockDb, $fakeTimedA, $fakeTimedB, $fakeSleep, $fakeMailer, $mailCapture, $fakeMsg, $msgCapture, $queueStub, $queueCapture]);
 }
 
 echo "\nSonuç: {$pass} geçti, {$fail} başarısız.\n";
