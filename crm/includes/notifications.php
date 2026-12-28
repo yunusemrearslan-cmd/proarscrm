@@ -43,7 +43,7 @@ if (!function_exists('notify')) {
             return $emptyResult;
         }
         $meta = notificationMeta($event);
-        $recipientIds = notificationRecipientIds($data, $pdo);
+        $recipientIds = notificationRecipientIds($data);
 
         // Tekrar bildirim engelleme: aynı olay + kayıt son 5 dakikada gönderildiyse atla
         $relId = (int)($data['id'] ?? 0);
@@ -500,21 +500,20 @@ if (!function_exists('notificationRecipientIds')) {
      * ve in-app bildirim atlanır. Kritik olaylar da dahil olmak üzere tüm personel
      * alıcıları çağıran tarafından açıkça (recipient_ids) verilmelidir.
      */
-    function notificationRecipientIds(array $data, PDO $pdo): array
+    function notificationRecipientIds(array $data): array
     {
         $ids = [];
-    // Array of explicit recipient IDs (e.g. admin/manager user IDs passed by callers).
-    foreach (['manager_ids', 'recipient_ids', 'user_ids'] as $arrKey) {
-        if (isset($data[$arrKey]) && is_array($data[$arrKey])) {
-            foreach ($data[$arrKey] as $v) {
-                $v = (int)$v;
-                if ($v > 0) {
-                    $ids[] = $v;
-                }
+    // Explicit recipient IDs passed by callers (admin/manager/recipient lists).
+    if (isset($data['recipient_ids']) && is_array($data['recipient_ids'])) {
+        foreach ($data['recipient_ids'] as $v) {
+            $v = (int)$v;
+            if ($v > 0) {
+                $ids[] = $v;
             }
         }
     }
-    foreach (['assigned_to', 'assignee_id', 'owner_id', 'staff_id', 'recipient_id', 'user_id', 'created_by'] as $key) {
+    // Single convenience key (assignee / related user / creator) — first match wins.
+    foreach (['assigned_to', 'assignee_id', 'user_id', 'created_by'] as $key) {
         $v = (int)($data[$key] ?? 0);
         if ($v > 0) {
             $ids[] = $v;

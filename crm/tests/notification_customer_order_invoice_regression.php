@@ -59,7 +59,7 @@ try {
 
     // ---- 1. Recipient routing: no explicit recipient -> empty (no staff spam) ----
     foreach (['customer.created', 'order.updated', 'invoice.paid'] as $ev) {
-        $ids = notificationRecipientIds(['id' => 1], $pdo);
+        $ids = notificationRecipientIds(['id' => 1]);
         check("Recipient routing: {$ev} returns empty when unresolvable",
               $ids === [],
               'got=' . implode(',', $ids));

@@ -54,18 +54,18 @@ function check(string $name, bool $cond, string $detail = ''): void
 
 try {
     // ---- 1. notificationRecipientIds: ticket event with assigned_to ----
-    $ids = notificationRecipientIds(['id' => 1, 'assigned_to' => 777], $pdo);
+    $ids = notificationRecipientIds(['id' => 1, 'assigned_to' => 777]);
     check('Ticket assignee from data (assigned_to)',
           $ids === [777],
           'got=' . implode(',', $ids));
 
-    $ids = notificationRecipientIds(['id' => 2, 'assignee_id' => 888], $pdo);
+    $ids = notificationRecipientIds(['id' => 2, 'assignee_id' => 888]);
     check('Ticket assignee from data (assignee_id)',
           $ids === [888],
           'got=' . implode(',', $ids));
 
     // ---- 2. notificationRecipientIds: ticket event without assignee → empty (no staff spam) ----
-    $ids = notificationRecipientIds(['id' => 3], $pdo);
+    $ids = notificationRecipientIds(['id' => 3]);
     check('No staff fallback when no assignee',
           $ids === [],
           'got=' . implode(',', $ids));
