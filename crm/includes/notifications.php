@@ -15,13 +15,13 @@ if (!function_exists('notify')) {
      * @param array  $recipients Alıcı listesi: [['email' => ..., 'name' => ...], ...]
      */
     /**
-     * @return array{sent:int,failed:int,queued:bool,deduped:bool}
+     * @return array{sent:int,failed:int,deduped:bool}
      */
     function notify(string $event, array $data, array $recipients, bool $sendInApp = true, bool $dedup = true): array
     {
         // Alıcı listesi boş olabilir; uygulama içi bildirim yine de üretilir.
         $hasRecipients = !empty($recipients);
-        $emptyResult = ['sent' => 0, 'failed' => 0, 'queued' => false, 'deduped' => false];
+        $emptyResult = ['sent' => 0, 'failed' => 0, 'deduped' => false];
 
         if (!defined('INCLUDES_PATH')) {
             return $emptyResult;
@@ -52,14 +52,14 @@ if (!function_exists('notify')) {
                 $stmt = $pdo->prepare("SELECT COUNT(*) FROM mail_outbox WHERE context = ? AND related_type = ? AND related_id = ? AND created_at > DATE_SUB(NOW(), INTERVAL 5 MINUTE)");
                 $stmt->execute([$meta[0], $meta[1], $relId]);
                 if ((int)$stmt->fetchColumn() > 0) {
-                    return ['sent' => 0, 'failed' => 0, 'queued' => false, 'deduped' => true];
+                    return ['sent' => 0, 'failed' => 0, 'deduped' => true];
                 }
                 // Also dedup against recently queued rows (async / deferred path).
                 try {
                     $qstmt = $pdo->prepare('SELECT COUNT(*) FROM notification_queue WHERE event = ? AND related_id = ? AND created_at >= (NOW() - INTERVAL 5 MINUTE)');
                     $qstmt->execute([$event, $relId]);
                     if ((int)$qstmt->fetchColumn() > 0) {
-                        return ['sent' => 0, 'failed' => 0, 'queued' => false, 'deduped' => true];
+                        return ['sent' => 0, 'failed' => 0, 'deduped' => true];
                     }
                 } catch (Throwable $e) {
                 }
@@ -89,7 +89,6 @@ if (!function_exists('notify')) {
         $sent = 0;
         $failed = 0;
         $failedRecipients = [];
-        $queued = false;
         $deferredRecipients = [];
         foreach ($recipients as $r) {
             $email = trim((string)($r['email'] ?? ''));
@@ -172,21 +171,15 @@ if (!function_exists('notify')) {
             }
         // Enqueue recipients deferred by their quiet hours.
         foreach ($deferredRecipients as $dr) {
-            $qid = enqueueNotification($event, $data, [$dr['r']], $dr['next'], $relId > 0 ? $relId : null);
-            if ($qid > 0) {
-                $queued = true;
-            }
+            enqueueNotification($event, $data, [$dr['r']], $dr['next'], $relId > 0 ? $relId : null);
         }
 
         // Re-queue failed recipients for retry (only when called directly, not by the queue processor).
         if ($dedup && !empty($failedRecipients)) {
             $relId = (int)($data['id'] ?? 0);
-            $qid = enqueueNotification($event, $data, $failedRecipients, null, $relId > 0 ? $relId : null);
-            if ($qid > 0) {
-                $queued = true;
-            }
+            enqueueNotification($event, $data, $failedRecipients, null, $relId > 0 ? $relId : null);
         }
-        return ['sent' => $sent, 'failed' => $failed, 'queued' => $queued, 'deduped' => false];
+        return ['sent' => $sent, 'failed' => $failed, 'deduped' => false];
     }
 }
 
@@ -567,6 +560,23 @@ if (!function_exists('userQuietHoursEndHour')) {
             return $end;
         }
         return $range[1];
+    }
+}
+
+if (!function_exists('setUserQuietHours')) {
+    function setUserQuietHours(PDO $pdo, int $userId, int $start, int $end): void
+    {
+        if ($userId <= 0) {
+            return;
+        }
+        try {
+            $stmt = $pdo->prepare("INSERT INTO notification_preferences (user_id, event, enabled, quiet_hours_start, quiet_hours_end)
+                VALUES (?, '__quiet_hours__', 1, ?, ?)
+                ON DUPLICATE KEY UPDATE quiet_hours_start = VALUES(quiet_hours_start), quiet_hours_end = VALUES(quiet_hours_end)");
+            $stmt->execute([$userId, $start, $end]);
+        } catch (Throwable $e) {
+            error_log('[notify] setUserQuietHours failed: ' . $e->getMessage());
+        }
     }
 }
 
