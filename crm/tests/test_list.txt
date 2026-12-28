@@ -88,3 +88,4 @@ notification_deep_links
 notification_preferences
 notification_resolve
 notification_queue_health
+notification_digest
