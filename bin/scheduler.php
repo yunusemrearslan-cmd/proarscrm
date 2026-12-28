@@ -277,6 +277,25 @@ if (is_file($deadLetterPath)) {
     }
 }
 
+// Daily digest: send batched digest emails for digest events.
+$digestPath = ROOT_DIR . '/cron/notification_digest.php';
+if (is_file($digestPath)) {
+    logEntry("-> Running notification_digest.php...");
+    try {
+        $cmd = escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg($digestPath);
+        $out = [];
+        $rc = 0;
+        exec($cmd, $out, $rc);
+        logEntry("<- notification_digest.php finished (rc=$rc): " . implode(' | ', array_slice($out, -2)));
+        echo "notification_digest.php: rc=$rc
+";
+    } catch (Throwable $e) {
+        logEntry("notification_digest error: " . $e->getMessage());
+        echo "notification_digest.php error: " . $e->getMessage() . "
+";
+    }
+}
+
 // Finish
 logEntry("=== Scheduler finished (PID: " . getmypid() . ") ===");
 echo "Scheduler run completed.\n";
