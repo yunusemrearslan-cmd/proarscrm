@@ -335,6 +335,67 @@ if (!function_exists('createInAppNotification')) {
     }
 }
 
+if (!function_exists('resolveNotifications')) {
+    /**
+     * İlgili kaydın kapanması/ödenmesi/yenilenmesi durumunda ilgili
+     * uygulama içi bildirimleri çözülmüş (okunmuş) işaretler.
+     */
+    function resolveNotifications(PDO $pdo, string $relatedType, int $relatedId): void
+    {
+        if ($relatedType === '' || $relatedId <= 0) {
+            return;
+        }
+        try {
+            $pdo->prepare('UPDATE notifications SET is_read = 1, resolved_at = NOW() WHERE related_type = ? AND related_id = ? AND resolved_at IS NULL')
+                ->execute([$relatedType, $relatedId]);
+        } catch (Throwable $e) {
+            error_log('[notify] resolve failed: ' . $e->getMessage());
+        }
+    }
+}
+
+if (!function_exists('escalateStaleCriticalAlerts')) {
+    /**
+     * Belirtilen süreden uzun süredir onaylanmamış kritik uyarıları
+     * bir yöneticiye yükseltir. Yükseltilen sayıyı döner.
+     */
+    function escalateStaleCriticalAlerts(PDO $pdo, int $hoursThreshold = 2): int
+    {
+        $criticalEvents = ['telephony.health_failed', 'security.login_blocked', 'sla.breached'];
+        $escalated = 0;
+        try {
+            $placeholders = implode(',', array_fill(0, count($criticalEvents), '?'));
+            $stmt = $pdo->prepare("SELECT id, user_id, event, title, related_type, related_id FROM notifications WHERE is_read = 0 AND resolved_at IS NULL AND escalated_at IS NULL AND created_at <= (NOW() - INTERVAL ? HOUR) AND event IN ($placeholders)");
+            $params = array_merge([$hoursThreshold], $criticalEvents);
+            $stmt->execute($params);
+            $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
+        } catch (Throwable $e) {
+            return 0;
+        }
+        if (empty($rows)) {
+            return 0;
+        }
+        $managerId = 0;
+        try {
+            $m = $pdo->query("SELECT id FROM users WHERE is_active = 1 AND role IN ('admin','manager') ORDER BY id ASC LIMIT 1")->fetchColumn();
+            $managerId = (int)$m;
+        } catch (Throwable $e) {
+        }
+        if ($managerId <= 0) {
+            return 0;
+        }
+        foreach ($rows as $r) {
+            try {
+                createInAppNotification($pdo, $managerId, 'escalation.' . $r['event'], '[ESCALATED] ' . (string)$r['title'], 'Unacknowledged critical alert escalated.', (string)($r['related_type'] ?? ''), (int)($r['related_id'] ?? 0));
+                $pdo->prepare('UPDATE notifications SET escalated_at = NOW() WHERE id = ?')->execute([(int)$r['id']]);
+                $escalated++;
+            } catch (Throwable $e) {
+            }
+        }
+        return $escalated;
+    }
+}
+
 if (!function_exists('unreadNotificationCount')) {
     function unreadNotificationCount(PDO $pdo, int $userId): int
     {
