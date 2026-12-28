@@ -1,6 +1,7 @@
 <?php
-/** Seed known users for Playwright E2E tests. */
+/** Seed known users for Playwright E2E tests. QA/test veritabanı zorunludur. */
 require_once __DIR__ . '/../config/app.php';
+crmRequireTestDatabaseName(getenv('CRM_DB_NAME') ?: (defined('DB_NAME') ? DB_NAME : ''), 'e2e_seed.php');
 require_once INCLUDES_PATH . 'portal_rbac.php';
 $pdo = getDBConnection();
 
