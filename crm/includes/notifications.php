@@ -710,34 +710,26 @@ if (!function_exists('isQuietHours')) {
     }
 }
 
-/**
- * Re-send a notification by ID or event details.
- * Useful for retrying failed notifications or re-sending past events.
- * @param int|string $id notification ID or event name
- * @return bool true if re-send was triggered
- */
-function reSendNotification($id): bool
-{
-    if (is_int($id) && $id > 0) {
-        // Re-send from notification_queue by ID
+if (!function_exists('reSendNotification')) {
+    /**
+     * Re-queue a failed/dead notification for retry by its queue ID.
+     * Resets the existing row instead of creating a duplicate.
+     * @param int $id notification_queue.id
+     * @return bool true if re-queued
+     */
+    function reSendNotification(int $id): bool
+    {
+        if ($id <= 0) {
+            return false;
+        }
         try {
             $pdo = getDBConnection();
-            $stmt = $pdo->prepare("SELECT event, data_json, recipients_json FROM notification_queue WHERE id = ? AND status = 'failed' ORDER BY id DESC LIMIT 1");
+            $stmt = $pdo->prepare("UPDATE notification_queue SET status='queued', next_attempt_at=NOW(), attempts=0, last_error=NULL WHERE id = ? AND status IN ('failed','dead')");
             $stmt->execute([$id]);
-            $row = $stmt->fetch(PDO::FETCH_ASSOC);
-            if ($row) {
-                $qid = enqueueNotification($row['event'], json_decode($row['data_json'], true), json_decode($row['recipients_json'], true));
-                if ($qid > 0) {
-                    $pdo->prepare("UPDATE notification_queue SET status='queued', next_attempt_at=NOW() WHERE id=?")->execute([$id]);
-                    return true;
-                }
-            }
+            return $stmt->rowCount() > 0;
         } catch (Throwable $e) {
             error_log('[notify] reSendNotification failed: ' . $e->getMessage());
+            return false;
         }
-        return false;
     }
-    // Re-send by event name (last occurrence)
-    // ... implementation simplified for brevity
-    return false;
 }

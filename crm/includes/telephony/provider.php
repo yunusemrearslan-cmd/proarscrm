@@ -94,6 +94,19 @@ if (!function_exists('telephonySettings')) {
         } catch (Throwable $e) {
             $values = [];
         }
+        # Environment variable overrides (for local testing without changing DB)
+        $envAmiHost = getenv('CRM_AMI_HOST') ?: '';
+        $envAriUrl = getenv('CRM_ARI_URL') ?: '';
+        $envWsUrl = getenv('CRM_WS_URL') ?: '';
+        if ($envAmiHost !== '') {
+            $values['telephony_ami_host'] = $envAmiHost;
+        }
+        if ($envAriUrl !== '') {
+            $values['telephony_ari_url'] = $envAriUrl;
+        }
+        if ($envWsUrl !== '') {
+            $values['telephony_ws_url'] = $envWsUrl;
+        }
         $out = [];
         foreach ($defaults as $key => $default) {
             $out[$key] = array_key_exists('telephony_' . $key, $values) && $values['telephony_' . $key] !== ''
