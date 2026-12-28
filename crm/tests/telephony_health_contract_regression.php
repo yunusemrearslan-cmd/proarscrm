@@ -180,7 +180,7 @@ $timedBody = static function (string $ms, int $age): string {
 };
 file_put_contents($fakeTimedA, $timedBody('3006', 11));
 file_put_contents($fakeTimedB, $timedBody('3099', 12));
-file_put_contents($fakeSleep, "<?php\nsleep(20);\necho \"Uyarı: AMI/ARI test uyarisi\\n\";\nexit(1);\n");
+file_put_contents($fakeSleep, "<?php\nsleep(3);\necho \"Uyarı: AMI/ARI test uyarisi\\n\";\nexit(1);\n");
 file_put_contents($fakeMailer, "<?php\nfile_put_contents(" . var_export($mailCapture, true) . ", json_encode(['kind' => \$argv[1] ?? '', 'message' => base64_decode((string)(\$argv[2] ?? ''), true) ?: ''], JSON_UNESCAPED_UNICODE) . \"\\n\", FILE_APPEND); exit(0);\n");
 file_put_contents($fakeMsg, "Set-Content -LiteralPath " . var_export($msgCapture, true) . " -Value (ConvertTo-Json -InputObject @(\$args) -Compress) -Encoding UTF8\nexit 1\n");
 file_put_contents($queueStub, <<<'PHP'

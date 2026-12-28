@@ -21,6 +21,7 @@ if (PHP_SAPI !== 'cli') {
 }
 
 require_once __DIR__ . '/../crm/config/app.php';
+require_once __DIR__ . '/../crm/includes/restore_seed.php';
 require_once __DIR__ . '/../crm/includes/backup_restore_drill.php';
 require_once __DIR__ . '/../crm/includes/backup_files.php';
 require_once __DIR__ . '/../crm/includes/job_status.php';
@@ -121,6 +122,22 @@ $dbName = (string)(defined('DB_NAME') ? DB_NAME : '');
 if ($dbName === '') {
     $dbName = (string)$pdo->query('SELECT DATABASE()')->fetchColumn();
 }
+
+// Keep core reference data in the backup source before dumping.
+try {
+    $seedResult = restoreSeedDatabase($pdo);
+} catch (Throwable $e) {
+    dailyBackupFail('Reference data seed failed: ' . $e->getMessage());
+}
+$seedTotals = $seedResult['totals'];
+if ($seedTotals['app_modules'] < 1 || $seedTotals['quote_statuses'] < 1
+    || $seedTotals['settings'] < 1 || $seedTotals['active_admins'] < 1) {
+    dailyBackupFail('Backup source is missing core reference data.');
+}
+dailyBackupLog('Reference data ensured: app_modules=' . $seedTotals['app_modules']
+    . ', quote_statuses=' . $seedTotals['quote_statuses']
+    . ', settings=' . $seedTotals['settings']
+    . ', active_admins=' . $seedTotals['active_admins']);
 
 $stamp = date('Y-m-d_His');
 $dumpFile = $backupDir . '/proars_crm_' . $stamp . '.sql';

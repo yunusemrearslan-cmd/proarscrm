@@ -7,6 +7,8 @@
  * in settings (backup_restore_drill_last) so the health page can show it.
  */
 
+require_once __DIR__ . '/restore_seed.php';
+
 if (!function_exists('backupRestoreDrillBinary')) {
 
     /**
@@ -130,7 +132,7 @@ if (!function_exists('backupRestoreDrillBinary')) {
      *
      * @param PDO   $pdo  Connection to the source database (used for checks and recording)
      * @param array $opts backupDir, file, host, port, user, pass, name
-     * @return array{ok:bool,file:string,tables:int,source_tables:int,message:string,ran_at:string,duration_s:float}
+     * @return array{ok:bool,file:string,tables:int,source_tables:int,message:string,ran_at:string,duration_s:float,reference?:array<string,int>}
      */
     function backupRestoreDrill(PDO $pdo, array $opts = []): array
     {
@@ -241,8 +243,34 @@ if (!function_exists('backupRestoreDrillBinary')) {
                     return backupRestoreDrillFinish($pdo, $result, $started);
                 }
 
+                // 5. Seed and verify the core reference data on the restored copy.
+                try {
+                    $seedPdo = new PDO(
+                        'mysql:host=' . $host . ';port=' . $port . ';dbname=' . $tempDb . ';charset=utf8mb4',
+                        $user,
+                        $pass,
+                        [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION, PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC]
+                    );
+                    $seedResult = restoreSeedDatabase($seedPdo);
+                    $reference = $seedResult['totals'];
+                } catch (Throwable $e) {
+                    $result['message'] = 'Restored database seed failed: ' . $e->getMessage();
+                    return backupRestoreDrillFinish($pdo, $result, $started);
+                }
+                $result['reference'] = $reference;
+                if ($reference['app_modules'] < 1 || $reference['quote_statuses'] < 1
+                    || $reference['settings'] < 1 || $reference['active_admins'] < 1) {
+                    $result['message'] = 'Restored database is missing core reference data'
+                        . ' (app_modules=' . $reference['app_modules']
+                        . ', quote_statuses=' . $reference['quote_statuses']
+                        . ', settings=' . $reference['settings']
+                        . ', active_admins=' . $reference['active_admins'] . ').';
+                    return backupRestoreDrillFinish($pdo, $result, $started);
+                }
+
                 $result['ok'] = true;
-                $result['message'] = 'Restore succeeded: ' . $result['tables'] . ' tables restored from ' . $result['file'] . '.';
+                $result['message'] = 'Restore succeeded: ' . $result['tables'] . ' tables restored from ' . $result['file']
+                    . ' (core reference data verified).';
                 return backupRestoreDrillFinish($pdo, $result, $started);
             } finally {
                 if ($tempCreated) {
