@@ -840,5 +840,21 @@ echo "Başarısız test dosyası: {$failed}
 if ($failedNames) { echo "Başarısız: " . implode(", ", $failedNames) . "
 "; }
 
+// Özet
+$total = $passed + $failed;
+echo "Toplam: {$total}
+";
+echo "Kapsama: {$passed}/{$total}
+";
+// Opsiyonel minimum kapsama kontrolü (CRM_TEST_COVERAGE_MIN env var)
+$minCoverage = (float)(getenv('CRM_TEST_COVERAGE_MIN') ?: 0);
+if ($minCoverage > 0 && $total > 0) {
+    $pct = ($passed / $total) * 100;
+    if ($pct < $minCoverage) {
+        echo "Kapsama {$pct}% < minimum {$minCoverage}%
+";
+        exit(1);
+    }
+}
 
 exit(($failed > 0 || $retryNeeded) ? 1 : 0);
