@@ -182,7 +182,13 @@ cleanup() {
             TNAME="${TEST_NAMES_RUN[$i]}"
             TTIME="${TEST_TIMES[$i]:-0}"
             if [ -z "${FAILED_SET[$TNAME]:-}" ]; then
-                echo "    <testcase name=\"$TNAME\" classname=\"regression.$TNAME\" time=\"$TTIME\"/>"
+                if [[ " ${RETRY_NAMES[*]} " == *" $TNAME "* ]]; then
+                    echo "    <testcase name=\"$TNAME\" classname=\"regression.$TNAME\" time=\"$TTIME\">"
+                    echo "      <warning message=\"passed on retry\"/>"
+                    echo "    </testcase>"
+                else
+                    echo "    <testcase name=\"$TNAME\" classname=\"regression.$TNAME\" time=\"$TTIME\"/>"
+                fi
             else
                 MSG="${TEST_MESSAGES[$i]:-}"
                 echo "    <testcase name=\"$TNAME\" classname=\"regression.$TNAME\" time=\"$TTIME\">"
@@ -375,4 +381,5 @@ echo "Skipped: $SKIPPED"
 [ ${#RETRY_NAMES[@]} -gt 0 ] && echo "Warning: ${RETRY_NAMES[*]}"
 
 [ "$FAILED" -gt 0 ] && exit 1
+[ ${#RETRY_NAMES[@]} -gt 0 ] && exit 1
 exit 0
