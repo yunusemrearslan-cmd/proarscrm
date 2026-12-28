@@ -4905,6 +4905,8 @@ CREATE TABLE `notifications` (
   `related_type` varchar(50) DEFAULT NULL,
   `related_id` int(10) unsigned DEFAULT NULL,
   `is_read` tinyint(1) NOT NULL DEFAULT 0,
+  `resolved_at` datetime DEFAULT NULL,
+  `escalated_at` datetime DEFAULT NULL,
   `created_at` datetime NOT NULL DEFAULT current_timestamp(),
   PRIMARY KEY (`id`),
   KEY `idx_notifications_user_read` (`user_id`,`is_read`),
@@ -4936,6 +4938,8 @@ CREATE TABLE `notification_preferences` (
   `user_id` int(10) unsigned NOT NULL,
   `event` varchar(60) NOT NULL,
   `enabled` tinyint(1) NOT NULL DEFAULT 1,
+  `quiet_hours_start` tinyint(4) DEFAULT NULL,
+  `quiet_hours_end` tinyint(4) DEFAULT NULL,
   `updated_at` datetime NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
   PRIMARY KEY (`id`),
   UNIQUE KEY `uq_np_user_event` (`user_id`,`event`)
