@@ -94,7 +94,8 @@ if (!function_exists('notify')) {
         }
 
         // Sessiz saatler: acil olmayan bildirimleri ertele (düşük öncelikli digest olayları sessiz saatlerde de ertelenir).
-        if (!isDigestEvent($event) && isQuietHours()) {
+        // Acil sağlık uyarıları sessiz saatlere tabi değildir.
+        if (!isDigestEvent($event) && !str_starts_with($event, 'telephony.') && isQuietHours()) {
             [, $endHour] = quietHoursRange();
             $nextMorning = new DateTime('today ' . sprintf('%02d:00', $endHour));
             if ($nextMorning <= new DateTime()) {
