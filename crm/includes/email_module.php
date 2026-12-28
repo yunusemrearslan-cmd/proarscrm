@@ -1717,7 +1717,7 @@ function emailSyncImapFolder(PDO $pdo, ImapMailbox $client, array $account, int 
                 $failedCount++;
                 $firstFailedUid = $firstFailedUid === 0 ? $uid : min($firstFailedUid, $uid);
                 // Bu koşuda atlanır; imleç ilk başarısız UID'nin gerisinde kalır, sonraki koşu yeniden dener.
-                error_log('[email/sync] uid=' . $uid . ' ' . $maxSaveAttempts . ' denemede başarısız, atlandı');
+                error_log('[email/sync] uid=' . $uid . ' ' . $maxSaveAttempts . ' denemede başarısız, sonraki senkronda yeniden denenecek');
             }
             $maxUid = max($maxUid, $uid);
         }

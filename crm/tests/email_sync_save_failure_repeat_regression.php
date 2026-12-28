@@ -9,7 +9,7 @@
  * Beklenen davranış:
  * - UID 4 kaydedilemez.
  * - Aynı koşuda UID 4 üçüncü denemede atlanır.
- * - Log 'denemede başarısız, atlandı' mesajı çıkarılır.
+ * - Log 'denemede başarısız, sonraki senkronda yeniden denenecek' mesajı çıkarılır.
  * - İmleç UID 4'ün gerisinde kalır (last_uid = 3).
  *
  * Kullanım: php crm/tests/email_sync_save_failure_repeat_regression.php [port]
@@ -111,7 +111,7 @@ try {
         ini_set('error_log', $logFile);
     }
 
-    // 1. koşu: UID 4 iki denemede başarısız, atlanır.
+    // 1. koşu: UID 4 üç denemede başarısız olur, sonraki koşuda yeniden denenir.
     $res1 = emailSyncAccount($pdo, $account, $ownerId ?: null, 30);
     $check('1. koşu tamamlandı', !empty($res1['ok']), (string)($res1['error'] ?? ''));
 
@@ -120,7 +120,7 @@ try {
     }
     $logContent = @file_get_contents($logFile);
     $logContent = $logContent === false ? '' : $logContent;
-    $check('2 denemede başarısız logu var', str_contains($logContent, 'denemede başarısız, atlandı'), 'log=' . str_replace("\n", ' | ', $logContent));
+    $check('3 denemede başarısız logu var', str_contains($logContent, 'denemede başarısız, sonraki senkronda yeniden denenecek'), 'log=' . str_replace("\n", ' | ', $logContent));
     $check('Logda UID 4 geçiyor', str_contains($logContent, 'uid=' . $failUid), 'log=' . str_replace("\n", ' | ', $logContent));
     $attemptLogs = substr_count($logContent, 'mesaj kaydedilemedi uid=' . $failUid);
     $check('UID 4 için 3 kayıt denemesi loglandı', $attemptLogs === 3, 'adet=' . $attemptLogs);
