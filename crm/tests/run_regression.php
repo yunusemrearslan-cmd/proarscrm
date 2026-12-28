@@ -621,7 +621,6 @@ $failed = 0;
 $failedNames = [];
 $junitResults = [];
 $GLOBALS["runRegressionJunitResults"] = &$junitResults;
-$GLOBALS['runRegressionTestStart'] = 0.0;
 $GLOBALS['runRegressionTestTimeout'] = 60;
 $retryNeeded = false;
 $retriedTests = [];
@@ -672,7 +671,6 @@ foreach (array_keys($selected) as $name) {
     }
 
     $testStart = microtime(true);
-    $GLOBALS['runRegressionTestStart'] = $testStart;
     $GLOBALS['runRegressionTestTimeout'] = $testTimeout;
     $outLog = $qaRunTmpDir . DIRECTORY_SEPARATOR . 'test_' . $name . '.log';
     $descriptors = [0 => ['pipe', 'r'], 1 => ['file', $outLog, 'w'], 2 => ['file', $outLog, 'a']];
@@ -710,6 +708,7 @@ foreach (array_keys($selected) as $name) {
                 proc_terminate($proc, 9);
             }
             $exitCode = 124;
+            $timedOut = true;
             break;
         }
         usleep(200000);
