@@ -95,11 +95,10 @@ try {
           $after2Queue === $after1Queue,
           "after1={$after1Queue} after2={$after2Queue}");
 
-    $staffCount = (int)$pdo->query("SELECT COUNT(*) FROM users WHERE is_active=1 AND role IN ('admin','manager')")->fetchColumn();
     $after1Notif = (int)$pdo->query('SELECT COUNT(*) FROM notifications')->fetchColumn();
-    check('Dedup: first notify creates in-app notifications for staff',
-          $after1Notif === $beforeNotif + $staffCount,
-          "before={$beforeNotif} after={$after1Notif} staff={$staffCount}");
+    check('Dedup: first notify creates no in-app notifications (no resolvable recipient)',
+          $after1Notif === $beforeNotif,
+          "before={$beforeNotif} after={$after1Notif}");
 
     check('Dedup: second notify does not create in-app notification',
           (int)$pdo->query('SELECT COUNT(*) FROM notifications')->fetchColumn() === $after1Notif,

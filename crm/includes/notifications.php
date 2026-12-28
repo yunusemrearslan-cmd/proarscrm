@@ -66,6 +66,19 @@ if (!function_exists('notify')) {
             }
         } catch (Throwable $e) {
         }
+        // Digest events skip individual email, so record a queue marker to dedup repeated calls.
+        if ($dedup && $relId > 0 && isDigestEvent($event)) {
+            try {
+                $pdo->prepare("INSERT INTO notification_queue (event, data_json, recipients_json, related_id, status, next_attempt_at) VALUES (?, ?, ?, ?, 'sent', NOW())")
+                    ->execute([
+                        $event,
+                        json_encode($data, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
+                        json_encode($recipients, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
+                        $relId,
+                    ]);
+            } catch (Throwable $e) {
+            }
+        }
         $templateOverride = notificationTemplateOverride($pdo, $event);
         if ($templateOverride !== null) {
             $subject = notificationRenderTemplate((string)$templateOverride['subject'], $data);
