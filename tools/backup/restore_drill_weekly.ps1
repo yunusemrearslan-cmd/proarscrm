@@ -1,17 +1,17 @@
 # Proars CRM - haftalik geri yukleme tatbikati
-# En yeni zip arsivini gecici bir veritabanina yukler, canli ile karsilastirir,
+# En yeni yedek dokumunu gecici bir veritabanina yukler, canli ile karsilastirir,
 # sonucu loga yazar ve gecici veritabanini siler.
-# Kimlik: uygulama kullanicisi (proars_app) - C:\Users\yunemar\.proars\crm-app.cnf
-# Log: C:\Users\yunemar\logs\restore_drill.log   Cikis: 0 = gecti, 1 = sorun
+# Log: <profil>\logs\restore_drill.log   Cikis: 0 = gecti, 1 = sorun
 
-$root     = 'C:\Users\yunemar\backups\crm_daily'
+$repoRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
+$backupDir = Join-Path $repoRoot 'crm\backup'
 $live     = 'proars_crm'
 $dumpDb   = 'proars_restore_drill_' + (Get-Date -Format 'yyyyMMdd')
-$logFile  = 'C:\Users\yunemar\logs\restore_drill.log'
-$mysqlExe = 'C:\xampp\mysql\bin\mysql.exe'
-$tarExe   = "$env:SystemRoot\System32\tar.exe"
-$credFile = if ($env:PROARS_APP_CNF) { $env:PROARS_APP_CNF } else { 'C:\Users\yunemar\.proars\crm-app.cnf' }
-$work     = Join-Path $env:TEMP ('restore_drill_' + (Get-Date -Format 'yyyyMMdd-HHmmss'))
+$userHome = if ($env:USERPROFILE) { $env:USERPROFILE } elseif ($HOME) { $HOME } else { [Environment]::GetFolderPath('UserProfile') }
+$logDir   = Join-Path $userHome 'logs'
+$logFile  = Join-Path $logDir 'restore_drill.log'
+$mysqlExe = if ($env:PROARS_MYSQL_EXE) { $env:PROARS_MYSQL_EXE } else { 'C:\xampp\mysql\bin\mysql.exe' }
+$credFile = if ($env:PROARS_APP_CNF) { $env:PROARS_APP_CNF } else { Join-Path $userHome '.proars\crm-app.cnf' }
 
 . "$PSScriptRoot\..\common\log.ps1"
 
@@ -34,16 +34,10 @@ function Invoke-Sql([string]$sql) {
 
 $problems = @()
 try {
-    $zip = Get-ChildItem $root -Filter '*.zip' -File | Sort-Object Name -Descending | Select-Object -First 1
-    Write-Drill 'INFO' "tatbikat basladi: $($zip.Name)"
-
-    New-Item -ItemType Directory -Path $work -Force | Out-Null
-    & $tarExe -xf $zip.FullName -C $work 2>&1 | Out-Null
-    if ($LASTEXITCODE -ne 0) { Stop-Drill "arsiv acilamadi: $($zip.Name)" }
-
-    $folder = Join-Path $work $zip.BaseName
-    $dump = Get-ChildItem $folder -Filter '*.sql' -File | Where-Object { $_.Name -ne 'views.sql' } | Select-Object -First 1
-    $views = Join-Path $folder 'views.sql'
+    $dump = Get-ChildItem -LiteralPath $backupDir -Filter 'proars_crm_*.sql' -File |
+        Sort-Object LastWriteTime -Descending | Select-Object -First 1
+    if (-not $dump) { Stop-Drill "yedek dokumu bulunamadi: $backupDir" }
+    Write-Drill 'INFO' "tatbikat basladi: $($dump.Name)"
 
     & $mysqlExe "--defaults-extra-file=$credFile" -e "DROP DATABASE IF EXISTS $dumpDb; CREATE DATABASE $dumpDb CHARACTER SET utf8mb4 COLLATE utf8mb4_turkish_ci" 2>&1 | Out-Null
     if ($LASTEXITCODE -ne 0) { Stop-Drill "gecici veritabani acilamadi: $dumpDb" }
@@ -51,10 +45,6 @@ try {
     $sw = [Diagnostics.Stopwatch]::StartNew()
     & $mysqlExe "--defaults-extra-file=$credFile" $dumpDb -e "source $($dump.FullName)" 2>&1 | Out-Null
     if ($LASTEXITCODE -ne 0) { Stop-Drill "dokum yuklenemedi: $($dump.Name)" }
-    if (Test-Path -LiteralPath $views) {
-        & $mysqlExe "--defaults-extra-file=$credFile" $dumpDb -e "source $views" 2>&1 | Out-Null
-        if ($LASTEXITCODE -ne 0) { Stop-Drill 'views.sql yuklenemedi' }
-    }
     $sw.Stop()
 
     # Tablo seti ve satir saylari canli ile karsilastirilir.
@@ -81,7 +71,7 @@ try {
     if ($vRest -ne $vLive) { $problems += "view $vRest/$vLive" }
 
     $secs = [math]::Round($sw.Elapsed.TotalSeconds, 1)
-    $detail = "arsiv=$($zip.Name) sure=${secs}sn tablo=$($restTables.Count)/$($liveTables.Count) view=$vRest/$vLive satir=$rRest/$rLive"
+    $detail = "dosya=$($dump.Name) sure=${secs}sn tablo=$($restTables.Count)/$($liveTables.Count) view=$vRest/$vLive satir=$rRest/$rLive"
     if ($problems.Count -eq 0) {
         Write-Drill 'OK' "geri yukleme testi gecti: $detail"
     } else {
@@ -91,9 +81,7 @@ try {
     Write-Drill 'FAIL' "beklenmeyen hata: $($_.Exception.Message)"
     exit 1
 } finally {
-    # Gecici veritabani ve klasor her durumda silinir.
+    # Gecici veritabani her durumda silinir.
     & $mysqlExe "--defaults-extra-file=$credFile" -e "DROP DATABASE IF EXISTS $dumpDb" 2>&1 | Out-Null
-    Remove-Item $work -Recurse -Force -ErrorAction SilentlyContinue
     Trim-LogFile $logFile
 }
-

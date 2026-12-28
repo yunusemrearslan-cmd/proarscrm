@@ -241,20 +241,21 @@ if (is_file($deadLetterPath)) {
     }
 }
 
-// Escalation: escalate stale critical alerts.
-$escalationPath = ROOT_DIR . '/cron/notification_escalation.php';
-if (is_file($escalationPath)) {
-    logEntry("-> Running notification_escalation.php...");
+
+// Notification queue processor: deliver queued, failed (retry), and deferred notifications.
+$queueProcessPath = ROOT_DIR . '/cron/notification_queue_process.php';
+if (is_file($queueProcessPath)) {
+    logEntry("-> Running notification_queue_process.php...");
     try {
-        $cmd = escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg($escalationPath);
+        $cmd = escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg($queueProcessPath);
         $out = [];
         $rc = 0;
         exec($cmd, $out, $rc);
-        logEntry("<- notification_escalation.php finished (rc=$rc): " . implode(' | ', array_slice($out, -2)));
-        echo "notification_escalation.php: rc=$rc\n";
+        logEntry("<- notification_queue_process.php finished (rc=$rc): " . implode(' | ', array_slice($out, -2)));
+        echo "notification_queue_process.php: rc=$rc\n";
     } catch (Throwable $e) {
-        logEntry("notification_escalation error: " . $e->getMessage());
-        echo "notification_escalation.php error: " . $e->getMessage() . "\n";
+        logEntry("notification_queue_process error: " . $e->getMessage());
+        echo "notification_queue_process.php error: " . $e->getMessage() . "\n";
     }
 }
 
