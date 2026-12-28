@@ -657,6 +657,7 @@ if (array_intersect($fakeImapTests, array_keys($selected))) {
 
 $passed = 0;
 $failed = 0;
+$skipped = 0;
 $failedNames = [];
 $junitResults = [];
 $GLOBALS["runRegressionJunitResults"] = &$junitResults;
@@ -700,6 +701,8 @@ foreach (array_keys($selected) as $name) {
     echo "--- [{$name}] {$test['label']} ---\n";
     if (in_array($name, $fakeImapTests, true) && !$ensureFakeImap()) {
         echo "[SKIP] Sahte IMAP sunucusu 127.0.0.1:{$fakeImapPort} başlatılamadı; test atlandı.\n\n";
+        $skipped++;
+        $failedNames[] = $name;
         continue;
     }
 
@@ -772,6 +775,8 @@ foreach (array_keys($selected) as $name) {
         echo "[SKIP] {$name} testi atlandi.
 
 ";
+        $skipped++;
+        $failedNames[] = $name;
         continue;
     }
 
@@ -851,13 +856,20 @@ echo "Kapsama: {$passed}/{$total}
 ";
 // Opsiyonel minimum kapsama kontrolü (CRM_TEST_COVERAGE_MIN env var)
 $minCoverage = (float)(getenv('CRM_TEST_COVERAGE_MIN') ?: 0);
-if ($minCoverage > 0 && $total > 0) {
-    $pct = ($passed / $total) * 100;
-    if ($pct < $minCoverage) {
-        echo "Kapsama {$pct}% < minimum {$minCoverage}%
+if ($minCoverage > 0) {
+    if ($skipped > 0) {
+        echo "Atlanan test var: {$skipped}
 ";
         exit(1);
     }
+    if ($total > 0) {
+        $pct = ($passed / $total) * 100;
+        if ($pct < $minCoverage) {
+            echo "Kapsama {$pct}% < minimum {$minCoverage}%
+";
+            exit(1);
+        }
+    }
 }
 
-exit(($failed > 0 || $retryNeeded) ? 1 : 0);
+exit(($failed > 0 || $skipped > 0 || $retryNeeded) ? 1 : 0);
