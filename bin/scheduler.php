@@ -221,19 +221,16 @@ try {
     echo "Restore drill error: " . $e->getMessage() . "\n";
 }
 
-// 5. Business-event notification triggers (contract expiry, invoice overdue, digest)
-foreach (['cron_reminders.php', 'notification_digest.php'] as $script) {
-    $path = ROOT_DIR . '/cron/' . $script;
-    if (!is_file($path)) {
-        continue;
-    }
-    logEntry("-> Running $script...");
-    $cmd = escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg($path);
+// 5. Daily notification digest (low-priority events batched per user)
+$digestPath = ROOT_DIR . '/cron/notification_digest.php';
+if (is_file($digestPath)) {
+    logEntry("-> Running notification_digest.php...");
+    $cmd = escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg($digestPath);
     $out = [];
     $rc = 0;
     exec($cmd, $out, $rc);
-    logEntry("<- $script finished (rc=$rc): " . implode(' | ', array_slice($out, -2)));
-    echo "$script: rc=$rc\n";
+    logEntry("<- notification_digest.php finished (rc=$rc): " . implode(' | ', array_slice($out, -2)));
+    echo "notification_digest.php: rc=$rc\n";
 }
 
 // Finish
