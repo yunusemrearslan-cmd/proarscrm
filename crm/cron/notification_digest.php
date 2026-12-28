@@ -35,7 +35,7 @@ if (!function_exists('sendMailWithSettings')) {
 // Kullanıcı başına okunmamış, digest'e dahil edilmemiş bildirimleri topla.
 // Olay listesi isDigestEvent()/digestEvents() kaynağından türetilir (hardcode yok).
 try {
-    $stmt = $pdo->query("SELECT n.id AS notif_id, n.event, n.user_id, u.email, u.username, n.title, n.created_at
+    $stmt = $pdo->query("SELECT n.id AS notif_id, n.event, n.user_id, u.email, u.username, u.digest_frequency, n.title, n.created_at
                           FROM notifications n
                           JOIN users u ON u.id = n.user_id
                           WHERE n.is_read = 0 AND n.digest_sent = 0
@@ -54,10 +54,20 @@ foreach ($rows as $r) {
     $byUser[(int)$r['user_id']][] = $r;
 }
 
+// Haftalık özetler yalnız pazartesi günleri gönderilir.
+$isWeeklyDay = ((int)date('N') === 1);
+
 $count = 0;
 foreach ($byUser as $userId => $items) {
     $email = trim((string)($items[0]['email'] ?? ''));
     if ($email === '') {
+        continue;
+    }
+    $frequency = (string)($items[0]['digest_frequency'] ?? 'daily');
+    if ($frequency === 'none') {
+        continue;
+    }
+    if ($frequency === 'weekly' && !$isWeeklyDay) {
         continue;
     }
     $itemsHtml = [];
