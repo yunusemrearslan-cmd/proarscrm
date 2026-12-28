@@ -28,6 +28,7 @@ if (!function_exists('isUrgentEvent')) {
     }
 }
 
+putenv('CRM_UNSUBSCRIBE_SECRET=qa-unsubscribe-secret');
 require_once __DIR__ . '/../config/app.php';
 require_once INCLUDES_PATH . 'notifications.php';
 

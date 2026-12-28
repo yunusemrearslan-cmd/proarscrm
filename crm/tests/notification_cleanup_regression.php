@@ -79,6 +79,8 @@ try {
           $after1Outbox === $beforeOutbox + 1,
           "before={$beforeOutbox} after={$after1Outbox}");
 
+    $after1Queue = (int)$pdo->query('SELECT COUNT(*) FROM notification_queue')->fetchColumn();
+
     notify($event, ['id' => $dedupId], $recipients);
 
     $after2Outbox = (int)$pdo->query(
@@ -89,9 +91,9 @@ try {
           "after1={$after1Outbox} after2={$after2Outbox}");
 
     $after2Queue = (int)$pdo->query('SELECT COUNT(*) FROM notification_queue')->fetchColumn();
-    check('Dedup: second notify does not enqueue',
-          $after2Queue === $beforeQueue,
-          "before={$beforeQueue} after2={$after2Queue}");
+    check('Dedup: second notify does not enqueue an additional row',
+          $after2Queue === $after1Queue,
+          "after1={$after1Queue} after2={$after2Queue}");
 
     $staffCount = (int)$pdo->query("SELECT COUNT(*) FROM users WHERE is_active=1 AND role IN ('admin','manager')")->fetchColumn();
     $after1Notif = (int)$pdo->query('SELECT COUNT(*) FROM notifications')->fetchColumn();

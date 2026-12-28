@@ -93,7 +93,7 @@ if (!function_exists('notify')) {
             }
         }
 
-        // Sessiz saatler: acil olmayan bildirimleri ertele
+        // Sessiz saatler: acil olmayan bildirimleri ertele (düşük öncelikli digest olayları sessiz saatlerde de ertelenir).
         if (isQuietHours() && $event !== 'telephony.health_failed') {
             [, $endHour] = quietHoursRange();
             $nextMorning = new DateTime('today ' . sprintf('%02d:00', $endHour));
@@ -112,9 +112,11 @@ if (!function_exists('notify')) {
 
         $sent = 0;
         $failed = 0;
+        $failedRecipients = [];
+        $queued = false;
         // Low-priority events are batched into a daily digest instead of one email per event.
         if (!isDigestEvent($event)) {
-        foreach ($recipients as $r) {
+            foreach ($recipients as $r) {
             $email = trim((string)($r['email'] ?? ''));
             if ($email === '') {
                 continue;
@@ -160,14 +162,22 @@ if (!function_exists('notify')) {
                     $sent++;
                 } else {
                     $failed++;
+                    $failedRecipients[] = $r;
                 }
             } catch (Throwable $e) {
                 error_log('[notify] ' . $event . ' mail failed: ' . $e->getMessage());
                 $failed++;
+                $failedRecipients[] = $r;
                 }
+            }
         }
+        // Re-queue failed recipients for retry (only when called directly, not by the queue processor).
+        if ($dedup && !empty($failedRecipients) && function_exists('enqueueNotification')) {
+            $relId = (int)($data['id'] ?? 0);
+            enqueueNotification($event, $data, $failedRecipients, null, $relId > 0 ? $relId : null);
+            $queued = true;
         }
-        return ['sent' => $sent, 'failed' => $failed, 'queued' => false, 'deduped' => false];
+        return ['sent' => $sent, 'failed' => $failed, 'queued' => $queued, 'deduped' => false];
     }
 }
 
@@ -532,6 +542,10 @@ if (!function_exists('processNotificationQueue')) {
         } catch (Throwable $e) {
             return $stats;
         }
+        // Load email retry helpers for transient/permanent classification if available.
+        if (defined('INCLUDES_PATH') && is_file(INCLUDES_PATH . 'email_phase2.php')) {
+            require_once INCLUDES_PATH . 'email_phase2.php';
+        }
         $rows = [];
         try {
             $stmt = $pdo->prepare("SELECT * FROM notification_queue WHERE status IN ('queued','failed') AND next_attempt_at <= NOW() ORDER BY id ASC LIMIT " . (int)$limit);
@@ -552,23 +566,49 @@ if (!function_exists('processNotificationQueue')) {
             $recipients = json_decode((string)$row['recipients_json'], true) ?: [];
             $attempts = (int)$row['attempts'] + 1;
             $max = (int)$row['max_attempts'];
-            $markFailed = static function (string $err) use ($pdo, $row, $attempts, $max): void {
+            // Use configurable max attempts from email module if available.
+            if (function_exists('emailRetryMaxAttempts')) {
+                $max = min($max, emailRetryMaxAttempts());
+                if ($max < 1) {
+                    $max = 1;
+                }
+            }
+            $baseDelay = 60;
+            if (function_exists('emailRetryBaseDelaySeconds')) {
+                $baseDelay = emailRetryBaseDelaySeconds();
+            }
+            $markFailed = static function (string $err) use ($pdo, $row, $attempts, $max, $baseDelay): void {
+                // Permanent SMTP errors are not retried.
+                if (function_exists('emailIsTransientSmtpError') && !emailIsTransientSmtpError($err)) {
+                    $pdo->prepare("UPDATE notification_queue SET status='dead', processed_at=NOW(), last_error=? WHERE id=?")->execute([$err, (int)$row['id']]);
+                    return;
+                }
                 if ($attempts >= $max) {
                     $pdo->prepare("UPDATE notification_queue SET status='dead', processed_at=NOW(), last_error=? WHERE id=?")->execute([$err, (int)$row['id']]);
                 } else {
-                    $delay = min(3600, (int)pow(2, $attempts) * 60);
+                    $delay = min(3600, (int)pow(2, $attempts - 1) * $baseDelay);
                     $pdo->prepare("UPDATE notification_queue SET status='failed', next_attempt_at=DATE_ADD(NOW(), INTERVAL ? SECOND), last_error=? WHERE id=?")->execute([$delay, $err, (int)$row['id']]);
                 }
             };
             try {
                 $res = notify($event, $data, $recipients, false, false);
                 $delivered = is_array($res) && (int)($res['sent'] ?? 0) > 0;
-                $requeued = is_array($res) && !empty($res['queued']);
-                if ($requeued || $delivered) {
+                $failedCount = is_array($res) ? (int)($res['failed'] ?? 0) : 0;
+                if ($delivered && $failedCount === 0) {
+                    // All emails delivered successfully.
                     $pdo->prepare("UPDATE notification_queue SET status='sent', processed_at=NOW(), last_error=NULL WHERE id=?")->execute([(int)$row['id']]);
                     $stats['sent']++;
                 } else {
-                    $markFailed('no recipients delivered');
+                    // Some or all emails failed - schedule retry with exponential backoff.
+                    $err = 'partial delivery: ' . $failedCount . ' of ' . count($recipients) . ' failed';
+                    if ($failedCount === 0 && !$delivered) {
+                        $err = 'no recipients delivered';
+                    }
+                    $lastErr = $GLOBALS['__mailer_last_error'] ?? '';
+                    if ($lastErr !== '') {
+                        $err = $lastErr;
+                    }
+                    $markFailed($err);
                     $stats['failed']++;
                 }
             } catch (Throwable $e) {

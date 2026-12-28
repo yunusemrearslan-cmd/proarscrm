@@ -22,10 +22,12 @@ if (count($parts) === 3) {
 
 $valid = false;
 if ($userId > 0 && $event !== '' && $sig !== '') {
-    $secret = function_exists('notificationUnsubscribeSecret') ? notificationUnsubscribeSecret() : (getenv('CRM_UNSUBSCRIBE_SECRET') ?: 'proars-crm-unsubscribe');
-    $expected = hash_hmac('sha256', $userId . ':' . $event, $secret);
-    if (hash_equals($expected, $sig)) {
-        $valid = true;
+    $secret = function_exists('notificationUnsubscribeSecret') ? notificationUnsubscribeSecret() : '';
+    if ($secret !== '') {
+        $expected = hash_hmac('sha256', $userId . ':' . $event, $secret);
+        if (hash_equals($expected, $sig)) {
+            $valid = true;
+        }
     }
 }
 
