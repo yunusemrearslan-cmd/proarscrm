@@ -278,6 +278,23 @@ if (is_file($deadLetterPath)) {
 }
 
 
+// Notification cleanup: delete read in-app notifications older than configured days.
+$cleanupPath = ROOT_DIR . '/cron/notification_cleanup.php';
+if (is_file($cleanupPath)) {
+    logEntry("-> Running notification_cleanup.php...");
+    try {
+        $cmd = escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg($cleanupPath);
+        $out = [];
+        $rc = 0;
+        exec($cmd, $out, $rc);
+        logEntry("<- notification_cleanup.php finished (rc=$rc): " . implode(' | ', array_slice($out, -2)));
+        echo "notification_cleanup.php: rc=$rc\n";
+    } catch (Throwable $e) {
+        logEntry("notification_cleanup error: " . $e->getMessage());
+        echo "notification_cleanup error: " . $e->getMessage() . "\n";
+    }
+}
+
 // Finish
 logEntry("=== Scheduler finished (PID: " . getmypid() . ") ===");
 echo "Scheduler run completed.\n";
