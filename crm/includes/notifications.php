@@ -83,9 +83,7 @@ if (!function_exists('notify')) {
         $failed = 0;
         $failedRecipients = [];
         $deferredRecipients = [];
-        // Digest events are batched into the daily digest; skip individual emails.
-        if (!isDigestEvent($event)) {
-            foreach ($recipients as $r) {
+        foreach ($recipients as $r) {
             $email = trim((string)($r['email'] ?? ''));
             if ($email === '') {
                 continue;
@@ -154,7 +152,6 @@ if (!function_exists('notify')) {
                 $failedRecipients[] = $r;
                 }
             }
-        }
         // Enqueue recipients deferred by their quiet hours.
         foreach ($deferredRecipients as $dr) {
             enqueueNotification($event, $data, [$dr['r']], $dr['next'], $relId > 0 ? $relId : null);
