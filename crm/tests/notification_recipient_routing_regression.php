@@ -53,20 +53,15 @@ function check(string $name, bool $cond, string $detail = ''): void
 }
 
 try {
-    // ---- 1. notificationRecipientIds: ticket event with assigned_to ----
-    $ids = notificationRecipientIds(['id' => 1, 'assigned_to' => 777]);
-    check('Ticket assignee from data (assigned_to)',
+    // ---- 1. notificationRecipientIds: explicit recipient_ids are returned ----
+    $ids = notificationRecipientIds(['id' => 1, 'recipient_ids' => [777]]);
+    check('Explicit recipient_ids returned',
           $ids === [777],
           'got=' . implode(',', $ids));
 
-    $ids = notificationRecipientIds(['id' => 2, 'assignee_id' => 888]);
-    check('Ticket assignee from data (assignee_id)',
-          $ids === [888],
-          'got=' . implode(',', $ids));
-
-    // ---- 2. notificationRecipientIds: ticket event without assignee → empty (no staff spam) ----
+    // ---- 2. notificationRecipientIds: no recipient_ids → empty (no staff spam) ----
     $ids = notificationRecipientIds(['id' => 3]);
-    check('No staff fallback when no assignee',
+    check('No staff fallback when no recipients',
           $ids === [],
           'got=' . implode(',', $ids));
 

@@ -336,7 +336,7 @@ if (!function_exists('itsmMatrixImpactLabels')) {
                             $adminIds = array_map('intval', $rows ?: []);
                         } catch (Throwable $e) {
                         }
-                    notify('sla.breached', ['id' => (int)$ticket['id'], 'assigned_to' => (int)($ticket['assigned_user_id'] ?? 0), 'recipient_ids' => $adminIds], []);
+                    notify('sla.breached', ['id' => (int)$ticket['id'], 'recipient_ids' => array_merge($adminIds, [(int)($ticket['assigned_user_id'] ?? 0)])], []);
                     } catch (Throwable $e) {
                     }
                 }

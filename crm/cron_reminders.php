@@ -44,7 +44,7 @@ try {
     $staffRecipients = crmStaffRecipients($pdo);
     $stmt = $pdo->query("SELECT id, contract_no, end_date, created_by FROM contracts WHERE status = 'active' AND end_date IS NOT NULL AND end_date BETWEEN CURDATE() AND DATE_ADD(CURDATE(), INTERVAL 30 DAY) AND (reminder_sent_at IS NULL OR reminder_sent_at < DATE_SUB(NOW(), INTERVAL 7 DAY))");
     foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $c) {
-        notify('contract.expiring', ['id' => (int)$c['id'], 'contract_no' => $c['contract_no'], 'end_date' => $c['end_date'], 'created_by' => (int)($c['created_by'] ?? 0)], $staffRecipients);
+        notify('contract.expiring', ['id' => (int)$c['id'], 'contract_no' => $c['contract_no'], 'end_date' => $c['end_date'], 'recipient_ids' => [(int)($c['created_by'] ?? 0)]], $staffRecipients);
         $pdo->prepare("UPDATE contracts SET reminder_sent_at = NOW() WHERE id = ?")->execute([(int)$c['id']]);
     }
 } catch (Throwable $e) {

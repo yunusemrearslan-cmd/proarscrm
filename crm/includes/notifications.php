@@ -480,21 +480,13 @@ if (!function_exists('notificationRecipientIds')) {
     function notificationRecipientIds(array $data): array
     {
         $ids = [];
-    // Explicit recipient IDs passed by callers (admin/manager/recipient lists).
+    // Recipients are always given explicitly by callers.
     if (isset($data['recipient_ids']) && is_array($data['recipient_ids'])) {
         foreach ($data['recipient_ids'] as $v) {
             $v = (int)$v;
             if ($v > 0) {
                 $ids[] = $v;
             }
-        }
-    }
-    // Single convenience key (assignee / related user / creator) — first match wins.
-    foreach (['assigned_to', 'assignee_id', 'user_id', 'created_by'] as $key) {
-        $v = (int)($data[$key] ?? 0);
-        if ($v > 0) {
-            $ids[] = $v;
-            break;
         }
     }
     $ids = array_values(array_unique($ids));

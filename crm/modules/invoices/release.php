@@ -59,7 +59,7 @@ function invoice_release($pdo, int $invoiceId, int $userId, string $reason = '')
         $invNo = (string)$st->fetchColumn();
     } catch (Throwable $e) {
     }
-    notify('invoice.paid', ['id' => $invoiceId, 'invoice_no' => $invNo, 'user_id' => $userId], []);
+    notify('invoice.paid', ['id' => $invoiceId, 'invoice_no' => $invNo, 'recipient_ids' => [$userId]], []);
     resolveNotifications($pdo, 'invoice', $invoiceId);
 }
 

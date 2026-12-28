@@ -580,7 +580,7 @@ function invoiceExecutePaymentRelease(
     notify('invoice.paid', [
         'id' => $invoiceId,
         'invoice_no' => (string)($invoice['invoice_no'] ?? ''),
-        'user_id' => $userId,
+        'recipient_ids' => [$userId],
     ], []);
     if (function_exists('resolveNotifications')) {
         resolveNotifications($pdo, 'invoice', $invoiceId);

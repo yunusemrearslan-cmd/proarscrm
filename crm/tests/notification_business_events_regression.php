@@ -67,7 +67,7 @@ try {
     $relId = 900030;
     $beforeOutbox = (int)$pdo->query("SELECT COUNT(*) FROM mail_outbox WHERE context='contract' AND related_type='contract' AND related_id={$relId}")->fetchColumn();
     $beforeInApp = (int)$pdo->query("SELECT COUNT(*) FROM notifications WHERE event='contract.expiring' AND related_id={$relId}")->fetchColumn();
-    notify('contract.expiring', ['id' => $relId, 'contract_no' => 'CT-1', 'end_date' => '2026-12-31', 'created_by' => $userId], $recipients);
+    notify('contract.expiring', ['id' => $relId, 'contract_no' => 'CT-1', 'end_date' => '2026-12-31', 'recipient_ids' => [$userId]], $recipients);
     $afterOutbox = (int)$pdo->query("SELECT COUNT(*) FROM mail_outbox WHERE context='contract' AND related_type='contract' AND related_id={$relId}")->fetchColumn();
     $afterInApp = (int)$pdo->query("SELECT COUNT(*) FROM notifications WHERE event='contract.expiring' AND related_id={$relId}")->fetchColumn();
     check('contract.expiring: writes one mail_outbox row', $afterOutbox === $beforeOutbox + 1, "before={$beforeOutbox} after={$afterOutbox}");
@@ -87,7 +87,7 @@ try {
     $relId = 900032;
     $beforeOutbox = (int)$pdo->query("SELECT COUNT(*) FROM mail_outbox WHERE context='ticket' AND related_type='ticket' AND related_id={$relId}")->fetchColumn();
     $beforeInApp = (int)$pdo->query("SELECT COUNT(*) FROM notifications WHERE event='sla.breached' AND related_id={$relId}")->fetchColumn();
-    notify('sla.breached', ['id' => $relId, 'assigned_to' => $userId], [], true, false);
+    notify('sla.breached', ['id' => $relId, 'recipient_ids' => [$userId]], [], true, false);
     $afterOutbox = (int)$pdo->query("SELECT COUNT(*) FROM mail_outbox WHERE context='ticket' AND related_type='ticket' AND related_id={$relId}")->fetchColumn();
     $afterInApp = (int)$pdo->query("SELECT COUNT(*) FROM notifications WHERE event='sla.breached' AND related_id={$relId}")->fetchColumn();
     check('sla.breached: no mail_outbox row (email handled separately)', $afterOutbox === $beforeOutbox, "before={$beforeOutbox} after={$afterOutbox}");
