@@ -43,7 +43,7 @@ if (!function_exists('notify')) {
             return $emptyResult;
         }
         $meta = notificationMeta($event);
-        $recipientIds = notificationRecipientIds($data, $pdo, $event);
+        $recipientIds = notificationRecipientIds($data, $pdo);
 
         // Tekrar bildirim engelleme: aynı olay + kayıt son 5 dakikada gönderildiyse atla
         $relId = (int)($data['id'] ?? 0);
@@ -504,7 +504,7 @@ if (!function_exists('notificationRecipientIds')) {
      * Yalnızca veride açıkça belirtilen alıcı döner; çözümlenemezse boş dizi döner
      * (tüm personele yayılma engellenir).
      */
-    function notificationRecipientIds(array $data, PDO $pdo, string $event = ''): array
+    function notificationRecipientIds(array $data, PDO $pdo): array
     {
         foreach (['assigned_to', 'assignee_id', 'owner_id', 'staff_id', 'recipient_id', 'user_id', 'created_by'] as $key) {
             $v = (int)($data[$key] ?? 0);
@@ -512,16 +512,7 @@ if (!function_exists('notificationRecipientIds')) {
                 return [$v];
             }
         }
-        // Çözümlenemedi. Kritik olaylar için tüm personele yay (yöneticiler haberdar olsun);
-        // diğer olaylar için boş dizi (gürültüyü azalt).
-        $critical = $event !== '' && (
-            str_starts_with($event, 'telephony.') ||
-            str_starts_with($event, 'security.') ||
-            $event === 'sla.breached'
-        );
-        if ($critical) {
-            return crmStaffUserIds($pdo);
-        }
+        // Çözümlenemedi: in-app bildirim atlanır (tüm personele yayılma yok).
         error_log('[notify] no resolvable recipient in data: ' . json_encode($data));
         return [];
     }
