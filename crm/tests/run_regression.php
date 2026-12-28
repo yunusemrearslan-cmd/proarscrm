@@ -665,7 +665,6 @@ $GLOBALS['runRegressionFailed'] = &$failed;
 $GLOBALS['runRegressionFailedNames'] = &$failedNames;
 $GLOBALS['runRegressionTestCoverage'] = [];
 
-
 $recordFailure = static function (string $name, string $message, float $duration = 0.0, bool $timeout = false) use (&$failed, &$failedNames, &$junitResults): void {
     if ($timeout) {
         $message = "{$name} testi zaman asimina ugradi (timeout: " . $GLOBALS['runRegressionTestTimeout'] . "s)";
