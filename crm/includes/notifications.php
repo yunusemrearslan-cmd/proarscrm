@@ -446,26 +446,6 @@ if (!function_exists('crmStaffRecipients')) {
     }
 }
 
-if (!function_exists('crmStaffUserIds')) {
-    /**
-     * Aktif admin/manager kullanıcı id'lerini döner (uygulama içi bildirim alıcıları).
-     */
-    function crmStaffUserIds(PDO $pdo): array
-    {
-        static $cache = null;
-        if (is_array($cache)) {
-            return $cache;
-        }
-        try {
-            $rows = $pdo->query("SELECT id FROM users WHERE is_active = 1 AND role IN ('admin','manager')")->fetchAll(PDO::FETCH_COLUMN);
-            $cache = array_map('intval', $rows ?: []);
-            return $cache;
-        } catch (Throwable $e) {
-            return [];
-        }
-    }
-}
-
 if (!function_exists('notificationRecipientIds')) {
     /**
      * Olay için uygulama içi alıcı kullanıcı id'lerini döner.
