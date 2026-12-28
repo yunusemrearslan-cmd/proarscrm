@@ -65,31 +65,31 @@ try {
               'got=' . implode(',', $ids));
     }
 
-    // ---- 2. customer.created digest marker ----
+    // ---- 2. customer.created sends one email (no longer batched into digest) ----
     $dedupId = 900020;
-    $beforeQueue = (int)$pdo->query(
-        "SELECT COUNT(*) FROM notification_queue WHERE event='customer.created' AND related_id={$dedupId}"
+    $beforeOutbox = (int)$pdo->query(
+        "SELECT COUNT(*) FROM mail_outbox WHERE context='customer' AND related_type='customer' AND related_id={$dedupId}"
     )->fetchColumn();
     notify('customer.created', ['id' => $dedupId, 'name' => 'Test Customer'], $recipients);
     $after1 = (int)$pdo->query(
-        "SELECT COUNT(*) FROM notification_queue WHERE event='customer.created' AND related_id={$dedupId}"
+        "SELECT COUNT(*) FROM mail_outbox WHERE context='customer' AND related_type='customer' AND related_id={$dedupId}"
     )->fetchColumn();
-    check('customer.created: first notify writes one notification_queue marker row',
-          $after1 === $beforeQueue + 1,
-          "before={$beforeQueue} after={$after1}");
+    check('customer.created: first notify writes one mail_outbox row',
+          $after1 === $beforeOutbox + 1,
+          "before={$beforeOutbox} after={$after1}");
 
-    // ---- 3. order.updated digest marker ----
+    // ---- 3. order.updated sends one email (no longer batched into digest) ----
     $dedupId = 900021;
-    $beforeQueue = (int)$pdo->query(
-        "SELECT COUNT(*) FROM notification_queue WHERE event='order.updated' AND related_id={$dedupId}"
+    $beforeOutbox = (int)$pdo->query(
+        "SELECT COUNT(*) FROM mail_outbox WHERE context='order' AND related_type='order' AND related_id={$dedupId}"
     )->fetchColumn();
     notify('order.updated', ['id' => $dedupId, 'order_no' => 'ORD-21'], $recipients);
     $after1 = (int)$pdo->query(
-        "SELECT COUNT(*) FROM notification_queue WHERE event='order.updated' AND related_id={$dedupId}"
+        "SELECT COUNT(*) FROM mail_outbox WHERE context='order' AND related_type='order' AND related_id={$dedupId}"
     )->fetchColumn();
-    check('order.updated: first notify writes one notification_queue marker row',
-          $after1 === $beforeQueue + 1,
-          "before={$beforeQueue} after={$after1}");
+    check('order.updated: first notify writes one mail_outbox row',
+          $after1 === $beforeOutbox + 1,
+          "before={$beforeOutbox} after={$after1}");
 
     // ---- 4. invoice.paid dedup ----
     $dedupId = 900022;
