@@ -35,20 +35,15 @@ if (!function_exists('sendMailWithSettings')) {
 // Kullanıcı başına okunmamış, digest'e dahil edilmemiş bildirimleri topla.
 // Olay listesi isDigestEvent()/digestEvents() kaynağından türetilir (hardcode yok).
 try {
-    $digestEventList = digestEvents();
-    if (empty($digestEventList)) {
-        $rows = [];
-    } else {
-        $placeholders = implode(',', array_fill(0, count($digestEventList), '?'));
-        $stmt = $pdo->prepare("SELECT n.id AS notif_id, n.event, n.user_id, u.email, u.username, n.title, n.body, n.created_at
+    $stmt = $pdo->query("SELECT n.id AS notif_id, n.event, n.user_id, u.email, u.username, n.title, n.body, n.created_at
                           FROM notifications n
                           JOIN users u ON u.id = n.user_id
                           WHERE n.is_read = 0 AND n.digest_sent = 0
-                            AND n.event IN ($placeholders)
                           ORDER BY n.user_id, n.created_at");
-        $stmt->execute($digestEventList);
-        $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
-    }
+    $allRows = $stmt->fetchAll(PDO::FETCH_ASSOC);
+    $rows = array_values(array_filter($allRows, static function (array $r): bool {
+        return isDigestEvent((string)($r['event'] ?? ''));
+    }));
 } catch (Throwable $e) {
     error_log('Notification digest: ' . $e->getMessage());
     exit(1);
