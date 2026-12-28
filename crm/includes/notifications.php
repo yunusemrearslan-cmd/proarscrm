@@ -262,8 +262,6 @@ if (!function_exists('notificationBody')) {
             'contract.created' => "<p>Yeni sözleşme oluşturuldu.</p>",
             'contract.updated' => "<p>Sözleşme güncellendi.</p>",
             'contract.expiring' => "<p>Sözleşme süresi 30 gün içinde doluyor.</p>",
-            'ticket.reply' => "<p>Talebinize yanıt geldi.</p>",
-            'sla.breached' => "<p>Çağrı SLA süresini aştı.</p>",
             'security.login_failed' => "<p>Başarısız giriş denemesi: " . htmlspecialchars((string)($data['username'] ?? '')) . "</p>",
             'security.login_blocked' => "<p>Pasif hesapla giriş denemesi: " . htmlspecialchars((string)($data['username'] ?? '')) . "</p>",
             default => "<p>Bildirim: " . htmlspecialchars($event) . "</p>",
