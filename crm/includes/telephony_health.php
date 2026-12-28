@@ -281,6 +281,22 @@ if (!function_exists('telephonyHealthTaskView')) {
             $status = 'fail';
         }
 
+        if ($role === 'health' && in_array($status, ['ok', 'warn'], true)) {
+            $lastTs = $lastRun !== '' ? strtotime($lastRun) : false;
+            if ($lastTs === false) {
+                $label = 'Hiç çalışmadı';
+                $badge = 'danger';
+                $status = 'fail';
+            } else {
+                $ageMinutes = max(0, (int)floor((time() - $lastTs) / 60));
+                if ($ageMinutes > 45) {
+                    $label = 'Gecikmiş (' . $ageMinutes . ' dk)';
+                    $badge = 'warning text-dark';
+                    $status = 'warn';
+                }
+            }
+        }
+
         return [
             'exists' => $exists,
             'state' => $rawState,
