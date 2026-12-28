@@ -4945,14 +4945,3 @@ CREATE TABLE `notification_preferences` (
   UNIQUE KEY `uq_np_user_event` (`user_id`,`event`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
-DROP TABLE IF EXISTS `notification_templates`;
-CREATE TABLE `notification_templates` (
-  `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
-  `event` varchar(60) NOT NULL,
-  `subject` varchar(255) NOT NULL,
-  `body` mediumtext DEFAULT NULL,
-  `updated_at` datetime NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
-  PRIMARY KEY (`id`),
-  UNIQUE KEY `uq_nt_event` (`event`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
