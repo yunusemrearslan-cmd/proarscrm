@@ -33,7 +33,6 @@ if (!function_exists('sendMailWithSettings')) {
 }
 
 // Kullanıcı başına okunmamış, digest'e dahil edilmemiş bildirimleri topla.
-// Olay listesi isDigestEvent()/digestEvents() kaynağından türetilir (hardcode yok).
 try {
     $stmt = $pdo->query("SELECT n.id AS notif_id, n.event, n.user_id, u.email, u.username, u.digest_frequency, n.title, n.created_at
                           FROM notifications n
