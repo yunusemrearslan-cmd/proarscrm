@@ -75,6 +75,9 @@ if (!function_exists('notify')) {
 
         // Uygulama içi bildirim: CRM personeline de bildir.
         if ($sendInApp) {
+            if (empty($recipientIds)) {
+                error_log('[notify] ' . $event . ': no resolvable recipients, skipping in-app');
+            } else {
             $inAppTitle = $subject;
             if ($templateOverride !== null) {
                 $inAppBody = strip_tags(notificationRenderTemplate((string)$templateOverride['body'], array_merge($data, ['name' => ''])));
@@ -90,6 +93,7 @@ if (!function_exists('notify')) {
                 }
             } catch (Throwable $e) {
                 error_log('[notify] in-app failed: ' . $e->getMessage());
+            }
             }
         }
 
@@ -470,19 +474,19 @@ if (!function_exists('crmStaffUserIds')) {
 if (!function_exists('notificationRecipientIds')) {
     /**
      * Olay için uygulama içi alıcı kullanıcı id'lerini döner.
-     * Varsayılan: tüm aktif admin/manager. Olaya özel yönlendirme burada tanımlanır.
+     * Yalnızca veride açıkça belirtilen alıcı döner; çözümlenemezse boş dizi döner
+     * (tüm personele yayılma engellenir).
      */
     function notificationRecipientIds(array $data, PDO $pdo): array
     {
-        $ids = [];
-        // Prefer an explicit assignee from data; fall back to all active staff.
         foreach (['assigned_to', 'assignee_id', 'owner_id', 'staff_id', 'recipient_id', 'user_id', 'created_by'] as $key) {
             $v = (int)($data[$key] ?? 0);
             if ($v > 0) {
                 return [$v];
             }
         }
-        return crmStaffUserIds($pdo);
+        // Çözümlenemedi: tüm personele yayılma yerine boş dizi.
+        return [];
     }
 }
 

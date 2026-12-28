@@ -66,11 +66,11 @@ $recipients = [['email' => 'qa-coi@example.invalid', 'name' => 'QA Coi']];
 try {
     $GLOBALS['qa_force_quiet'] = false;
 
-    // ---- 1. Recipient routing: all three events fall back to staff ----
+    // ---- 1. Recipient routing: no explicit recipient -> empty (no staff spam) ----
     foreach (['customer.created', 'order.updated', 'invoice.paid'] as $ev) {
         $ids = notificationRecipientIds(['id' => 1], $pdo);
-        check("Recipient routing: {$ev} falls back to staff",
-              $ids === $staffIds,
+        check("Recipient routing: {$ev} returns empty when unresolvable",
+              $ids === [],
               'got=' . implode(',', $ids));
     }
 

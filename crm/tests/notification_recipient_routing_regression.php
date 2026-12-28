@@ -72,11 +72,10 @@ try {
           $ids === [888],
           'got=' . implode(',', $ids));
 
-    // ---- 2. notificationRecipientIds: ticket event without assignee → staff fallback ----
-    $staffIds = crmStaffUserIds($pdo);
+    // ---- 2. notificationRecipientIds: ticket event without assignee → empty (no staff spam) ----
     $ids = notificationRecipientIds(['id' => 3], $pdo);
-    check('Ticket fallback to staff when no assignee',
-          $ids === $staffIds,
+    check('No staff fallback when no assignee',
+          $ids === [],
           'got=' . implode(',', $ids));
 
     // ---- 3. notify() creates in-app rows for customer.created ----
@@ -85,25 +84,25 @@ try {
     $beforeNotif = (int)$pdo->query('SELECT COUNT(*) FROM notifications')->fetchColumn();
     $result = notify('customer.created', ['id' => 900010, 'name' => 'Test Customer'], [], true, false);
     $afterNotif = (int)$pdo->query('SELECT COUNT(*) FROM notifications')->fetchColumn();
-    // in-app rows created for each staff member
-    check('notify customer.created creates in-app rows',
-          $afterNotif > $beforeNotif,
+    // no resolvable recipient -> no in-app rows (no staff spam)
+    check('notify customer.created creates no in-app rows',
+          $afterNotif === $beforeNotif,
           "before={$beforeNotif} after={$afterNotif}");
 
     // ---- 4. notify() creates in-app rows for order.updated ----
     $beforeNotif = (int)$pdo->query('SELECT COUNT(*) FROM notifications')->fetchColumn();
     $result = notify('order.updated', ['id' => 900011, 'order_no' => 'ORD-999'], [], true, false);
     $afterNotif = (int)$pdo->query('SELECT COUNT(*) FROM notifications')->fetchColumn();
-    check('notify order.updated creates in-app rows',
-          $afterNotif > $beforeNotif,
+    check('notify order.updated creates no in-app rows',
+          $afterNotif === $beforeNotif,
           "before={$beforeNotif} after={$afterNotif}");
 
     // ---- 5. notify() creates in-app rows for invoice.paid ----
     $beforeNotif = (int)$pdo->query('SELECT COUNT(*) FROM notifications')->fetchColumn();
     $result = notify('invoice.paid', ['id' => 900012, 'name' => 'Test Invoice'], [], true, false);
     $afterNotif = (int)$pdo->query('SELECT COUNT(*) FROM notifications')->fetchColumn();
-    check('notify invoice.paid creates in-app rows',
-          $afterNotif > $beforeNotif,
+    check('notify invoice.paid creates no in-app rows',
+          $afterNotif === $beforeNotif,
           "before={$beforeNotif} after={$afterNotif}");
 
 } catch (Throwable $e) {

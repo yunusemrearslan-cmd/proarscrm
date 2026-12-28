@@ -82,7 +82,7 @@ try {
     $afterOutbox = (int)$pdo->query("SELECT COUNT(*) FROM mail_outbox WHERE context='invoice' AND related_type='invoice' AND related_id={$relId}")->fetchColumn();
     $afterInApp = (int)$pdo->query("SELECT COUNT(*) FROM notifications WHERE event='invoice.overdue' AND related_id={$relId}")->fetchColumn();
     check('invoice.overdue: writes one mail_outbox row', $afterOutbox === $beforeOutbox + 1, "before={$beforeOutbox} after={$afterOutbox}");
-    check('invoice.overdue: creates in-app rows', $afterInApp > $beforeInApp, "before={$beforeInApp} after={$afterInApp}");
+    check('invoice.overdue: no in-app rows (no resolvable recipient)', $afterInApp === $beforeInApp, "before={$beforeInApp} after={$afterInApp}");
 
     // ---- 3. sla.breached (recipients empty -> in-app only, no email) ----
     $relId = 900032;
