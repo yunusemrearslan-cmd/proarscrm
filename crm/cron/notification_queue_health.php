@@ -32,7 +32,6 @@ if (!function_exists('sendMailWithSettings')) {
     require_once INCLUDES_PATH . 'mailer.php';
 }
 
-// Eşikler (env ile yapılandırılabilir)
 $maxDepth = (int)(getenv('CRM_QUEUE_MAX_DEPTH') ?: 100);
 $maxAgeMinutes = (int)(getenv('CRM_QUEUE_MAX_AGE_MINUTES') ?: 15);
 
@@ -44,29 +43,25 @@ try {
     $row = $pdo->query("SELECT created_at FROM notification_queue WHERE status IN ('pending','processing') ORDER BY created_at ASC LIMIT 1")->fetch(PDO::FETCH_ASSOC);
     if ($row && !empty($row['created_at'])) {
         $oldestCreatedAt = $row['created_at'];
-        $oldest = new DateTime($oldestCreatedAt);
-        $now = new DateTime();
-        $diff = $now->getTimestamp() - $oldest->getTimestamp();
-        $oldestAgeMinutes = (int)floor($diff / 60);
+        $oldestAgeMinutes = (int)floor((time() - strtotime($oldestCreatedAt)) / 60);
     }
 } catch (Throwable $e) {
     error_log('Queue health cron: ' . $e->getMessage());
     exit(1);
 }
 
-$stuck = ($depth > $maxDepth) || ($oldestAgeMinutes > $maxAgeMinutes && $depth > 0);
+$stuck = $depth > $maxDepth || $oldestAgeMinutes > $maxAgeMinutes;
 
 if (!$stuck) {
     error_log("Queue health cron: kuyruk sağlıklı (depth={$depth}, oldest_age={$oldestAgeMinutes}dk).");
     exit(0);
 }
 
-// Yöneticilere bildir.
 $admins = [];
 try {
-    $rows = $pdo->query("SELECT email, username FROM users WHERE is_active = 1 AND role IN ('admin','manager') AND email IS NOT NULL AND email <> ''")->fetchAll(PDO::FETCH_ASSOC);
+    $rows = $pdo->query("SELECT email FROM users WHERE is_active = 1 AND role IN ('admin','manager') AND email IS NOT NULL AND email <> ''")->fetchAll(PDO::FETCH_ASSOC);
     foreach ($rows as $u) {
-        $admins[] = ['email' => $u['email'], 'name' => $u['username']];
+        $admins[] = $u['email'];
     }
 } catch (Throwable $e) {
 }
@@ -76,25 +71,20 @@ if (empty($admins)) {
     exit(0);
 }
 
-$reasons = [];
-if ($depth > $maxDepth) {
-    $reasons[] = "bekleyen satır sayısı {$depth} (eşik: {$maxDepth})";
-}
-if ($oldestAgeMinutes > $maxAgeMinutes && $depth > 0) {
-    $reasons[] = "en eski kayıt {$oldestAgeMinutes} dakikadır bekliyor (eşik: {$maxAgeMinutes}dk, created_at={$oldestCreatedAt})";
-}
-
 $body = '<p>Bildirim kuyruğu sıkışmış olabilir:</p><ul>';
-foreach ($reasons as $r) {
-    $body .= '<li>' . htmlspecialchars($r) . '</li>';
+if ($depth > $maxDepth) {
+    $body .= '<li>bekleyen satır sayısı ' . $depth . ' (eşik: ' . $maxDepth . ')</li>';
+}
+if ($oldestAgeMinutes > $maxAgeMinutes) {
+    $body .= '<li>en eski kayıt ' . $oldestAgeMinutes . ' dakikadır bekliyor (eşik: ' . $maxAgeMinutes . 'dk, created_at=' . htmlspecialchars((string)$oldestCreatedAt) . ')</li>';
 }
 $body .= '</ul><p>Toplam bekleyen: ' . $depth . '</p><p>Lütfen notification_queue tablosunu inceleyin.</p>';
 
 $sent = 0;
-foreach ($admins as $a) {
+foreach ($admins as $email) {
     try {
         $ok = sendMailWithSettings($pdo, [
-            'to' => $a['email'],
+            'to' => $email,
             'subject' => 'CRM: bildirim kuyruğu sıkıştı',
             'body' => $body,
             'context' => 'notification_queue_health',
