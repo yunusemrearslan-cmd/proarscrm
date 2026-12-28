@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Regenerate crm/sql/proars_crm_baseline.sql from schema + all migrations.
-# Run from project root. Requires MySQL/MariaDB client tools.
+# Regenerate crm/sql/proars_crm_baseline.sql from fresh schema + all migrations.
+# Uses the same fresh-template path as scripts/migrate_check.sh.
+# Run from project root. Requires MySQL/MariaDB client tools and PHP.
 set -euo pipefail
 
 DB_HOST="${CRM_DB_HOST:-127.0.0.1}"
@@ -31,24 +32,22 @@ fi
 MYSQL="$CRM_MYSQL_BIN -h$DB_HOST -P$DB_PORT -u$DB_ADMIN_USER -p$DB_ADMIN_PASS"
 MYSQLDUMP="$CRM_MYSQLDUMP_BIN -h$DB_HOST -P$DB_PORT -u$DB_ADMIN_USER -p$DB_ADMIN_PASS"
 
-echo "Dropping temp database..."
-$MYSQL -e "DROP DATABASE IF EXISTS \`$BASELINE_DB\`;" >/dev/null
+cleanup() {
+    $MYSQL -e "DROP DATABASE IF EXISTS \`$BASELINE_DB\`;" >/dev/null 2>&1 || true
+}
+trap cleanup EXIT
+
+echo "Creating fresh template database..."
+cleanup
 $MYSQL -e "CREATE DATABASE \`$BASELINE_DB\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;" >/dev/null
 
-echo "Applying schema..."
-$MYSQL "$BASELINE_DB" < crm/sql/proars_crm_schema_fresh.sql
-
-echo "Applying migrations..."
-for f in $(ls crm/sql/migrate_*.sql | sort); do
-  echo "  $f"
-  $MYSQL "$BASELINE_DB" < "$f"
-done
+echo "Applying fresh schema and migrations..."
+CRM_DB_NAME="$BASELINE_DB" CRM_DB_HOST="$DB_HOST" CRM_DB_PORT="$DB_PORT" \
+CRM_DB_USER="$DB_ADMIN_USER" CRM_DB_PASS="$DB_ADMIN_PASS" \
+    bash scripts/migrate_check.sh
 
 echo "Dumping baseline..."
 $MYSQLDUMP --single-transaction --routines --triggers "$BASELINE_DB" > "$OUT"
-
-echo "Cleaning up..."
-$MYSQL -e "DROP DATABASE IF EXISTS \`$BASELINE_DB\`;" >/dev/null
 
 echo "Done: $OUT"
 wc -l "$OUT"

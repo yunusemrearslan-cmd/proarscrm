@@ -36,7 +36,6 @@ mysql_run "$CRM_DB_NAME" < "$SCHEMA_CLEAN"
 
 php crm/sql/run_migration.php --all \
   --skip=migrate_026_email_snooze.sql \
-  --skip=migrate_070_purchase_demo_seed.sql \
   --skip=migrate_local_001_missing_tables.sql
 
 if [ -f crm/tests/receive_trigger.sql ]; then

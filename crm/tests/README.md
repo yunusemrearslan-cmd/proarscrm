@@ -1,6 +1,6 @@
 # Regression Test Runner
 
-Shell-based runner that rebuilds the QA database per test from a committed baseline dump.
+`run_regression.php` creates a temporary QA database, imports `crm/sql/proars_crm_baseline.sql`, and rebuilds the database before each test. `run_tests.sh` is the legacy shell runner that copies a template database built from the same baseline.
 
 ## Run locally
 
@@ -12,7 +12,7 @@ CRM_DB_ADMIN_USER=proars_app CRM_DB_ADMIN_PASS='your-pass' php crm/tests/run_reg
 php crm/tests/run_regression.php dashboard calls
 
 # With JUnit output
-CRM_JUNIT_FILE=/tmp/junit.xml php crm/tests/run_regression.php
+php crm/tests/run_regression.php --junit=/tmp/junit.xml
 ```
 
 ## Environment variables
@@ -31,14 +31,17 @@ CRM_JUNIT_FILE=/tmp/junit.xml php crm/tests/run_regression.php
 | `CRM_JUNIT_FILE` | /tmp/proars_regression_junit.xml | JUnit XML output path |
 | `CRM_SHARD_INDEX` | 0 | Shard index (0-based) |
 | `CRM_SHARD_TOTAL` | 1 | Total shards |
-| `CRM_PYTHON_BIN` | auto-detect | Python binary for fake IMAP server |
+| `CRM_TEST_COVERAGE_MIN` | 0 | Minimum pass coverage percentage |
+| `CRM_TEST_HISTORY_FILE` | /tmp/qa_test_history.json | Run history output path |
 
 ## CLI flags
 
 | Flag | Description |
 |---|---|
-| `--changed` | Run only tests whose source files changed since the last git commit. Useful for fast CI runs after editing files. |
-| `--timeout=N` | Per-test timeout in seconds. Default 60. A hung test is killed and marked failed.
+| `--list` | List the selected tests without running them. |
+| `--changed` | Run only tests whose source files changed since the last git commit. |
+| `--timeout=N` | Per-test timeout in seconds. Default 120. A hung test is killed and marked failed. |
+| `--junit=PATH` | Write JUnit XML to `PATH`. |
 
 ### Usage examples
 
@@ -51,12 +54,21 @@ php crm/tests/run_regression.php --changed
 
 ```bash
 # Run shard 0 of 4
-CRM_SHARD_INDEX=0 CRM_SHARD_TOTAL=4 bash crm/tests/run_regression.php
+CRM_SHARD_INDEX=0 CRM_SHARD_TOTAL=4 php crm/tests/run_regression.php
+```
+
+Legacy shell runner:
+
+```bash
+CRM_SHARD_INDEX=0 CRM_SHARD_TOTAL=4 bash crm/tests/run_tests.sh
+
+# Build the template from the fresh schema + migrations instead of the baseline
+bash crm/tests/run_tests.sh --fresh-template migration_rollback_exclusion run_migration_ledger
 ```
 
 ## How it works
 
-1. Builds a template database from `crm/sql/proars_crm_baseline.sql` once at startup.
-2. For each test: copies tables from template into a fresh QA database.
-3. Runs the test PHP file. Retries once on failure.
-4. Cleans up databases on exit.
+1. Creates a per-run QA database and imports `crm/sql/proars_crm_baseline.sql`.
+2. Rebuilds the QA database from the baseline before each test.
+3. Runs the test PHP file. Known flaky tests are retried once.
+4. Drops the QA database, writes run history, and writes JUnit XML on exit.

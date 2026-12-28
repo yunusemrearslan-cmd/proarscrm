@@ -55,13 +55,12 @@ Run the verification query from `scripts/check_schema_counts.php`:
 ### 2. Schema import fails
 - **Cause**: Missing `DEFINER` stripping or file corruption
 - **Solution**: Ensure `proars_crm_schema_fresh.sql` is readable and not truncated
-- **Solution**: The runner automatically strips DEFINER comments during import
+- **Solution**: Use `scripts/migrate_check.sh`; it strips DEFINER comments before importing the fresh schema
 
 ### 3. Migration errors
 - **Cause**: Skipped migrations need manual resolution
 - **Skipped migrations and reasons**:
   - `migrate_026_email_snooze.sql`: Requires specific mail configuration
-  - `migrate_070_purchase_demo_seed.sql`: Requires demo POs with FK customers not in schema
 - **Solution**: Remove `--skip=` flags if issues are resolved
 
 ### 4. "Table already exists" errors
@@ -125,7 +124,7 @@ CRM_DB_USER=proars_app \
 CRM_DB_PASS=<password> \
 CRM_DB_ADMIN_USER=root \
 CRM_DB_ADMIN_PASS=<admin_password> \
-bash crm/tests/run_regression.php
+php crm/tests/run_regression.php
 ```
 
 ## Maintenance
@@ -142,6 +141,7 @@ bash crm/tests/run_regression.php
 
 ## Related Files
 - `crm/sql/proars_crm_schema_fresh.sql` - Fresh schema used by `scripts/migrate_check.sh` (106 base tables, 11 views after migrations)
-- `crm/sql/proars_crm_baseline.sql` - Dumped baseline imported by `run_regression.php`
-- `crm/tests/run_regression.php` - Shell runner with `build_template()` and `reset_db()`
+- `crm/sql/proars_crm_baseline.sql` - Baseline dump imported before each regression test
+- `scripts/regenerate_baseline.sh` - Rebuilds the baseline through the fresh schema + migration flow
+- `crm/tests/run_regression.php` - PHP regression runner that resets the QA database before each test
 - `crm/config/local.php` - Local development settings (DB_PASS, MYSQL_ROOT_PASS)

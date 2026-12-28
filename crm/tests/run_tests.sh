@@ -56,15 +56,13 @@ mapfile -t ALL_TESTS < <(grep -v "^[[:space:]]*$" "$TEST_LIST_FILE")
 # Parse optional flags.
 POSITIONAL=()
 JUNIT_FLAG=""
-DRY_RUN=0
-KEEP_DB=0
+FRESH_TEMPLATE=0
 TEST_TIMEOUT="${TEST_TIMEOUT:-120}"
 for arg in "$@"; do
     case "$arg" in
         --junit) JUNIT_FLAG="1" ;;
         --junit=*) JUNIT_FLAG="${arg#--junit=}" ;;
-        --dry-run) DRY_RUN=1 ;;
-        --keep-db) KEEP_DB=1 ;;
+        --fresh-template) FRESH_TEMPLATE=1 ;;
         *) POSITIONAL+=("$arg") ;;
     esac
 done
@@ -101,21 +99,7 @@ if [ "$SHARD_TOTAL" -gt 1 ]; then
     START=$(( SHARD_INDEX * CHUNK_SIZE ))
     END=$(( START + CHUNK_SIZE ))
     [ "$END" -gt "$TOTAL" ] && END=$TOTAL
-    SHARDED=()
-    for ((i=START; i<END; i++)); do SHARDED+=("${SELECTED[$i]}"); done
-    SELECTED=("${SHARDED[@]}")
-fi
-WORKER_INDEX="${CRM_WORKER_INDEX:-0}"
-WORKER_TOTAL="${CRM_WORKER_TOTAL:-1}"
-if [ "$WORKER_TOTAL" -gt 1 ]; then
-    TOTAL=${#SELECTED[@]}
-    CHUNK_SIZE=$(( (TOTAL + WORKER_TOTAL - 1) / WORKER_TOTAL ))
-    START=$(( WORKER_INDEX * CHUNK_SIZE ))
-    END=$(( START + CHUNK_SIZE ))
-    [ "$END" -gt "$TOTAL" ] && END=$TOTAL
-    WORKERED=()
-    for ((i=START; i<END; i++)); do WORKERED+=("${SELECTED[$i]}"); done
-    SELECTED=("${WORKERED[@]}")
+    SELECTED=("${SELECTED[@]:START:END-START}")
 fi
 
 RUN_START_NS=$(date +%s%N)
@@ -165,7 +149,7 @@ EOF
 }
 
 cleanup() {
-    if [ "${KEEP_DB:-0}" != "1" ] && assert_test_db_safe "$CRM_DB_NAME" && assert_test_db_safe "$TEMPLATE_DB"; then
+    if assert_test_db_safe "$CRM_DB_NAME" && assert_test_db_safe "$TEMPLATE_DB"; then
         "$CRM_MYSQL_BIN" --defaults-extra-file="$CRED_FILE" -e "DROP DATABASE IF EXISTS \`$CRM_DB_NAME\`; DROP DATABASE IF EXISTS \`$TEMPLATE_DB\`;" >/dev/null 2>&1
     fi
     [ -n "${SERVER_PID:-}" ] && kill "$SERVER_PID" 2>/dev/null || true
@@ -226,11 +210,19 @@ connect-timeout=30
 ensure_template() {
     assert_test_db_safe "$CRM_DB_NAME" || return 1
     assert_test_db_safe "$TEMPLATE_DB" || return 1
-    TT=$("$CRM_MYSQL_BIN" --defaults-extra-file="$CRED_FILE" -N -B -e "SELECT COUNT(*) FROM information_schema.schemata WHERE schema_name='$TEMPLATE_DB'")
     TC=$("$CRM_MYSQL_BIN" --defaults-extra-file="$CRED_FILE" -N -B -e "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='$TEMPLATE_DB' AND table_type='BASE TABLE'")
     if [ "${TC:-0}" -eq 0 ]; then
         "$CRM_MYSQL_BIN" --defaults-extra-file="$CRED_FILE" -e "DROP DATABASE IF EXISTS \`$TEMPLATE_DB\`;"
         "$CRM_MYSQL_BIN" --defaults-extra-file="$CRED_FILE" -e "CREATE DATABASE \`$TEMPLATE_DB\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;"
+        if [ "$FRESH_TEMPLATE" = "1" ]; then
+            if (cd "$ROOT_DIR" && CRM_DB_NAME="$TEMPLATE_DB" CRM_DB_HOST="$CRM_DB_HOST" CRM_DB_PORT="$CRM_DB_PORT" \
+                CRM_DB_USER="$CRM_DB_ADMIN_USER" CRM_DB_PASS="$CRM_DB_ADMIN_PASS" CRM_MYSQL_BIN="$CRM_MYSQL_BIN" \
+                bash scripts/migrate_check.sh); then
+                return 0
+            fi
+            echo "ERROR: fresh template migration failed" >&2
+            return 1
+        fi
         local attempt
         for attempt in 1 2 3; do
             if "$CRM_MYSQL_BIN" --defaults-extra-file="$CRED_FILE" "$TEMPLATE_DB" < "$ROOT_DIR/crm/sql/proars_crm_baseline.sql"; then
@@ -254,8 +246,7 @@ reset_db() {
         echo "SET FOREIGN_KEY_CHECKS=0;"
         TABLES=$("$CRM_MYSQL_BIN" --defaults-extra-file="$CRED_FILE" -N -B -e "SELECT table_name FROM information_schema.tables WHERE table_schema='$TEMPLATE_DB' AND table_type='BASE TABLE'")
         for t in $TABLES; do
-            echo "CREATE TABLE IF NOT EXISTS \`$CRM_DB_NAME\`.\`$t\` LIKE \`$TEMPLATE_DB\`.\`$t\`;"
-            echo "TRUNCATE TABLE \`$CRM_DB_NAME\`.\`$t\`;"
+            echo "CREATE TABLE \`$CRM_DB_NAME\`.\`$t\` LIKE \`$TEMPLATE_DB\`.\`$t\`;"
         done
         for t in $TABLES; do
             echo "INSERT INTO \`$CRM_DB_NAME\`.\`$t\` SELECT * FROM \`$TEMPLATE_DB\`.\`$t\`;"
@@ -263,9 +254,9 @@ reset_db() {
         echo "SET FOREIGN_KEY_CHECKS=1;"
     } > "$SQL_FILE"
     assert_test_db_safe "$CRM_DB_NAME" || return 1
-    "$CRM_MYSQL_BIN" --defaults-extra-file="$CRED_FILE" -e "DROP DATABASE IF EXISTS \`$CRM_DB_NAME\`; CREATE DATABASE \`$CRM_DB_NAME\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;"
     local rc=1 attempt
     for attempt in 1 2 3; do
+        "$CRM_MYSQL_BIN" --defaults-extra-file="$CRED_FILE" -e "DROP DATABASE IF EXISTS \`$CRM_DB_NAME\`; CREATE DATABASE \`$CRM_DB_NAME\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;"
         if "$CRM_MYSQL_BIN" --defaults-extra-file="$CRED_FILE" < "$SQL_FILE"; then
             rc=0
             break
@@ -299,12 +290,6 @@ if ! kill -0 "$SERVER_PID" 2>/dev/null; then
     echo "ERROR: PHP dev server failed to start. See $SERVER_LOG" >&2
     cat "$SERVER_LOG" >&2 2>/dev/null || true
     exit 1
-fi
-
-if [ "$DRY_RUN" = "1" ]; then
-    echo "Dry run - would run ${#SELECTED[@]} tests:"
-    for name in "${SELECTED[@]:-}"; do echo "  $name"; done
-    exit 0
 fi
 
 # Flaky test list: calls, calendar_delete, calendar_permission

@@ -13,6 +13,7 @@ ci_shard_check
 customer_360
 customer_360_timeline
 dashboard
+definer_regex
 email_attachment_cleanup
 email_delete_linked
 email_imap_folder

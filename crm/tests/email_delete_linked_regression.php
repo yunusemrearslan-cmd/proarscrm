@@ -17,11 +17,7 @@ $pdo = getDBConnection();
 $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
 $results = ['pass' => 0, 'fail' => 0, 'failures' => []];
 
-$userId = (int)$pdo->query("SELECT id FROM users ORDER BY id ASC LIMIT 1")->fetchColumn();
-if ($userId <= 0) {
-    echo "[SKIP] Test icin kullanici kaydi yok.\n";
-    exit(2);
-}
+$userId = qa_seed_admin($pdo);
 $customerId = 0;
 $createdCustomerId = 0;
 

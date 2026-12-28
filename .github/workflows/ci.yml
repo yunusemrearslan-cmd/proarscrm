@@ -76,8 +76,7 @@ jobs:
         run: |
           mysql -h 127.0.0.1 -P 3307 -u ${{ env.CRM_DB_ADMIN_USER }} -p'${{ env.CRM_DB_ADMIN_PASS }}' proars_crm < crm/sql/proars_crm_schema_fresh.sql
           php crm/sql/run_migration.php --all \
-            --skip=migrate_026_email_snooze.sql \
-            --skip=migrate_070_purchase_demo_seed.sql
+            --skip=migrate_026_email_snooze.sql
 
       - name: Create backup (dump)
         run: mysqldump -h 127.0.0.1 -P 3307 -u root -proot proars_crm > /tmp/proars_crm_backup.sql
@@ -144,8 +143,7 @@ jobs:
         run: |
           mysql -h 127.0.0.1 -P 3307 -u ${{ env.CRM_DB_ADMIN_USER }} -p'${{ env.CRM_DB_ADMIN_PASS }}' proars_crm < crm/sql/proars_crm_schema_fresh.sql
           php crm/sql/run_migration.php --all \
-            --skip=migrate_026_email_snooze.sql \
-            --skip=migrate_070_purchase_demo_seed.sql
+            --skip=migrate_026_email_snooze.sql
 
       - name: Cache Playwright browsers
         uses: actions/cache@v4
@@ -231,8 +229,7 @@ jobs:
           CRM_DB_PASS: proars_app
         run: |
           php crm/sql/run_migration.php --all \
-            --skip=migrate_026_email_snooze.sql \
-            --skip=migrate_070_purchase_demo_seed.sql
+            --skip=migrate_026_email_snooze.sql
 
       - name: Assert table and view counts
         env:
