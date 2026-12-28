@@ -46,38 +46,31 @@ if (!function_exists('notify')) {
 
         // Tekrar bildirim engelleme: aynı olay + kayıt son 5 dakikada gönderildiyse atla
         $relId = (int)($data['id'] ?? 0);
-        if ($dedup && $relId > 0) {
-            try {
+        try {
+            if ($dedup && $relId > 0) {
                 $stmt = $pdo->prepare("SELECT COUNT(*) FROM mail_outbox WHERE context = ? AND related_type = ? AND related_id = ? AND created_at > DATE_SUB(NOW(), INTERVAL 5 MINUTE)");
                 $stmt->execute([$meta[0], $meta[1], $relId]);
                 if ((int)$stmt->fetchColumn() > 0) {
                     return ['sent' => 0, 'failed' => 0, 'deduped' => true];
                 }
-                $qstmt = $pdo->prepare('SELECT COUNT(*) FROM notification_queue WHERE event = ? AND related_id = ? AND created_at >= (NOW() - INTERVAL 5 MINUTE)');
-                $qstmt->execute([$event, $relId]);
-                if ((int)$qstmt->fetchColumn() > 0) {
-                    return ['sent' => 0, 'failed' => 0, 'deduped' => true];
+                // Also dedup against recently queued rows (async / deferred path).
+                try {
+                    $qstmt = $pdo->prepare('SELECT COUNT(*) FROM notification_queue WHERE event = ? AND related_id = ? AND created_at >= (NOW() - INTERVAL 5 MINUTE)');
+                    $qstmt->execute([$event, $relId]);
+                    if ((int)$qstmt->fetchColumn() > 0) {
+                        return ['sent' => 0, 'failed' => 0, 'deduped' => true];
+                    }
+                } catch (Throwable $e) {
                 }
-            } catch (Throwable $e) {
             }
-        }
-        // Digest events: queue a marker so the daily digest cron can collect them.
-        if ($dedup && $relId > 0 && isDigestEvent($event)) {
-            try {
-                $pdo->prepare("INSERT INTO notification_queue (event, data_json, recipients_json, related_id, status, next_attempt_at) VALUES (?, ?, ?, ?, 'sent', NOW())")
-                    ->execute([
-                        $event,
-                        json_encode($data, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
-                        json_encode($recipients, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
-                        $relId,
-                    ]);
-            } catch (Throwable $e) {
-            }
+        } catch (Throwable $e) {
         }
         $subject = notificationSubject($event, $data);
 
         // Uygulama içi bildirim: CRM personeline de bildir.
-        if ($sendInApp && !empty($recipientIds)) {
+        if ($sendInApp && empty($recipientIds)) {
+            error_log('[notify] ' . $event . ': no resolvable recipients, skipping in-app');
+        } elseif ($sendInApp) {
             $inAppTitle = $subject;
             $inAppBody = strip_tags(notificationBody($event, $data, ''));
             try {
@@ -96,9 +89,7 @@ if (!function_exists('notify')) {
         $failed = 0;
         $failedRecipients = [];
         $deferredRecipients = [];
-        // Digest events are batched into the daily digest; skip individual emails.
-        if (!isDigestEvent($event)) {
-            foreach ($recipients as $r) {
+        foreach ($recipients as $r) {
             $email = trim((string)($r['email'] ?? ''));
             if ($email === '') {
                 continue;
@@ -167,7 +158,6 @@ if (!function_exists('notify')) {
                 $failedRecipients[] = $r;
                 }
             }
-        }
         // Enqueue recipients deferred by their quiet hours.
         foreach ($deferredRecipients as $dr) {
             enqueueNotification($event, $data, [$dr['r']], $dr['next'], $relId > 0 ? $relId : null);
@@ -252,30 +242,6 @@ if (!function_exists('notificationMeta')) {
             default => ['notification', ''],
         };
     return [$context, $related];
-    }
-}
-
-if (!function_exists('digestEvents')) {
-    /**
-     * Düşük öncelikli olaylar: günlük digest e-postasına dahil edilen olay anahtarları.
-     * @return string[]
-     */
-    function digestEvents(): array
-    {
-        return [
-            'ticket.updated',
-            'customer.created',
-            'order.updated',
-            'contract.created',
-            'contract.updated',
-        ];
-    }
-}
-
-if (!function_exists('isDigestEvent')) {
-    function isDigestEvent(string $event): bool
-    {
-        return in_array($event, digestEvents(), true);
     }
 }
 
@@ -390,10 +356,29 @@ if (!function_exists('resolveNotifications')) {
     }
 }
 
+if (!function_exists('unresolveNotifications')) {
+    /**
+     * Bir kayıt yeniden açıldığında ilgili uygulama içi bildirimleri
+     * tekrar okunmamış hale getirir.
+     */
+    function unresolveNotifications(PDO $pdo, string $relatedType, int $relatedId): void
+    {
+        if ($relatedType === '' || $relatedId <= 0) {
+            return;
+        }
+        try {
+            $pdo->prepare('UPDATE notifications SET is_read = 0, resolved_at = NULL WHERE related_type = ? AND related_id = ? AND resolved_at IS NOT NULL')
+                ->execute([$relatedType, $relatedId]);
+        } catch (Throwable $e) {
+            error_log('[notify] unresolve failed: ' . $e->getMessage());
+        }
+    }
+}
+
 if (!function_exists('escalateStaleCriticalAlerts')) {
     /**
-     * Eşiği aşmış okunmamış kritik uyarıları yöneticiye yeniden gönderir.
-     * Kopya 'escalation.*' olayı oluşturmaz; orijinal olay yöneticiye iletilir.
+     * Belirtilen süreden uzun süredir onaylanmamış kritik uyarıları
+     * bir yöneticiye yükseltir. Yükseltilen sayıyı döner.
      */
     function escalateStaleCriticalAlerts(PDO $pdo, int $hoursThreshold = 2): int
     {
@@ -436,25 +421,6 @@ if (!function_exists('escalateStaleCriticalAlerts')) {
             }
         }
         return $escalated;
-    }
-}
-
-if (!function_exists('unresolveNotifications')) {
-    /**
-     * Bir kayıt yeniden açıldığında (örn. ticket reopen) ilgili
-     * uygulama içi bildirimleri tekrar okunmamış hale getirir.
-     */
-    function unresolveNotifications(PDO $pdo, string $relatedType, int $relatedId): void
-    {
-        if ($relatedType === '' || $relatedId <= 0) {
-            return;
-        }
-        try {
-            $pdo->prepare('UPDATE notifications SET is_read = 0, resolved_at = NULL WHERE related_type = ? AND related_id = ? AND resolved_at IS NOT NULL')
-                ->execute([$relatedType, $relatedId]);
-        } catch (Throwable $e) {
-            error_log('[notify] unresolve failed: ' . $e->getMessage());
-        }
     }
 }
 
@@ -506,7 +472,7 @@ if (!function_exists('notificationRecipientIds')) {
     function notificationRecipientIds(array $data): array
     {
         $ids = [];
-    // Recipients are always given explicitly by callers.
+    // Explicit recipient IDs passed by callers (admin/manager/recipient lists).
     if (isset($data['recipient_ids']) && is_array($data['recipient_ids'])) {
         foreach ($data['recipient_ids'] as $v) {
             $v = (int)$v;
@@ -515,11 +481,20 @@ if (!function_exists('notificationRecipientIds')) {
             }
         }
     }
+    // Single convenience key (assignee / related user / creator) — first match wins.
+    foreach (['assigned_to', 'assignee_id', 'user_id', 'created_by'] as $key) {
+        $v = (int)($data[$key] ?? 0);
+        if ($v > 0) {
+            $ids[] = $v;
+            break;
+        }
+    }
     $ids = array_values(array_unique($ids));
     if ($ids !== []) {
         return $ids;
     }
     // Çözümlenemedi: in-app bildirim atlanır (tüm personele yayılma yok).
+    error_log('[notify] no resolvable recipient in data: ' . json_encode($data));
     return [];
 }
 }
