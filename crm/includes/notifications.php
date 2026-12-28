@@ -86,32 +86,45 @@ if (!function_exists('notify')) {
             }
         }
 
-        // Sessiz saatler: acil olmayan bildirimleri ertele.
-        if (!str_starts_with($event, 'telephony.') && isQuietHours()) {
-            [, $endHour] = quietHoursRange();
-            $nextMorning = new DateTime('today ' . sprintf('%02d:00', $endHour));
-            if ($nextMorning <= new DateTime()) {
-                $nextMorning->modify('+1 day');
-            }
-            if ($hasRecipients) {
-                $qid = enqueueNotification($event, $data, $recipients, $nextMorning->format('Y-m-d H:i:s'), $relId);
-            } else {
-                $qid = 0;
-            }
-            if ($qid > 0) {
-                return ['sent' => 0, 'failed' => 0, 'queued' => true, 'deduped' => false];
-            }
-        }
-
         $sent = 0;
         $failed = 0;
         $failedRecipients = [];
         $queued = false;
+        $deferredRecipients = [];
         foreach ($recipients as $r) {
             $email = trim((string)($r['email'] ?? ''));
             if ($email === '') {
                 continue;
             }
+            // Per-recipient quiet hours (falls back to global). Telephony alerts bypass.
+            if (!str_starts_with($event, 'telephony.')) {
+                $recipientUserId = 0;
+                if (isset($r['user_id'])) {
+                    $recipientUserId = (int)$r['user_id'];
+                } else {
+                    try {
+                        $uStmt = $pdo->prepare('SELECT id FROM users WHERE email = ? LIMIT 1');
+                        $uStmt->execute([$email]);
+                        $recipientUserId = (int)$uStmt->fetchColumn();
+                    } catch (Throwable $e) {
+                    }
+                }
+                $inQuiet = ($recipientUserId > 0)
+                    ? isUserQuietHours($pdo, $recipientUserId)
+                    : isQuietHours();
+                if ($inQuiet) {
+                    $endHour = ($recipientUserId > 0)
+                        ? userQuietHoursEndHour($pdo, $recipientUserId)
+                        : quietHoursRange()[1];
+                    $nextMorning = new DateTime('today ' . sprintf('%02d:00', $endHour));
+                    if ($nextMorning <= new DateTime()) {
+                        $nextMorning->modify('+1 day');
+                    }
+                    $deferredRecipients[] = ['r' => $r, 'next' => $nextMorning->format('Y-m-d H:i:s')];
+                    continue;
+                }
+            }
+
             $name = trim((string)($r['name'] ?? ''));
             $body = notificationBody($event, $data, $name);
             // Append unsubscribe link (GDPR/KVKK) when recipient is a known user.
@@ -157,6 +170,14 @@ if (!function_exists('notify')) {
                 $failedRecipients[] = $r;
                 }
             }
+        // Enqueue recipients deferred by their quiet hours.
+        foreach ($deferredRecipients as $dr) {
+            $qid = enqueueNotification($event, $data, [$dr['r']], $dr['next'], $relId > 0 ? $relId : null);
+            if ($qid > 0) {
+                $queued = true;
+            }
+        }
+
         // Re-queue failed recipients for retry (only when called directly, not by the queue processor).
         if ($dedup && !empty($failedRecipients)) {
             $relId = (int)($data['id'] ?? 0);
@@ -487,6 +508,66 @@ if (!function_exists('notificationRecipientIds')) {
     error_log('[notify] no resolvable recipient in data: ' . json_encode($data));
     return [];
 }
+}
+
+if (!function_exists('userQuietHours')) {
+    /**
+     * Kullanıcının sessiz saat aralığını döner: [start, end] veya null (genel ayar kullanılır).
+     */
+    function userQuietHours(PDO $pdo, int $userId): ?array
+    {
+        if ($userId <= 0) {
+            return null;
+        }
+        try {
+            $stmt = $pdo->prepare("SELECT quiet_hours_start, quiet_hours_end FROM notification_preferences WHERE user_id = ? AND event = '__quiet_hours__' LIMIT 1");
+            $stmt->execute([$userId]);
+            $row = $stmt->fetch(PDO::FETCH_ASSOC);
+            if (!$row) {
+                return null;
+            }
+            $s = $row['quiet_hours_start'];
+            $e = $row['quiet_hours_end'];
+            if ($s === null || $e === null) {
+                return null;
+            }
+            return [(int)$s, (int)$e];
+        } catch (Throwable $e) {
+            return null;
+        }
+    }
+}
+
+if (!function_exists('isUserQuietHours')) {
+    function isUserQuietHours(PDO $pdo, int $userId): bool
+    {
+        $range = userQuietHours($pdo, $userId);
+        if ($range === null) {
+            // Fall back to global.
+            return isQuietHours();
+        }
+        [$start, $end] = $range;
+        $hour = (int)date('G');
+        if ($start > $end) {
+            return $hour >= $start || $hour < $end;
+        }
+        if ($start === $end) {
+            return false;
+        }
+        return $hour >= $start && $hour < $end;
+    }
+}
+
+if (!function_exists('userQuietHoursEndHour')) {
+    function userQuietHoursEndHour(PDO $pdo, int $userId): int
+    {
+        $range = userQuietHours($pdo, $userId);
+        if ($range === null) {
+            [, $end] = quietHoursRange();
+            return $end;
+        }
+        return $range[1];
+    }
 }
 
 if (!function_exists('notificationPreferenceEnabled')) {
