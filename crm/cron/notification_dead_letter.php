@@ -1,0 +1,82 @@
+<?php
+/**
+ * Proars CRM · Cron: ölü bildirim (dead-letter) uyarıları
+ *
+ * notification_queue'da 'dead' durumundaki satırları sayar; varsa yöneticilere e-posta gönderir.
+ * Çalıştırma: php crm/cron/notification_dead_letter.php
+ */
+if (PHP_SAPI !== 'cli') {
+    http_response_code(403);
+    header('Content-Type: text/plain; charset=UTF-8');
+    die("Bu script sadece komut satırı (CLI) ile çalıştırılabilir.\n");
+}
+
+require_once __DIR__ . '/../config/app.php';
+require_once __DIR__ . '/../includes/functions.php';
+require_once INCLUDES_PATH . 'notifications.php';
+
+try {
+    $pdo = new PDO(
+        'mysql:host=' . DB_HOST . ';port=' . DB_PORT . ';dbname=' . DB_NAME . ';charset=utf8mb4',
+        DB_USER,
+        DB_PASS,
+        [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]
+    );
+} catch (PDOException $e) {
+    error_log('Dead-letter cron: DB bağlantı hatası: ' . $e->getMessage());
+    exit(1);
+}
+
+if (!function_exists('sendMailWithSettings')) {
+    require_once INCLUDES_PATH . 'mailer.php';
+}
+
+$deadCount = 0;
+try {
+    $deadCount = (int)$pdo->query("SELECT COUNT(*) FROM notification_queue WHERE status = 'dead'")->fetchColumn();
+} catch (Throwable $e) {
+    error_log('Dead-letter cron: ' . $e->getMessage());
+    exit(1);
+}
+
+if ($deadCount === 0) {
+    error_log('Dead-letter cron: ölü bildirim yok.');
+    exit(0);
+}
+
+// Yöneticilere bildir.
+$admins = [];
+try {
+    $rows = $pdo->query("SELECT email, username FROM users WHERE is_active = 1 AND role IN ('admin','manager') AND email IS NOT NULL AND email <> ''")->fetchAll(PDO::FETCH_ASSOC);
+    foreach ($rows as $u) {
+        $admins[] = ['email' => $u['email'], 'name' => $u['username']];
+    }
+} catch (Throwable $e) {
+}
+
+if (empty($admins)) {
+    error_log("Dead-letter cron: {$deadCount} ölü bildirim var ama yönetici e-postası yok.");
+    exit(0);
+}
+
+$sent = 0;
+foreach ($admins as $a) {
+    try {
+        $ok = sendMailWithSettings($pdo, [
+            'to' => $a['email'],
+            'subject' => 'CRM: ' . $deadCount . ' ölü bildirim (dead-letter)',
+            'body' => '<p>' . $deadCount . ' bildirim dead-letter durumunda. Lütfen notification_queue tablosunu inceleyin.</p>',
+            'context' => 'notification_dead_letter',
+            'related_type' => '',
+            'related_id' => 0,
+        ]);
+        if ($ok) {
+            $sent++;
+        }
+    } catch (Throwable $e) {
+        error_log('Dead-letter cron mail failed: ' . $e->getMessage());
+    }
+}
+
+error_log("Dead-letter cron: {$deadCount} ölü bildirim, {$sent} yöneticiye bildirildi.");
+exit(0);
