@@ -44,10 +44,11 @@ $pickPort = static function (): int {
 };
 $port = $pickPort();
 
-$runPreflight = static function (array $args) use ($script): array {
+$runPreflight = static function (array $args, ?string $scriptPath = null) use ($script): array {
+    $runner = $scriptPath ?? $script;
     $outFile = tempnam(sys_get_temp_dir(), 'qa_pf_run_');
     $proc = proc_open(
-        array_merge([PHP_BINARY, $script], $args),
+        array_merge([PHP_BINARY, $runner], $args),
         [0 => ['pipe', 'r'], 1 => ['file', $outFile, 'w'], 2 => ['file', $outFile, 'a']],
         $pipes,
         dirname(__DIR__, 2)
@@ -202,6 +203,19 @@ try {
     pf_check('AMI authfail yanıtında kullanıcı ve şifre metin (uyarı) çıktısında maskelenir',
         $maskedOutput($authTextRun, 'AMI girişi: 127.0.0.1:' . $port . ' -> başarısız'),
         'exit=' . $authTextRun['exit'] . ' out=' . substr($authTextRun['output'], 0, 900));
+
+    $hangScript = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'qa_pf_hang_' . $suffix . '.php';
+    file_put_contents($hangScript, "<?php\nrequire_once " . var_export(dirname(__DIR__) . '/includes/cli_timeout.php', true) . ";\ncliRunWithOuterTimeout('Test kontolu', 1.0, 'test_timeout');\nsleep(30);\nexit(0);\n");
+    $startedAt = microtime(true);
+    $hangRun = $runPreflight(['--outer-timeout=1'], $hangScript);
+    $hangElapsed = microtime(true) - $startedAt;
+    @unlink($hangScript);
+    pf_check('Dış zaman aşımı takılan komutu sonlandırır ve 124 döner',
+        $hangRun['exit'] === 124
+        && $hangElapsed < 8.0
+        && str_contains($hangRun['output'], 'dis zaman asimi')
+        && str_contains($hangRun['output'], 'Kod: test_timeout'),
+        'exit=' . $hangRun['exit'] . ' elapsed=' . round($hangElapsed, 2) . ' out=' . $hangRun['output']);
 } catch (Throwable $e) {
     pf_check('Test istisnası', false, $e->getMessage());
 } finally {

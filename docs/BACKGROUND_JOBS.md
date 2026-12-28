@@ -298,7 +298,7 @@ The worker writes its heartbeat to `crm/logs/telephony_worker_health.json` (PID,
 
 `tools/health/install_telephony_health_task.ps1` registers the `Proars CRM Santral Saglik Kontrolu` task. It runs `tools/health/telephony_health_check.ps1` every 15 minutes as SYSTEM.
 
-The script runs `telephony_worker.php --health-check` with a 30-second timeout. If the check hangs, the script stops the worker check and writes a timeout alert. On failure it logs to `$env:PROARS_LOG_DIR\telephony_health.log`, writes the detailed warning to `$env:PROARS_LOG_DIR\telephony_health_alert.txt`, and sends a desktop warning with `msg.exe` when desktop alerts are enabled. The alert file is removed when the check is healthy. When `PROARS_LOG_DIR` is not set, the default folder is `%USERPROFILE%\logs` on Windows or `$HOME/logs`.
+The script runs `telephony_worker.php --health-check` with a 30-second timeout. If the check hangs, the script stops the worker check and writes a timeout alert. The worker health-check command also has its own outer timeout (25 seconds by default) and exits with code `124` and `Kod: health_timeout` when it expires. Use `--outer-timeout=SN` or `PROARS_TELEPHONY_HEALTH_OUTER_TIMEOUT_SEC` to change it. On failure it logs to `$env:PROARS_LOG_DIR\telephony_health.log`, writes the detailed warning to `$env:PROARS_LOG_DIR\telephony_health_alert.txt`, and sends a desktop warning with `msg.exe` when desktop alerts are enabled. The alert file is removed when the check is healthy. When `PROARS_LOG_DIR` is not set, the default folder is `%USERPROFILE%\logs` on Windows or `$HOME/logs`.
 
 - Every failure, 24-hour reminder, and recovery alert calls `crm/bin/telephony_health_alert_mail.php`. It queues an email to active admin/manager users and `mail_admin_email` through `mail_outbox` (`context=telephony_health`). The SLA queue cron sends queued telephony emails. This email alert runs even when desktop alerts are disabled or `msg.exe` fails.
 - The same failure does not send another alert or `FAIL` log line. Later checks update the log and the alert file with the current detail.
@@ -323,9 +323,10 @@ The admin health page (`modules/admin/health.php`) shows the telephony chain: th
 ```powershell
 php "crm/bin/telephony_preflight.php"
 php "crm/bin/telephony_preflight.php" --json --timeout=3
+php "crm/bin/telephony_preflight.php" --timeout=3 --outer-timeout=20
 ```
 
-Exit code is `0` when all checks pass and `1` when any check fails. Secrets and URL user information are masked in the report.
+Exit code is `0` when all checks pass and `1` when any check fails. Secrets and URL user information are masked in the report. The whole command has an outer timeout (`--outer-timeout=SN` or `PROARS_TELEPHONY_PREFLIGHT_OUTER_TIMEOUT_SEC`; default is based on `--timeout`, about 34 seconds for `--timeout=3`). If it expires, the child process tree is stopped, the command writes a timeout message with `Kod: preflight_timeout`, and exits with code `124`.
 
 ### Trunk Check Script (`telephony_trunk_check.php`)
 

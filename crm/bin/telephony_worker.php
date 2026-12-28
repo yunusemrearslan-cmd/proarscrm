@@ -14,6 +14,7 @@
  *   --lock-file=PATH  kilit dosyasını değiştirir (test yalıtımı)
  *   --health-file=PATH sağlık durum dosyasını değiştirir (test yalıtımı)
  *   --health-check     çalışan işçinin kilit, veritabanı ve AMI/ARI durumunu kontrol eder
+ *   --outer-timeout=SN  health-check için dış süre sınırı (varsayılan 25 sn)
  *   --offline         santral ağına çıkmadan mock sağlayıcıyla çalışır
  */
 if (PHP_SAPI !== 'cli') {
