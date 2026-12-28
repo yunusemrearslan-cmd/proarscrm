@@ -25,8 +25,8 @@ function check(string $name, bool $cond, string $detail = ''): void
         echo "[PASS] {$name}\n";
     } else {
         $failed++;
-        $failures[] = $name . ($detail !== '' ? " — {$detail}" : "");
-        echo "[FAIL] {$name}" . ($detail !== '' ? " — {$detail}" : "") . "\n";
+        $failures[] = $name . ($detail !== '' ? " — {$detail}" : '');
+        echo "[FAIL] {$name}" . ($detail !== '' ? " — {$detail}" : '') . "\n";
     }
 }
 
@@ -39,6 +39,9 @@ $managerId = (int)$pdo->lastInsertId();
 
 $cronPath = __DIR__ . '/../cron/notification_queue_health.php';
 
+// Clean any leftover stuck rows from prior runs for a deterministic baseline.
+$pdo->exec("DELETE FROM notification_queue WHERE status IN ('queued','processing','failed')");
+
 try {
     // ---- Scenario A: Stuck queue ----
     $pdo->prepare("INSERT INTO notification_queue (event, related_id, status, created_at) VALUES ('test.event', 9999, 'queued', DATE_SUB(NOW(), INTERVAL 30 MINUTE))")->execute();
@@ -50,6 +53,8 @@ try {
         }
     }
     $pdo->prepare("INSERT INTO notification_queue (event, related_id, status, created_at) VALUES ('test.process', 8888, 'processing', DATE_SUB(NOW(), INTERVAL 20 MINUTE))")->execute();
+
+    $beforeAlerts = (int)$pdo->query("SELECT COUNT(*) FROM mail_outbox WHERE context = 'notification_queue_health'")->fetchColumn();
 
     $env = getenv();
     $descriptors = [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']];
@@ -66,9 +71,15 @@ try {
     }
     check('stuck case: cron exits 0', $rc === 0, "rc={$rc}");
 
+    $afterAlerts = (int)$pdo->query("SELECT COUNT(*) FROM mail_outbox WHERE context = 'notification_queue_health'")->fetchColumn();
+    check('stuck case: alert email sent to admins', $afterAlerts > $beforeAlerts, "before={$beforeAlerts} after={$afterAlerts}");
+
     $pdo->exec("DELETE FROM notification_queue WHERE event LIKE 'test.%'");
 
     // ---- Scenario B: Healthy queue ----
+    // Ensure no leftover stuck rows.
+    $pdo->exec("DELETE FROM notification_queue WHERE status IN ('queued','processing','failed')");
+    $beforeHealthy = (int)$pdo->query("SELECT COUNT(*) FROM mail_outbox WHERE context = 'notification_queue_health'")->fetchColumn();
     $proc = proc_open([PHP_BINARY, $cronPath], $descriptors, $pipes, null, $env);
     if (is_resource($proc)) {
         fclose($pipes[0]);
@@ -81,6 +92,9 @@ try {
         $rc = 127;
     }
     check('healthy case: cron exits 0', $rc === 0, "rc={$rc}");
+
+    $afterHealthy = (int)$pdo->query("SELECT COUNT(*) FROM mail_outbox WHERE context = 'notification_queue_health'")->fetchColumn();
+    check('healthy case: no alert email sent', $afterHealthy === $beforeHealthy, "before={$beforeHealthy} after={$afterHealthy}");
 } catch (Throwable $e) {
     echo "[FAIL] Test çalıştırma hatası — " . $e->getMessage() . "\n";
     $failed++;
@@ -88,6 +102,7 @@ try {
 } finally {
     try {
         $pdo->exec("DELETE FROM notification_queue WHERE event LIKE 'test.%'");
+        $pdo->exec("DELETE FROM notification_queue WHERE status IN ('queued','processing','failed')");
         $pdo->exec("DELETE FROM users WHERE id = " . (int)$managerId);
     } catch (Throwable $e) {
         // ignore
