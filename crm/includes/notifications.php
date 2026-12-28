@@ -79,24 +79,14 @@ if (!function_exists('notify')) {
             } catch (Throwable $e) {
             }
         }
-        $templateOverride = notificationTemplateOverride($pdo, $event);
-        if ($templateOverride !== null) {
-            $subject = notificationRenderTemplate((string)$templateOverride['subject'], $data);
-        } else {
-            $subject = notificationSubject($event, $data);
-        }
+        $subject = notificationSubject($event, $data);
 
         // Uygulama içi bildirim: CRM personeline de bildir.
-        if ($sendInApp) {
-            if (empty($recipientIds)) {
-                error_log('[notify] ' . $event . ': no resolvable recipients, skipping in-app');
-            } else {
+        if ($sendInApp && empty($recipientIds)) {
+            error_log('[notify] ' . $event . ': no resolvable recipients, skipping in-app');
+        } elseif ($sendInApp) {
             $inAppTitle = $subject;
-            if ($templateOverride !== null) {
-                $inAppBody = strip_tags(notificationRenderTemplate((string)$templateOverride['body'], array_merge($data, ['name' => ''])));
-            } else {
-                $inAppBody = strip_tags(notificationBody($event, $data, ''));
-            }
+            $inAppBody = strip_tags(notificationBody($event, $data, ''));
             try {
                 foreach ($recipientIds as $staffId) {
                     if (!notificationPreferenceEnabled($pdo, $staffId, $event)) {
@@ -106,7 +96,6 @@ if (!function_exists('notify')) {
                 }
             } catch (Throwable $e) {
                 error_log('[notify] in-app failed: ' . $e->getMessage());
-            }
             }
         }
 
@@ -140,11 +129,7 @@ if (!function_exists('notify')) {
                 continue;
             }
             $name = trim((string)($r['name'] ?? ''));
-            if ($templateOverride !== null) {
-                $body = notificationRenderTemplate((string)$templateOverride['body'], array_merge($data, ['name' => $name]));
-            } else {
-                $body = notificationBody($event, $data, $name);
-            }
+            $body = notificationBody($event, $data, $name);
             // Append unsubscribe link (GDPR/KVKK) when recipient is a known user.
             $recipientUserId = 0;
             if (isset($r['user_id'])) {
@@ -223,33 +208,6 @@ if (!function_exists('notificationSubject')) {
             'sla.breached' => 'SLA ihlali: #' . ($data['id'] ?? ''),
             default => 'Bildirim: ' . $event,
         };
-    }
-}
-
-if (!function_exists('notificationRenderTemplate')) {
-    function notificationRenderTemplate(string $template, array $data): string
-    {
-        return preg_replace_callback('/\{([a-zA-Z0-9_]+)\}/', static function (array $m) use ($data): string {
-            $key = $m[1];
-            $val = $data[$key] ?? '';
-            return htmlspecialchars((string)$val);
-        }, $template) ?? $template;
-    }
-}
-
-if (!function_exists('notificationTemplateOverride')) {
-    function notificationTemplateOverride(PDO $pdo, string $event): ?array
-    {
-        try {
-            $stmt = $pdo->prepare('SELECT subject, body FROM notification_templates WHERE event = ? LIMIT 1');
-            $stmt->execute([$event]);
-            $row = $stmt->fetch(PDO::FETCH_ASSOC);
-            if (is_array($row) && isset($row['subject'])) {
-                return ['subject' => (string)$row['subject'], 'body' => (string)($row['body'] ?? '')];
-            }
-        } catch (Throwable $e) {
-        }
-        return null;
     }
 }
 
