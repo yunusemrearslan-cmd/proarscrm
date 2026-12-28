@@ -4,7 +4,6 @@
  */
 function qaShardNames(array $tests, int $shardIndex, int $shardTotal): array
 {
-    $tests = array_values($tests);
     if ($shardTotal < 1 || $shardIndex < 0 || $shardIndex >= $shardTotal) {
         return [];
     }

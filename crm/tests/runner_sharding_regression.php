@@ -57,52 +57,35 @@ function rs_list(string $runner, array $env): array
 
 $runner = __DIR__ . '/run_regression.php';
 $baseEnv = getenv() ?: [];
-// Explicitly pass all database credentials to the child process.
-// On Windows, proc_open does not inherit parent env vars reliably.
-$baseEnv['CRM_DB_HOST'] = '127.0.0.1';
-$baseEnv['CRM_DB_PORT'] = '3307';
-$baseEnv['CRM_DB_USER'] = 'proars_app';
-$baseEnv['CRM_DB_PASS'] = 'proars_app';
+// --list only needs a QA database name; no database connection is opened.
 $baseEnv['CRM_DB_NAME'] = 'proars_crm_qa';
-$baseEnv['CRM_DB_ADMIN_USER'] = 'root';
-$baseEnv['CRM_DB_ADMIN_PASS'] = 'XyZ9!mP2@qW4#eR7$kL5%v8^uI1&o0';
 unset($baseEnv['CRM_SHARD_INDEX'], $baseEnv['CRM_SHARD_TOTAL']);
 
 [$exit, $all, $err] = rs_list($runner, $baseEnv);
 rs_check('Tam test listesi okunur', $exit === 0 && count($all) >= 4, "exit={$exit} err={$err}");
 rs_check('Tam test listesinde tekrar yok', count($all) === count(array_unique($all)));
 
-$seen = [];
-$overlap = [];
+$shards = [];
 $counts = [];
 for ($shard = 0; $shard < 4; $shard++) {
     $env = $baseEnv;
     $env['CRM_SHARD_INDEX'] = (string)$shard;
     $env['CRM_SHARD_TOTAL'] = '4';
     [$shardExit, $names, $shardErr] = rs_list($runner, $env);
+    $shards[$shard] = $names;
     $counts[] = count($names);
     rs_check(
         "Shard {$shard} listelenir",
         $shardExit === 0 && count($names) > 0,
         'exit=' . $shardExit . ' err=' . $shardErr
     );
-    foreach ($names as $name) {
-        if (isset($seen[$name])) {
-            $overlap[] = "{$name} (shard {$seen[$name]} ve {$shard})";
-        }
-        $seen[$name] = $shard;
-    }
 }
 
-$missing = array_values(array_diff($all, array_keys($seen)));
-$extra = array_values(array_diff(array_keys($seen), $all));
-rs_check('Shardlar kesismez', $overlap === [], implode(', ', array_slice($overlap, 0, 5)));
-rs_check('Eksik test yok', $missing === [], 'eksik=' . implode(', ', array_slice($missing, 0, 5)));
-rs_check('Fazla test yok', $extra === [], 'fazla=' . implode(', ', array_slice($extra, 0, 5)));
+$shardErrors = qaShardCoverageErrors($all, $shards);
 rs_check(
-    'Tum testler tam bir kez dagitilir',
-    count($seen) === count($all),
-    'toplam=' . count($all) . ' dagilan=' . count($seen) . ' shardlar=' . implode('/', $counts)
+    'Tum testler shardlara tam bir kez dagitilir',
+    $shardErrors === [],
+    'shardlar=' . implode('/', $counts) . ' hatalar=' . implode(', ', array_slice($shardErrors, 0, 5))
 );
 
 $synthetic = ['a', 'b', 'c', 'd'];

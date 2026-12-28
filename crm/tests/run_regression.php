@@ -309,10 +309,8 @@ if ($changedOnly) {
 // Split selected tests into the configured CI shard.
 $shardIndexEnv = getenv('CRM_SHARD_INDEX');
 $shardTotalEnv = getenv('CRM_SHARD_TOTAL');
-$shardIndex = trim((string)($shardIndexEnv === false ? '' : $shardIndexEnv));
-$shardTotal = trim((string)($shardTotalEnv === false ? '' : $shardTotalEnv));
-$shardIndex = $shardIndex === '' ? 0 : (int)$shardIndex;
-$shardTotal = $shardTotal === '' ? 1 : (int)$shardTotal;
+$shardIndex = ($shardIndexEnv === false || trim((string)$shardIndexEnv) === '') ? 0 : (int)$shardIndexEnv;
+$shardTotal = ($shardTotalEnv === false || trim((string)$shardTotalEnv) === '') ? 1 : (int)$shardTotalEnv;
 if ($shardTotal < 1 || $shardIndex < 0 || $shardIndex >= $shardTotal) {
     fwrite(STDERR, "Gecersiz shard: {$shardIndex}/{$shardTotal}\n");
     exit(2);
