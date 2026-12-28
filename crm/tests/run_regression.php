@@ -21,6 +21,7 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/fake_imap_helper.php';
 require_once __DIR__ . '/qa_shard.php';
+require_once __DIR__ . '/../config/test_db_guard.php';
 
 if (PHP_SAPI !== 'cli') {
     http_response_code(403);
@@ -28,6 +29,14 @@ if (PHP_SAPI !== 'cli') {
     echo "This script can only run from the command line.\n";
     exit(1);
 }
+
+// Test runner may only target a QA/test database. Never accept live proars_crm.
+$requestedBaseDb = getenv('CRM_DB_NAME');
+if ($requestedBaseDb === false || trim((string)$requestedBaseDb) === '') {
+    $requestedBaseDb = 'proars_crm_qa';
+}
+$requestedBaseDb = trim((string)$requestedBaseDb);
+crmRequireTestDatabaseName($requestedBaseDb, 'run_regression.php CRM_DB_NAME');
 
 function qaLeakCount(string $dbHost, string $dbPort, string $dbUser, string $dbPass, string $qaDb): int
 {
@@ -74,6 +83,7 @@ function qaMysqlBase(string $mysqlBin, string $dbHost, string $dbPort, string $a
 
 function qaProvisionDatabase(string $mysqlBin, string $dbHost, string $dbPort, string $adminUser, string $adminPass, string $dbUser, string $dbPass, string $qaDb): bool
 {
+    crmRequireTestDatabaseName($qaDb, 'provision');
     $safePass = str_replace(['\\', "'"], ['\\\\', "''"], $dbPass);
     $sql = "CREATE DATABASE IF NOT EXISTS `{$qaDb}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;"
         . " CREATE USER IF NOT EXISTS '{$dbUser}'@'{$dbHost}' IDENTIFIED BY '{$safePass}';"
@@ -91,6 +101,7 @@ function qaProvisionDatabase(string $mysqlBin, string $dbHost, string $dbPort, s
 
 function qaBuildBaseline(string $mysqlBin, string $dbHost, string $dbPort, string $adminUser, string $adminPass, string $qaDb, ?string &$error = null): bool
 {
+    crmRequireTestDatabaseName($qaDb, 'baseline import');
     $error = null;
     $baseline = dirname(__DIR__, 2) . '/crm/sql/proars_crm_baseline.sql';
     if (!is_file($baseline)) {
@@ -137,6 +148,7 @@ function qaBaselineFailure(string $stage, string $detail): never
 
 function qaCleanupDatabase(string $mysqlBin, string $dbHost, string $dbPort, string $adminUser, string $adminPass, string $qaDb): void
 {
+    crmRequireTestDatabaseName($qaDb, 'cleanup');
     $cmd = qaMysqlBase($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass)
         . ' -e ' . escapeshellarg("DROP DATABASE IF EXISTS `{$qaDb}`;");
     exec($cmd . ' 2>&1');
@@ -294,27 +306,6 @@ if ($changedOnly) {
     }
 }
 
-// Migration guard: portal tests need portal_role_capabilities table.
-$portalTests = array_filter(array_keys($selected), static fn($k) => str_starts_with($k, 'portal'));
-if (!empty($portalTests)) {
-    try {
-        $guardPdo = new PDO(
-            'mysql:host=' . (getenv('CRM_DB_HOST') ?: '127.0.0.1') . ';port=' . (getenv('CRM_DB_PORT') ?: '3306') . ';dbname=' . (getenv('CRM_DB_NAME') ?: 'proars_crm') . ';charset=utf8mb4',
-            getenv('CRM_DB_USER') ?: 'root',
-            getenv('CRM_DB_PASS') ?: '',
-            [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]
-        );
-        $cnt = (int)$guardPdo->query('SELECT COUNT(*) FROM portal_role_capabilities')->fetchColumn();
-        if ($cnt === 0) {
-            fwrite(STDERR, "ERROR: portal_role_capabilities table is empty. Run e2e_seed.php or migrate_116.\n");
-            exit(1);
-        }
-    } catch (Throwable $e) {
-        fwrite(STDERR, "ERROR: portal_role_capabilities table missing: " . $e->getMessage() . "\n");
-        exit(1);
-    }
-}
-
 // Apply optional CI sharding using the same contiguous chunks as run_regression.php.
 $shardIndex = (int)(getenv('CRM_SHARD_INDEX') ?: 0);
 $shardTotal = (int)(getenv('CRM_SHARD_TOTAL') ?: 1);
@@ -362,8 +353,9 @@ if ($missingScripts) {
     exit(2);
 }
 // Use a dedicated per-run QA database so parallel runs cannot reset each other.
-$baseDb = getenv('CRM_DB_NAME') ?: 'proars_crm_qa';
+$baseDb = $requestedBaseDb;
 $qaDb = $baseDb . '_' . getmypid();
+crmRequireTestDatabaseName($qaDb, 'run_regression.php QA DB');
 putenv('CRM_DB_NAME=' . $qaDb);
 
 // Resolve PHP binary + ini for server and test execution.
@@ -514,6 +506,27 @@ $cleanupCmd = qaMysqlBase($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass)
     . ' -e ' . escapeshellarg('DELETE FROM login_attempts;');
 exec($cleanupCmd . ' 2>&1');
 echo "QA DB ready.\n\n";
+
+// Migration guard: portal tests need portal_role_capabilities table in the QA DB.
+$portalTests = array_filter(array_keys($selected), static fn($k) => str_starts_with($k, 'portal'));
+if (!empty($portalTests)) {
+    try {
+        $guardPdo = new PDO(
+            'mysql:host=' . $dbHost . ';port=' . $dbPort . ';dbname=' . $qaDb . ';charset=utf8mb4',
+            $dbUser,
+            (string)$dbPass,
+            [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]
+        );
+        $cnt = (int)$guardPdo->query('SELECT COUNT(*) FROM portal_role_capabilities')->fetchColumn();
+        if ($cnt === 0) {
+            fwrite(STDERR, "ERROR: portal_role_capabilities table is empty. Run e2e_seed.php or migrate_116.\n");
+            exit(1);
+        }
+    } catch (Throwable $e) {
+        fwrite(STDERR, "ERROR: portal_role_capabilities table missing: " . $e->getMessage() . "\n");
+        exit(1);
+    }
+}
 
 // Tests must use our own server: an external server may point at another DB.
 $serverHost = '127.0.0.1';
@@ -775,7 +788,6 @@ foreach (array_keys($selected) as $name) {
 
 ";
         $passed++;
-        $GLOBALS['runRegressionTestCoverage'][] = $name;
         $junitResults[] = ['name' => $name, 'passed' => true, 'duration' => round((microtime(true) - $testStart) * 1000, 1)];
     } elseif (in_array($name, $flakyTests, true)) {
         // Retry once for known flaky tests
@@ -808,7 +820,7 @@ foreach (array_keys($selected) as $name) {
             echo "[WARN] {$name} testi denemede gecti ama flakili gosterilmek icin build durduruluyor.\n\n";
             $retryNeeded = true;
             $retriedTests[] = $name;
-        $GLOBALS['runRegressionTestCoverage'][] = $name;
+
         } else {
         $retryMsg = $retryTimedOut
             ? "{$name} testi denemede zaman asimina ugradi (timeout: {$testTimeout}s)"
