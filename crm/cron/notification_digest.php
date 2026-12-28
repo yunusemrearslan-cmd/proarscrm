@@ -61,14 +61,14 @@ foreach ($byUser as $userId => $items) {
     if ($email === '') {
         continue;
     }
-    $lines = [];
+    $itemsHtml = [];
     foreach ($items as $it) {
-        $lines[] = '- ' . ($it['title'] ?? '') . ' (' . ($it['created_at'] ?? '') . ')';
+        $itemsHtml[] = '<li>' . htmlspecialchars((string)($it['title'] ?? ''), ENT_QUOTES | ENT_HTML5, 'UTF-8') . '</li>';
     }
-    $body = "<p>Sayın " . htmlspecialchars((string)($items[0]['username'] ?? '')) . ",</p>"
-        . "<p>Bugünkü bildirim özetiniz:</p><ul><li>"
-        . implode("</li><li>", array_map('htmlspecialchars', $lines))
-        . "</li></ul>";
+    $body = "<p>Sayın " . htmlspecialchars((string)($items[0]['username'] ?? ''), ENT_QUOTES | ENT_HTML5, 'UTF-8') . ",</p>"
+        . "<p>Bugünkü bildirim özetiniz:</p><ul>"
+        . implode('', $itemsHtml)
+        . "</ul>";
 
     try {
         $ok = sendMailWithSettings($pdo, [
