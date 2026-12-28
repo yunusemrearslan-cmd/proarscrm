@@ -88,7 +88,7 @@ foreach ($byUser as $userId => $items) {
             $ids = array_map(static function (array $it): int { return (int)$it['notif_id']; }, $items);
             if (!empty($ids)) {
                 $placeholders = implode(',', array_fill(0, count($ids), '?'));
-                $upd = $pdo->prepare("UPDATE notifications SET digest_sent = 1 WHERE id IN ($placeholders)");
+                $upd = $pdo->prepare("UPDATE notifications SET digest_sent = 1 WHERE id IN ($placeholders) AND digest_sent = 0");
                 $upd->execute($ids);
             }
             $count++;
