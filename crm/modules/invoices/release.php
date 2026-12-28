@@ -60,6 +60,7 @@ function invoice_release($pdo, int $invoiceId, int $userId, string $reason = '')
     } catch (Throwable $e) {
     }
     notify('invoice.paid', ['id' => $invoiceId, 'invoice_no' => $invNo, 'user_id' => $userId], []);
+    resolveNotifications($pdo, 'invoice', $invoiceId);
 }
 
 // --------------------------------------------------------------
