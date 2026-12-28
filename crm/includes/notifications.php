@@ -66,19 +66,6 @@ if (!function_exists('notify')) {
             }
         } catch (Throwable $e) {
         }
-        // Digest events skip individual email, so record a queue marker to dedup repeated calls.
-        if ($dedup && $relId > 0 && isDigestEvent($event)) {
-            try {
-                $pdo->prepare("INSERT INTO notification_queue (event, data_json, recipients_json, related_id, status, next_attempt_at) VALUES (?, ?, ?, ?, 'sent', NOW())")
-                    ->execute([
-                        $event,
-                        json_encode($data, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
-                        json_encode($recipients, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
-                        $relId,
-                    ]);
-            } catch (Throwable $e) {
-            }
-        }
         $subject = notificationSubject($event, $data);
 
         // Uygulama içi bildirim: CRM personeline de bildir.
@@ -100,8 +87,7 @@ if (!function_exists('notify')) {
         }
 
         // Sessiz saatler: acil olmayan bildirimleri ertele (düşük öncelikli digest olayları sessiz saatlerde de ertelenir).
-        // Acil sağlık uyarıları sessiz saatlere tabi değildir.
-        if (!isDigestEvent($event) && !str_starts_with($event, 'telephony.') && isQuietHours()) {
+        if (!str_starts_with($event, 'telephony.') && isQuietHours()) {
             [, $endHour] = quietHoursRange();
             $nextMorning = new DateTime('today ' . sprintf('%02d:00', $endHour));
             if ($nextMorning <= new DateTime()) {
@@ -121,9 +107,7 @@ if (!function_exists('notify')) {
         $failed = 0;
         $failedRecipients = [];
         $queued = false;
-        // Low-priority events are batched into a daily digest instead of one email per event.
-        if (!isDigestEvent($event)) {
-            foreach ($recipients as $r) {
+        foreach ($recipients as $r) {
             $email = trim((string)($r['email'] ?? ''));
             if ($email === '') {
                 continue;
@@ -173,7 +157,6 @@ if (!function_exists('notify')) {
                 $failedRecipients[] = $r;
                 }
             }
-        }
         // Re-queue failed recipients for retry (only when called directly, not by the queue processor).
         if ($dedup && !empty($failedRecipients)) {
             $relId = (int)($data['id'] ?? 0);
@@ -257,34 +240,6 @@ if (!function_exists('notificationMeta')) {
             default => ['notification', ''],
         };
     return [$context, $related];
-    }
-}
-
-if (!function_exists('digestEvents')) {
-    /**
-     * Düşük öncelikli olaylar: günlük digest e-postasına dahil edilen olay anahtarları.
-     * Tek kaynak: isDigestEvent() ve notification_digest.php de bu listeyi kullanır.
-     * @return string[]
-     */
-    function digestEvents(): array
-    {
-        return [
-            'customer.created',
-            'order.updated',
-            'contract.created',
-            'contract.updated',
-        ];
-    }
-}
-
-if (!function_exists('isDigestEvent')) {
-    /**
-     * Low-priority events are batched into a daily digest email instead of
-     * sending one email per event.
-     */
-    function isDigestEvent(string $event): bool
-    {
-        return in_array($event, digestEvents(), true);
     }
 }
 
@@ -380,68 +335,6 @@ if (!function_exists('createInAppNotification')) {
     }
 }
 
-if (!function_exists('resolveNotifications')) {
-    /**
-     * İlgili kaydın kapanması/ödenmesi/yenilenmesi durumunda ilgili
-     * uygulama içi bildirimleri çözülmüş (okunmuş) işaretler.
-     */
-    function resolveNotifications(PDO $pdo, string $relatedType, int $relatedId): void
-    {
-        if ($relatedType === '' || $relatedId <= 0) {
-            return;
-        }
-        try {
-            $pdo->prepare('UPDATE notifications SET is_read = 1, resolved_at = NOW() WHERE related_type = ? AND related_id = ? AND resolved_at IS NULL')
-                ->execute([$relatedType, $relatedId]);
-        } catch (Throwable $e) {
-            error_log('[notify] resolve failed: ' . $e->getMessage());
-        }
-    }
-}
-
-if (!function_exists('escalateStaleCriticalAlerts')) {
-    /**
-     * Belirtilen süreden uzun süredir onaylanmamış kritik uyarıları
-     * bir yöneticiye yükseltir. Yükseltilen sayıyı döner.
-     */
-    function escalateStaleCriticalAlerts(PDO $pdo, int $hoursThreshold = 2): int
-    {
-        $criticalEvents = ['telephony.health_failed', 'security.login_blocked', 'sla.breached'];
-        $escalated = 0;
-        try {
-            $placeholders = implode(',', array_fill(0, count($criticalEvents), '?'));
-            $stmt = $pdo->prepare("SELECT id, user_id, event, title FROM notifications WHERE is_read = 0 AND resolved_at IS NULL AND escalated_at IS NULL AND created_at <= (NOW() - INTERVAL ? HOUR) AND event IN ($placeholders)");
-            $params = array_merge([$hoursThreshold], $criticalEvents);
-            $stmt->execute($params);
-            $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
-        } catch (Throwable $e) {
-            return 0;
-        }
-        if (empty($rows)) {
-            return 0;
-        }
-        // Find a manager to escalate to.
-        $managerId = 0;
-        try {
-            $m = $pdo->query("SELECT id FROM users WHERE is_active = 1 AND role IN ('admin','manager') ORDER BY id ASC LIMIT 1")->fetchColumn();
-            $managerId = (int)$m;
-        } catch (Throwable $e) {
-        }
-        if ($managerId <= 0) {
-            return 0;
-        }
-        foreach ($rows as $r) {
-            try {
-                createInAppNotification($pdo, $managerId, 'escalation.' . $r['event'], '[ESCALATED] ' . (string)$r['title'], 'Unacknowledged critical alert escalated.', (string)($r['related_type'] ?? ''), (int)($r['related_id'] ?? 0));
-                $pdo->prepare('UPDATE notifications SET escalated_at = NOW() WHERE id = ?')->execute([(int)$r['id']]);
-                $escalated++;
-            } catch (Throwable $e) {
-            }
-        }
-        return $escalated;
-    }
-}
-
 if (!function_exists('unreadNotificationCount')) {
     function unreadNotificationCount(PDO $pdo, int $userId): int
     {
@@ -506,16 +399,33 @@ if (!function_exists('notificationRecipientIds')) {
      */
     function notificationRecipientIds(array $data, PDO $pdo): array
     {
-        foreach (['assigned_to', 'assignee_id', 'owner_id', 'staff_id', 'recipient_id', 'user_id', 'created_by'] as $key) {
-            $v = (int)($data[$key] ?? 0);
-            if ($v > 0) {
-                return [$v];
+        $ids = [];
+    // Array of explicit recipient IDs (e.g. admin/manager user IDs passed by callers).
+    foreach (['admin_ids', 'manager_ids', 'recipient_ids', 'user_ids'] as $arrKey) {
+        if (isset($data[$arrKey]) && is_array($data[$arrKey])) {
+            foreach ($data[$arrKey] as $v) {
+                $v = (int)$v;
+                if ($v > 0) {
+                    $ids[] = $v;
+                }
             }
         }
-        // Çözümlenemedi: in-app bildirim atlanır (tüm personele yayılma yok).
-        error_log('[notify] no resolvable recipient in data: ' . json_encode($data));
-        return [];
     }
+    foreach (['assigned_to', 'assignee_id', 'owner_id', 'staff_id', 'recipient_id', 'user_id', 'created_by'] as $key) {
+        $v = (int)($data[$key] ?? 0);
+        if ($v > 0) {
+            $ids[] = $v;
+            break;
+        }
+    }
+    $ids = array_values(array_unique($ids));
+    if ($ids !== []) {
+        return $ids;
+    }
+    // Çözümlenemedi: in-app bildirim atlanır (tüm personele yayılma yok).
+    error_log('[notify] no resolvable recipient in data: ' . json_encode($data));
+    return [];
+}
 }
 
 if (!function_exists('notificationPreferenceEnabled')) {
@@ -710,3 +620,26 @@ if (!function_exists('isQuietHours')) {
     }
 }
 
+if (!function_exists('reSendNotification')) {
+    /**
+     * Re-queue a failed/dead notification for retry by its queue ID.
+     * Resets the existing row instead of creating a duplicate.
+     * @param int $id notification_queue.id
+     * @return bool true if re-queued
+     */
+    function reSendNotification(int $id): bool
+    {
+        if ($id <= 0) {
+            return false;
+        }
+        try {
+            $pdo = getDBConnection();
+            $stmt = $pdo->prepare("UPDATE notification_queue SET status='queued', next_attempt_at=NOW(), attempts=0, last_error=NULL WHERE id = ? AND status IN ('failed','dead')");
+            $stmt->execute([$id]);
+            return $stmt->rowCount() > 0;
+        } catch (Throwable $e) {
+            error_log('[notify] reSendNotification failed: ' . $e->getMessage());
+            return false;
+        }
+    }
+}
