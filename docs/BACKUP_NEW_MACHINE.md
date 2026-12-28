@@ -24,7 +24,7 @@ The same job archives the application files to
 archive next to the dump copy in the off-PC folder. The archive skips
 `crm/backup`, `crm/logs`, `crm/tmp`, `crm/storage/tmp` and `.git`. Set
 `PROARS_BACKUP_FILES` to archive a different folder; the default is the deployed
-copy at `C:\xampp\htdocs\crm`.
+copy at `C:\Users\yunemar\Documents\Proars CRM`.
 
 ## 2. Before you start
 
@@ -121,7 +121,7 @@ One variable changes a default path:
 
 | Variable | Effect |
 |---|---|
-| `PROARS_BACKUP_FILES` | Folder to archive (default `C:\xampp\htdocs\crm`) |
+| `PROARS_BACKUP_FILES` | Folder to archive (default `C:\Users\yunemar\Documents\Proars CRM`) |
 | `PROARS_OFFSITE_DIR` | Second copy folder; overrides `offsite.txt` |
 
 If the first line of `C:\Users\yunemar\.proars\offsite.txt` holds a folder on

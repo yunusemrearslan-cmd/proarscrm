@@ -63,7 +63,7 @@ if (!function_exists('backupFilesDefaultSource')) {
         );
         foreach ($iterator as $file) {
             $path = $file->getPathname();
-            if (!$file->isFile() || $path === $zipPath) {
+            if ($path === $zipPath) {
                 continue;
             }
             $rel = str_replace('\\', '/', substr($path, strlen($root) + 1));
@@ -110,7 +110,7 @@ if (!function_exists('backupFilesDefaultSource')) {
         $hash = hash_init('sha256');
         try {
             backupFilesPut($out, 'PROARSBAK2', $hash);
-            while (($chunk = fread($in, 1048576)) !== false && $chunk !== '') {
+            while (strlen($chunk = fread($in, 1048576)) > 0) {
                 $iv = random_bytes(12);
                 $tag = '';
                 $cipher = openssl_encrypt($chunk, 'aes-256-gcm', $key, OPENSSL_RAW_DATA, $iv, $tag, '', 16);
