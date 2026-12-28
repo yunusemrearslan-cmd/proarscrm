@@ -114,7 +114,7 @@ if (!function_exists('backupFilesDefaultSource')) {
                 $iv = random_bytes(12);
                 $tag = '';
                 $cipher = openssl_encrypt($chunk, 'aes-256-gcm', $key, OPENSSL_RAW_DATA, $iv, $tag, '', 16);
-                if ($cipher === false || strlen($tag) !== 16) {
+                if ($cipher === false) {
                     throw new RuntimeException('Cannot encrypt: ' . $src);
                 }
                 backupFilesPut($out, pack('N', strlen($cipher)) . $iv . $tag . $cipher, $hash);

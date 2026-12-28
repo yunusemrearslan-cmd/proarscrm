@@ -108,28 +108,21 @@ icacls 'C:\Users\yunemar\.proars\db-backup.cnf' /inheritance:r
 icacls 'C:\Users\yunemar\.proars\db-backup.cnf' /grant 'SYSTEM:F' 'yunemar:R'
 ```
 
-## 6. Second copy of the dump and the archive
+## 6. Off-PC copy folder
 
 The daily job writes an encrypted copy of the dump and of the file archive to
-the OneDrive folder `Proars CRM Backups`. It checks the SHA-256 hash of each
-copy and stops on a mismatch. It keeps 30 days of copies.
+the off-PC folder. It checks the SHA-256 hash of each copy and stops on a
+mismatch. It keeps 30 days of copies.
 
-The folder is `%OneDrive%\Proars CRM Backups`. When `OneDrive` is not set, the
-job uses `%USERPROFILE%\OneDrive\Proars CRM Backups`.
-
-One variable changes a default path:
+One variable changes the default path:
 
 | Variable | Effect |
 |---|---|
 | `PROARS_BACKUP_FILES` | Folder to archive (default `C:\Users\yunemar\Documents\Proars CRM`) |
-| `PROARS_OFFSITE_DIR` | Second copy folder; overrides `offsite.txt` |
+| `PROARS_OFFSITE_DIR` | Off-PC folder; overrides `offsite.txt` |
 
-If the first line of `C:\Users\yunemar\.proars\offsite.txt` holds a folder on
-another disk or a network share, the job also copies both `.enc` files there and
-checks their hashes. It stops if a copy fails. A path on drive C: is skipped with
-a warning, because it does not survive a disk failure.
-
-See [docs/BACKUP_OFFSITE_WARNING.md](BACKUP_OFFSITE_WARNING.md).
+The folder is the first line of `C:\Users\yunemar\.proars\offsite.txt`,
+or the value of `PROARS_OFFSITE_DIR`. A path on drive C: is rejected.
 
 ## 7. Check the connections
 
@@ -201,10 +194,9 @@ Register-ScheduledTask -TaskName 'Proars CRM Daily Backup' -Action $action -Trig
 | `File archive failed: ...` | The source folder is missing or locked | Check `PROARS_BACKUP_FILES` and rerun |
 | `encryption_key is missing` | `crm/config/secrets.php` has no key | Create the file from the example |
 | `Cannot create off-PC backup folder` | OneDrive is not set up | Start OneDrive, or set `OneDrive` |
-| `Second copy failed: ...` | The disk or share is full, missing or read-only | Free space, plug the disk, or clear `offsite.txt` |
 
 ## 12. Related documents
 
 - [docs/backup-db-user-setup.md](backup-db-user-setup.md) — database users and grants
-- [docs/BACKUP_OFFSITE_WARNING.md](BACKUP_OFFSITE_WARNING.md) — open risk on the second copy
+- [docs/BACKUP_OFFSITE_WARNING.md](BACKUP_OFFSITE_WARNING.md) — off-PC folder behaviour
 - [docs/BACKGROUND_JOBS.md](BACKGROUND_JOBS.md) — scheduled jobs and their status

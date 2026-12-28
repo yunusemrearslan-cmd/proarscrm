@@ -78,7 +78,6 @@ Başarılı koşuda şu satırlar yazılır:
 - `Restore test passed: ...`
 - `Off-PC copy verified: ...`
 - `Off-PC file archive verified: ...`
-- `Second copy verified: ...` (yalnız `offsite.txt` C: dışında bir yol gösteriyorsa)
 - `SUCCESS: daily backup and restore test completed.`
 
 ## 6. İsteğe bağlı ayarlar
@@ -86,7 +85,7 @@ Başarılı koşuda şu satırlar yazılır:
 | Ortam değişkeni | Anlamı |
 |---|---|
 | `PROARS_BACKUP_FILES` | Arşivlenecek klasör (varsayılan `C:\xampp\htdocs\crm`) |
-| `PROARS_OFFSITE_DIR` | İkinci kopya klasörü; `offsite.txt` yerine geçer |
+| `PROARS_OFFSITE_DIR` | Off-PC klasörü; `offsite.txt` yerine geçer |
 
 `PROARS_DB_CNF` artık gerekmez.
 

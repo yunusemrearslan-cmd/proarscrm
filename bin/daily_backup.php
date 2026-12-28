@@ -6,8 +6,8 @@
  *   1. Dump the database to crm/backup/proars_crm_<timestamp>.sql
  *   2. Restore the dump into a temporary database and verify core tables
  *   3. Archive the application files to crm/backup/proars_crm_files_<timestamp>.zip
- *   4. Encrypt the dump and the file archive, then copy both to the OneDrive folder
- *      and to the second folder in ~/.proars/offsite.txt, when the file has a path
+ *   4. Encrypt the dump and the file archive, then copy both to the off-PC folder
+ *      (PROARS_OFFSITE_DIR, else the first line of ~/.proars/offsite.txt)
  *   5. Apply retention to local and off-PC files
  *
  * Usage:
@@ -78,6 +78,28 @@ function dailyBackupPrune(string $dir, string $pattern, int $days): int
         }
     }
     return $removed;
+}
+
+function dailyBackupOffsiteDir(): string
+{
+    $dir = trim((string)getenv('PROARS_OFFSITE_DIR'));
+    if ($dir === '') {
+        $home = getenv('USERPROFILE') ?: getenv('HOME');
+        $cfg = (string)$home . DIRECTORY_SEPARATOR . '.proars' . DIRECTORY_SEPARATOR . 'offsite.txt';
+        if (is_file($cfg)) {
+            $lines = file($cfg, FILE_IGNORE_NEW_LINES);
+            if ($lines !== false && isset($lines[0]) && trim((string)$lines[0]) !== '') {
+                $dir = trim((string)$lines[0]);
+            }
+        }
+    }
+    if ($dir === '') {
+        dailyBackupFail('Offsite path is not set: set PROARS_OFFSITE_DIR or the first line of ~/.proars/offsite.txt.');
+    }
+    if (preg_match('/^[Cc]:/', $dir)) {
+        dailyBackupFail('Offsite path must not be on drive C: ' . $dir);
+    }
+    return rtrim($dir, '\/');
 }
 
 try {
@@ -175,7 +197,7 @@ try {
 }
 dailyBackupLog('File archive written: ' . basename($filesZip) . ' (' . $archive['files'] . ' files, ' . $archive['bytes'] . ' bytes)');
 
-// Off-PC copy of the dump: compress, encrypt with the app key, save to OneDrive.
+// Off-PC copy of the dump: compress, encrypt with the app key, save to the off-PC folder.
 
 $encKey = appEncryptionKey();
 if ($encKey === '') {
@@ -195,8 +217,7 @@ if ($cipher === false) {
 }
 $encrypted = 'PROARSBAK1' . $iv . $tag . $cipher;
 
-$oneDriveRoot = getenv('OneDrive') ?: (getenv('USERPROFILE') . DIRECTORY_SEPARATOR . 'OneDrive');
-$offsiteDir = $oneDriveRoot . DIRECTORY_SEPARATOR . 'Proars CRM Backups';
+$offsiteDir = dailyBackupOffsiteDir();
 if (!is_dir($offsiteDir) && !mkdir($offsiteDir, 0775, true) && !is_dir($offsiteDir)) {
     dailyBackupFail('Cannot create off-PC backup folder: ' . $offsiteDir);
 }
@@ -237,38 +258,9 @@ dailyBackupLog('Off-PC file archive verified: ' . $filesOffsiteName . ' (' . (in
 $removedLocal = dailyBackupPrune($backupDir, 'proars_crm_*.sql', 14)
     + dailyBackupPrune($backupDir, 'proars_crm_files_*.zip', 14);
 
-// Optional second copy on another disk or a network share.
-// Path comes from PROARS_OFFSITE_DIR, else the first line of ~/.proars/offsite.txt.
-$extraDir = (string)getenv('PROARS_OFFSITE_DIR');
-if ($extraDir === '') {
-    $extraCfg = (string)getenv('USERPROFILE') . DIRECTORY_SEPARATOR . '.proars' . DIRECTORY_SEPARATOR . 'offsite.txt';
-    $extraDir = is_file($extraCfg) ? trim((string)strtok((string)file_get_contents($extraCfg), "\r\n")) : '';
-}
-$extraDir = rtrim($extraDir, '\\/');
-$extraRemoved = 0;
-if ($extraDir === '') {
-    dailyBackupLog('Second copy: no path is set, step skipped.');
-} elseif (preg_match('/^[Cc]:/', $extraDir)) {
-    dailyBackupFail('Second copy path is on drive C, step skipped: ' . $extraDir);
-} elseif (!is_dir($extraDir) && !mkdir($extraDir, 0775, true) && !is_dir($extraDir)) {
-    dailyBackupFail('Cannot create second copy folder: ' . $extraDir);
-} else {
-    foreach ([$offsitePath => $expectedHash, $filesOffsitePath => $filesHash] as $src => $srcHash) {
-        $dst = $extraDir . DIRECTORY_SEPARATOR . basename($src);
-        if (!@copy($src, $dst) || @hash_file('sha256', $dst) !== $srcHash) {
-            @unlink($dst);
-            dailyBackupFail('Second copy failed: ' . $dst);
-        }
-        dailyBackupLog('Second copy verified: ' . $dst);
-    }
-    $extraRemoved = dailyBackupPrune($extraDir, 'proars_crm_*.sql.gz.enc', 30)
-        + dailyBackupPrune($extraDir, 'proars_crm_files_*.zip.enc', 30);
-}
-
 // Retention: 30 days off-PC, for the dump and the file archive.
 $removedOffsite = dailyBackupPrune($offsiteDir, 'proars_crm_*.sql.gz.enc', 30)
-    + dailyBackupPrune($offsiteDir, 'proars_crm_files_*.zip.enc', 30)
-    + $extraRemoved;
+    + dailyBackupPrune($offsiteDir, 'proars_crm_files_*.zip.enc', 30);
 if ($removedLocal > 0 || $removedOffsite > 0) {
     dailyBackupLog("Retention removed: local=$removedLocal offsite=$removedOffsite");
 }
@@ -305,7 +297,7 @@ jobStatusRecord('daily_backup', [
     'finished_at' => date('Y-m-d H:i:s'),
     'duration_s' => round(microtime(true) - $jobStatusStartTime, 2),
     'exit_code' => 0,
-    'message' => 'Yedek alındı (veritabanı + dosyalar), geri yükleme testi geçti ve OneDrive kopyaları doğrulandı.',
+    'message' => 'Yedek alındı (veritabanı + dosyalar), geri yükleme testi geçti ve offsite kopyaları doğrulandı.',
     'error' => '',
     'output' => 'Restore test: ' . ($drill['message'] ?? '') . ' | Off-PC: ' . $offsiteName . ' + ' . $filesOffsiteName,
 ]);
