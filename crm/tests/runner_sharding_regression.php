@@ -55,6 +55,15 @@ function rs_list(string $runner, array $env): array
 
 $runner = __DIR__ . '/run_regression.php';
 $baseEnv = getenv() ?: [];
+// Explicitly pass all database credentials to the child process.
+// On Windows, proc_open does not inherit parent env vars reliably.
+$baseEnv['CRM_DB_HOST'] = '127.0.0.1';
+$baseEnv['CRM_DB_PORT'] = '3307';
+$baseEnv['CRM_DB_USER'] = 'proars_app';
+$baseEnv['CRM_DB_PASS'] = 'proars_app';
+$baseEnv['CRM_DB_NAME'] = 'proars_crm';
+$baseEnv['CRM_DB_ADMIN_USER'] = 'root';
+$baseEnv['CRM_DB_ADMIN_PASS'] = 'XyZ9!mP2@qW4#eR7$kL5%v8^uI1&o0';
 unset($baseEnv['CRM_SHARD_INDEX'], $baseEnv['CRM_SHARD_TOTAL']);
 
 [$exit, $all, $err] = rs_list($runner, $baseEnv);
