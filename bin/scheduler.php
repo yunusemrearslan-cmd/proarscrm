@@ -241,6 +241,25 @@ if (is_file($escalationPath)) {
     }
 }
 
+// Queue health: alert ops if notification_queue is stuck.
+$queueHealthPath = ROOT_DIR . '/cron/notification_queue_health.php';
+if (is_file($queueHealthPath)) {
+    logEntry("-> Running notification_queue_health.php...");
+    try {
+        $cmd = escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg($queueHealthPath);
+        $out = [];
+        $rc = 0;
+        exec($cmd, $out, $rc);
+        logEntry("<- notification_queue_health.php finished (rc=$rc): " . implode(' | ', array_slice($out, -2)));
+        echo "notification_queue_health.php: rc=$rc
+";
+    } catch (Throwable $e) {
+        logEntry("notification_queue_health error: " . $e->getMessage());
+        echo "notification_queue_health.php error: " . $e->getMessage() . "
+";
+    }
+}
+
 // Dead-letter alert: notify managers of failed notification queue items.
 $deadLetterPath = ROOT_DIR . '/cron/notification_dead_letter.php';
 if (is_file($deadLetterPath)) {
