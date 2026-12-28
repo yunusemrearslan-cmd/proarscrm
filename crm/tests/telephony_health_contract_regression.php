@@ -96,6 +96,7 @@ $psScript = dirname(__DIR__, 2) . '/tools/health/telephony_health_check.ps1';
 $repoRootForTest = dirname(__DIR__, 2);
 $watchdogScript = $repoRootForTest . '/tools/health/task_watchdog.ps1';
 $expectedHealthScript = $repoRootForTest . DIRECTORY_SEPARATOR . 'tools' . DIRECTORY_SEPARATOR . 'health' . DIRECTORY_SEPARATOR . 'telephony_health_check.ps1';
+$expectedConnectionWatchScript = $repoRootForTest . DIRECTORY_SEPARATOR . 'tools' . DIRECTORY_SEPARATOR . 'health' . DIRECTORY_SEPARATOR . 'telephony_connection_watch.ps1';
 $expectedWorkerScript = $repoRootForTest . DIRECTORY_SEPARATOR . 'crm' . DIRECTORY_SEPARATOR . 'bin' . DIRECTORY_SEPARATOR . 'telephony_worker.php';
 $suffix = bin2hex(random_bytes(4));
 $tmpDir = sys_get_temp_dir();
@@ -431,21 +432,23 @@ try {
         hcc_check('Toparlanma e-postası masaüstü kapalıyken de kuyruğa eklenir',
             ($recoveryMail['kind'] ?? '') === 'recovery',
             json_encode($recoveryMail));
-        // 7) Süregelen AMI/ARI kesintisi tekrar uyarmaz; hata değişince ve toparlanma sonrası yeni hata uyarır.
-        hcc_remove_files([$psLog, $psAlert, $psState]);
+        // 7) AMI/ARI bağlantı kesintisi yalnızca bağlantı izleyicisi tarafından uyarılır; sağlık kontrolü ikinci uyarı göndermez.
+        hcc_remove_files([$psLog, $psAlert, $psState, $mailCapture]);
         $envAmi = $envBase;
         $envAmi['PROARS_TELEPHONY_WORKER'] = $fakeAmi;
         [$amiExit1] = hcc_run($psCmd, $envAmi, $psOut);
         [$amiExit2] = hcc_run($psCmd, $envAmi, $psOut);
         $logAmi = is_file($psLog) ? (string)@file_get_contents($psLog) : '';
         $alertAmi = is_file($psAlert) ? (string)@file_get_contents($psAlert) : '';
-        hcc_check('Süregelen AMI/ARI kesintisi ilk uyarıdan sonra masaüstü uyarısını tekrarlamaz',
+        hcc_check('AMI/ARI bağlantı kesintisi sağlık kontrolünden ikinci uyarı göndermez',
             $amiExit1 === 1 && $amiExit2 === 1
             && str_contains($alertAmi, 'AMI/ARI kesinti uyarisi')
             && substr_count($logAmi, '[FAIL]') === 1
             && substr_count($logAmi, 'Ayni hata suruyor') === 1
-            && substr_count($logAmi, 'Masaustu bildirimi kapali') === 1,
-            'exit1=' . var_export($amiExit1, true) . ' exit2=' . var_export($amiExit2, true) . ' log=' . $logAmi . ' alert=' . $alertAmi);
+            && str_contains($logAmi, 'uyari baglanti izleyicisi tarafindan gonderilir')
+            && substr_count($logAmi, 'Masaustu bildirimi kapali') === 0
+            && hcc_last_mail($mailCapture) === [],
+            'exit1=' . var_export($amiExit1, true) . ' exit2=' . var_export($amiExit2, true) . ' log=' . $logAmi . ' alert=' . $alertAmi . ' mail=' . json_encode(hcc_last_mail($mailCapture)));
 
         $envLockDb = $envBase;
         $envLockDb['PROARS_TELEPHONY_WORKER'] = $fakeLockDb;
@@ -457,7 +460,7 @@ try {
             && str_contains($alertLock, 'Kilit boş uyarisi')
             && str_contains($alertLock, 'Veritabani kesinti uyarisi')
             && substr_count($logLock, '[FAIL]') === 2
-            && substr_count($logLock, 'Masaustu bildirimi kapali') === 2,
+            && substr_count($logLock, 'Masaustu bildirimi kapali') === 1,
             'exit=' . var_export($lockExit, true) . ' log=' . $logLock . ' alert=' . $alertLock);
 
         [$afterExit] = hcc_run($psCmd, $envOk, $psOut);
@@ -471,21 +474,34 @@ try {
         [$againExit] = hcc_run($psCmd, $envAmi, $psOut);
         $logAgain = is_file($psLog) ? (string)@file_get_contents($psLog) : '';
         $alertAgain = is_file($psAlert) ? (string)@file_get_contents($psAlert) : '';
-        hcc_check('Sağlıklı kontrolden sonra yeni hata masaüstü uyarısını yeniden gönderir',
+        hcc_check('Sağlıklı kontrolden sonra yeni AMI/ARI hatası sağlık kontrolünden uyarı göndermez',
             $againExit === 1
             && str_contains($alertAgain, 'AMI/ARI kesinti uyarisi')
             && substr_count($logAgain, '[FAIL]') === 3
-            && substr_count($logAgain, 'Masaustu bildirimi kapali') === 4,
+            && str_contains($logAgain, 'uyari baglanti izleyicisi tarafindan gonderilir')
+            && substr_count($logAgain, 'Masaustu bildirimi kapali') === 2,
             'exit=' . var_export($againExit, true) . ' log=' . $logAgain . ' alert=' . $alertAgain);
 
-        // 9) 24 saatten uzun süren aynı hata masaüstü hatırlatması gönderir; hemen sonraki kontrolde tekrarlanmaz.
-        hcc_remove_files([$psLog, $psAlert, $psState]);
+        // 8b) Yalnızca AMI/ARI bağlantı hatası düzelince sağlık kontrolü toparlanma bildirimi göndermez.
+        hcc_remove_files([$psLog, $psAlert, $psState, $mailCapture]);
+        [$pureAmiExit] = hcc_run($psCmd, $envAmi, $psOut);
+        [$pureOkExit] = hcc_run($psCmd, $envOk, $psOut);
+        $logPureOk = is_file($psLog) ? (string)@file_get_contents($psLog) : '';
+        hcc_check('AMI/ARI bağlantı hatası düzelince sağlık kontrolü toparlanma bildirimi göndermez',
+            $pureAmiExit === 1 && $pureOkExit === 0
+            && !is_file($psAlert)
+            && str_contains($logPureOk, 'toparlanma bildirimi baglanti izleyicisi tarafindan gonderilir')
+            && hcc_last_mail($mailCapture) === [],
+            'ami=' . var_export($pureAmiExit, true) . ' ok=' . var_export($pureOkExit, true) . ' log=' . $logPureOk . ' mail=' . json_encode(hcc_last_mail($mailCapture)));
+
+        // 9) 24 saatten uzun süren AMI/ARI bağlantı kesintisi sağlık kontrolünden hatırlatma göndermez.
+        hcc_remove_files([$psLog, $psAlert, $psState, $mailCapture]);
         [$firstLongExit] = hcc_run($psCmd, $envAmi, $psOut);
         $stateLong = hcc_read_state($psState);
         $setOldAlert = is_array($stateLong) && !empty($stateLong['failing']);
-        $oldAlert = is_array($stateLong) ? (string)($stateLong['last_alert'] ?? '') : '';
+        $oldAlert = date('c', time() - 25 * 3600);
         if ($setOldAlert) {
-            $stateLong['last_alert'] = date('c', time() - 25 * 3600);
+            $stateLong['last_alert'] = $oldAlert;
             file_put_contents($psState, json_encode($stateLong));
         }
         [$remindExit] = hcc_run($psCmd, $envAmi, $psOut);
@@ -493,20 +509,23 @@ try {
         $alertRemind = is_file($psAlert) ? (string)@file_get_contents($psAlert) : '';
         $stateAfterRemind = hcc_read_state($psState);
         $newAlert = is_array($stateAfterRemind) ? (string)($stateAfterRemind['last_alert'] ?? '') : '';
-        hcc_check('24 saatten uzun süren aynı hata masaüstü hatırlatması gönderir',
+        hcc_check('24 saatten uzun süren AMI/ARI kesintisi sağlık kontrolünden hatırlatma göndermez',
             $setOldAlert && $firstLongExit === 1 && $remindExit === 1
-            && str_contains($logRemind, 'Uzun sureli hata hatirlatmasi (24 saat)')
-            && substr_count($logRemind, '[FAIL]') === 2
+            && !str_contains($logRemind, 'Uzun sureli hata hatirlatmasi')
+            && str_contains($logRemind, 'uyari baglanti izleyicisi tarafindan gonderilir')
+            && substr_count($logRemind, '[FAIL]') === 1
             && str_contains($alertRemind, 'AMI/ARI kesinti uyarisi')
-            && $newAlert !== '' && $newAlert !== $oldAlert,
-            'first=' . var_export($firstLongExit, true) . ' remind=' . var_export($remindExit, true) . ' log=' . $logRemind . ' state=' . json_encode($stateAfterRemind));
+            && $newAlert === $oldAlert
+            && hcc_last_mail($mailCapture) === [],
+            'first=' . var_export($firstLongExit, true) . ' remind=' . var_export($remindExit, true) . ' log=' . $logRemind . ' state=' . json_encode($stateAfterRemind) . ' mail=' . json_encode(hcc_last_mail($mailCapture)));
         [$afterRemindExit] = hcc_run($psCmd, $envAmi, $psOut);
         $logAfterRemind = is_file($psLog) ? (string)@file_get_contents($psLog) : '';
-        hcc_check('Hatırlatmadan hemen sonra aynı hata tekrar uyarmaz',
+        hcc_check('Hatırlatma sonrası AMI/ARI kesintisi sağlık kontrolünden tekrar uyarmaz',
             $afterRemindExit === 1
-            && substr_count($logAfterRemind, '[FAIL]') === 2
-            && substr_count($logAfterRemind, 'Ayni hata suruyor') === 1
-            && substr_count($logAfterRemind, 'Masaustu bildirimi kapali') === 2,
+            && substr_count($logAfterRemind, '[FAIL]') === 1
+            && substr_count($logAfterRemind, 'Ayni hata suruyor') === 2
+            && substr_count($logAfterRemind, 'Masaustu bildirimi kapali') === 0
+            && hcc_last_mail($mailCapture) === [],
             'exit=' . var_export($afterRemindExit, true) . ' log=' . $logAfterRemind);
 
         // 10) Değişken süreler uyarı imzasını değiştirmez; aynı kesinti tekrar uyarmaz.
@@ -539,7 +558,7 @@ try {
         // 11) Masaüstü uyarısı başarısız olunca e-posta yedeği çağrılır; log ve uyarı dosyası korunur.
         hcc_remove_files([$psLog, $psAlert, $psState, $mailCapture, $msgCapture]);
         $envDesktopFail = $envBase;
-        $envDesktopFail['PROARS_TELEPHONY_WORKER'] = $fakeAmi;
+        $envDesktopFail['PROARS_TELEPHONY_WORKER'] = $fakeMulti;
         $envDesktopFail['PROARS_TELEPHONY_HEALTH_NO_MSG'] = '0';
         $envDesktopFail['PROARS_TELEPHONY_HEALTH_MSG_EXE'] = $missingMsg;
         $envDesktopFail['PROARS_TELEPHONY_ALERT_MAILER'] = $fakeMailer;
@@ -551,13 +570,13 @@ try {
             $desktopFailExit === 1
             && str_contains($logDesktopFail, 'Masaustu bildirimi gonderilemedi; e-posta kuyruguna eklendi')
             && ($mailFallback['kind'] ?? '') === 'failure'
-            && str_contains((string)($mailFallback['message'] ?? ''), 'AMI/ARI kesinti uyarisi'),
+            && str_contains((string)($mailFallback['message'] ?? ''), 'AMI/ARI test uyarisi'),
             'exit=' . var_export($desktopFailExit, true) . ' log=' . $logDesktopFail
             . ' capture=' . json_encode($mailFallback, JSON_UNESCAPED_UNICODE) . ' out=' . $desktopFailOut);
         hcc_check('Eksik msg.exe uyarı loglar ve uyarı dosyasını korur',
             is_file($psAlert)
             && str_contains($logDesktopFail, 'Masaustu bildirimi gonderilemedi; e-posta kuyruguna eklendi')
-            && str_contains($alertDesktopFail, 'AMI/ARI kesinti uyarisi'),
+            && str_contains($alertDesktopFail, 'AMI/ARI test uyarisi'),
             'log=' . $logDesktopFail . ' alert=' . $alertDesktopFail);
 
         // 12) Başarısız msg.exe: argüman tek satır olur, satır sonları komutu bozmaz.
@@ -624,7 +643,7 @@ try {
         };
         $writeHeartbeat();
         $watchCmd = ['powershell.exe', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $watchdogScript];
-        $makeTasks = static function (array $overrides) use ($expectedHealthScript, $expectedWorkerScript) {
+        $makeTasks = static function (array $overrides) use ($expectedHealthScript, $expectedConnectionWatchScript, $expectedWorkerScript) {
             $now = date('c');
             $base = [
                 'Proars CRM Gunluk Yedek' => ['State' => 'Ready', 'LastRunTime' => $now, 'LastTaskResult' => 0],
@@ -634,6 +653,10 @@ try {
                 'Proars CRM Santral Saglik Kontrolu' => [
                     'State' => 'Ready', 'LastRunTime' => $now, 'LastTaskResult' => 0,
                     'Actions' => [['Execute' => 'powershell.exe', 'Arguments' => '-NoProfile -ExecutionPolicy Bypass -File "' . $expectedHealthScript . '"']],
+                ],
+                'Proars CRM Santral Baglanti Izleme' => [
+                    'State' => 'Ready', 'LastRunTime' => $now, 'LastTaskResult' => 0,
+                    'Actions' => [['Execute' => 'powershell.exe', 'Arguments' => '-NoProfile -ExecutionPolicy Bypass -File "' . $expectedConnectionWatchScript . '"']],
                 ],
                 'Proars CRM Telephony Worker' => [
                     'State' => 'Running', 'LastRunTime' => $now, 'LastTaskResult' => 267009,
@@ -652,6 +675,7 @@ try {
         hcc_remove_files([$watchLog, $watchAlert, $watchOut, $mailCapture]);
         file_put_contents($watchTasksFile, $makeTasks([
             'Proars CRM Santral Saglik Kontrolu' => null,
+            'Proars CRM Santral Baglanti Izleme' => null,
             'Proars CRM Telephony Worker' => null,
         ]));
         [$watchMissingExit] = hcc_run($watchCmd, $watchEnvBase, $watchOut);
@@ -660,6 +684,7 @@ try {
         hcc_check('Görev bekçisi eksik santral görevlerini e-posta ile bildirir',
             $watchMissingExit === 1
             && str_contains($watchLogMissing, 'gorev yok: Proars CRM Santral Saglik Kontrolu')
+            && str_contains($watchLogMissing, 'gorev yok: Proars CRM Santral Baglanti Izleme')
             && str_contains($watchLogMissing, 'gorev yok: Proars CRM Telephony Worker')
             && ($watchMailMissing['kind'] ?? '') === 'failure'
             && str_contains((string)($watchMailMissing['message'] ?? ''), 'Proars CRM Telephony Worker'),
@@ -753,6 +778,32 @@ try {
             $watchStoppedHealthExit === 1
             && str_contains($watchLogStoppedHealth, 'Proars CRM Santral Saglik Kontrolu: gorev durdu'),
             'exit=' . var_export($watchStoppedHealthExit, true) . ' log=' . $watchLogStoppedHealth);
+
+        hcc_remove_files([$watchLog, $watchAlert, $watchOut, $mailCapture]);
+        $writeHeartbeat();
+        file_put_contents($watchTasksFile, $makeTasks([
+            'Proars CRM Santral Baglanti Izleme' => ['State' => 'Unknown'],
+        ]));
+        [$watchStoppedConnectionExit] = hcc_run($watchCmd, $watchEnvBase, $watchOut);
+        $watchLogStoppedConnection = is_file($watchLog) ? (string)@file_get_contents($watchLog) : '';
+        hcc_check('Görev bekçisi durmuş bağlantı izleme görevini bildirir',
+            $watchStoppedConnectionExit === 1
+            && str_contains($watchLogStoppedConnection, 'Proars CRM Santral Baglanti Izleme: gorev durdu'),
+            'exit=' . var_export($watchStoppedConnectionExit, true) . ' log=' . $watchLogStoppedConnection);
+
+        hcc_remove_files([$watchLog, $watchAlert, $watchOut, $mailCapture]);
+        $writeHeartbeat();
+        file_put_contents($watchTasksFile, $makeTasks([
+            'Proars CRM Santral Baglanti Izleme' => ['LastTaskResult' => 1],
+        ]));
+        [$watchConnectionAlertExit] = hcc_run($watchCmd, $watchEnvBase, $watchOut);
+        $watchLogConnectionAlert = is_file($watchLog) ? (string)@file_get_contents($watchLog) : '';
+        hcc_check('Görev bekçisi bağlantı izleme görevinin aktif uyarı sonucunu tekrar bildirmez',
+            $watchConnectionAlertExit === 0
+            && str_contains($watchLogConnectionAlert, '[OK]')
+            && !str_contains($watchLogConnectionAlert, '[FAIL]')
+            && !str_contains($watchLogConnectionAlert, 'sonuc 1'),
+            'exit=' . var_export($watchConnectionAlertExit, true) . ' log=' . $watchLogConnectionAlert);
 
         hcc_remove_files([$watchLog, $watchAlert, $watchOut, $mailCapture]);
         $writeHeartbeat();
