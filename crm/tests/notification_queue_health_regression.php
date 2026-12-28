@@ -43,6 +43,16 @@ $cronPath = __DIR__ . '/../cron/notification_queue_health.php';
 $pdo->exec("DELETE FROM notification_queue WHERE status IN ('queued','processing','failed')");
 $pdo->exec("DELETE FROM mail_outbox WHERE context = 'notification_queue_health'");
 
+// Use a free local port so this test does not collide with other SMTP tests.
+$portProbe = @stream_socket_server('tcp://127.0.0.1:0', $errno, $errstr);
+$smtpPort = 1025;
+if ($portProbe) {
+    $probeName = (string)stream_socket_get_name($portProbe, false);
+    $colon = strrpos($probeName, ':');
+    if ($colon !== false) { $smtpPort = (int)substr($probeName, $colon + 1); }
+    fclose($portProbe);
+}
+
 // Save and set SMTP settings to point at the fake server.
 $savedSettings = [];
 foreach (['smtp_host', 'smtp_port', 'smtp_encryption', 'mail_from_email'] as $k) {
@@ -51,10 +61,12 @@ foreach (['smtp_host', 'smtp_port', 'smtp_encryption', 'mail_from_email'] as $k)
 }
 $upsert = $pdo->prepare("INSERT INTO settings (setting_key, setting_value, setting_group) VALUES (?, ?, 'mail') ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value)");
 $upsert->execute(['smtp_host', '127.0.0.1']);
-$upsert->execute(['smtp_port', '1025']);
+$upsert->execute(['smtp_port', (string)$smtpPort]);
 $upsert->execute(['smtp_encryption', '']);
 $upsert->execute(['mail_from_email', 'qa@example.test']);
 
+$smtpProc = null;
+$smtpPipes = [];
 try {
     // ---- Scenario A: Stuck queue ----
     $pdo->prepare("INSERT INTO notification_queue (event, related_id, status, created_at) VALUES ('test.event', 9999, 'queued', DATE_SUB(NOW(), INTERVAL 30 MINUTE))")->execute();
@@ -69,6 +81,9 @@ try {
 
     $beforeAlerts = (int)$pdo->query("SELECT COUNT(*) FROM mail_outbox WHERE context = 'notification_queue_health'")->fetchColumn();
 
+    $mailLogPath = __DIR__ . '/../logs/mail.log';
+    $stuckLogOffset = is_file($mailLogPath) ? (int)filesize($mailLogPath) : 0;
+
     // Start fake SMTP server.
     $pyBin = null;
     foreach (['python3', 'python'] as $cand) {
@@ -80,8 +95,8 @@ try {
     if ($pyBin === null) {
         $pyBin = 'python';
     }
-    $smtpProc = proc_open($pyBin . ' ' . escapeshellarg(__DIR__ . '/fake_smtp_server.py') . ' 1025',
-        [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
+    $smtpProc = proc_open($pyBin . ' ' . escapeshellarg(__DIR__ . '/fake_smtp_server.py') . ' ' . (string)$smtpPort,
+        [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $smtpPipes);
     usleep(500000);
 
     $env = getenv();
@@ -99,10 +114,12 @@ try {
     }
     check('stuck case: cron exits 0', $rc === 0, "rc={$rc}");
 
-    // Stop fake SMTP server.
+    // Stop fake SMTP server after the cron run.
     if (is_resource($smtpProc)) {
+        foreach ($smtpPipes as $pipe) { if (is_resource($pipe)) { @fclose($pipe); } }
         proc_terminate($smtpProc);
         proc_close($smtpProc);
+        $smtpProc = null;
     }
 
     $afterAlerts = (int)$pdo->query("SELECT COUNT(*) FROM mail_outbox WHERE context = 'notification_queue_health'")->fetchColumn();
@@ -112,12 +129,25 @@ try {
     $lastStatus = $pdo->query("SELECT status FROM mail_outbox WHERE context = 'notification_queue_health' ORDER BY id DESC LIMIT 1")->fetchColumn();
     check('stuck case: alert email status is sent', $lastStatus === 'sent', "status=" . ($lastStatus ?: 'null'));
 
+    // Verify mail.log contains 'sıkıştı' in new lines (offset captured before run).
+    $newStuckLog = '';
+    if (is_file($mailLogPath)) {
+        $fh = fopen($mailLogPath, 'r');
+        if ($fh) {
+            fseek($fh, $stuckLogOffset);
+            $newStuckLog = stream_get_contents($fh);
+            fclose($fh);
+        }
+    }
+    check('stuck case: mail.log logs sıkıştı', str_contains($newStuckLog, 'sıkıştı'), 'log=' . trim($newStuckLog));
+
     $pdo->exec("DELETE FROM notification_queue WHERE event LIKE 'test.%'");
 
     // ---- Scenario B: Healthy queue ----
     // Ensure no leftover stuck rows.
     $pdo->exec("DELETE FROM notification_queue WHERE status IN ('queued','processing','failed')");
     $beforeHealthy = (int)$pdo->query("SELECT COUNT(*) FROM mail_outbox WHERE context = 'notification_queue_health'")->fetchColumn();
+    $healthyLogOffset = is_file($mailLogPath) ? (int)filesize($mailLogPath) : 0;
     $proc = proc_open([PHP_BINARY, $cronPath], $descriptors, $pipes, null, $env);
     if (is_resource($proc)) {
         fclose($pipes[0]);
@@ -133,11 +163,28 @@ try {
 
     $afterHealthy = (int)$pdo->query("SELECT COUNT(*) FROM mail_outbox WHERE context = 'notification_queue_health'")->fetchColumn();
     check('healthy case: no alert email sent', $afterHealthy === $beforeHealthy, "before={$beforeHealthy} after={$afterHealthy}");
+
+    // Verify mail.log contains 'sağlıklı' in new lines (offset captured before run).
+    $newHealthyLog = '';
+    if (is_file($mailLogPath)) {
+        $fh = fopen($mailLogPath, 'r');
+        if ($fh) {
+            fseek($fh, $healthyLogOffset);
+            $newHealthyLog = stream_get_contents($fh);
+            fclose($fh);
+        }
+    }
+    check('healthy case: mail.log logs sağlıklı', str_contains($newHealthyLog, 'sağlıklı'), 'log=' . trim($newHealthyLog));
 } catch (Throwable $e) {
     echo "[FAIL] Test çalıştırma hatası — " . $e->getMessage() . "\n";
     $failed++;
     $failures[] = 'Test çalıştırma hatası: ' . $e->getMessage();
 } finally {
+    if (is_resource($smtpProc)) {
+        foreach ($smtpPipes as $pipe) { if (is_resource($pipe)) { @fclose($pipe); } }
+        proc_terminate($smtpProc);
+        proc_close($smtpProc);
+    }
     try {
         $pdo->exec("DELETE FROM notification_queue WHERE event LIKE 'test.%'");
         $pdo->exec("DELETE FROM notification_queue WHERE status IN ('queued','processing','failed')");
