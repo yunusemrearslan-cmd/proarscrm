@@ -710,26 +710,3 @@ if (!function_exists('isQuietHours')) {
     }
 }
 
-if (!function_exists('reSendNotification')) {
-    /**
-     * Re-queue a failed/dead notification for retry by its queue ID.
-     * Resets the existing row instead of creating a duplicate.
-     * @param int $id notification_queue.id
-     * @return bool true if re-queued
-     */
-    function reSendNotification(int $id): bool
-    {
-        if ($id <= 0) {
-            return false;
-        }
-        try {
-            $pdo = getDBConnection();
-            $stmt = $pdo->prepare("UPDATE notification_queue SET status='queued', next_attempt_at=NOW(), attempts=0, last_error=NULL WHERE id = ? AND status IN ('failed','dead')");
-            $stmt->execute([$id]);
-            return $stmt->rowCount() > 0;
-        } catch (Throwable $e) {
-            error_log('[notify] reSendNotification failed: ' . $e->getMessage());
-            return false;
-        }
-    }
-}

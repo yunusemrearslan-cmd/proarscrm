@@ -663,8 +663,6 @@ $GLOBALS['runRegressionPassed'] = &$passed;
 $GLOBALS['runRegressionRetried'] = &$retriedTests;
 $GLOBALS['runRegressionFailed'] = &$failed;
 $GLOBALS['runRegressionFailedNames'] = &$failedNames;
-$GLOBALS['runRegressionTestCoverage'] = [];
-
 $recordFailure = static function (string $name, string $message, float $duration = 0.0, bool $timeout = false) use (&$failed, &$failedNames, &$junitResults): void {
     if ($timeout) {
         $message = "{$name} testi zaman asimina ugradi (timeout: " . $GLOBALS['runRegressionTestTimeout'] . "s)";
@@ -776,7 +774,6 @@ foreach (array_keys($selected) as $name) {
 
 ";
         $passed++;
-        $GLOBALS['runRegressionTestCoverage'][] = $name;
         $junitResults[] = ['name' => $name, 'passed' => true, 'duration' => round((microtime(true) - $testStart) * 1000, 1)];
     } elseif (in_array($name, $flakyTests, true)) {
         // Retry once for known flaky tests
@@ -809,7 +806,6 @@ foreach (array_keys($selected) as $name) {
             echo "[WARN] {$name} testi denemede gecti ama flakili gosterilmek icin build durduruluyor.\n\n";
             $retryNeeded = true;
             $retriedTests[] = $name;
-            $GLOBALS['runRegressionTestCoverage'][] = $name;
         } else {
         $retryMsg = $retryTimedOut
             ? "{$name} testi denemede zaman asimina ugradi (timeout: {$testTimeout}s)"
