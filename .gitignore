@@ -65,3 +65,4 @@ proars_regression*.xml
 proars_regression_server.log
 fake_imap.log
 qa_test_*.log
+crm/cron/cron_status.json
