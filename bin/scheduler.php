@@ -293,23 +293,6 @@ if (is_file($cleanupPath)) {
     }
 }
 
-// Notification escalation: remind managers of stale critical alerts.
-$escPath = ROOT_DIR . '/cron/notification_escalation.php';
-if (is_file($escPath)) {
-    logEntry("-> Running notification_escalation.php...");
-    try {
-        $cmd = escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg($escPath);
-        $out = [];
-        $rc = 0;
-        exec($cmd, $out, $rc);
-        logEntry("<- notification_escalation.php finished (rc=$rc): " . implode(' | ', array_slice($out, -2)));
-        echo "notification_escalation.php: rc=$rc\n";
-    } catch (Throwable $e) {
-        logEntry("notification escalation error: " . $e->getMessage());
-        echo "notification_escalation.php error: " . $e->getMessage() . "\n";
-    }
-}
-
 logEntry("=== Scheduler finished (PID: " . getmypid() . ") ===");
 echo "Scheduler run completed.\n";
 exit(0);

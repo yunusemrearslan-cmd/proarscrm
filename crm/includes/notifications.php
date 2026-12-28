@@ -375,66 +375,6 @@ if (!function_exists('unresolveNotifications')) {
     }
 }
 
-if (!function_exists('escalateStaleCriticalAlerts')) {
-    /**
-     * Kritik uyarıları yöneticiye tek bir hatırlatma e-postası olarak iletir.
-     * Uygulama içi bildirim satırı oluşturmaz; orijinal kayıt okunmamış kalır.
-     */
-    function escalateStaleCriticalAlerts(PDO $pdo, int $hoursThreshold = 2): int
-    {
-        if (defined('INCLUDES_PATH') && is_file(INCLUDES_PATH . 'mailer.php')) {
-            require_once INCLUDES_PATH . 'mailer.php';
-        }
-        $criticalEvents = ['telephony.health_failed', 'security.login_blocked', 'sla.breached'];
-        $escalated = 0;
-        try {
-            $placeholders = implode(',', array_fill(0, count($criticalEvents), '?'));
-            $stmt = $pdo->prepare("SELECT id, user_id, event, title, body, related_type, related_id FROM notifications WHERE is_read = 0 AND resolved_at IS NULL AND escalated_at IS NULL AND created_at <= (NOW() - INTERVAL ? HOUR) AND event IN ($placeholders)");
-            $params = array_merge([$hoursThreshold], $criticalEvents);
-            $stmt->execute($params);
-            $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
-        } catch (Throwable $e) {
-            return 0;
-        }
-        if (empty($rows)) {
-            return 0;
-        }
-        $managers = [];
-        try {
-            $mStmt = $pdo->query("SELECT email FROM users WHERE is_active = 1 AND role IN ('admin','manager') ORDER BY id ASC");
-            foreach ($mStmt->fetchAll(PDO::FETCH_ASSOC) as $m) {
-                $email = trim((string)($m['email'] ?? ''));
-                if ($email !== '') {
-                    $managers[] = $email;
-                }
-            }
-        } catch (Throwable $e) {
-        }
-        $managers = array_values(array_unique($managers));
-        if (empty($managers)) {
-            return 0;
-        }
-        foreach ($rows as $r) {
-            try {
-                if (!empty($managers)) {
-                    sendMailWithSettings($pdo, [
-                        'to' => $managers,
-                        'subject' => '[Reminder] ' . (string)$r['title'],
-                        'body' => (string)($r['body'] ?? ''),
-                        'context' => 'notification_escalation',
-                        'related_type' => (string)($r['related_type'] ?? ''),
-                        'related_id' => (int)($r['related_id'] ?? 0),
-                    ]);
-                }
-                $pdo->prepare('UPDATE notifications SET escalated_at = NOW() WHERE id = ?')->execute([(int)$r['id']]);
-                $escalated++;
-            } catch (Throwable $e) {
-            }
-        }
-        return $escalated;
-    }
-}
-
 if (!function_exists('unreadNotificationCount')) {
     function unreadNotificationCount(PDO $pdo, int $userId): int
     {
