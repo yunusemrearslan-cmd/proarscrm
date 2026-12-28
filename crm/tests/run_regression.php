@@ -458,7 +458,11 @@ register_shutdown_function(static function () use ($mysqlBin, $dbHost, $dbPort, 
         foreach ($jr as $r) {
             $xml .= '<testcase name="' . htmlspecialchars($r['name'], ENT_XML1) . '">';
             if (!$r['passed']) {
-                $xml .= '<failure message="' . htmlspecialchars((string)($r['message'] ?? 'exit code non-zero'), ENT_XML1) . '"/>';
+                $msg = (string)($r['message'] ?? 'exit code non-zero');
+                if (!empty($r['timeout'])) {
+                    $msg = '[TIMEOUT] ' . $msg;
+                }
+                $xml .= '<failure message="' . htmlspecialchars($msg, ENT_XML1) . '"/>';
             }
             $xml .= '</testcase>';
         }
@@ -617,6 +621,8 @@ $failed = 0;
 $failedNames = [];
 $junitResults = [];
 $GLOBALS["runRegressionJunitResults"] = &$junitResults;
+$GLOBALS['runRegressionTestStart'] = 0.0;
+$GLOBALS['runRegressionTestTimeout'] = 60;
 $retryNeeded = false;
 $retriedTests = [];
 // Expose to shutdown function for history persistence across early exits.
@@ -625,16 +631,19 @@ $GLOBALS['runRegressionRetried'] = &$retriedTests;
 $GLOBALS['runRegressionFailed'] = &$failed;
 $GLOBALS['runRegressionFailedNames'] = &$failedNames;
 
-$recordFailure = static function (string $name, string $message) use (&$failed, &$failedNames, &$junitResults): void {
+$recordFailure = static function (string $name, string $message, float $duration = 0.0, bool $timeout = false) use (&$failed, &$failedNames, &$junitResults): void {
+    if ($timeout) {
+        $message = "{$name} testi zaman asimina ugradi (timeout: " . $GLOBALS['runRegressionTestTimeout'] . "s)";
+    }
     echo "[FAIL] {$message}\n";
     $failed++;
     $failedNames[] = $name;
-    $junitResults[] = ['name' => $name, 'passed' => false];
+    $junitResults[] = ['name' => $name, 'passed' => false, 'message' => $message, 'duration' => round($duration * 1000, 1), 'timeout' => $timeout];
 };
 $cwd = dirname(__DIR__, 2);
 
 // Only these (documented in FLAKY_TESTS.md) are retried once on failure.
-$flakyTests = ['calls', 'calendar_delete', 'calendar_permission'];
+$flakyTests = ['calendar_delete', 'calendar_permission'];
 
 foreach (array_keys($selected) as $name) {
     $test = $tests[$name];
@@ -663,6 +672,8 @@ foreach (array_keys($selected) as $name) {
     }
 
     $testStart = microtime(true);
+    $GLOBALS['runRegressionTestStart'] = $testStart;
+    $GLOBALS['runRegressionTestTimeout'] = $testTimeout;
     $outLog = $qaRunTmpDir . DIRECTORY_SEPARATOR . 'test_' . $name . '.log';
     $descriptors = [0 => ['pipe', 'r'], 1 => ['file', $outLog, 'w'], 2 => ['file', $outLog, 'a']];
     $testEnv = getenv() ?: [];
@@ -684,6 +695,7 @@ foreach (array_keys($selected) as $name) {
     $timeout = $testTimeout;
     $start = time();
     $exitCode = null;
+    $timedOut = false;
     while (true) {
         $status = proc_get_status($proc);
         if (!$status['running']) {
@@ -744,10 +756,11 @@ foreach (array_keys($selected) as $name) {
         if (is_resource($retryProc)) {
             if (isset($retryPipes[0]) && is_resource($retryPipes[0])) { fclose($retryPipes[0]); }
             $retryStart = time();
+            $retryTimedOut = false;
             while (true) {
                 $rs = proc_get_status($retryProc);
                 if (!$rs['running']) { $retryExitCode = $rs['exitcode']; break; }
-                if (time() - $retryStart >= $testTimeout) { proc_terminate($retryProc, 9); $retryExitCode = 124; break; }
+                if (time() - $retryStart >= $testTimeout) { proc_terminate($retryProc, 9); $retryExitCode = 124; $retryTimedOut = true; break; }
                 usleep(200000);
             }
             proc_close($retryProc);
@@ -762,11 +775,17 @@ foreach (array_keys($selected) as $name) {
             $retryNeeded = true;
             $retriedTests[] = $name;
         } else {
-            $recordFailure($name, "{$name} testi deneme sonunda basarisiz (cikis kodu: {$retryExitCode})", microtime(true) - $testStart);
+        $retryMsg = $retryTimedOut
+            ? "{$name} testi denemede zaman asimina ugradi (timeout: {$testTimeout}s)"
+            : "{$name} testi deneme sonunda basarisiz (cikis kodu: {$retryExitCode})";
+        $recordFailure($name, $retryMsg, microtime(true) - $testStart, $retryTimedOut);
             echo "\n";
         }
     } else {
-        $recordFailure($name, "{$name} testi basarisiz (cikis kodu: {$exitCode})", microtime(true) - $testStart);
+    $failMsg = $timedOut
+        ? "{$name} testi zaman asimina ugradi (timeout: {$testTimeout}s)"
+        : "{$name} testi basarisiz (cikis kodu: {$exitCode})";
+    $recordFailure($name, $failMsg, microtime(true) - $testStart, $timedOut);
         echo "\n";
     }
 
