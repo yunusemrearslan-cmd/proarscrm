@@ -46,8 +46,9 @@ try {
                           WHERE n.is_read = 0 AND n.digest_sent = 0
                             AND n.event IN ($placeholders)
                           ORDER BY n.user_id, n.created_at");
-    $stmt->execute($digestEventList);
-    $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
+        $stmt->execute($digestEventList);
+        $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
+    }
 } catch (Throwable $e) {
     error_log('Notification digest: ' . $e->getMessage());
     exit(1);
