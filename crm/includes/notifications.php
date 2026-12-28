@@ -174,8 +174,10 @@ if (!function_exists('notify')) {
         // Re-queue failed recipients for retry (only when called directly, not by the queue processor).
         if ($dedup && !empty($failedRecipients) && function_exists('enqueueNotification')) {
             $relId = (int)($data['id'] ?? 0);
-            enqueueNotification($event, $data, $failedRecipients, null, $relId > 0 ? $relId : null);
-            $queued = true;
+            $qid = enqueueNotification($event, $data, $failedRecipients, null, $relId > 0 ? $relId : null);
+            if ($qid > 0) {
+                $queued = true;
+            }
         }
         return ['sent' => $sent, 'failed' => $failed, 'queued' => $queued, 'deduped' => false];
     }
