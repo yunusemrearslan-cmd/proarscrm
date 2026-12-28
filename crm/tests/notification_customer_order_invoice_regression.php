@@ -74,6 +74,27 @@ try {
               'got=' . implode(',', $ids));
     }
 
+    // ---- 1b. Digest event dedup via notification_queue marker ----
+    $digestId = 900050;
+    $pdo->exec("DELETE FROM notification_queue WHERE related_id = {$digestId}");
+    $pdo->exec("DELETE FROM mail_outbox WHERE related_id = {$digestId}");
+    $pdo->exec("DELETE FROM notifications WHERE related_id = {$digestId}");
+    $dqBefore = (int)$pdo->query('SELECT COUNT(*) FROM notification_queue')->fetchColumn();
+    $dr1 = notify('customer.created', ['id' => $digestId, 'name' => 'Digest Dedup'], $recipients, true, true);
+    $dqAfter = (int)$pdo->query('SELECT COUNT(*) FROM notification_queue')->fetchColumn();
+    check('Digest dedup: first notify records a queue marker',
+          $dqAfter === $dqBefore + 1,
+          "before={$dqBefore} after={$dqAfter}");
+    check('Digest dedup: first notify is not deduped',
+          is_array($dr1) && empty($dr1['deduped']),
+          'result=' . json_encode($dr1));
+    $dr2 = notify('customer.created', ['id' => $digestId, 'name' => 'Digest Dedup'], $recipients, true, true);
+    check('Digest dedup: second notify is deduped',
+          is_array($dr2) && !empty($dr2['deduped']),
+          'result=' . json_encode($dr2));
+    $pdo->exec("DELETE FROM notification_queue WHERE related_id = {$digestId}");
+    $pdo->exec("DELETE FROM notifications WHERE related_id = {$digestId}");
+
     // ---- 2. customer.created dedup ----
     $dedupId = 900020;
     $beforeOutbox = (int)$pdo->query(
@@ -130,9 +151,9 @@ try {
     if ($pdo->inTransaction()) {
         $pdo->rollBack();
     }
-    $pdo->exec("DELETE FROM notifications WHERE related_id IN (900010, 900011, 900012, 900020, 900021, 900022)");
-    $pdo->exec("DELETE FROM mail_outbox WHERE related_id IN (900020, 900021, 900022)");
-    $pdo->exec("DELETE FROM notification_queue WHERE related_id IN (900020, 900021, 900022)");
+    $pdo->exec("DELETE FROM notifications WHERE related_id IN (900010, 900011, 900012, 900020, 900021, 900022, 900050)");
+    $pdo->exec("DELETE FROM mail_outbox WHERE related_id IN (900020, 900021, 900022, 900050)");
+    $pdo->exec("DELETE FROM notification_queue WHERE related_id IN (900020, 900021, 900022, 900050)");
     $pdo->exec("DELETE FROM users WHERE id = " . (int)$userId);
 }
 
