@@ -292,6 +292,24 @@ if (!function_exists('notificationMeta')) {
     }
 }
 
+if (!function_exists('digestEvents')) {
+    /**
+     * Düşük öncelikli olaylar: günlük digest e-postasına dahil edilen olay anahtarları.
+     * Tek kaynak: isDigestEvent() ve notification_digest.php de bu listeyi kullanır.
+     * @return string[]
+     */
+    function digestEvents(): array
+    {
+        return [
+            'ticket.updated',
+            'customer.created',
+            'order.updated',
+            'contract.created',
+            'contract.updated',
+        ];
+    }
+}
+
 if (!function_exists('isDigestEvent')) {
     /**
      * Low-priority events are batched into a daily digest email instead of
@@ -299,13 +317,7 @@ if (!function_exists('isDigestEvent')) {
      */
     function isDigestEvent(string $event): bool
     {
-        return in_array($event, [
-            'ticket.updated',
-            'customer.created',
-            'order.updated',
-            'contract.created',
-            'contract.updated',
-        ], true);
+        return in_array($event, digestEvents(), true);
     }
 }
 

@@ -40,9 +40,10 @@ try {
                           JOIN users u ON u.id = n.user_id
                           WHERE n.is_read = 0 AND n.digest_sent = 0
                           ORDER BY n.user_id, n.created_at");
+    $digestEventList = digestEvents();
     $allRows = $stmt->fetchAll(PDO::FETCH_ASSOC);
-    $rows = array_values(array_filter($allRows, static function (array $r): bool {
-        return isDigestEvent((string)($r['event'] ?? ''));
+    $rows = array_values(array_filter($allRows, static function (array $r) use ($digestEventList): bool {
+        return in_array((string)($r['event'] ?? ''), $digestEventList, true);
     }));
 } catch (Throwable $e) {
     error_log('Notification digest: ' . $e->getMessage());
