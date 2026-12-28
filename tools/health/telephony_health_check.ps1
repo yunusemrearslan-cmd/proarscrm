@@ -11,7 +11,8 @@
 
 $repoRoot  = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 $crmDir    = Join-Path $repoRoot 'crm'
-$userHome  = if ($HOME) { $HOME } else { [Environment]::GetFolderPath('UserProfile') }
+$profileCandidate = Split-Path -Parent (Split-Path -Parent $repoRoot)
+$userHome  = if ($env:PROARS_USER_HOME) { $env:PROARS_USER_HOME } elseif ($profileCandidate -and (Test-Path -LiteralPath (Join-Path $profileCandidate '.proars'))) { $profileCandidate } elseif ($HOME) { $HOME } else { [Environment]::GetFolderPath('UserProfile') }
 $logDir    = if ($env:PROARS_LOG_DIR) { $env:PROARS_LOG_DIR } else { Join-Path $userHome 'logs' }
 $logFile   = if ($env:PROARS_TELEPHONY_HEALTH_LOG) { $env:PROARS_TELEPHONY_HEALTH_LOG } else { Join-Path $logDir 'telephony_health.log' }
 $alertFile = if ($env:PROARS_TELEPHONY_HEALTH_ALERT) { $env:PROARS_TELEPHONY_HEALTH_ALERT } else { Join-Path $logDir 'telephony_health_alert.txt' }

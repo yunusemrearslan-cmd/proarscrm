@@ -61,6 +61,19 @@ if (!function_exists('notify')) {
             } catch (Throwable $e) {
             }
         }
+        // Digest events: queue a marker so the daily digest cron can collect them.
+        if ($dedup && $relId > 0 && isDigestEvent($event)) {
+            try {
+                $pdo->prepare("INSERT INTO notification_queue (event, data_json, recipients_json, related_id, status, next_attempt_at) VALUES (?, ?, ?, ?, 'sent', NOW())")
+                    ->execute([
+                        $event,
+                        json_encode($data, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
+                        json_encode($recipients, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
+                        $relId,
+                    ]);
+            } catch (Throwable $e) {
+            }
+        }
         $subject = notificationSubject($event, $data);
 
         // Uygulama içi bildirim: CRM personeline de bildir.
@@ -83,7 +96,9 @@ if (!function_exists('notify')) {
         $failed = 0;
         $failedRecipients = [];
         $deferredRecipients = [];
-        foreach ($recipients as $r) {
+        // Digest events are batched into the daily digest; skip individual emails.
+        if (!isDigestEvent($event)) {
+            foreach ($recipients as $r) {
             $email = trim((string)($r['email'] ?? ''));
             if ($email === '') {
                 continue;
@@ -152,6 +167,7 @@ if (!function_exists('notify')) {
                 $failedRecipients[] = $r;
                 }
             }
+        }
         // Enqueue recipients deferred by their quiet hours.
         foreach ($deferredRecipients as $dr) {
             enqueueNotification($event, $data, [$dr['r']], $dr['next'], $relId > 0 ? $relId : null);
@@ -370,6 +386,25 @@ if (!function_exists('resolveNotifications')) {
                 ->execute([$relatedType, $relatedId]);
         } catch (Throwable $e) {
             error_log('[notify] resolve failed: ' . $e->getMessage());
+        }
+    }
+}
+
+if (!function_exists('unresolveNotifications')) {
+    /**
+     * Bir kayıt yeniden açıldığında (örn. ticket reopen) ilgili
+     * uygulama içi bildirimleri tekrar okunmamış hale getirir.
+     */
+    function unresolveNotifications(PDO $pdo, string $relatedType, int $relatedId): void
+    {
+        if ($relatedType === '' || $relatedId <= 0) {
+            return;
+        }
+        try {
+            $pdo->prepare('UPDATE notifications SET is_read = 0, resolved_at = NULL WHERE related_type = ? AND related_id = ? AND resolved_at IS NOT NULL')
+                ->execute([$relatedType, $relatedId]);
+        } catch (Throwable $e) {
+            error_log('[notify] unresolve failed: ' . $e->getMessage());
         }
     }
 }
