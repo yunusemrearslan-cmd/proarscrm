@@ -88,12 +88,14 @@ foreach ($byUser as $userId => $items) {
             'related_type' => '',
             'related_id' => 0,
         ]);
+        // İşaretle: only the digested notification rows for this user.
+        // Mark as digested regardless of send result so the same
+        // notifications are not re-processed on the next run.
+        $ids = array_map(static function (array $it): int { return (int)$it['notif_id']; }, $items);
+        $placeholders = implode(',', array_fill(0, count($ids), '?'));
+        $upd = $pdo->prepare("UPDATE notifications SET digest_sent = 1 WHERE id IN ($placeholders) AND digest_sent = 0");
+        $upd->execute($ids);
         if ($ok) {
-            // İşaretle: only the digested notification rows for this user.
-            $ids = array_map(static function (array $it): int { return (int)$it['notif_id']; }, $items);
-            $placeholders = implode(',', array_fill(0, count($ids), '?'));
-            $upd = $pdo->prepare("UPDATE notifications SET digest_sent = 1 WHERE id IN ($placeholders) AND digest_sent = 0");
-            $upd->execute($ids);
             $count++;
         } else {
             error_log('Notification digest mail failed: sendMailWithSettings returned false');
