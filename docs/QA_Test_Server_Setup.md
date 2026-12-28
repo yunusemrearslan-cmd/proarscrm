@@ -227,7 +227,7 @@ php crm/tests/run_regression.php --changed
 ```
 
 ### Notes
-- `run_regression.php` builds its template database from `crm/sql/proars_crm_baseline.sql` and resets the QA database before each test.
+- `run_regression.php` imports `crm/sql/proars_crm_baseline.sql` into a per-run QA database and rebuilds the QA database before each test.
 - The default `CRM_DB_NAME` is `proars_crm_qa_<shell_pid>`; set it explicitly to reuse a fixed name.
 - The PHP server must use the same `CRM_DB_NAME` as the runner (via env var).
 - `CRM_DB_PASS` and `CRM_DB_ADMIN_PASS` default to empty; set them when the DB requires a password.
