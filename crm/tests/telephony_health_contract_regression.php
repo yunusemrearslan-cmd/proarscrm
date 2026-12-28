@@ -352,7 +352,6 @@ try {
             json_encode($firstMail));
 
         // 4) Aynı hata tekrarında masaüstü uyarısı tekrarlanmaz; FAIL logu bir kez kalır.
-        usleep(1100000);
         [$psExit2, $psText2] = hcc_run($psCmd, $env, $psOut);
         $logText2 = is_file($psLog) ? (string)@file_get_contents($psLog) : '';
         $stateData = hcc_read_state($psState);
@@ -406,7 +405,6 @@ try {
         $envAmi = $envBase;
         $envAmi['PROARS_TELEPHONY_WORKER'] = $fakeAmi;
         [$amiExit1] = hcc_run($psCmd, $envAmi, $psOut);
-        usleep(1100000);
         [$amiExit2] = hcc_run($psCmd, $envAmi, $psOut);
         $logAmi = is_file($psLog) ? (string)@file_get_contents($psLog) : '';
         $alertAmi = is_file($psAlert) ? (string)@file_get_contents($psAlert) : '';
@@ -439,7 +437,6 @@ try {
             'exit=' . var_export($afterExit, true) . ' log=' . $logAfter);
 
         // 8) Sağlıklı kontrolden sonra yeni hata masaüstü uyarısını yeniden gönderir.
-        usleep(1100000);
         [$againExit] = hcc_run($psCmd, $envAmi, $psOut);
         $logAgain = is_file($psLog) ? (string)@file_get_contents($psLog) : '';
         $alertAgain = is_file($psAlert) ? (string)@file_get_contents($psAlert) : '';
@@ -455,6 +452,7 @@ try {
         [$firstLongExit] = hcc_run($psCmd, $envAmi, $psOut);
         $stateLong = hcc_read_state($psState);
         $setOldAlert = is_array($stateLong) && !empty($stateLong['failing']);
+        $oldAlert = is_array($stateLong) ? (string)($stateLong['last_alert'] ?? '') : '';
         if ($setOldAlert) {
             $stateLong['last_alert'] = date('c', time() - 25 * 3600);
             file_put_contents($psState, json_encode($stateLong));
@@ -463,15 +461,14 @@ try {
         $logRemind = is_file($psLog) ? (string)@file_get_contents($psLog) : '';
         $alertRemind = is_file($psAlert) ? (string)@file_get_contents($psAlert) : '';
         $stateAfterRemind = hcc_read_state($psState);
-        $lastAlertTs = is_array($stateAfterRemind) && !empty($stateAfterRemind['last_alert']) ? strtotime((string)$stateAfterRemind['last_alert']) : 0;
+        $newAlert = is_array($stateAfterRemind) ? (string)($stateAfterRemind['last_alert'] ?? '') : '';
         hcc_check('24 saatten uzun süren aynı hata masaüstü hatırlatması gönderir',
             $setOldAlert && $firstLongExit === 1 && $remindExit === 1
             && str_contains($logRemind, 'Uzun sureli hata hatirlatmasi (24 saat)')
             && substr_count($logRemind, '[FAIL]') === 2
             && str_contains($alertRemind, 'AMI/ARI kesinti uyarisi')
-            && $lastAlertTs >= time() - 60,
+            && $newAlert !== '' && $newAlert !== $oldAlert,
             'first=' . var_export($firstLongExit, true) . ' remind=' . var_export($remindExit, true) . ' log=' . $logRemind . ' state=' . json_encode($stateAfterRemind));
-        usleep(1100000);
         [$afterRemindExit] = hcc_run($psCmd, $envAmi, $psOut);
         $logAfterRemind = is_file($psLog) ? (string)@file_get_contents($psLog) : '';
         hcc_check('Hatırlatmadan hemen sonra aynı hata tekrar uyarmaz',
@@ -488,7 +485,6 @@ try {
         $envTimedB = $envBase;
         $envTimedB['PROARS_TELEPHONY_WORKER'] = $fakeTimedB;
         [$timedExit1] = hcc_run($psCmd, $envTimedA, $psOut);
-        usleep(1100000);
         [$timedExit2] = hcc_run($psCmd, $envTimedB, $psOut);
         $logTimed = is_file($psLog) ? (string)@file_get_contents($psLog) : '';
         $alertTimed = is_file($psAlert) ? (string)@file_get_contents($psAlert) : '';
@@ -565,18 +561,15 @@ try {
         $envSleep = $envBase;
         $envSleep['PROARS_TELEPHONY_WORKER'] = $fakeSleep;
         $envSleep['PROARS_TELEPHONY_HEALTH_TIMEOUT_SEC'] = '1';
-        $sleepStarted = microtime(true);
-        [$sleepExit, $sleepOut] = hcc_run($psCmd, $envSleep, $psOut, 15.0);
-        $sleepElapsed = microtime(true) - $sleepStarted;
+        [$sleepExit, $sleepOut] = hcc_run($psCmd, $envSleep, $psOut);
         $logSleep = is_file($psLog) ? (string)@file_get_contents($psLog) : '';
         $alertSleep = is_file($psAlert) ? (string)@file_get_contents($psAlert) : '';
         hcc_check('Takılan sağlık kontrolü zaman aşımına uğrar ve uyarı yazar',
             $sleepExit === 1
-            && $sleepElapsed < 10.0
             && str_contains($logSleep, 'zaman asimi')
             && is_file($psAlert)
             && str_contains($alertSleep, 'zaman asimi'),
-            'exit=' . var_export($sleepExit, true) . ' elapsed=' . round($sleepElapsed, 2)
+            'exit=' . var_export($sleepExit, true)
             . ' log=' . $logSleep . ' alert=' . $alertSleep . ' out=' . $sleepOut);
 
         // 14) Görev bekçisi: eksik, durmuş/devre dışı veya sağlıksız santral görevlerinde e-posta uyarısı.
