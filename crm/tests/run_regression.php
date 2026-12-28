@@ -531,7 +531,7 @@ $serverEnv['CRM_TEST_TMP_DIR'] = $qaRunTmpDir;
 $serverProc = null;
 
 // Port sahibi: Windows'ta dinleyen surecin PID'i, yoksa 0.
-$findPortOwner = static function (int $port): int {
+$portOwnerPid = static function (int $port): int {
     $out = [];
     @exec('netstat -ano -p TCP', $out);
     foreach ($out as $line) {
@@ -542,29 +542,14 @@ $findPortOwner = static function (int $port): int {
     return 0;
 };
 
-$isPortFree = static function (int $port): bool {
-    $out = [];
-    @exec('netstat -ano -p TCP', $out);
-    foreach ($out as $line) {
-        if (preg_match('/^\s*TCP\s+\S+:(\d+)\s+\S+:\d+\s+LISTENING\s+(\d+)\s*$/i', $line, $m) && (int)$m[1] === $port) {
-            return false;
-        }
-    }
-    return true;
-};
-
 // Eski bir PHP sunucusu portu tutuyorsa kapat; yabanci surece dokunma.
-$freeServerPort = static function (int $port) use ($findPortOwner, $isPortFree): bool {
+$freeServerPort = static function (int $port) use ($portOwnerPid): bool {
     if (PHP_OS_FAMILY !== 'Windows') { return true; }
-    $owner = $findPortOwner($port);
+    $owner = $portOwnerPid($port);
     if ($owner <= 0) { return true; }
     $taskOut = [];
     @exec('tasklist /FI "PID eq ' . $owner . '" /FO CSV /NH', $taskOut);
-    $image = '';
-    foreach ($taskOut as $line) {
-        $cols = str_getcsv($line);
-        if (count($cols) >= 2 && (int)$cols[1] === $owner) { $image = strtolower($cols[0]); break; }
-    }
+    $image = isset($taskOut[0]) ? strtolower(trim(explode(',', $taskOut[0])[0])) : '';
     if (!in_array($image, ['php.exe', 'php-cgi.exe'], true)) {
         fwrite(STDERR, "Port {$port} baska bir uygulama tarafindan kullaniliyor: {$image} (PID {$owner}).\n");
         return false;
@@ -572,7 +557,7 @@ $freeServerPort = static function (int $port) use ($findPortOwner, $isPortFree):
     fwrite(STDERR, "Port {$port} eski PHP sunucusunda (PID {$owner}); kapatiliyor.\n");
     @exec('taskkill /F /PID ' . $owner, $killOut, $killRc);
     for ($i = 0; $i < 30; $i++) {
-        if ($isPortFree($port)) { return true; }
+        if ($portOwnerPid($port) <= 0) { return true; }
         usleep(100000);
     }
     fwrite(STDERR, "Port {$port} kapatilamadi (PID {$owner}, taskkill rc={$killRc}).\n");
