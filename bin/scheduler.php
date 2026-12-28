@@ -5,8 +5,6 @@
  *   1. IT SM SLA escalation (idempotent – uses itsm_escalation_last_run cooldown)
  *   2. Overdue quote reminder (via reminder_mailer)
  *   3. Nightly backup (mysqldump wrapper)
- *   4. Notification escalation (raise stale critical alerts to a manager)
- *   5. Notification dead-letter alert (email managers about failed queue items)
  *
  * Lock file: bin/scheduler.lock   (prevents concurrent runs)
  * Run log  : bin/scheduler.log     (timestamped entries)
@@ -224,23 +222,6 @@ try {
 }
 
 
-// Escalation: raise unacknowledged critical alerts to a manager.
-$escalationPath = ROOT_DIR . '/cron/notification_escalation.php';
-if (is_file($escalationPath)) {
-    logEntry("-> Running notification_escalation.php...");
-    try {
-        $cmd = escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg($escalationPath);
-        $out = [];
-        $rc = 0;
-        exec($cmd, $out, $rc);
-        logEntry("<- notification_escalation.php finished (rc=$rc): " . implode(' | ', array_slice($out, -2)));
-        echo "notification_escalation.php: rc=$rc\n";
-    } catch (Throwable $e) {
-        logEntry("notification_escalation error: " . $e->getMessage());
-        echo "notification_escalation.php error: " . $e->getMessage() . "\n";
-    }
-}
-
 // Queue health: alert ops if notification_queue is stuck.
 $queueHealthPath = ROOT_DIR . '/cron/notification_queue_health.php';
 if (is_file($queueHealthPath)) {
@@ -260,24 +241,6 @@ if (is_file($queueHealthPath)) {
     }
 }
 
-// Dead-letter alert: notify managers of failed notification queue items.
-$deadLetterPath = ROOT_DIR . '/cron/notification_dead_letter.php';
-if (is_file($deadLetterPath)) {
-    logEntry("-> Running notification_dead_letter.php...");
-    try {
-        $cmd = escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg($deadLetterPath);
-        $out = [];
-        $rc = 0;
-        exec($cmd, $out, $rc);
-        logEntry("<- notification_dead_letter.php finished (rc=$rc): " . implode(' | ', array_slice($out, -2)));
-        echo "notification_dead_letter.php: rc=$rc\n";
-    } catch (Throwable $e) {
-        logEntry("notification_dead_letter error: " . $e->getMessage());
-        echo "notification_dead_letter.php error: " . $e->getMessage() . "\n";
-    }
-}
-
-
 // Notification cleanup: delete read in-app notifications older than configured days.
 $cleanupPath = ROOT_DIR . '/cron/notification_cleanup.php';
 if (is_file($cleanupPath)) {
@@ -292,6 +255,25 @@ if (is_file($cleanupPath)) {
     } catch (Throwable $e) {
         logEntry("notification_cleanup error: " . $e->getMessage());
         echo "notification_cleanup error: " . $e->getMessage() . "\n";
+    }
+}
+
+// Daily digest: send batched digest emails for digest events.
+$digestPath = ROOT_DIR . '/cron/notification_digest.php';
+if (is_file($digestPath)) {
+    logEntry("-> Running notification_digest.php...");
+    try {
+        $cmd = escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg($digestPath);
+        $out = [];
+        $rc = 0;
+        exec($cmd, $out, $rc);
+        logEntry("<- notification_digest.php finished (rc=$rc): " . implode(' | ', array_slice($out, -2)));
+        echo "notification_digest.php: rc=$rc
+";
+    } catch (Throwable $e) {
+        logEntry("notification_digest error: " . $e->getMessage());
+        echo "notification_digest.php error: " . $e->getMessage() . "
+";
     }
 }
 
