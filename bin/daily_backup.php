@@ -176,10 +176,10 @@ try {
 dailyBackupLog('File archive written: ' . basename($filesZip) . ' (' . $archive['files'] . ' files, ' . $archive['bytes'] . ' bytes)');
 
 // Off-PC copy of the dump: compress, encrypt with the app key, save to OneDrive.
-$secrets = appSecrets();
-$encKey = (string)($secrets['encryption_key'] ?? '');
+
+$encKey = appEncryptionKey();
 if ($encKey === '') {
-    dailyBackupFail('encryption_key is missing in config/secrets.php.');
+    dailyBackupFail('encryption_key is missing (set ENCRYPTION_KEY or config/secrets.php).');
 }
 
 $gzipData = gzencode($sanitized, 9);
