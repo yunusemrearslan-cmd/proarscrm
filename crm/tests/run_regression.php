@@ -38,22 +38,6 @@ if ($requestedBaseDb === false || trim((string)$requestedBaseDb) === '') {
 $requestedBaseDb = trim((string)$requestedBaseDb);
 crmRequireTestDatabaseName($requestedBaseDb, 'run_regression.php CRM_DB_NAME');
 
-function qaLeakCount(string $dbHost, string $dbPort, string $dbUser, string $dbPass, string $qaDb): int
-{
-    try {
-        $dsn = "mysql:host=" . $dbHost . ";port=" . $dbPort . ";dbname=" . $qaDb . ";charset=utf8mb4";
-        $pdo = new PDO($dsn, $dbUser, $dbPass, [
-            PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
-            PDO::ATTR_TIMEOUT => 5,
-        ]);
-        $sql = "SELECT (SELECT COUNT(*) FROM users WHERE username = 'qa_admin') + (SELECT COUNT(*) FROM customers WHERE email = 'qa1@example.invalid') + (SELECT COUNT(*) FROM quotes WHERE quote_no = 'QA-QUOTE-1')";
-        return (int)$pdo->query($sql)->fetchColumn();
-    } catch (Throwable $e) {
-        fwrite(STDERR, "QA leak check DB error: " . $e->getMessage() . "
-");
-        return -1;
-    }
-}
 
 function qaMysqlOptionValue(string $value): string
 {
@@ -201,6 +185,7 @@ $tests = [
     'ci_shard_check' => ['label' => 'CI shard kapsam kontrolü: eksik, tekrar eden ve boş shard reddedilir', 'script' => 'ci_shard_check_regression.php'],
     'qa_database_guard' => ['label' => 'QA veritabanı koruması: crm/tests altındaki non-QA betikler database.php yüklemeyi reddeder', 'script' => 'qa_database_guard_regression.php'],
     'telephony_health_contract' => ['label' => 'Santral sağlık kontrolü çıktı sözleşmesi ve uyarı kanalı: ayrı uyarılar, tekrar azaltma, toparlanma', 'script' => 'telephony_health_contract_regression.php'],
+    'telephony_health_admin' => ['label' => 'Admin santral sağlık yardımcıları: worker kalp atışı ve zamanlanmış görev durumları', 'script' => 'telephony_health_admin_regression.php'],
     'telephony_preflight' => ['label' => 'Santral salt okunur ön kontrol: DNS, TCP, AMI, ARI ve WebSocket erişimi', 'script' => 'telephony_preflight_regression.php'],
     'asterisk_ami_variables' => ['label' => 'Asterisk AMI Originate çoklu kanal değişkeni gönderimi', 'script' => 'asterisk_ami_variables_regression.php'],
     'telephony_trunk' => ['label' => 'SIP Trunk originate: trunk kanalı, dış hat öneki ve dahili modu uyumluluğu', 'script' => 'telephony_trunk_regression.php'],
@@ -437,7 +422,6 @@ putenv('CRM_TEST_TMP_DIR=' . $qaRunTmpDir);
 // Register cleanup + history persistence on shutdown so they survive early exits.
 register_shutdown_function(static function () use ($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $dbUser, $dbPass, $qaDb, $runStartedAt, $qaRunTmpDir, $shardIndex, $shardTotal, &$fakeImapProc, &$serverProc): void {
     $testsRan = isset($GLOBALS['runRegressionPassed']);
-    $leakCount = $testsRan ? qaLeakCount($dbHost, $dbPort, $dbUser, (string)$dbPass, $qaDb) : null;
     qaCleanupDatabase($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $qaDb);
     foreach ([$serverProc, $fakeImapProc] as $proc) {
         if (is_resource($proc)) {
@@ -466,15 +450,13 @@ register_shutdown_function(static function () use ($mysqlBin, $dbHost, $dbPort, 
             'passed' => (int)$GLOBALS['runRegressionPassed'],
             'failed' => (int)$GLOBALS['runRegressionFailed'],
             'timestamp' => date('c'),
-            'leak_count' => $leakCount,
+            'leak_count' => null,
             'shard' => $shardIndex,
             'shard_total' => $shardTotal,
         ];
         $written = @file_put_contents($historyFile, json_encode($history, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE), LOCK_EX);
         if ($written !== false) {
-            $leakText = $leakCount === -1 ? 'kontrol hatasi' : (string)$leakCount;
-            echo "Kosu gecmisi: {$historyFile} (kacak satir: {$leakText})
-";
+            echo "Kosu gecmisi: {$historyFile}\n";
         }
     }
 

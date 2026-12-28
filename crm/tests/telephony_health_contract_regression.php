@@ -599,6 +599,7 @@ try {
                 'Proars CRM Gunluk Yedek' => ['State' => 'Ready', 'LastRunTime' => $now, 'LastTaskResult' => 0],
                 'Proars CRM Saglik Kontrolu' => ['State' => 'Ready', 'LastRunTime' => $now, 'LastTaskResult' => 0],
                 'Proars CRM Haftalik Geri Yukleme Testi' => ['State' => 'Ready', 'LastRunTime' => $now, 'LastTaskResult' => 0],
+                'Proars CRM Ikinci Yedek Konum Kontrolu' => ['State' => 'Ready', 'LastRunTime' => $now, 'LastTaskResult' => 0],
                 'Proars CRM Santral Saglik Kontrolu' => [
                     'State' => 'Ready', 'LastRunTime' => $now, 'LastTaskResult' => 0,
                     'Actions' => [['Execute' => 'powershell.exe', 'Arguments' => '-NoProfile -ExecutionPolicy Bypass -File "' . $expectedHealthScript . '"']],
@@ -742,8 +743,27 @@ try {
         $watchLogOk = is_file($watchLog) ? (string)@file_get_contents($watchLog) : '';
         hcc_check('Görev bekçisi sağlıklı görevlerde temiz çıkar',
             $watchOkExit === 0
-            && str_contains($watchLogOk, '[OK]'),
+            && str_contains($watchLogOk, '[OK]')
+            && !str_contains($watchLogOk, 'offsite gorevi'),
             'exit=' . var_export($watchOkExit, true) . ' log=' . $watchLogOk);
+
+        $offsiteName = 'Proars CRM Ikinci Yedek Konum Kontrolu';
+        $checkOffsiteWarn = static function (?array $overrides, string $expectedWarn, string $label) use ($makeTasks, $watchTasksFile, $watchCmd, $watchEnvBase, $watchOut, $watchLog, $watchAlert, $mailCapture, $offsiteName): void {
+            hcc_remove_files([$watchLog, $watchAlert, $watchOut, $mailCapture]);
+            file_put_contents($watchTasksFile, $makeTasks([$offsiteName => $overrides]));
+            [$exit] = hcc_run($watchCmd, $watchEnvBase, $watchOut);
+            $log = is_file($watchLog) ? (string)@file_get_contents($watchLog) : '';
+            hcc_check($label,
+                $exit === 0
+                && str_contains($log, '[WARN] ' . $expectedWarn)
+                && !str_contains($log, '[FAIL]')
+                && !is_file($watchAlert)
+                && hcc_mail_count($mailCapture) === 0,
+                'exit=' . var_export($exit, true) . ' log=' . $log . ' mail=' . hcc_mail_count($mailCapture));
+        };
+        $checkOffsiteWarn(null, 'offsite gorevi yok', 'Görev bekçisi eksik offsite görevini yalnız WARN loglar');
+        $checkOffsiteWarn(['LastRunTime' => null], 'offsite gorevi hic calismadi', 'Görev bekçisi hiç çalışmamış offsite görevini yalnız WARN loglar');
+        $checkOffsiteWarn(['LastTaskResult' => 1], 'offsite gorevi sonucu 1', 'Görev bekçisi hatalı offsite görevini yalnız WARN loglar');
     } else {
         echo "[SKIP] PowerShell uyarı kanalı testleri yalnız Windows'ta çalışır.\n";
     }

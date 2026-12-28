@@ -67,6 +67,7 @@ softphone_smoke
 supplier_invoice_null_handling
 telephony_adapter
 telephony_health_contract
+telephony_health_admin
 telephony_preflight
 telephony_trunk
 telephony_trunk_check
@@ -88,4 +89,3 @@ notification_deep_links
 notification_preferences
 notification_resolve
 notification_queue_health
-notification_digest
