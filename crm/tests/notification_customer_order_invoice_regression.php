@@ -74,27 +74,6 @@ try {
               'got=' . implode(',', $ids));
     }
 
-    // ---- 1b. Digest event dedup via notification_queue marker ----
-    $digestId = 900050;
-    $pdo->exec("DELETE FROM notification_queue WHERE related_id = {$digestId}");
-    $pdo->exec("DELETE FROM mail_outbox WHERE related_id = {$digestId}");
-    $pdo->exec("DELETE FROM notifications WHERE related_id = {$digestId}");
-    $dqBefore = (int)$pdo->query('SELECT COUNT(*) FROM notification_queue')->fetchColumn();
-    $dr1 = notify('customer.created', ['id' => $digestId, 'name' => 'Digest Dedup'], $recipients, true, true);
-    $dqAfter = (int)$pdo->query('SELECT COUNT(*) FROM notification_queue')->fetchColumn();
-    check('Digest dedup: first notify records a queue marker',
-          $dqAfter === $dqBefore + 1,
-          "before={$dqBefore} after={$dqAfter}");
-    check('Digest dedup: first notify is not deduped',
-          is_array($dr1) && empty($dr1['deduped']),
-          'result=' . json_encode($dr1));
-    $dr2 = notify('customer.created', ['id' => $digestId, 'name' => 'Digest Dedup'], $recipients, true, true);
-    check('Digest dedup: second notify is deduped',
-          is_array($dr2) && !empty($dr2['deduped']),
-          'result=' . json_encode($dr2));
-    $pdo->exec("DELETE FROM notification_queue WHERE related_id = {$digestId}");
-    $pdo->exec("DELETE FROM notifications WHERE related_id = {$digestId}");
-
     // ---- 2. customer.created dedup ----
     $dedupId = 900020;
     $beforeOutbox = (int)$pdo->query(
@@ -104,11 +83,9 @@ try {
     $after1 = (int)$pdo->query(
         "SELECT COUNT(*) FROM mail_outbox WHERE context='customer' AND related_type='customer' AND related_id={$dedupId}"
     )->fetchColumn();
-    check('customer.created: digest event writes no mail_outbox row',
-          $after1 === $beforeOutbox,
+    check('customer.created: first notify writes one mail_outbox row',
+          $after1 === $beforeOutbox + 1,
           "before={$beforeOutbox} after={$after1}");
-
-    // Digest events skip email; second call is not deduped via mail_outbox (expected).
 
     // ---- 3. order.updated dedup ----
     $dedupId = 900021;
@@ -119,11 +96,9 @@ try {
     $after1 = (int)$pdo->query(
         "SELECT COUNT(*) FROM mail_outbox WHERE context='order' AND related_type='order' AND related_id={$dedupId}"
     )->fetchColumn();
-    check('order.updated: digest event writes no mail_outbox row',
-          $after1 === $beforeOutbox,
+    check('order.updated: first notify writes one mail_outbox row',
+          $after1 === $beforeOutbox + 1,
           "before={$beforeOutbox} after={$after1}");
-
-    // Digest events skip email; second call is not deduped via mail_outbox (expected).
 
     // ---- 4. invoice.paid dedup ----
     $dedupId = 900022;

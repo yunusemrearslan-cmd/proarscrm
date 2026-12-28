@@ -59,9 +59,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && !validateCSRFToken()) {
                     require_once INCLUDES_PATH . 'notifications.php';
                     // notify admins
                     try {
-                        $admins = getDBConnection()->query("SELECT email, full_name FROM users WHERE role='admin' AND is_active=1")->fetchAll(PDO::FETCH_ASSOC);
+                        $admins = getDBConnection()->query("SELECT id, email, full_name FROM users WHERE role='admin' AND is_active=1")->fetchAll(PDO::FETCH_ASSOC);
                         $recs = array_map(fn($a) => ['email' => $a['email'], 'name' => $a['full_name']], $admins);
-                        if ($recs) notify('security.login_blocked', ['username' => $user['username']], $recs);
+                        $adminIds = array_map(fn($a) => (int)$a['id'], $admins);
+                        if ($recs) notify('security.login_blocked', ['username' => $user['username'], 'admin_ids' => $adminIds], $recs);
                     } catch (Throwable $e) {}
                 }
             } else {
@@ -96,9 +97,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && !validateCSRFToken()) {
             if (is_file(INCLUDES_PATH . 'notifications.php')) {
                 require_once INCLUDES_PATH . 'notifications.php';
                 try {
-                    $admins = getDBConnection()->query("SELECT email, full_name FROM users WHERE role='admin' AND is_active=1")->fetchAll(PDO::FETCH_ASSOC);
+                    $admins = getDBConnection()->query("SELECT id, email, full_name FROM users WHERE role='admin' AND is_active=1")->fetchAll(PDO::FETCH_ASSOC);
                     $recs = array_map(fn($a) => ['email' => $a['email'], 'name' => $a['full_name']], $admins);
-                    if ($recs) notify('security.login_failed', ['username' => $username], $recs);
+                    $adminIds = array_map(fn($a) => (int)$a['id'], $admins);
+                    if ($recs) notify('security.login_failed', ['username' => $username, 'admin_ids' => $adminIds], $recs);
                 } catch (Throwable $e) {}
             }
         }

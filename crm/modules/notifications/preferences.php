@@ -45,8 +45,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         setNotificationPreference($pdo, $userId, $ev, (bool)$enabled);
     }
     if (isset($_POST['quiet_start'], $_POST['quiet_end'])) {
-        updateSetting('quiet_hours_start', (string)(int)$_POST['quiet_start'], 'notifications');
-        updateSetting('quiet_hours_end', (string)(int)$_POST['quiet_end'], 'notifications');
+        setUserQuietHours($pdo, $userId, (int)$_POST['quiet_start'], (int)$_POST['quiet_end']);
     }
     header('Location: ' . BASE_URL . 'modules/notifications/preferences.php?saved=1');
     exit;
@@ -67,9 +66,9 @@ try {
     $settings = getSettings();
 } catch (Throwable $e) {
 }
-$g = $settings['notifications'] ?? $settings['general'] ?? [];
-$quietStart = isset($g['quiet_hours_start']) ? (int)$g['quiet_hours_start'] : 22;
-$quietEnd = isset($g['quiet_hours_end']) ? (int)$g['quiet_hours_end'] : 8;
+$qh = userQuietHours($pdo, $userId);
+$quietStart = $qh ? $qh[0] : 22;
+$quietEnd = $qh ? $qh[1] : 8;
 
 $pageTitle = 'Bildirim Tercihleri';
 require_once __DIR__ . '/../../includes/header.php';

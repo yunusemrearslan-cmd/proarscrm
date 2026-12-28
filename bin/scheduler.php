@@ -5,6 +5,8 @@
  *   1. IT SM SLA escalation (idempotent – uses itsm_escalation_last_run cooldown)
  *   2. Overdue quote reminder (via reminder_mailer)
  *   3. Nightly backup (mysqldump wrapper)
+ *   4. Notification escalation (raise stale critical alerts to a manager)
+ *   5. Notification dead-letter alert (email managers about failed queue items)
  *
  * Lock file: bin/scheduler.lock   (prevents concurrent runs)
  * Run log  : bin/scheduler.log     (timestamped entries)
@@ -221,16 +223,39 @@ try {
     echo "Restore drill error: " . $e->getMessage() . "\n";
 }
 
-// 5. Daily notification digest (low-priority events batched per user)
-$digestPath = ROOT_DIR . '/cron/notification_digest.php';
-if (is_file($digestPath)) {
-    logEntry("-> Running notification_digest.php...");
-    $cmd = escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg($digestPath);
-    $out = [];
-    $rc = 0;
-    exec($cmd, $out, $rc);
-    logEntry("<- notification_digest.php finished (rc=$rc): " . implode(' | ', array_slice($out, -2)));
-    echo "notification_digest.php: rc=$rc\n";
+
+// Escalation: raise unacknowledged critical alerts to a manager.
+$escalationPath = ROOT_DIR . '/cron/notification_escalation.php';
+if (is_file($escalationPath)) {
+    logEntry("-> Running notification_escalation.php...");
+    try {
+        $cmd = escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg($escalationPath);
+        $out = [];
+        $rc = 0;
+        exec($cmd, $out, $rc);
+        logEntry("<- notification_escalation.php finished (rc=$rc): " . implode(' | ', array_slice($out, -2)));
+        echo "notification_escalation.php: rc=$rc\n";
+    } catch (Throwable $e) {
+        logEntry("notification_escalation error: " . $e->getMessage());
+        echo "notification_escalation.php error: " . $e->getMessage() . "\n";
+    }
+}
+
+// Dead-letter alert: notify managers of failed notification queue items.
+$deadLetterPath = ROOT_DIR . '/cron/notification_dead_letter.php';
+if (is_file($deadLetterPath)) {
+    logEntry("-> Running notification_dead_letter.php...");
+    try {
+        $cmd = escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg($deadLetterPath);
+        $out = [];
+        $rc = 0;
+        exec($cmd, $out, $rc);
+        logEntry("<- notification_dead_letter.php finished (rc=$rc): " . implode(' | ', array_slice($out, -2)));
+        echo "notification_dead_letter.php: rc=$rc\n";
+    } catch (Throwable $e) {
+        logEntry("notification_dead_letter error: " . $e->getMessage());
+        echo "notification_dead_letter.php error: " . $e->getMessage() . "\n";
+    }
 }
 
 // Finish

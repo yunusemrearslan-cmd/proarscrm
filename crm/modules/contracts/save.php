@@ -47,6 +47,9 @@ if ($action === 'renew') {
         redirect(BASE_URL . 'modules/contracts/form.php?id=' . $id . '&renew=1');
     }
 
+    if (function_exists('resolveNotifications')) {
+        resolveNotifications($pdo, 'contract', $id);
+    }
     setFlashMessage('Sözleşme yenilendi: yeni dönem ' . date('d.m.Y', strtotime($result['start_date'])) . ' – ' . date('d.m.Y', strtotime($result['end_date'])) . '.', 'success');
     redirect($listUrl);
 }
@@ -130,9 +133,6 @@ if ($id > 0) {
         null,
         (int)($_SESSION['user_id'] ?? 0));
     notify('contract.updated', ['id' => $id, 'contract_no' => $contractNo], []);
-    if (isset($_POST['status']) && in_array($_POST['status'], ['cancelled', 'expired'], true)) {
-        resolveNotifications($pdo, 'contract', $id);
-    }
     setFlashMessage('Sözleşme güncellendi.', 'success');
 } else {
     $pdo->prepare('INSERT INTO contracts (contract_no, customer_id, title, contract_type, start_date, end_date,

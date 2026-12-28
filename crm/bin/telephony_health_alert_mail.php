@@ -54,7 +54,8 @@ try {
     }
     $recipients = array_map(static fn($e) => ['email' => $e, 'name' => ''], $emails);
     $pdo = getDBConnection();
-    notify($eventMap[$kind], ['detail' => $message], $recipients);
+    $adminIds = function_exists('crmStaffUserIds') ? crmStaffUserIds($pdo) : [];
+    notify($eventMap[$kind], ['detail' => $message, 'admin_ids' => $adminIds], $recipients);
     echo "Bildirim gönderildi: " . count($recipients) . " alıcı\n";
     exit(0);
 } catch (Throwable $e) {

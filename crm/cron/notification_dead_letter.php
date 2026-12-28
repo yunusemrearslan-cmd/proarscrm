@@ -32,8 +32,11 @@ if (!function_exists('sendMailWithSettings')) {
 }
 
 $deadCount = 0;
+$samples = [];
 try {
     $deadCount = (int)$pdo->query("SELECT COUNT(*) FROM notification_queue WHERE status = 'dead'")->fetchColumn();
+    $stmt = $pdo->query("SELECT event, last_error, created_at, related_id FROM notification_queue WHERE status = 'dead' ORDER BY id DESC LIMIT 5");
+    $samples = $stmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
 } catch (Throwable $e) {
     error_log('Dead-letter cron: ' . $e->getMessage());
     exit(1);
@@ -59,13 +62,23 @@ if (empty($admins)) {
     exit(0);
 }
 
+$sampleHtml = '<ul>';
+foreach ($samples as $s) {
+    $event = htmlspecialchars((string)($s['event'] ?? ''));
+    $err = htmlspecialchars((string)($s['last_error'] ?? ''));
+    $age = htmlspecialchars((string)($s['created_at'] ?? ''));
+    $rel = (int)($s['related_id'] ?? 0);
+    $sampleHtml .= '<li><strong>' . $event . '</strong> (related_id=' . $rel . ', created=' . $age . ')<br><small>' . $err . '</small></li>';
+}
+$sampleHtml .= '</ul>';
+
 $sent = 0;
 foreach ($admins as $a) {
     try {
         $ok = sendMailWithSettings($pdo, [
             'to' => $a['email'],
             'subject' => 'CRM: ' . $deadCount . ' ölü bildirim (dead-letter)',
-            'body' => '<p>' . $deadCount . ' bildirim dead-letter durumunda. Lütfen notification_queue tablosunu inceleyin.</p>',
+            'body' => '<p>' . $deadCount . ' bildirim dead-letter durumunda. Örnekler:</p>' . $sampleHtml . '<p>Lütfen notification_queue tablosunu inceleyin.</p>',
             'context' => 'notification_dead_letter',
             'related_type' => '',
             'related_id' => 0,

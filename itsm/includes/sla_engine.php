@@ -330,7 +330,8 @@ if (!function_exists('itsmMatrixImpactLabels')) {
                 require_once __DIR__ . '/../../crm/includes/notifications.php';
                 if (function_exists('notify')) {
                     try {
-                        notify('sla.breached', ['id' => (int)$ticket['id'], 'assigned_to' => (int)($ticket['assigned_user_id'] ?? 0)], []);
+                        $adminIds = function_exists('crmStaffUserIds') ? crmStaffUserIds($pdo) : [];
+                    notify('sla.breached', ['id' => (int)$ticket['id'], 'assigned_to' => (int)($ticket['assigned_user_id'] ?? 0), 'admin_ids' => $adminIds], []);
                     } catch (Throwable $e) {
                     }
                 }

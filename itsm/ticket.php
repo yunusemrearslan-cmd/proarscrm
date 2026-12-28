@@ -155,6 +155,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 'new_status' => $newStatus,
                 'actor_user_id' => (int)($_SESSION['user_id'] ?? 0),
             ]);
+            require_once CRM_PATH . 'includes/notifications.php';
+            if (function_exists('resolveNotifications')) {
+                resolveNotifications($pdo, 'ticket', (int)$id);
+            }
         }
 
         setFlashMessage('Çağrı durumu güncellendi: ' . $statusLabels[$newStatus], 'success');

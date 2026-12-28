@@ -1,0 +1,1 @@
+-- Per-user quiet hours stored in notification_preferences (sentinel row event='__quiet_hours__').\nALTER TABLE notification_preferences\n    ADD COLUMN quiet_hours_start TINYINT NULL DEFAULT NULL,\n    ADD COLUMN quiet_hours_end TINYINT NULL DEFAULT NULL;\n
