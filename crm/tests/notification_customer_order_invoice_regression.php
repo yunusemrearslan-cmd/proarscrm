@@ -65,7 +65,7 @@ try {
               'got=' . implode(',', $ids));
     }
 
-    // ---- 2. customer.created sends one email (no longer batched into digest) ----
+    // ---- 2. customer.created sends one email ----
     $dedupId = 900020;
     $beforeOutbox = (int)$pdo->query(
         "SELECT COUNT(*) FROM mail_outbox WHERE context='customer' AND related_type='customer' AND related_id={$dedupId}"
@@ -78,7 +78,7 @@ try {
           $after1 === $beforeOutbox + 1,
           "before={$beforeOutbox} after={$after1}");
 
-    // ---- 3. order.updated sends one email (no longer batched into digest) ----
+    // ---- 3. order.updated sends one email ----
     $dedupId = 900021;
     $beforeOutbox = (int)$pdo->query(
         "SELECT COUNT(*) FROM mail_outbox WHERE context='order' AND related_type='order' AND related_id={$dedupId}"
