@@ -146,15 +146,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             ]);
         }
 
-        $wasResolved = in_array($oldStatus, ['resolved', 'closed'], true);
-        $isResolved = in_array($newStatus, ['resolved', 'closed'], true);
+        $wasResolved = in_array($oldStatus, ['resolved', 'closed', 'cancelled'], true);
+        $isResolved = in_array($newStatus, ['resolved', 'closed', 'cancelled'], true);
         if (!$wasResolved && $isResolved) {
-            itsmTicketNotify($pdo, $id, 'resolved', [
-                'resolution' => $resolution,
-                'old_status' => $oldStatus,
-                'new_status' => $newStatus,
-                'actor_user_id' => (int)($_SESSION['user_id'] ?? 0),
-            ]);
+            if (in_array($newStatus, ['resolved', 'closed'], true)) {
+                itsmTicketNotify($pdo, $id, 'resolved', [
+                    'resolution' => $resolution,
+                    'old_status' => $oldStatus,
+                    'new_status' => $newStatus,
+                    'actor_user_id' => (int)($_SESSION['user_id'] ?? 0),
+                ]);
+            }
             require_once CRM_PATH . 'includes/notifications.php';
             if (function_exists('resolveNotifications')) {
                 resolveNotifications($pdo, 'ticket', (int)$id);
