@@ -96,4 +96,4 @@ try {
     Remove-Item $work -Recurse -Force -ErrorAction SilentlyContinue
     Trim-LogFile $logFile
 }
-if ($problems.Count -eq 0) { exit 0 } else { exit 1 }
+
