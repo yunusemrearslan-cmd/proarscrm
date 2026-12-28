@@ -81,3 +81,4 @@ notification_unsubscribe
 notification_cleanup
 notification_customer_order_invoice
 notification_recipient_routing
+notification_templates
