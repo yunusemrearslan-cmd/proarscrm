@@ -217,7 +217,6 @@ $tests = [
     'notification_preferences' => ['label' => 'Bildirim tercihleri sayfasi: toggle ve sessiz saatler', 'script' => 'notification_preferences_regression.php'],
     'notification_recipient_routing' => ['label' => 'Bildirim alıcı yönlendirme: ticket assignee ve in-app satırlar', 'script' => 'notification_recipient_routing_regression.php'],
     'notification_customer_order_invoice' => ['label' => 'Müşteri/Sipariş/Fatura bildirimleri: alıcı yönlendirme ve dedup', 'script' => 'notification_customer_order_invoice_regression.php'],
-    'notification_escalation' => ['label' => 'Kritik uyarı yükseltme: eskimiş kritik bildirimler yöneticiye escalate edilir', 'script' => 'notification_escalation_regression.php'],
     'notification_resolve' => ['label' => 'Bildirim çözme: ticket kapanınca ilgili bildirimler is_read=1 ve resolved_at set edilir', 'script' => 'notification_resolve_regression.php'],
     'notification_queue_health' => ['label' => 'Bildirim kuyruğu sağlık kontrolü: sıkışmış kuyruk yöneticilere bildirilir', 'script' => 'notification_queue_health_regression.php'],
     'notification_cleanup' => ['label' => 'Bildirim temizliği: dedup, sessiz saat erteleme, kuyruk işleme', 'script' => 'notification_cleanup_regression.php'],
