@@ -219,6 +219,7 @@ CRM_DB_HOST=127.0.0.1 CRM_DB_PORT=3307 CRM_DB_NAME=proars_crm_qa CRM_DB_USER=pro
 | Flag | Description |
 |------|-------------|
 | `--changed` | Run only tests whose source files changed since the last git commit. |
+| `--timeout=N` | Per-test timeout in seconds. Default 60. A hung test is killed and marked failed. |
 
 ```bash
 # Run only changed tests
