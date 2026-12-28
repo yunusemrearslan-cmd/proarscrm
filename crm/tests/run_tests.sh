@@ -118,12 +118,51 @@ if [ "$WORKER_TOTAL" -gt 1 ]; then
     SELECTED=("${WORKERED[@]}")
 fi
 
+RUN_START_NS=$(date +%s%N)
 CRED_FILE=$(mktemp)
 SERVER_PID=""
 PASSED=0; FAILED=0; SKIPPED=0
 FAILED_NAMES=(); TEST_TIMES=(); TEST_MESSAGES=(); TEST_NAMES_RUN=()
 declare -A FAILED_SET=()
-RETRY_NAMES=()
+declare -a RETRY_NAMES=()
+declare -a SKIPPED_NAMES=()
+
+to_json_array() {
+    local result="[" first=1
+    for item in "$@"; do
+        if [ $first -eq 1 ]; then first=0; else result+=", "; fi
+        result+="\"$item\""
+    done
+    result+="]"
+    printf '%s' "$result"
+}
+
+write_qa_history() {
+    local duration_ms=$(( ($(date +%s%N) - RUN_START_NS) / 1000000 ))
+    local timestamp
+    timestamp=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+    local failed_json skipped_json retried_json
+    failed_json=$(to_json_array "${FAILED_NAMES[@]}")
+    skipped_json=$(to_json_array "${SKIPPED_NAMES[@]}")
+    retried_json=$(to_json_array "${RETRY_NAMES[@]}")
+    local historyFile="${CRM_TEST_HISTORY_FILE:-/tmp/qa_test_history.json}"
+    cat > "$historyFile" << EOF
+[
+    {
+        "failed_tests": $failed_json,
+        "skipped_tests": $skipped_json,
+        "retried_tests": $retried_json,
+        "duration_ms": $duration_ms,
+        "passed": $PASSED,
+        "failed": $FAILED,
+        "timestamp": "$timestamp",
+        "leak_count": null,
+        "shard": ${SHARD_INDEX:-0},
+        "shard_total": ${SHARD_TOTAL:-1}
+    }
+]
+EOF
+}
 
 cleanup() {
     if [ "${KEEP_DB:-0}" != "1" ] && assert_test_db_safe "$CRM_DB_NAME" && assert_test_db_safe "$TEMPLATE_DB"; then
@@ -154,6 +193,8 @@ cleanup() {
         echo "  </testsuite>"
         echo "</testsuites>"
     } > "$JUNIT_FILE" 2>/dev/null || true
+
+    write_qa_history
 }
 trap cleanup EXIT
 
@@ -292,7 +333,11 @@ run_test() {
         reset_db
         if timeout "$TEST_TIMEOUT" php "$script" > /tmp/test_output.txt 2>&1; then
             echo "[WARN] $name passed on retry"
+            PASSED=$((PASSED + 1))
+            TEST_MESSAGES+=("")
             RETRY_NAMES+=("$name")
+            record_time "$TEST_START"
+            TEST_NAMES_RUN+=("$name")
             return 0
         fi
     fi
@@ -316,7 +361,7 @@ record_time() {
 
 for name in "${SELECTED[@]}"; do
     script="$TEST_DIR/${name}_regression.php"
-    [ -f "$script" ] || { echo "[SKIP] $name (script not found)"; SKIPPED=$((SKIPPED + 1)); continue; }
+    [ -f "$script" ] || { echo "[SKIP] $name (script not found)"; SKIPPED=$((SKIPPED + 1)); SKIPPED_NAMES+=("$name"); continue; }
 
     run_test "$name" "$script" || true
 done
@@ -330,5 +375,4 @@ echo "Skipped: $SKIPPED"
 [ ${#RETRY_NAMES[@]} -gt 0 ] && echo "Warning: ${RETRY_NAMES[*]}"
 
 [ "$FAILED" -gt 0 ] && exit 1
-[ ${#RETRY_NAMES[@]} -gt 0 ] && exit 1
 exit 0

@@ -137,23 +137,58 @@ foreach ($file in @($logFile, $alertFile)) {
     if ($dir) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
 }
 
-# E-posta uyarisi icin SMTP mailerini kullan; SMTP password yoksa atlar.
+# E-posta kuyrugu basarisiz olursa proje mail ayarlariyla dogrudan SMTP dener.
 function Send-MailAlert {
     param([string]$Text)
-    if ([string]::IsNullOrEmpty($env:SMTP_PASSWORD)) { return }
-    if ([string]::IsNullOrEmpty($env:SMTP_HOST) -or [string]::IsNullOrEmpty($env:ALERT_TO) -or [string]::IsNullOrEmpty($env:MAIL_FROM)) { return }
-    $smtp = New-Object System.Net.Mail.SmtpClient
-    $smtp.Host = $env:SMTP_HOST
+    $mailSettingsScript = Join-Path $crmDir 'bin\task_watchdog_mail_settings.php'
+    if (-not (Test-Path -LiteralPath $mailSettingsScript -PathType Leaf)) { return $false }
+    try {
+        $settingsJson = & $phpExe $mailSettingsScript 2>$null
+        if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace([string]$settingsJson)) { return $false }
+        $settings = $settingsJson | ConvertFrom-Json
+    } catch {
+        return $false
+    }
+    if ($null -eq $settings) { return $false }
+    $smtpHost = [string]$settings.smtp_host
+    $fromEmail = [string]$settings.mail_from_email
+    if ([string]::IsNullOrWhiteSpace($fromEmail)) { $fromEmail = [string]$settings.smtp_username }
+    if ([string]::IsNullOrWhiteSpace($smtpHost) -or [string]::IsNullOrWhiteSpace($fromEmail)) { return $false }
+    $recipients = @($settings.recipients | Where-Object { -not [string]::IsNullOrWhiteSpace([string]$_) })
+    if ($recipients.Count -eq 0) { return $false }
     $port = 587
-    if (-not [string]::IsNullOrEmpty($env:SMTP_PORT)) { $port = [int]$env:SMTP_PORT }
+    if ($null -ne $settings.smtp_port -and [string]$settings.smtp_port -ne '') {
+        try { $port = [int]$settings.smtp_port } catch { $port = 587 }
+    }
+    $encryption = ([string]$settings.smtp_encryption).ToLowerInvariant()
+    $smtp = New-Object System.Net.Mail.SmtpClient
+    $smtp.Host = $smtpHost
     $smtp.Port = $port
-    $smtp.Credentials = New-Object System.Net.NetworkCredential($env:SMTP_USER, $env:SMTP_PASSWORD)
-    $mail = New-Object System.Net.Mail.MailMessage
-    $mail.From = New-Object System.Net.Mail.MailAddress($env:MAIL_FROM)
-    $mail.To.Add($env:ALERT_TO)
-    $mail.Subject = 'Proars CRM gorev uyarisi'
-    $mail.Body = $Text
-    $smtp.Send($mail)
+    $smtp.EnableSsl = ($encryption -eq 'tls' -or $encryption -eq 'ssl')
+    $smtp.Timeout = 15000
+    $smtpUser = [string]$settings.smtp_username
+    if (-not [string]::IsNullOrWhiteSpace($smtpUser)) {
+        $smtp.Credentials = New-Object System.Net.NetworkCredential($smtpUser, [string]$settings.smtp_password)
+    }
+    try {
+        $mail = New-Object System.Net.Mail.MailMessage
+        $fromName = [string]$settings.mail_from_name
+        if ([string]::IsNullOrWhiteSpace($fromName)) {
+            $mail.From = New-Object System.Net.Mail.MailAddress($fromEmail)
+        } else {
+            $mail.From = New-Object System.Net.Mail.MailAddress($fromEmail, $fromName)
+        }
+        foreach ($to in $recipients) { $mail.To.Add([string]$to) }
+        $mail.Subject = 'Proars CRM gorev uyarisi'
+        $mail.Body = $Text
+        $smtp.Send($mail)
+        $mail.Dispose()
+        return $true
+    } catch {
+        return $false
+    } finally {
+        $smtp.Dispose()
+    }
 }
 
 $problems = @()
@@ -253,6 +288,8 @@ $text = ($problems -join '; ')
 Write-LogEntry $logFile 'FAIL' $text
 if (Send-AlertEmail 'failure' "Proars CRM gorev uyarisi: $text") {
     Write-LogEntry $logFile 'INFO' 'e-posta kuyruguna eklendi'
+} elseif (Send-MailAlert -Text "Proars CRM gorev uyarisi: $text") {
+    Write-LogEntry $logFile 'INFO' 'e-posta SMTP yedegi ile gonderildi'
 } else {
     Write-LogEntry $logFile 'WARN' 'e-posta uyarisi gonderilemedi'
 }
@@ -264,6 +301,5 @@ if (-not $noDesktop) {
         Set-Content -LiteralPath $alertFile -Value "$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss') $text" -Encoding UTF8
     }
 }
-Send-MailAlert -Text $text
 Trim-LogFile $logFile
 exit 1

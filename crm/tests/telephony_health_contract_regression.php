@@ -121,6 +121,9 @@ $fakeTimedB = $tmpDir . DIRECTORY_SEPARATOR . 'proars_hcc_fake_timed_b_' . $suff
 $fakeSleep = $tmpDir . DIRECTORY_SEPARATOR . 'proars_hcc_fake_sleep_' . $suffix . '.php';
 $fakeMailer = $tmpDir . DIRECTORY_SEPARATOR . 'proars_hcc_fake_mailer_' . $suffix . '.php';
 $mailCapture = $tmpDir . DIRECTORY_SEPARATOR . 'proars_hcc_mail_' . $suffix . '.jsonl';
+$fakeSmtp = $tmpDir . DIRECTORY_SEPARATOR . 'proars_hcc_fake_smtp_' . $suffix . '.php';
+$smtpCapture = $tmpDir . DIRECTORY_SEPARATOR . 'proars_hcc_smtp_' . $suffix . '.txt';
+$watchMailSettingsScript = dirname(__DIR__) . '/bin/task_watchdog_mail_settings.php';
 $fakeMsg = $tmpDir . DIRECTORY_SEPARATOR . 'proars_hcc_fake_msg_' . $suffix . '.ps1';
 $msgCapture = $tmpDir . DIRECTORY_SEPARATOR . 'proars_hcc_msg_' . $suffix . '.json';
 $missingMsg = $tmpDir . DIRECTORY_SEPARATOR . 'proars_hcc_missing_msg_' . $suffix . '.exe';
@@ -220,6 +223,33 @@ try {
         && str_contains($watchdogScriptText, 'PROARS_PHP_EXE'),
         'Görev bekçisi sabit yol veya yapılandırma değişkeni kontrolü başarısız');
     hcc_check('E-posta kuyruk betiği bulunur', is_file($mailerScript));
+    $offsiteBlockStart = strpos($watchdogScriptText, '# Offsite durumunu WARN olarak logla');
+    $offsiteBlockEnd = $offsiteBlockStart === false ? false : strpos($watchdogScriptText, "Write-LogEntry \$logFile 'INFO'", $offsiteBlockStart);
+    $offsiteBlock = ($offsiteBlockStart !== false && $offsiteBlockEnd !== false)
+        ? substr($watchdogScriptText, $offsiteBlockStart, $offsiteBlockEnd - $offsiteBlockStart)
+        : '';
+    hcc_check('Görev bekçisi offsite WARN bloğu $problems listesine yazmaz',
+        $offsiteBlock !== ''
+        && str_contains($offsiteBlock, "Get-WatchTask 'Proars CRM Ikinci Yedek Konum Kontrolu'")
+        && str_contains($offsiteBlock, "'offsite gorevi yok'")
+        && str_contains($offsiteBlock, "'offsite gorevi hic calismadi'")
+        && str_contains($offsiteBlock, 'offsite gorevi sonucu')
+        && !preg_match('/\$problems\s*(\+=|=)/', $offsiteBlock),
+        'offsiteBlock=' . $offsiteBlock);
+    hcc_check('Görev bekçisi SMTP yedeği proje mail ayarlarını kullanır',
+        is_file($watchMailSettingsScript)
+        && str_contains($watchdogScriptText, 'task_watchdog_mail_settings.php')
+        && str_contains($watchdogScriptText, 'smtp_host')
+        && str_contains($watchdogScriptText, 'smtp_port')
+        && str_contains($watchdogScriptText, 'smtp_username')
+        && str_contains($watchdogScriptText, 'smtp_password')
+        && str_contains($watchdogScriptText, 'smtp_encryption')
+        && str_contains($watchdogScriptText, 'mail_from_email')
+        && str_contains($watchdogScriptText, 'mail_from_name')
+        && !str_contains($watchdogScriptText, '$env:ALERT_TO')
+        && !str_contains($watchdogScriptText, '$env:MAIL_FROM')
+        && !str_contains($watchdogScriptText, '$env:SMTP_USER'),
+        'Görev bekçisi eski SMTP ortam değişkenlerini veya eksik ayar adlarını kullanıyor');
 
     // 0) Masaüstü uyarısı başarısızken e-posta bildirim betiği mail_outbox'a yazar.
     $pdo->prepare("INSERT INTO users (username, email, password, full_name, role, is_active) VALUES (?, ?, ?, 'QA Telephony Alert', 'admin', 1)")
@@ -756,6 +786,7 @@ try {
             hcc_check($label,
                 $exit === 0
                 && str_contains($log, '[WARN] ' . $expectedWarn)
+                && str_contains($log, '[OK]')
                 && !str_contains($log, '[FAIL]')
                 && !is_file($watchAlert)
                 && hcc_mail_count($mailCapture) === 0,
@@ -764,6 +795,117 @@ try {
         $checkOffsiteWarn(null, 'offsite gorevi yok', 'Görev bekçisi eksik offsite görevini yalnız WARN loglar');
         $checkOffsiteWarn(['LastRunTime' => null], 'offsite gorevi hic calismadi', 'Görev bekçisi hiç çalışmamış offsite görevini yalnız WARN loglar');
         $checkOffsiteWarn(['LastTaskResult' => 1], 'offsite gorevi sonucu 1', 'Görev bekçisi hatalı offsite görevini yalnız WARN loglar');
+
+        hcc_remove_files([$watchLog, $watchAlert, $watchOut, $mailCapture]);
+        file_put_contents($watchTasksFile, $makeTasks([$offsiteName => null]));
+        [$offsiteProblemsExit] = hcc_run($watchCmd, $watchEnvBase, $watchOut);
+        $offsiteProblemsLog = is_file($watchLog) ? (string)@file_get_contents($watchLog) : '';
+        hcc_check('Görev bekçisi offsite WARN durumunu $problems listesine eklemez',
+            $offsiteProblemsExit === 0
+            && str_contains($offsiteProblemsLog, '[WARN] offsite gorevi yok')
+            && str_contains($offsiteProblemsLog, '[OK]')
+            && !str_contains($offsiteProblemsLog, '[FAIL]')
+            && !is_file($watchAlert)
+            && hcc_mail_count($mailCapture) === 0,
+            'exit=' . var_export($offsiteProblemsExit, true) . ' log=' . $offsiteProblemsLog
+            . ' mail=' . hcc_mail_count($mailCapture));
+
+        // 15) Kuyruk başarısız olunca proje SMTP ayarlarıyla doğrudan yedek e-posta gönderilir.
+        $smtpSettingsBefore = [];
+        $smtpSettingKeys = ['smtp_host', 'smtp_port', 'smtp_username', 'smtp_password', 'smtp_encryption', 'mail_from_email', 'mail_from_name', 'mail_admin_email'];
+        foreach ($smtpSettingKeys as $key) {
+            $stmt = $pdo->prepare('SELECT setting_value FROM settings WHERE setting_key = ? LIMIT 1');
+            $stmt->execute([$key]);
+            $val = $stmt->fetchColumn();
+            $smtpSettingsBefore[$key] = $val === false ? null : (string)$val;
+        }
+        $upsertSetting = $pdo->prepare("INSERT INTO settings (setting_key, setting_value, setting_group) VALUES (?, ?, 'mail') ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value)");
+        $smtpPort = random_int(20000, 45000);
+        $smtpAdmin = 'watchdog-alert-' . $suffix . '@example.test';
+        $smtpBody = <<<'PHP'
+<?php
+[$script, $port, $capture] = $argv;
+$server = @stream_socket_server('tcp://127.0.0.1:' . (int)$port, $errno, $errstr);
+if (!$server) { fwrite(STDERR, $errstr . "\n"); exit(1); }
+echo "READY\n"; flush();
+$deadline = microtime(true) + 20;
+while (microtime(true) < $deadline) {
+    $conn = @stream_socket_accept($server, 1);
+    if (!$conn) { continue; }
+    stream_set_timeout($conn, 5);
+    fwrite($conn, "220 fake-smtp ready\r\n");
+    $inData = false; $body = '';
+    while (($line = fgets($conn, 8192)) !== false) {
+        if ($inData) {
+            if (rtrim($line, "\r\n") === '.') {
+                $inData = false;
+                file_put_contents($capture, $body . "\n", FILE_APPEND | LOCK_EX);
+                fwrite($conn, "250 OK\r\n");
+            } else { $body .= $line; }
+            continue;
+        }
+        $cmd = strtoupper(trim($line));
+        if (str_starts_with($cmd, 'EHLO') || str_starts_with($cmd, 'HELO')) { fwrite($conn, "250-fake-smtp\r\n250 OK\r\n"); }
+        elseif (str_starts_with($cmd, 'MAIL FROM')) { fwrite($conn, "250 OK\r\n"); }
+        elseif (str_starts_with($cmd, 'RCPT TO')) { fwrite($conn, "250 OK\r\n"); }
+        elseif (str_starts_with($cmd, 'DATA')) { $inData = true; $body = ''; fwrite($conn, "354 End data\r\n"); }
+        elseif (str_starts_with($cmd, 'QUIT')) { fwrite($conn, "221 Bye\r\n"); break; }
+        else { fwrite($conn, "250 OK\r\n"); }
+    }
+    fclose($conn);
+}
+PHP;
+        file_put_contents($fakeSmtp, $smtpBody);
+        $smtpProc = null;
+        $smtpPipes = [];
+        try {
+            hcc_remove_files([$smtpCapture, $watchLog, $watchAlert, $watchOut]);
+            $upsertSetting->execute(['smtp_host', '127.0.0.1']);
+            $upsertSetting->execute(['smtp_port', (string)$smtpPort]);
+            $upsertSetting->execute(['smtp_username', '']);
+            $upsertSetting->execute(['smtp_password', '']);
+            $upsertSetting->execute(['smtp_encryption', 'none']);
+            $upsertSetting->execute(['mail_from_email', 'watchdog@example.test']);
+            $upsertSetting->execute(['mail_from_name', 'Proars Test']);
+            $upsertSetting->execute(['mail_admin_email', $smtpAdmin]);
+            $smtpProc = proc_open([PHP_BINARY, $fakeSmtp, (string)$smtpPort, $smtpCapture],
+                [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $smtpPipes, dirname(__DIR__, 2));
+            $smtpReady = is_resource($smtpProc) ? trim((string)@fgets($smtpPipes[1])) : '';
+            $watchEnvFallback = $watchEnvBase;
+            $watchEnvFallback['PROARS_TELEPHONY_ALERT_MAILER'] = $tmpDir . DIRECTORY_SEPARATOR . 'proars_hcc_missing_mailer_' . $suffix . '.php';
+            $watchEnvFallback['SMTP_PASSWORD'] = 'unused-test-password';
+            $writeHeartbeat();
+            file_put_contents($watchTasksFile, $makeTasks([
+                'Proars CRM Santral Saglik Kontrolu' => null,
+                'Proars CRM Telephony Worker' => null,
+            ]));
+            [$watchFallbackExit, $watchFallbackOut] = hcc_run($watchCmd, $watchEnvFallback, $watchOut, 40.0);
+            $watchLogFallback = is_file($watchLog) ? (string)@file_get_contents($watchLog) : '';
+            $smtpCaptured = is_file($smtpCapture) ? (string)@file_get_contents($smtpCapture) : '';
+            hcc_check('Görev bekçisi kuyruk hatasında SMTP yedeğiyle uyarı gönderir',
+                $smtpReady === 'READY'
+                && $watchFallbackExit === 1
+                && str_contains($watchLogFallback, 'e-posta SMTP yedegi ile gonderildi')
+                && !str_contains($watchLogFallback, 'e-posta uyarisi gonderilemedi')
+                && str_contains($smtpCaptured, 'Subject: Proars CRM gorev uyarisi')
+                && str_contains($smtpCaptured, $smtpAdmin)
+                && str_contains($smtpCaptured, 'Proars CRM Telephony Worker'),
+                'ready=' . $smtpReady . ' exit=' . var_export($watchFallbackExit, true)
+                . ' log=' . $watchLogFallback . ' smtp=' . $smtpCaptured . ' out=' . $watchFallbackOut);
+        } finally {
+            foreach ($smtpSettingsBefore as $key => $val) {
+                if ($val === null) {
+                    $pdo->prepare('DELETE FROM settings WHERE setting_key = ?')->execute([$key]);
+                } else {
+                    $upsertSetting->execute([$key, $val]);
+                }
+            }
+            if (is_resource($smtpProc)) {
+                foreach ($smtpPipes as $pipe) { if (is_resource($pipe)) { @fclose($pipe); } }
+                proc_terminate($smtpProc);
+                proc_close($smtpProc);
+            }
+        }
     } else {
         echo "[SKIP] PowerShell uyarı kanalı testleri yalnız Windows'ta çalışır.\n";
     }
@@ -788,7 +930,7 @@ try {
     } elseif (is_file($cronStatusFile)) {
         @unlink($cronStatusFile);
     }
-    hcc_remove_files([$lockFile, $healthFile, $outFile, $psLog, $psAlert, $psState, $heartbeatFile, $psOut, $watchLog, $watchAlert, $watchTasksFile, $watchOut, $fakeMulti, $fakePlain, $fakeOk, $fakeAmi, $fakeLockDb, $fakeTimedA, $fakeTimedB, $fakeSleep, $fakeMailer, $mailCapture, $fakeMsg, $msgCapture, $queueStub, $queueCapture]);
+    hcc_remove_files([$lockFile, $healthFile, $outFile, $psLog, $psAlert, $psState, $heartbeatFile, $psOut, $watchLog, $watchAlert, $watchTasksFile, $watchOut, $fakeMulti, $fakePlain, $fakeOk, $fakeAmi, $fakeLockDb, $fakeTimedA, $fakeTimedB, $fakeSleep, $fakeMailer, $mailCapture, $fakeSmtp, $smtpCapture, $fakeMsg, $msgCapture, $queueStub, $queueCapture]);
 }
 
 echo "\nSonuç: {$pass} geçti, {$fail} başarısız.\n";
