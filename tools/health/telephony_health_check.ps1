@@ -16,6 +16,7 @@ $logDir    = if ($env:PROARS_LOG_DIR) { $env:PROARS_LOG_DIR } else { Join-Path $
 $logFile   = if ($env:PROARS_TELEPHONY_HEALTH_LOG) { $env:PROARS_TELEPHONY_HEALTH_LOG } else { Join-Path $logDir 'telephony_health.log' }
 $alertFile = if ($env:PROARS_TELEPHONY_HEALTH_ALERT) { $env:PROARS_TELEPHONY_HEALTH_ALERT } else { Join-Path $logDir 'telephony_health_alert.txt' }
 $stateFile = if ($env:PROARS_TELEPHONY_HEALTH_STATE) { $env:PROARS_TELEPHONY_HEALTH_STATE } else { Join-Path $logDir 'telephony_health_state.json' }
+$heartbeatFile = if ($env:PROARS_TELEPHONY_HEALTH_HEARTBEAT) { $env:PROARS_TELEPHONY_HEALTH_HEARTBEAT } else { Join-Path $logDir 'telephony_health_heartbeat.json' }
 $noDesktop = ($env:PROARS_TELEPHONY_HEALTH_NO_MSG -eq '1') -or ($env:OS -ne 'Windows_NT')
 $phpCommand = Get-Command php -ErrorAction SilentlyContinue
 $phpExe    = if ($env:PROARS_PHP_EXE) { $env:PROARS_PHP_EXE } elseif ($phpCommand -and $phpCommand.Source) { $phpCommand.Source } else { 'php' }
@@ -131,6 +132,18 @@ function Save-HealthState($state) {
     } catch { }
 }
 
+function Save-HealthHeartbeat([string]$status, [int]$exitCode) {
+    try {
+        [ordered]@{
+            last_run = (Get-Date).ToString('o')
+            last_run_ts = [DateTimeOffset]::Now.ToUnixTimeSeconds()
+            status = $status
+            exit_code = $exitCode
+            pid = $PID
+        } | ConvertTo-Json -Compress | Set-Content -LiteralPath $heartbeatFile -Encoding UTF8
+    } catch { }
+}
+
 function Get-FailureSignature([string[]]$codes) {
     $unique = @($codes | Where-Object { $_ -ne '' } | Sort-Object -Unique)
     if ($unique.Count -eq 0) {
@@ -139,12 +152,13 @@ function Get-FailureSignature([string[]]$codes) {
     return ($unique -join '|')
 }
 
-foreach ($file in @($logFile, $alertFile, $stateFile)) {
+foreach ($file in @($logFile, $alertFile, $stateFile, $heartbeatFile)) {
     $dir = Split-Path -Parent $file
     if ($dir) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
 }
 
 $state = Read-HealthState
+Save-HealthHeartbeat 'running' -1
 Write-Health 'INFO' 'Santral saglik kontrolu basladi'
 try { [Console]::OutputEncoding = [System.Text.Encoding]::UTF8 } catch { }
 
@@ -215,6 +229,7 @@ if ($problems.Count -eq 0) {
     $state.last_alert = ''
     $state.last_check = (Get-Date).ToString('o')
     Save-HealthState $state
+    Save-HealthHeartbeat 'healthy' 0
     Trim-LogFile $logFile
     exit 0
 }
@@ -249,5 +264,6 @@ if ($sameFailure) {
 }
 $state.last_check = (Get-Date).ToString('o')
 Save-HealthState $state
+Save-HealthHeartbeat 'failed' 1
 Trim-LogFile $logFile
 exit 1

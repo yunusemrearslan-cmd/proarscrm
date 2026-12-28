@@ -65,7 +65,7 @@ try {
     $rRest = 0
     foreach ($t in $tables) {
         if ($liveTables -notcontains $t -or $restTables -notcontains $t) {
-            $problems += "$t tablo eksik"
+            $problems += "$t tablo " + [int]($restTables -contains $t) + "/" + [int]($liveTables -contains $t)
             continue
         }
         $a = [int](Invoke-Sql "SELECT COUNT(*) FROM $live.$t")

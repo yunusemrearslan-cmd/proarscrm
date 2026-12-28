@@ -11,6 +11,12 @@ $logFile   = if ($env:PROARS_WATCHDOG_LOG) { $env:PROARS_WATCHDOG_LOG } else { J
 $alertFile = if ($env:PROARS_WATCHDOG_ALERT) { $env:PROARS_WATCHDOG_ALERT } else { Join-Path $logDir 'task_watchdog_alert.txt' }
 $noDesktop = ($env:PROARS_WATCHDOG_NO_MSG -eq '1') -or ($env:OS -ne 'Windows_NT')
 $tasksFile = $env:PROARS_WATCHDOG_TASKS_FILE
+$healthHeartbeatFile = if ($env:PROARS_TELEPHONY_HEALTH_HEARTBEAT) { $env:PROARS_TELEPHONY_HEALTH_HEARTBEAT } else { Join-Path $logDir 'telephony_health_heartbeat.json' }
+$healthDeadmanMinutes = 45
+$parsedDeadman = 0
+if ([int]::TryParse([string]$env:PROARS_TELEPHONY_HEALTH_DEADMAN_MINUTES, [ref]$parsedDeadman) -and $parsedDeadman -gt 0) {
+    $healthDeadmanMinutes = $parsedDeadman
+}
 $alertMailer = if ($env:PROARS_TELEPHONY_ALERT_MAILER) { $env:PROARS_TELEPHONY_ALERT_MAILER } else { Join-Path $crmDir 'bin\telephony_health_alert_mail.php' }
 $phpCommand = Get-Command php -ErrorAction SilentlyContinue
 $phpExe = if ($env:PROARS_PHP_EXE) { $env:PROARS_PHP_EXE } elseif ($phpCommand -and $phpCommand.Source) { $phpCommand.Source } else { 'php' }
@@ -20,7 +26,7 @@ $watch = @(
     @{ name = 'Proars CRM Gunluk Yedek';                    maxHours = 30 },
     @{ name = 'Proars CRM Saglik Kontrolu';                 maxHours = 192 },
     @{ name = 'Proars CRM Haftalik Geri Yukleme Testi';     maxHours = 192 },
-    @{ name = 'Proars CRM Santral Saglik Kontrolu';         maxHours = 1; script = 'tools\health\telephony_health_check.ps1' },
+    @{ name = 'Proars CRM Santral Saglik Kontrolu';         maxMinutes = $healthDeadmanMinutes; deadman = $true; script = 'tools\health\telephony_health_check.ps1' },
     @{ name = 'Proars CRM Telephony Worker';                maxHours = 0; requireRunning = $true; ignoreResult = $true; script = 'crm\bin\telephony_worker.php' }
 )
 
@@ -46,6 +52,14 @@ function ConvertTo-WatchTask($Task, [string]$Name) {
             try { $last = [DateTime]::Parse($last, [Globalization.CultureInfo]::InvariantCulture) } catch { $last = $null }
         }
     }
+    $next = $Task.NextRunTime
+    if ($next -is [string]) {
+        if ($next -eq '') {
+            $next = $null
+        } else {
+            try { $next = [DateTime]::Parse($next, [Globalization.CultureInfo]::InvariantCulture) } catch { $next = $null }
+        }
+    }
     $actions = @()
     foreach ($action in @($Task.Actions)) {
         if ($null -eq $action) { continue }
@@ -59,6 +73,7 @@ function ConvertTo-WatchTask($Task, [string]$Name) {
         name = $Name
         State = [string]$Task.State
         LastRunTime = $last
+        NextRunTime = $next
         LastTaskResult = $Task.LastTaskResult
         Actions = $actions
     }
@@ -75,14 +90,17 @@ function Get-WatchTask([string]$name) {
     if (-not $task) { return $null }
     $info = Get-ScheduledTaskInfo -TaskName $name -ErrorAction SilentlyContinue
     $last = $null
+    $next = $null
     $code = 0
     if ($info) {
         $last = $info.LastRunTime
+        $next = $info.NextRunTime
         $code = $info.LastTaskResult
     }
     return ConvertTo-WatchTask ([pscustomobject]@{
         State = [string]$task.State
         LastRunTime = $last
+        NextRunTime = $next
         LastTaskResult = $code
         Actions = @($task.Actions)
     }) $name
@@ -156,6 +174,10 @@ foreach ($w in $watch) {
         $problems += "$($w.name): gorev devre disi (durum Disabled)"
         continue
     }
+    if ($w.deadman -and $state -notin @('Ready', 'Running', 'Queued')) {
+        $problems += "$($w.name): gorev durdu (durum $state, sonuc $code)"
+        continue
+    }
     if ($w.requireRunning -and $state -ne 'Running') {
         $problems += "$($w.name): calismiyor (durum $state, sonuc $code)"
         continue
@@ -171,6 +193,39 @@ foreach ($w in $watch) {
         $ageH = [math]::Round(((Get-Date) - $last).TotalHours, 1)
         if ($ageH -gt $w.maxHours) {
             $problems += "$($w.name): son calisma ${ageH} saat once (sinir $($w.maxHours))"
+        }
+    }
+    if ($w.maxMinutes -gt 0) {
+        $ageM = [math]::Round(((Get-Date) - $last).TotalMinutes, 1)
+        if ($ageM -gt $w.maxMinutes) {
+            $problems += "$($w.name): son calisma ${ageM} dk once (sinir $($w.maxMinutes) dk)"
+        }
+    }
+    if ($w.deadman -and $null -ne $task.NextRunTime -and $task.NextRunTime.Year -ge 2000) {
+        $overdueM = ((Get-Date) - $task.NextRunTime).TotalMinutes
+        if ($overdueM -gt 15) {
+            $problems += "$($w.name): zamanlanmis calisma kacirildi (sonraki calisma $([math]::Round($overdueM, 1)) dk gecti)"
+        }
+    }
+    if ($w.deadman -and (Test-Path -LiteralPath $healthHeartbeatFile -PathType Leaf)) {
+        try {
+            $hb = Get-Content -LiteralPath $healthHeartbeatFile -Raw -Encoding UTF8 | ConvertFrom-Json
+            $hbLast = $null
+            if ($null -ne $hb.last_run_ts -and [long]$hb.last_run_ts -gt 0) {
+                $hbLast = [DateTimeOffset]::FromUnixTimeSeconds([long]$hb.last_run_ts).LocalDateTime
+            } elseif ($hb.last_run) {
+                $hbLast = [DateTimeOffset]::Parse([string]$hb.last_run, [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::RoundtripKind).LocalDateTime
+            }
+            if ($null -eq $hbLast) {
+                $problems += "$($w.name): saglik kalp atisi zaman bilgisi yok"
+            } else {
+                $hbAgeM = [math]::Round(((Get-Date) - $hbLast).TotalMinutes, 1)
+                if ($hbAgeM -gt $healthDeadmanMinutes) {
+                    $problems += "$($w.name): saglik kalp atisi gecikmis ($([math]::Round($hbAgeM, 0)) dk once; sinir $healthDeadmanMinutes dk)"
+                }
+            }
+        } catch {
+            $problems += "$($w.name): saglik kalp atisi okunamadi"
         }
     }
 }
