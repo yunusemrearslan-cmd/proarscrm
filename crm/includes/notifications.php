@@ -111,8 +111,7 @@ if (!function_exists('notify')) {
                 continue;
             }
             // Per-recipient quiet hours (falls back to global). Telephony alerts bypass.
-            // Digest events are NOT deferred during quiet hours; they always go through.
-            if (!str_starts_with($event, 'telephony.') && !isDigestEvent($event)) {
+            if (!str_starts_with($event, 'telephony.')) {
                 $recipientUserId = 0;
                 if (isset($r['user_id'])) {
                     $recipientUserId = (int)$r['user_id'];
