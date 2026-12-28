@@ -486,6 +486,7 @@ if (!function_exists('notificationRecipientIds')) {
             }
         }
         // Çözümlenemedi: tüm personele yayılma yerine boş dizi.
+        error_log('[notify] no resolvable recipient in data: ' . json_encode($data));
         return [];
     }
 }
