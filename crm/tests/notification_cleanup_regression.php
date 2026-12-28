@@ -104,6 +104,26 @@ try {
           (int)$pdo->query('SELECT COUNT(*) FROM notifications')->fetchColumn() === $after1Notif,
           "after1={$after1Notif}");
 
+    // ---- 1b. Dedup: digest olayı (e-posta atlar) için kuyruk işaretiyle tekrar engellenir ----
+    $digestId = 900005;
+    $pdo->exec("DELETE FROM notification_queue WHERE related_id = {$digestId}");
+    $digestBeforeQueue = (int)$pdo->query('SELECT COUNT(*) FROM notification_queue')->fetchColumn();
+    $r1 = notify('customer.created', ['id' => $digestId, 'name' => 'Digest Test'], $recipients, true, true);
+    $digestAfterQueue = (int)$pdo->query('SELECT COUNT(*) FROM notification_queue')->fetchColumn();
+    check('Digest dedup: first notify records a queue marker',
+          $digestAfterQueue === $digestBeforeQueue + 1,
+          "before={$digestBeforeQueue} after={$digestAfterQueue}");
+    check('Digest dedup: first notify is not deduped',
+          is_array($r1) && empty($r1['deduped']),
+          'result=' . json_encode($r1));
+
+    $r2 = notify('customer.created', ['id' => $digestId, 'name' => 'Digest Test'], $recipients, true, true);
+    check('Digest dedup: second notify is deduped',
+          is_array($r2) && !empty($r2['deduped']),
+          'result=' . json_encode($r2));
+
+    $pdo->exec("DELETE FROM notification_queue WHERE related_id = {$digestId}");
+
     // ---- 2. Quiet hours: acil olmayan bildirim ertelenir, e-posta gönderilmez ----
     $GLOBALS['qa_force_quiet'] = true;
     $quietId = 900002;
