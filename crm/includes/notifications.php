@@ -94,7 +94,7 @@ if (!function_exists('notify')) {
         }
 
         // Sessiz saatler: acil olmayan bildirimleri ertele (düşük öncelikli digest olayları sessiz saatlerde de ertelenir).
-        if (isQuietHours() && $event !== 'telephony.health_failed') {
+        if (!isDigestEvent($event) && isQuietHours()) {
             [, $endHour] = quietHoursRange();
             $nextMorning = new DateTime('today ' . sprintf('%02d:00', $endHour));
             if ($nextMorning <= new DateTime()) {
