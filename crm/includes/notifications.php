@@ -46,31 +46,25 @@ if (!function_exists('notify')) {
 
         // Tekrar bildirim engelleme: aynı olay + kayıt son 5 dakikada gönderildiyse atla
         $relId = (int)($data['id'] ?? 0);
-        try {
-            if ($dedup && $relId > 0) {
+        if ($dedup && $relId > 0) {
+            try {
                 $stmt = $pdo->prepare("SELECT COUNT(*) FROM mail_outbox WHERE context = ? AND related_type = ? AND related_id = ? AND created_at > DATE_SUB(NOW(), INTERVAL 5 MINUTE)");
                 $stmt->execute([$meta[0], $meta[1], $relId]);
                 if ((int)$stmt->fetchColumn() > 0) {
                     return ['sent' => 0, 'failed' => 0, 'deduped' => true];
                 }
-                // Also dedup against recently queued rows (async / deferred path).
-                try {
-                    $qstmt = $pdo->prepare('SELECT COUNT(*) FROM notification_queue WHERE event = ? AND related_id = ? AND created_at >= (NOW() - INTERVAL 5 MINUTE)');
-                    $qstmt->execute([$event, $relId]);
-                    if ((int)$qstmt->fetchColumn() > 0) {
-                        return ['sent' => 0, 'failed' => 0, 'deduped' => true];
-                    }
-                } catch (Throwable $e) {
+                $qstmt = $pdo->prepare('SELECT COUNT(*) FROM notification_queue WHERE event = ? AND related_id = ? AND created_at >= (NOW() - INTERVAL 5 MINUTE)');
+                $qstmt->execute([$event, $relId]);
+                if ((int)$qstmt->fetchColumn() > 0) {
+                    return ['sent' => 0, 'failed' => 0, 'deduped' => true];
                 }
+            } catch (Throwable $e) {
             }
-        } catch (Throwable $e) {
         }
         $subject = notificationSubject($event, $data);
 
         // Uygulama içi bildirim: CRM personeline de bildir.
-        if ($sendInApp && empty($recipientIds)) {
-            error_log('[notify] ' . $event . ': no resolvable recipients, skipping in-app');
-        } elseif ($sendInApp) {
+        if ($sendInApp && !empty($recipientIds)) {
             $inAppTitle = $subject;
             $inAppBody = strip_tags(notificationBody($event, $data, ''));
             try {
@@ -468,7 +462,6 @@ if (!function_exists('notificationRecipientIds')) {
         return $ids;
     }
     // Çözümlenemedi: in-app bildirim atlanır (tüm personele yayılma yok).
-    error_log('[notify] no resolvable recipient in data: ' . json_encode($data));
     return [];
 }
 }
