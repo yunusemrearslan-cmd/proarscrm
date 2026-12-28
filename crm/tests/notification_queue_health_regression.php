@@ -41,10 +41,10 @@ $cronPath = __DIR__ . '/../cron/notification_queue_health.php';
 
 try {
     // ---- Scenario A: Stuck queue ----
-    $pdo->prepare("INSERT INTO notification_queue (event, related_id, status, created_at) VALUES ('test.event', 9999, 'pending', DATE_SUB(NOW(), INTERVAL 30 MINUTE))")->execute();
+    $pdo->prepare("INSERT INTO notification_queue (event, related_id, status, created_at) VALUES ('test.event', 9999, 'queued', DATE_SUB(NOW(), INTERVAL 30 MINUTE))")->execute();
     for ($i = 0; $i <= 105; $i++) {
         try {
-            $pdo->prepare("INSERT INTO notification_queue (event, related_id, status, created_at) VALUES ('test.event.$i', $i, 'pending', NOW())")->execute();
+            $pdo->prepare("INSERT INTO notification_queue (event, related_id, status, created_at) VALUES ('test.event.$i', $i, 'queued', NOW())")->execute();
         } catch (Throwable $e) {
             // ignore individual failures
         }

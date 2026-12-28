@@ -39,10 +39,10 @@ $depth = 0;
 $oldestAgeMinutes = 0;
 $oldestCreatedAt = null;
 try {
-    $depth = (int)$pdo->query("SELECT COUNT(*) FROM notification_queue WHERE status IN ('pending','processing')")->fetchColumn();
-    $row = $pdo->query("SELECT created_at FROM notification_queue WHERE status IN ('pending','processing') ORDER BY created_at ASC LIMIT 1")->fetch(PDO::FETCH_ASSOC);
-    if ($row && !empty($row['created_at'])) {
-        $oldestCreatedAt = $row['created_at'];
+    $row = $pdo->query("SELECT COUNT(*) AS c, MIN(created_at) AS oldest FROM notification_queue WHERE status IN ('queued','processing','failed')")->fetch(PDO::FETCH_ASSOC);
+    $depth = (int)($row['c'] ?? 0);
+    if (!empty($row['oldest'])) {
+        $oldestCreatedAt = $row['oldest'];
         $oldestAgeMinutes = (int)floor((time() - strtotime($oldestCreatedAt)) / 60);
     }
 } catch (Throwable $e) {

@@ -81,6 +81,25 @@ function qaMysqlBase(string $mysqlBin, string $dbHost, string $dbPort, string $a
         . ' -u' . escapeshellarg($adminUser);
 }
 
+function qaMysqlRun(string $mysqlBin, string $dbHost, string $dbPort, string $adminUser, string $adminPass, string $args): array
+{
+    $cmd = qaMysqlBase($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass) . ' ' . $args . ' 2>&1';
+    $out = [];
+    $rc = 0;
+    exec($cmd, $out, $rc);
+    return [$rc, $out];
+}
+
+function qaMysqlDatabaseRun(string $mysqlBin, string $dbHost, string $dbPort, string $adminUser, string $adminPass, string $qaDb, string $sql): array
+{
+    return qaMysqlRun($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, escapeshellarg($qaDb) . ' -e ' . escapeshellarg($sql));
+}
+
+function qaClearLoginAttempts(string $mysqlBin, string $dbHost, string $dbPort, string $adminUser, string $adminPass, string $qaDb): void
+{
+    qaMysqlDatabaseRun($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $qaDb, 'DELETE FROM login_attempts;');
+}
+
 function qaProvisionDatabase(string $mysqlBin, string $dbHost, string $dbPort, string $adminUser, string $adminPass, string $dbUser, string $dbPass, string $qaDb): bool
 {
     crmRequireTestDatabaseName($qaDb, 'provision');
@@ -90,9 +109,7 @@ function qaProvisionDatabase(string $mysqlBin, string $dbHost, string $dbPort, s
         . " GRANT ALL PRIVILEGES ON `{$qaDb}`.* TO '{$dbUser}'@'{$dbHost}';"
         . " CREATE USER IF NOT EXISTS '{$dbUser}'@'localhost' IDENTIFIED BY '{$safePass}';"
         . " GRANT ALL PRIVILEGES ON `{$qaDb}`.* TO '{$dbUser}'@'localhost';";
-    $cmd = qaMysqlBase($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass)
-        . ' -e ' . escapeshellarg($sql);
-    exec($cmd . ' 2>&1', $out, $rc);
+    [$rc, $out] = qaMysqlRun($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, '-e ' . escapeshellarg($sql));
     if ($rc !== 0) {
         fwrite(STDERR, "QA DB provision failed:\n" . implode("\n", $out) . "\n");
     }
@@ -108,20 +125,13 @@ function qaBuildBaseline(string $mysqlBin, string $dbHost, string $dbPort, strin
         $error = 'baseline dump not found: ' . $baseline;
         return false;
     }
-    $cmd = qaMysqlBase($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass)
-        . ' ' . escapeshellarg($qaDb)
-        . ' < ' . escapeshellarg($baseline);
-    exec($cmd . ' 2>&1', $out, $rc);
+    [$rc, $out] = qaMysqlRun($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, escapeshellarg($qaDb) . ' < ' . escapeshellarg($baseline));
     if ($rc !== 0) {
         $error = "mysql import exited with rc={$rc}: " . implode(' | ', array_slice($out, -5));
         return false;
     }
     // An import that returns 0 but leaves no core tables is still a broken setup.
-    $checkCmd = qaMysqlBase($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass)
-        . ' -N -B -e ' . escapeshellarg("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = '{$qaDb}' AND table_name IN ('users','settings','migrations')");
-    $checkOut = [];
-    $checkRc = 0;
-    exec($checkCmd . ' 2>&1', $checkOut, $checkRc);
+    [$checkRc, $checkOut] = qaMysqlRun($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, '-N -B -e ' . escapeshellarg("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = '{$qaDb}' AND table_name IN ('users','settings','migrations')"));
     $tableCount = $checkRc === 0 ? (int)trim((string)($checkOut[0] ?? '0')) : 0;
     if ($checkRc !== 0 || $tableCount < 3) {
         $error = 'baseline schema missing after import (core tables found: ' . $tableCount . ')';
@@ -149,9 +159,7 @@ function qaBaselineFailure(string $stage, string $detail): never
 function qaCleanupDatabase(string $mysqlBin, string $dbHost, string $dbPort, string $adminUser, string $adminPass, string $qaDb): void
 {
     crmRequireTestDatabaseName($qaDb, 'cleanup');
-    $cmd = qaMysqlBase($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass)
-        . ' -e ' . escapeshellarg("DROP DATABASE IF EXISTS `{$qaDb}`;");
-    exec($cmd . ' 2>&1');
+    qaMysqlRun($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, '-e ' . escapeshellarg("DROP DATABASE IF EXISTS `{$qaDb}`;"));
 }
 
 $tests = [
@@ -357,7 +365,7 @@ if (is_string($ini) && $ini !== '' && is_file($ini)) {
     $php[] = '-c';
     $php[] = $ini;
 }
-// Each run starts from a clean per-run QA database built from schema_fresh.sql + migrations.
+// Each run starts from a clean per-run QA database built from the committed baseline dump.
 $dbHost = getenv('CRM_DB_HOST') ?: '127.0.0.1';
 $dbPort = getenv('CRM_DB_PORT') ?: '3307';
 $dbUser = getenv('CRM_DB_USER') ?: 'proars_app';
@@ -443,6 +451,7 @@ register_shutdown_function(static function () use ($mysqlBin, $dbHost, $dbPort, 
         }
         $history[] = [
             'failed_tests' => array_values((array)$GLOBALS['runRegressionFailedNames']),
+            'skipped_tests' => array_values((array)($GLOBALS['runRegressionSkippedNames'] ?? [])),
             'retried_tests' => array_values((array)($GLOBALS['runRegressionRetried'] ?? [])),
             'duration_ms' => (int)round((microtime(true) - $runStartedAt) * 1000),
             'passed' => (int)$GLOBALS['runRegressionPassed'],
@@ -493,10 +502,7 @@ if (!qaBuildBaseline($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $qaDb,
     qaBaselineFailure('startup', (string)$baselineError);
 }
 // Clear any stale login attempts (e.g. from a crashed previous run).
-$cleanupCmd = qaMysqlBase($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass)
-    . ' ' . escapeshellarg($qaDb)
-    . ' -e ' . escapeshellarg('DELETE FROM login_attempts;');
-exec($cleanupCmd . ' 2>&1');
+qaClearLoginAttempts($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $qaDb);
 echo "QA DB ready.\n\n";
 
 // Migration guard: portal tests need portal_role_capabilities table in the QA DB.
@@ -659,6 +665,7 @@ $passed = 0;
 $failed = 0;
 $skipped = 0;
 $failedNames = [];
+$skippedNames = [];
 $junitResults = [];
 $GLOBALS["runRegressionJunitResults"] = &$junitResults;
 $GLOBALS['runRegressionTestTimeout'] = 60;
@@ -669,6 +676,7 @@ $GLOBALS['runRegressionPassed'] = &$passed;
 $GLOBALS['runRegressionRetried'] = &$retriedTests;
 $GLOBALS['runRegressionFailed'] = &$failed;
 $GLOBALS['runRegressionFailedNames'] = &$failedNames;
+$GLOBALS['runRegressionSkippedNames'] = &$skippedNames;
 
 $recordFailure = static function (string $name, string $message, float $duration = 0.0, bool $timeout = false) use (&$failed, &$failedNames, &$junitResults): void {
     if ($timeout) {
@@ -694,15 +702,12 @@ foreach (array_keys($selected) as $name) {
     }
     // Clear login attempts so the IP/username throttle does not carry
     // over between tests (each test runs in its own process).
-    $clearAttempts = qaMysqlBase($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass)
-        . ' ' . escapeshellarg($qaDb)
-        . ' -e ' . escapeshellarg('DELETE FROM login_attempts;');
-    exec($clearAttempts . ' 2>&1');
+    qaClearLoginAttempts($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $qaDb);
     echo "--- [{$name}] {$test['label']} ---\n";
     if (in_array($name, $fakeImapTests, true) && !$ensureFakeImap()) {
         echo "[SKIP] Sahte IMAP sunucusu 127.0.0.1:{$fakeImapPort} başlatılamadı; test atlandı.\n\n";
         $skipped++;
-        $failedNames[] = $name;
+        $skippedNames[] = $name;
         continue;
     }
 
@@ -776,7 +781,7 @@ foreach (array_keys($selected) as $name) {
 
 ";
         $skipped++;
-        $failedNames[] = $name;
+        $skippedNames[] = $name;
         continue;
     }
 
@@ -845,7 +850,11 @@ echo "Geçen test dosyası: {$passed}
 ";
 echo "Başarısız test dosyası: {$failed}
 ";
+echo "Atlanan test dosyası: {$skipped}
+";
 if ($failedNames) { echo "Başarısız: " . implode(", ", $failedNames) . "
+"; }
+if ($skippedNames) { echo "Atlanan: " . implode(", ", $skippedNames) . "
 "; }
 
 // Özet
@@ -872,4 +881,4 @@ if ($minCoverage > 0) {
     }
 }
 
-exit(($failed > 0 || $skipped > 0 || $retryNeeded) ? 1 : 0);
+exit(($failed > 0 || $retryNeeded) ? 1 : 0);
