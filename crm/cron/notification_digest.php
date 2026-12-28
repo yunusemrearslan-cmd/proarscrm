@@ -33,17 +33,22 @@ if (!function_exists('sendMailWithSettings')) {
 }
 
 // Kullanıcı başına okunmamış, digest'e dahil edilmemiş bildirimleri topla.
-// isDigestEvent() ile hangi olayların digest'e dahil edileceğini belirle.
+// Olay listesi isDigestEvent()/digestEvents() kaynağından türetilir (hardcode yok).
 try {
-    $stmt = $pdo->query("SELECT n.id AS notif_id, n.event, n.user_id, u.email, u.username, n.title, n.body, n.created_at
-                          FROM notifications n
-                          JOIN users u ON u.id = n.user_id
-                          WHERE n.is_read = 0 AND n.digest_sent = 0
-                          ORDER BY n.user_id, n.created_at");
-    $allRows = $stmt->fetchAll(PDO::FETCH_ASSOC);
-    $rows = array_values(array_filter($allRows, static function (array $r): bool {
-        return isDigestEvent((string)($r['event'] ?? ''));
-    }));
+    $digestEventList = function_exists('digestEvents') ? digestEvents() : [];
+    if (empty($digestEventList)) {
+        $rows = [];
+    } else {
+        $placeholders = implode(',', array_fill(0, count($digestEventList), '?'));
+        $stmt = $pdo->prepare("SELECT n.id AS notif_id, n.event, n.user_id, u.email, u.username, n.title, n.body, n.created_at
+                              FROM notifications n
+                              JOIN users u ON u.id = n.user_id
+                              WHERE n.is_read = 0 AND n.digest_sent = 0
+                                AND n.event IN ($placeholders)
+                              ORDER BY n.user_id, n.created_at");
+        $stmt->execute($digestEventList);
+        $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
+    }
 } catch (Throwable $e) {
     error_log('Notification digest: ' . $e->getMessage());
     exit(1);
@@ -70,7 +75,7 @@ foreach ($byUser as $userId => $items) {
         . "</li></ul>";
 
     try {
-        sendMailWithSettings($pdo, [
+        $ok = sendMailWithSettings($pdo, [
             'to' => $email,
             'subject' => 'Günlük bildirim özeti',
             'body' => $body,
@@ -78,14 +83,18 @@ foreach ($byUser as $userId => $items) {
             'related_type' => '',
             'related_id' => 0,
         ]);
-        // İşaretle: only the digested event rows for this user.
-        $ids = array_map(static function (array $it): int { return (int)$it['notif_id']; }, $items);
-        if (!empty($ids)) {
-            $placeholders = implode(',', array_fill(0, count($ids), '?'));
-            $upd = $pdo->prepare("UPDATE notifications SET digest_sent = 1 WHERE id IN ($placeholders)");
-            $upd->execute($ids);
+        if ($ok) {
+            // İşaretle: only the digested notification rows for this user.
+            $ids = array_map(static function (array $it): int { return (int)$it['notif_id']; }, $items);
+            if (!empty($ids)) {
+                $placeholders = implode(',', array_fill(0, count($ids), '?'));
+                $upd = $pdo->prepare("UPDATE notifications SET digest_sent = 1 WHERE id IN ($placeholders)");
+                $upd->execute($ids);
+            }
+            $count++;
+        } else {
+            error_log('Notification digest mail failed: sendMailWithSettings returned false');
         }
-        $count++;
     } catch (Throwable $e) {
         error_log('Notification digest mail failed: ' . $e->getMessage());
     }
