@@ -4905,11 +4905,9 @@ CREATE TABLE `notifications` (
   `related_type` varchar(50) DEFAULT NULL,
   `related_id` int(10) unsigned DEFAULT NULL,
   `is_read` tinyint(1) NOT NULL DEFAULT 0,
-  `digest_sent` tinyint(1) NOT NULL DEFAULT 0,
   `created_at` datetime NOT NULL DEFAULT current_timestamp(),
   PRIMARY KEY (`id`),
   KEY `idx_notifications_user_read` (`user_id`,`is_read`),
-  KEY `idx_notifications_digest` (`user_id`,`is_read`,`digest_sent`),
   KEY `idx_notifications_created` (`created_at`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
