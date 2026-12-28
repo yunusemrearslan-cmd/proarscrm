@@ -61,19 +61,6 @@ if (!function_exists('notify')) {
             } catch (Throwable $e) {
             }
         }
-        // Digest events: queue a marker so the daily digest cron can collect them.
-        if ($dedup && $relId > 0 && isDigestEvent($event)) {
-            try {
-                $pdo->prepare("INSERT INTO notification_queue (event, data_json, recipients_json, related_id, status, next_attempt_at) VALUES (?, ?, ?, ?, 'sent', NOW())")
-                    ->execute([
-                        $event,
-                        json_encode($data, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
-                        json_encode($recipients, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
-                        $relId,
-                    ]);
-            } catch (Throwable $e) {
-            }
-        }
         $subject = notificationSubject($event, $data);
 
         // Uygulama içi bildirim: CRM personeline de bildir.

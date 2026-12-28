@@ -74,8 +74,8 @@ try {
     $after1 = (int)$pdo->query(
         "SELECT COUNT(*) FROM notification_queue WHERE event='customer.created' AND related_id={$dedupId}"
     )->fetchColumn();
-    check('customer.created: first notify writes one notification_queue marker row',
-          $after1 === $beforeQueue + 1,
+    check('customer.created: notify does not write a notification_queue marker row',
+          $after1 === $beforeQueue,
           "before={$beforeQueue} after={$after1}");
 
     // ---- 3. order.updated queues a digest marker row ----
@@ -87,8 +87,8 @@ try {
     $after1 = (int)$pdo->query(
         "SELECT COUNT(*) FROM notification_queue WHERE event='order.updated' AND related_id={$dedupId}"
     )->fetchColumn();
-    check('order.updated: first notify writes one notification_queue marker row',
-          $after1 === $beforeQueue + 1,
+    check('order.updated: notify does not write a notification_queue marker row',
+          $after1 === $beforeQueue,
           "before={$beforeQueue} after={$after1}");
 
     // ---- 4. invoice.paid dedup ----
