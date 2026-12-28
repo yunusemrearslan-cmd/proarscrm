@@ -449,6 +449,33 @@ register_shutdown_function(static function () use ($mysqlBin, $dbHost, $dbPort, 
     }
     @rmdir($qaRunTmpDir);
 
+    // Append this run to qa_test_history.json for analyze_test_history.php.
+    if ($testsRan) {
+        $historyFile = getenv('CRM_TEST_HISTORY_FILE') ?: (sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'qa_test_history.json');
+        $history = [];
+        if (is_file($historyFile)) {
+            $decoded = json_decode((string)@file_get_contents($historyFile), true);
+            if (is_array($decoded)) { $history = $decoded; }
+        }
+        $history[] = [
+            'failed_tests' => array_values((array)$GLOBALS['runRegressionFailedNames']),
+            'retried_tests' => array_values((array)($GLOBALS['runRegressionRetried'] ?? [])),
+            'duration_ms' => (int)round((microtime(true) - $runStartedAt) * 1000),
+            'passed' => (int)$GLOBALS['runRegressionPassed'],
+            'failed' => (int)$GLOBALS['runRegressionFailed'],
+            'timestamp' => date('c'),
+            'leak_count' => $leakCount,
+            'shard' => $shardIndex,
+            'shard_total' => $shardTotal,
+        ];
+        $written = @file_put_contents($historyFile, json_encode($history, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE), LOCK_EX);
+        if ($written !== false) {
+            $leakText = $leakCount === -1 ? 'kontrol hatasi' : (string)$leakCount;
+            echo "Kosu gecmisi: {$historyFile} (kacak satir: {$leakText})
+";
+        }
+    }
+
     // Always write JUnit XML on exit when CRM_JUNIT_FILE is set or --junit was used.
     $junitFile = getenv('CRM_JUNIT_FILE');
     if ($junitFile !== false && $junitFile !== '') {
@@ -501,33 +528,40 @@ $serverEnv['CRM_TEST_TMP_DIR'] = $qaRunTmpDir;
 $serverProc = null;
 
 // Port sahibi: Windows'ta dinleyen surecin PID'i, yoksa 0.
-$portOwnerPid = static function (int $port): int {
-    if (PHP_OS_FAMILY !== 'Windows') { return 0; }
+$findPortOwner = static function (int $port): int {
     $out = [];
     @exec('netstat -ano -p TCP', $out);
     foreach ($out as $line) {
-        if (preg_match('/^\s*TCP\s+\S+:(\d+)\s+\S+:\d+\s+LISTENING\s+(\d+)\s*$/i', $line, $m) !== 1) { continue; }
-        if ((int)$m[1] === $port) { return (int)$m[2]; }
+        if (preg_match('/^\s*TCP\s+\S+:(\d+)\s+\S+:\d+\s+LISTENING\s+(\d+)\s*$/i', $line, $m) === 1 && (int)$m[1] === $port) {
+            return (int)$m[2];
+        }
     }
     return 0;
 };
 
-$processImageName = static function (int $pid): string {
+$isPortFree = static function (int $port): bool {
     $out = [];
-    @exec('tasklist /FI "PID eq ' . $pid . '" /FO CSV /NH', $out);
+    @exec('netstat -ano -p TCP', $out);
     foreach ($out as $line) {
-        $cols = str_getcsv($line);
-        if (count($cols) >= 2 && (int)$cols[1] === $pid) { return strtolower($cols[0]); }
+        if (preg_match('/^\s*TCP\s+\S+:(\d+)\s+\S+:\d+\s+LISTENING\s+(\d+)\s*$/i', $line, $m) && (int)$m[1] === $port) {
+            return false;
+        }
     }
-    return '';
+    return true;
 };
 
 // Eski bir PHP sunucusu portu tutuyorsa kapat; yabanci surece dokunma.
-$freeServerPort = static function (int $port) use ($portOwnerPid, $processImageName): bool {
+$freeServerPort = static function (int $port) use ($findPortOwner, $isPortFree): bool {
     if (PHP_OS_FAMILY !== 'Windows') { return true; }
-    $owner = $portOwnerPid($port);
+    $owner = $findPortOwner($port);
     if ($owner <= 0) { return true; }
-    $image = $processImageName($owner);
+    $taskOut = [];
+    @exec('tasklist /FI "PID eq ' . $owner . '" /FO CSV /NH', $taskOut);
+    $image = '';
+    foreach ($taskOut as $line) {
+        $cols = str_getcsv($line);
+        if (count($cols) >= 2 && (int)$cols[1] === $owner) { $image = strtolower($cols[0]); break; }
+    }
     if (!in_array($image, ['php.exe', 'php-cgi.exe'], true)) {
         fwrite(STDERR, "Port {$port} baska bir uygulama tarafindan kullaniliyor: {$image} (PID {$owner}).\n");
         return false;
@@ -535,7 +569,7 @@ $freeServerPort = static function (int $port) use ($portOwnerPid, $processImageN
     fwrite(STDERR, "Port {$port} eski PHP sunucusunda (PID {$owner}); kapatiliyor.\n");
     @exec('taskkill /F /PID ' . $owner, $killOut, $killRc);
     for ($i = 0; $i < 30; $i++) {
-        if ($portOwnerPid($port) <= 0) { return true; }
+        if ($isPortFree($port)) { return true; }
         usleep(100000);
     }
     fwrite(STDERR, "Port {$port} kapatilamadi (PID {$owner}, taskkill rc={$killRc}).\n");
