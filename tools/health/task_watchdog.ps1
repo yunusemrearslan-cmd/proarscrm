@@ -22,12 +22,14 @@ $alertMailer = if ($env:PROARS_TELEPHONY_ALERT_MAILER) { $env:PROARS_TELEPHONY_A
 $phpCommand = Get-Command php -ErrorAction SilentlyContinue
 $phpExe = if ($env:PROARS_PHP_EXE) { $env:PROARS_PHP_EXE } elseif ($phpCommand -and $phpCommand.Source) { $phpCommand.Source } else { 'php' }
 
-# name: gorev adi, maxHours: bu sureden eski son calisma sorun sayilir
+# name: gorev adi, maxHours/maxMinutes: eski son calisma siniri,
+# checkStopped/deadman: durum Ready/Running/Queued disinda kalirsa sorun sayilir (deadman ayrica sonraki calisma ve kalp atisini da kontrol eder)
 $watch = @(
     @{ name = 'Proars CRM Gunluk Yedek';                    maxHours = 30 },
     @{ name = 'Proars CRM Saglik Kontrolu';                 maxHours = 192 },
     @{ name = 'Proars CRM Haftalik Geri Yukleme Testi';     maxHours = 192 },
     @{ name = 'Proars CRM Santral Saglik Kontrolu';         maxMinutes = $healthDeadmanMinutes; deadman = $true; script = 'tools\health\telephony_health_check.ps1' },
+    @{ name = 'Proars CRM Santral Baglanti Izleme';         maxMinutes = 5; checkStopped = $true; ignoreResult = $true; script = 'tools\health\telephony_connection_watch.ps1' },
     @{ name = 'Proars CRM Telephony Worker';                maxHours = 0; requireRunning = $true; ignoreResult = $true; script = 'crm\bin\telephony_worker.php' }
 )
 
@@ -235,7 +237,7 @@ foreach ($w in $watch) {
         $problems += "$($w.name): gorev devre disi (durum Disabled)"
         continue
     }
-    if ($w.deadman -and $state -notin @('Ready', 'Running', 'Queued')) {
+    if (($w.deadman -or $w.checkStopped) -and $state -notin @('Ready', 'Running', 'Queued')) {
         $problems += "$($w.name): gorev durdu (durum $state, sonuc $code)"
         continue
     }

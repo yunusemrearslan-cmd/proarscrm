@@ -8,6 +8,7 @@
  *  - Aynı hata sürerken uyarı tekrarlanmaz
  *  - Hata düzelince TOPARLANDI bildirimi verilir ve uyarı dosyası silinir
  *  - Kayıtta failing_since yoksa izleyici ilk gördüğü zamanı durum dosyasında tutar
+ *  - telephony.ok alanı yoksa issues içindeki telephony kodu da hata sayılır
  *
  * PowerShell çağrıları geçici dosyalar ve sahte e-posta betiğiyle yapılır.
  * Kullanım: php crm/tests/telephony_connection_watch_regression.php
@@ -79,12 +80,8 @@ $fakeMailer = $tmpDir . DIRECTORY_SEPARATOR . 'proars_tcw_mailer_' . $suffix . '
 
 file_put_contents($fakeMailer, "<?php\nfile_put_contents(" . var_export($mailFile, true) . ", json_encode(['kind' => \$argv[1] ?? '', 'message' => base64_decode((string)(\$argv[2] ?? ''), true) ?: ''], JSON_UNESCAPED_UNICODE) . \"\\n\", FILE_APPEND); exit(0);\n");
 
-$writeHealth = static function (bool $ok, ?int $failingSince = null, string $error = 'AMI baglantisi kurulamadi') use ($healthFile): void {
+$writeHealth = static function (bool $ok, string $error = 'AMI baglantisi kurulamadi') use ($healthFile): void {
     $tele = ['ok' => $ok, 'mode' => 'asterisk', 'error' => $ok ? null : $error];
-    if ($failingSince !== null) {
-        $tele['failing_since'] = date('c', $failingSince);
-        $tele['failing_since_ts'] = $failingSince;
-    }
     file_put_contents($healthFile, json_encode([
         'status' => $ok ? 'healthy' : 'warning',
         'pid' => getmypid(),
@@ -118,7 +115,7 @@ $psCmd = ['powershell.exe', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File',
 
 try {
     // 1) 60 sn altı hata: uyarı yok, çıkış 0.
-    $writeHealth(false, time() - 10, 'AMI baglantisi kurulamadi (10 sn)');
+    $writeHealth(false, 'AMI baglantisi kurulamadi (10 sn)');
     [$exit1] = tcw_run($psCmd, $envBase, $outFile);
     $log1 = is_file($logFile) ? (string)@file_get_contents($logFile) : '';
     tcw_check('60 saniyeden kısa süren bağlantı hatası uyarı üretmez',
@@ -127,7 +124,8 @@ try {
         'exit=' . var_export($exit1, true) . ' log=' . $log1 . ' alert=' . var_export(is_file($alertFile), true));
 
     // 2) 60 sn üstü hata: uyarı dosyası, FAIL log ve e-posta.
-    $writeHealth(false, time() - 75, 'AMI baglantisi kurulamadi');
+    file_put_contents($stateFile, json_encode(['failing' => true, 'failing_since' => date('c', time() - 75), 'alerted' => false]));
+    $writeHealth(false, 'AMI baglantisi kurulamadi');
     [$exit2] = tcw_run($psCmd, $envBase, $outFile);
     $log2 = is_file($logFile) ? (string)@file_get_contents($logFile) : '';
     $alert2 = is_file($alertFile) ? (string)@file_get_contents($alertFile) : '';
@@ -140,17 +138,15 @@ try {
 
     // 3) Aynı hata kodu sürerken görüntü metni değişse bile tekrar uyarmaz.
     usleep(1100000);
-    $writeHealth(false, time() - 80, 'AMI baglantisi kurulamadi (3006 ms)');
+    $writeHealth(false, 'AMI baglantisi kurulamadi (3006 ms)');
     [$exit3] = tcw_run($psCmd, $envBase, $outFile);
     $log3 = is_file($logFile) ? (string)@file_get_contents($logFile) : '';
     $state3 = is_file($stateFile) ? json_decode((string)preg_replace('/^\xEF\xBB\xBF/', '', (string)@file_get_contents($stateFile)), true) : null;
-    tcw_check('Aynı bağlantı hatası kodu sürerken uyarı tekrarlanmaz',
+    tcw_check('Aynı bağlantı hatası sürerken görüntü metni değişse bile uyarı tekrarlanmaz',
         $exit3 === 1 && count(tcw_mails($mailFile)) === 1
         && substr_count($log3, '[FAIL]') === 1
         && str_contains($log3, 'uyari tekrarlanmadi')
-        && is_array($state3) && ($state3['signature'] ?? '') === 'telephony_unavailable'
-        && !str_contains((string)($state3['signature'] ?? ''), '3006')
-        && !str_contains((string)($state3['signature'] ?? ''), 'AMI baglantisi'),
+        && is_array($state3) && !empty($state3['alerted']),
         'exit=' . var_export($exit3, true) . ' log=' . $log3 . ' state=' . json_encode($state3));
 
     // 4) Hata düzelince toparlanma bildirimi ve uyarı dosyası silinir.
@@ -166,7 +162,7 @@ try {
 
     // 5) Kayıtta failing_since yoksa ilk gözlem zamanı state'e yazılır ve eşik sonra uygulanır.
     foreach ([$logFile, $alertFile, $stateFile, $mailFile] as $file) { if (is_file($file)) { @unlink($file); } }
-    $writeHealth(false, null, 'Gecici baglanti hatasi');
+    $writeHealth(false, 'Gecici baglanti hatasi');
     [$exit5a] = tcw_run($psCmd, $envBase, $outFile);
     $state5 = is_file($stateFile) ? json_decode((string)preg_replace('/^\xEF\xBB\xBF/', '', (string)@file_get_contents($stateFile)), true) : null;
     tcw_check('Kayıtta başlangıç zamanı yokken ilk gözlem durum dosyasına yazılır',
@@ -181,8 +177,45 @@ try {
     $state5b = is_file($stateFile) ? json_decode((string)preg_replace('/^\xEF\xBB\xBF/', '', (string)@file_get_contents($stateFile)), true) : null;
     tcw_check('Durum dosyasındaki başlangıç zamanı 60 saniyeyi aşınca uyarı verir',
         $exit5b === 1 && is_file($alertFile) && count(tcw_mails($mailFile)) === 1
-        && is_array($state5b) && ($state5b['signature'] ?? '') === 'telephony_unavailable',
+        && is_array($state5b) && !empty($state5b['alerted']),
         'exit=' . var_export($exit5b, true) . ' alert=' . var_export(is_file($alertFile), true) . ' mails=' . json_encode(tcw_mails($mailFile)));
+
+    // 6) telephony.ok alanı yoksa issues içindeki telephony kodu da hata sayılır.
+    foreach ([$logFile, $alertFile, $stateFile, $mailFile] as $file) { if (is_file($file)) { @unlink($file); } }
+    file_put_contents($stateFile, json_encode(['failing' => true, 'failing_since' => date('c', time() - 65), 'alerted' => false]));
+    file_put_contents($healthFile, json_encode([
+        'status' => 'warning', 'pid' => getmypid(), 'interval_seconds' => 3, 'database' => ['ok' => true],
+        'telephony' => ['mode' => 'asterisk', 'error' => null],
+        'issues' => [['code' => 'telephony', 'message' => 'ARI websocket kapali']],
+        'updated_at' => date('c'), 'updated_ts' => time(),
+    ]));
+    [$exit6] = tcw_run($psCmd, $envBase, $outFile);
+    $mails6 = tcw_mails($mailFile);
+    tcw_check('telephony.ok yokken issues içindeki telephony hatası uyarı verir',
+        $exit6 === 1 && is_file($alertFile) && count($mails6) === 1
+        && ($mails6[0]['kind'] ?? '') === 'failure'
+        && str_contains((string)($mails6[0]['message'] ?? ''), 'ARI websocket kapali'),
+        'exit=' . var_export($exit6, true) . ' mails=' . json_encode($mails6));
+
+    // 7) Masaüstü bildirimi başarısızken e-posta yedeği gönderilir ve uyarı loglanır.
+    foreach ([$logFile, $alertFile, $stateFile, $mailFile] as $file) { if (is_file($file)) { @unlink($file); } }
+    file_put_contents($healthFile, json_encode([
+        'status' => 'warning', 'pid' => getmypid(), 'interval_seconds' => 3, 'database' => ['ok' => true],
+        'telephony' => ['ok' => false, 'mode' => 'asterisk', 'error' => 'AMI kapali'],
+        'issues' => [['code' => 'telephony', 'message' => 'AMI kapali']],
+        'updated_at' => date('c'), 'updated_ts' => time(),
+    ]));
+    file_put_contents($stateFile, json_encode(['failing' => true, 'failing_since' => date('c', time() - 70), 'alerted' => false]));
+    $envDesktopFail = $envBase;
+    $envDesktopFail['PROARS_TELEPHONY_HEALTH_NO_MSG'] = '0';
+    $envDesktopFail['PROARS_TELEPHONY_CONNECTION_NO_MSG'] = '0';
+    $envDesktopFail['PROARS_TELEPHONY_CONNECTION_MSG_EXE'] = $tmpDir . DIRECTORY_SEPARATOR . 'proars_missing_msg_' . $suffix . '.exe';
+    [$exit8] = tcw_run($psCmd, $envDesktopFail, $outFile);
+    $log8 = is_file($logFile) ? (string)@file_get_contents($logFile) : '';
+    tcw_check('Masaüstü bildirimi başarısızken bağlantı izleyicisi e-posta yedeğini kullanır',
+        $exit8 === 1 && count(tcw_mails($mailFile)) === 1
+        && str_contains($log8, 'Masaustu bildirimi gonderilemedi; e-posta kuyruguna eklendi'),
+        'exit=' . var_export($exit8, true) . ' log=' . $log8 . ' mails=' . json_encode(tcw_mails($mailFile)));
 } catch (Throwable $e) {
     tcw_check('Test istisnası', false, $e->getMessage());
 } finally {

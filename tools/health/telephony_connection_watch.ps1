@@ -35,66 +35,20 @@ foreach ($dir in @((Split-Path -Parent $logFile), (Split-Path -Parent $alertFile
 
 function Write-WatchLog($status, $message) { Write-LogEntry $logFile $status $message }
 
-function Send-Desktop([string]$text) {
-    if ($noDesktop) { return $false }
-    if ($env:PROARS_TELEPHONY_CONNECTION_FORCE_DESKTOP_FAIL -eq '1') { return $false }
-    $line = ($text -replace '\s+', ' ').Trim()
-    if ($line.Length -gt 240) { $line = $line.Substring(0, 240) }
-    try {
-        & $msgExe * /TIME:300 $line 2>$null | Out-Null
-        return ($LASTEXITCODE -eq 0)
-    } catch {
-        return $false
-    }
-}
-
-function Send-AlertEmail([string]$kind, [string]$text) {
-    if (-not (Test-Path -LiteralPath $alertMailer -PathType Leaf)) { return $false }
-    try {
-        $encoded = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($text))
-        & $phpExe $alertMailer $kind $encoded 2>$null | Out-Null
-        return ($LASTEXITCODE -eq 0)
-    } catch {
-        return $false
-    }
-}
-
 function Send-WatchAlert([string]$kind, [string]$text) {
-    $prefix = if ($kind -eq 'recovery') { 'Toparlanma bildirimi: ' } else { '' }
-    $mailed = Send-AlertEmail $kind $text
-    if ($noDesktop) {
-        if ($mailed) {
-            Write-WatchLog 'INFO' "${prefix}Masaustu bildirimi kapali. E-posta kuyruguna eklendi."
-        } else {
-            Write-WatchLog 'WARN' "${prefix}Masaustu bildirimi kapali. E-posta kuyruguna da eklenemedi."
-        }
-        return $mailed
-    }
-    if (Send-Desktop $text) {
-        if ($mailed) {
-            Write-WatchLog 'INFO' "${prefix}Masaustu uyari penceresi gonderildi. E-posta kuyruguna eklendi."
-        } else {
-            Write-WatchLog 'WARN' "${prefix}Masaustu uyari penceresi gonderildi. E-posta kuyruguna eklenemedi."
-        }
-        return $mailed
-    }
-    if ($mailed) {
-        Write-WatchLog 'WARN' "${prefix}Masaustu bildirimi gonderilemedi; e-posta kuyruguna eklendi."
-    } else {
-        Write-WatchLog 'WARN' "${prefix}Masaustu bildirimi gonderilemedi; e-posta kuyruguna da eklenemedi."
-    }
-    return $mailed
+    $alert = Send-TelephonyAlert -Kind $kind -Text $text -NoDesktop $noDesktop -MsgExe $msgExe -PhpExe $phpExe -MailerScript $alertMailer
+    Write-WatchLog $alert.Level $alert.Message
+    return $alert.Mailed
 }
 
 function Read-WatchState {
-    $state = @{ failing = $false; failing_since = ''; signature = ''; alerted = $false; last_check = ''; last_alert = '' }
+    $state = @{ failing = $false; failing_since = ''; alerted = $false; last_check = ''; last_alert = '' }
     if (Test-Path -LiteralPath $stateFile) {
         try {
             $parsed = Get-Content -LiteralPath $stateFile -Raw -Encoding UTF8 | ConvertFrom-Json
             if ($parsed) {
                 $state.failing = [bool]$parsed.failing
                 $state.failing_since = [string]$parsed.failing_since
-                $state.signature = [string]$parsed.signature
                 $state.alerted = [bool]$parsed.alerted
                 $state.last_check = [string]$parsed.last_check
                 $state.last_alert = [string]$parsed.last_alert
@@ -121,21 +75,11 @@ function ConvertTo-UnixSeconds([string]$value) {
     return 0
 }
 
-function Get-FailureSignature([string[]]$codes) {
-    $unique = @($codes | Where-Object { $_ -ne '' } | Sort-Object -Unique)
-    if ($unique.Count -eq 0) {
-        return ''
-    }
-    return ($unique -join '|')
-}
-
 $state = Read-WatchState
 $now = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
 
 $isFailing = $false
 $errorText = ''
-$failureCodes = @()
-$recordSince = 0
 if (Test-Path -LiteralPath $healthFile -PathType Leaf) {
     try {
         $record = Get-Content -LiteralPath $healthFile -Raw -Encoding UTF8 | ConvertFrom-Json
@@ -145,9 +89,6 @@ if (Test-Path -LiteralPath $healthFile -PathType Leaf) {
             if ($hasOk -and (-not [bool]$tele.ok)) {
                 $isFailing = $true
                 $errorText = [string]$tele.error
-                $failureCodes += 'telephony_unavailable'
-                $recordSince = ConvertTo-UnixSeconds ([string]$tele.failing_since)
-                if ($recordSince -le 0) { $recordSince = ConvertTo-UnixSeconds ([string]$tele.failing_since_ts) }
             }
         }
         if (-not $isFailing) {
@@ -155,7 +96,6 @@ if (Test-Path -LiteralPath $healthFile -PathType Leaf) {
                 if ($issue -and ($issue.PSObject.Properties.Name -contains 'code') -and ([string]$issue.code -eq 'telephony')) {
                     $isFailing = $true
                     $errorText = [string]$issue.message
-                    $failureCodes += 'telephony_unavailable'
                     break
                 }
             }
@@ -176,7 +116,6 @@ if (-not $isFailing) {
     Remove-Item -LiteralPath $alertFile -Force -ErrorAction SilentlyContinue
     $state.failing = $false
     $state.failing_since = ''
-    $state.signature = ''
     $state.alerted = $false
     $state.last_alert = ''
     $state.last_check = [DateTimeOffset]::UtcNow.ToString('o')
@@ -186,17 +125,11 @@ if (-not $isFailing) {
 }
 
 $stateSince = ConvertTo-UnixSeconds ([string]$state.failing_since)
-$failingSince = if ($recordSince -gt 0) { $recordSince } elseif ($stateSince -gt 0) { $stateSince } else { $now }
+$failingSince = if ($stateSince -gt 0) { $stateSince } else { $now }
 if ($failingSince -gt $now) { $failingSince = $now }
 $elapsed = [Math]::Max(0, $now - $failingSince)
-if ($failureCodes.Count -eq 0) { $failureCodes += 'telephony_unavailable' }
-$signature = Get-FailureSignature $failureCodes
-$changed = $state.failing -and ($state.signature -ne $signature)
-if ($changed) { $state.alerted = $false }
-
 $state.failing = $true
 $state.failing_since = [DateTimeOffset]::FromUnixTimeSeconds($failingSince).ToString('o')
-$state.signature = $signature
 
 if ($elapsed -le $threshold) {
     Write-WatchLog 'INFO' "AMI/ARI baglanti hatasi ${elapsed} sn suruyor (esik ${threshold} sn); henuz uyari yok: $errorText"

@@ -3,7 +3,8 @@
 # Her uyari CRM e-posta kuyruguna eklenir; masaustu bildirimi istege baglidir.
 # Ayni hata surerken uyari yalniz ilk seferde gonderilir; sonraki denemeler log ve
 # uyari dosyasini gunceller. Sorun degisince yeni uyari gonderilir. Sorun duzelince
-# "TOPARLANDI" bildirimi gonderilir ve uyari dosyasi silinir.
+# "TOPARLANDI" bildirimi gonderilir ve uyari dosyasi silinir. Yalnizca AMI/ARI
+# baglanti hatasi varsa uyari ve toparlanma bildirimi baglanti izleyicisine aittir.
 # Sonuc: 0 = saglikli, 1 = sorun var.
 # Loglar: PROARS_LOG_DIR (varsayilan: kullanici profilindeki logs klasoru)
 # Uyari dosyasi: log klasoru altinda telephony_health_alert.txt (basarisizlikta her zaman yazilir)
@@ -29,48 +30,11 @@ $msgExe    = if ($env:PROARS_TELEPHONY_HEALTH_MSG_EXE) { $env:PROARS_TELEPHONY_H
 
 function Write-Health($status, $message) { Write-LogEntry $logFile $status $message }
 
-function Send-Desktop([string]$text) {
-    if ($noDesktop) { return $false }
-    $line = ($text -replace '\s+', ' ').Trim()
-    if ($line.Length -gt 240) { $line = $line.Substring(0, 240) }
-    try {
-        & $msgExe * /TIME:300 $line 2>$null | Out-Null
-        return ($LASTEXITCODE -eq 0)
-    } catch {
-        return $false
-    }
-}
-
-function Send-AlertEmail([string]$kind, [string]$text) {
-    if (-not (Test-Path -LiteralPath $alertMailer -PathType Leaf)) { return $false }
-    try {
-        $encoded = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($text))
-        & $phpExe $alertMailer $kind $encoded 2>$null | Out-Null
-        return ($LASTEXITCODE -eq 0)
-    } catch {
-        return $false
-    }
-}
-
 # E-posta her zaman kuyruga eklenir; masaustu bildirimi istege baglidir.
 function Send-HealthAlert([string]$kind, [string]$text) {
-    $prefix = if ($kind -eq 'recovery') { 'Toparlanma bildirimi: ' } else { '' }
-    $mailed = Send-AlertEmail $kind $text
-    if ($noDesktop) {
-        $level = if ($mailed) { 'INFO' } else { 'WARN' }
-        $mailText = if ($mailed) { 'E-posta kuyruguna eklendi.' } else { 'E-posta kuyruguna da eklenemedi.' }
-        Write-Health $level "${prefix}Masaustu bildirimi kapali. $mailText"
-        return $mailed
-    }
-    if (Send-Desktop $text) {
-        $level = if ($mailed) { 'INFO' } else { 'WARN' }
-        $mailText = if ($mailed) { 'E-posta kuyruguna eklendi.' } else { 'E-posta kuyruguna eklenemedi.' }
-        Write-Health $level "${prefix}Masaustu uyari penceresi gonderildi. $mailText"
-        return $mailed
-    }
-    $mailText = if ($mailed) { 'e-posta kuyruguna eklendi.' } else { 'e-posta kuyruguna da eklenemedi.' }
-    Write-Health 'WARN' "${prefix}Masaustu bildirimi gonderilemedi; $mailText"
-    return $mailed
+    $alert = Send-TelephonyAlert -Kind $kind -Text $text -NoDesktop $noDesktop -MsgExe $msgExe -PhpExe $phpExe -MailerScript $alertMailer
+    Write-Health $alert.Level $alert.Message
+    return $alert.Mailed
 }
 
 function Invoke-WorkerHealthCheck([string]$php, [string]$script, [int]$timeoutSec) {
@@ -222,7 +186,11 @@ if ($problems.Count -eq 0) {
 if ($problems.Count -eq 0) {
     Write-Health 'OK' 'Kilit, veritabani ve AMI/ARI saglikli'
     if ($state.failing) {
-        [void](Send-HealthAlert 'recovery' 'Proars CRM santral saglik kontrolu TOPARLANDI: Kilit, veritabani ve AMI/ARI saglikli.')
+        if ($state.signature -eq 'telephony_unavailable') {
+            Write-Health 'INFO' 'AMI/ARI baglanti hatasi duzeldi; toparlanma bildirimi baglanti izleyicisi tarafindan gonderilir.'
+        } else {
+            [void](Send-HealthAlert 'recovery' 'Proars CRM santral saglik kontrolu TOPARLANDI: Kilit, veritabani ve AMI/ARI saglikli.')
+        }
     }
     Remove-Item -LiteralPath $alertFile -Force -ErrorAction SilentlyContinue
     $state.failing = $false
@@ -241,7 +209,17 @@ $signatureDetail = Get-FailureSignature $failureCodes
 Set-Content -LiteralPath $alertFile -Value "$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss') $cleanDetail" -Encoding UTF8
 
 $sameFailure = $state.failing -and ($state.signature -eq $signatureDetail)
-if ($sameFailure) {
+if ($signatureDetail -eq 'telephony_unavailable') {
+    if ($sameFailure) {
+        Write-Health 'INFO' "Ayni hata suruyor; uyari baglanti izleyicisi tarafindan gonderilir: $cleanDetail"
+    } else {
+        Write-Health 'FAIL' $cleanDetail
+        $state.failing = $true
+        $state.signature = $signatureDetail
+        $state.last_alert = ''
+        Write-Health 'INFO' 'AMI/ARI baglanti hatasi; uyari baglanti izleyicisi tarafindan gonderilir.'
+    }
+} elseif ($sameFailure) {
     $remind = $true
     if ($state.last_alert) {
         try {
