@@ -45,4 +45,5 @@ jobs:
           CRM_DB_ADMIN_PASS: root
           CRM_MYSQL_BIN: mysql
           CRM_TEST_MODE: "1"
+          CRM_TEST_COVERAGE_MIN: "100"
         run: php crm/tests/run_regression.php
