@@ -34,6 +34,7 @@ $suffix = bin2hex(random_bytes(4));
 $pdo->prepare("INSERT INTO users (username, email, password, full_name, role, is_active, created_at, updated_at) VALUES (?, ?, ?, ?, 'manager', 1, NOW(), NOW())")
     ->execute(["qa_id_{$suffix}", "qa_id_{$suffix}@example.invalid", "QaId{$suffix}", "QA Id {$suffix}"]);
 $userId = (int)$pdo->lastInsertId();
+setUserQuietHours($pdo, $userId, 0, 0);
 
 $relId = 940000 + random_int(1, 9999);
 $event = "ticket.created";

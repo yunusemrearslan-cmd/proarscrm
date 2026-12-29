@@ -40,6 +40,7 @@ try {
     $email = "qa_rl_{$suffix}@example.invalid";
     $pdo->exec("INSERT INTO users (username, email, password, full_name, role, is_active, created_at, updated_at) VALUES ('qa_rl_{$suffix}', '{$email}', 'pass', 'QA Rate Limit', 'user', 1, NOW(), NOW())");
     $userId = (int)$pdo->lastInsertId();
+    setUserQuietHours($pdo, $userId, 0, 0);
 
     // Insert 30 mail_outbox rows in the last hour for this user (to trigger rate limit).
     for ($i = 0; $i < 30; $i++) {
@@ -71,6 +72,7 @@ try {
     $email2 = "qa_rl2_{$suffix}@example.invalid";
     $pdo->exec("INSERT INTO users (username, email, password, full_name, role, is_active, created_at, updated_at) VALUES ('qa_rl2_{$suffix}', '{$email2}', 'pass', 'QA Rate Limit 2', 'user', 1, NOW(), NOW())");
     $userId2 = (int)$pdo->lastInsertId();
+    setUserQuietHours($pdo, $userId2, 0, 0);
 
     // Only 5 mail_outbox rows (under the 30 limit).
     for ($i = 0; $i < 5; $i++) {
