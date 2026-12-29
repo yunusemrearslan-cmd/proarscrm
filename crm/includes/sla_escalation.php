@@ -635,6 +635,7 @@ function itsmEscalationRun(PDO $pdo, bool $force = false): array
             $emails = [];
             $note = '';
             $recipientUserId = null;
+            $recipientUserIds = [];
 
             if (!$recipients) {
                 // Daha önce alıcı yokluğundan atlanmış kaydı her turda yeniden yazma.
@@ -654,6 +655,9 @@ function itsmEscalationRun(PDO $pdo, bool $force = false): array
                     if ($error === null) {
                         $emails[] = $recipient['email'];
                         $recipientUserId = $recipient['user_id'];
+                        if (!empty($recipient['user_id'])) {
+                            $recipientUserIds[] = (int)$recipient['user_id'];
+                        }
                     } else {
                         $errors[] = $recipient['email'] . ': ' . $error;
                     }
@@ -663,6 +667,20 @@ function itsmEscalationRun(PDO $pdo, bool $force = false): array
                 } else {
                     $status = 'failed';
                     $note = mb_substr(implode(' | ', $errors), 0, 255);
+                }
+            }
+
+            if ($status === 'sent' && !empty($recipientUserIds)) {
+                try {
+                    if (!function_exists('createInAppNotification')) {
+                        require_once INCLUDES_PATH . 'notifications.php';
+                    }
+                    $inAppTitle = 'SLA ihlali: #' . (int)($ticket['id'] ?? 0);
+                    $inAppBody = 'SLA eşiği aşıldı: ' . ($level['label'] ?? '') . ' seviyesi.';
+                    foreach (array_unique($recipientUserIds) as $uid) {
+                        createInAppNotification($pdo, (int)$uid, 'sla.breached', $inAppTitle, $inAppBody, 'ticket', (int)($ticket['id'] ?? 0));
+                    }
+                } catch (Throwable $e) {
                 }
             }
 
