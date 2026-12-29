@@ -22,6 +22,11 @@ $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
 
 echo "DB connected\n";
 
+// Clean stale users from prior runs to avoid duplicate-key failures.
+$pdo->exec("DELETE FROM notification_preferences WHERE user_id IN (SELECT id FROM users WHERE username IN ('qa_nap_reg','qa_nap_target'))");
+$pdo->exec("DELETE FROM notification_user_settings WHERE user_id IN (SELECT id FROM users WHERE username IN ('qa_nap_reg','qa_nap_target'))");
+$pdo->exec("DELETE FROM users WHERE username IN ('qa_nap_reg','qa_nap_target')");
+
 // Seed users using the existing qa_seed pattern
 $suffix = bin2hex(random_bytes(4));
 $adminUsername = "qa_nap_admin_{$suffix}";
@@ -37,8 +42,14 @@ try {
     echo "INSERT regular failed: " . $e->getMessage() . "\n";
     exit(1);
 }
-$pdo->query("INSERT INTO users (username, email, password, full_name, role, is_active, created_at, updated_at) VALUES ('qa_nap_target', 'target@example.test', '$2y$10$92IXUNpkjO0rOQ5byMi.Ye4oKoEa3Ro9llC/.og/at2.uheWG/igi', 'QA Target', 'user', 1, NOW(), NOW())");
-$targetId = (int)$pdo->lastInsertId();
+try {
+    $pdo->query("INSERT INTO users (username, email, password, full_name, role, is_active, created_at, updated_at) VALUES ('qa_nap_target', 'target@example.test', '$2y$10$92IXUNpkjO0rOQ5byMi.Ye4oKoEa3Ro9llC/.og/at2.uheWG/igi', 'QA Target', 'user', 1, NOW(), NOW())");
+    $targetId = (int)$pdo->lastInsertId();
+} catch (Throwable $e) {
+    echo "INSERT target failed: " . $e->getMessage() . "
+";
+    exit(1);
+}
 
 $createdUserIds = [$adminId, $regularId, $targetId];
 $createdUsernames = [$adminUsername, 'qa_nap_reg', 'qa_nap_target'];
