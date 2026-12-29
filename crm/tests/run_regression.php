@@ -122,15 +122,13 @@ function qaProvisionDatabase(string $mysqlBin, string $dbHost, string $dbPort, s
 {
     crmRequireTestDatabaseName($qaDb, 'provision');
     $safePass = str_replace(['\\', "'"], ['\\\\', "''"], $dbPass);
-    // Use CREATE OR REPLACE USER instead of CREATE USER IF NOT EXISTS to avoid
-    // MariaDB error 1133 'Can\'t find any matching row in the user table'
-    // when the user doesn\'t yet exist in the mysql.user table.
+    // CREATE USER IF NOT EXISTS works on both MySQL 8 and MariaDB.
     $sql = "CREATE DATABASE IF NOT EXISTS `{$qaDb}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;"
-        . " CREATE OR REPLACE USER '{$dbUser}'@'{$dbHost}' IDENTIFIED BY '{$safePass}';"
+        . " CREATE USER IF NOT EXISTS '{$dbUser}'@'{$dbHost}' IDENTIFIED BY '{$safePass}';"
         . " GRANT ALL PRIVILEGES ON `{$qaDb}`.* TO '{$dbUser}'@'{$dbHost}';"
-        . " CREATE OR REPLACE USER '{$dbUser}'@'localhost' IDENTIFIED BY '{$safePass}';"
+        . " CREATE USER IF NOT EXISTS '{$dbUser}'@'localhost' IDENTIFIED BY '{$safePass}';"
         . " GRANT ALL PRIVILEGES ON `{$qaDb}`.* TO '{$dbUser}'@'localhost';"
-        . " CREATE OR REPLACE USER '{$dbUser}'@'%' IDENTIFIED BY '{$safePass}';"
+        . " CREATE USER IF NOT EXISTS '{$dbUser}'@'%' IDENTIFIED BY '{$safePass}';"
         . " GRANT ALL PRIVILEGES ON `{$qaDb}`.* TO '{$dbUser}'@'%';";
     // Add FLUSH PRIVILEGES to ensure grant tables are updated immediately.
     $sql .= '; FLUSH PRIVILEGES;';
