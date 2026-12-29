@@ -164,6 +164,9 @@ function qaRestoreSnapshot(string $mysqlBin, string $dbHost, string $dbPort, str
     $cmd = qaMysqlBase($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass) . ' ' . escapeshellarg($qaDb) . ' < ' . escapeshellarg($snapshotFile) . ' 2>&1';
     $rc = 0; $out = [];
     exec($cmd, $out, $rc);
+    if ($rc !== 0) {
+        fwrite(STDERR, "RESTORE FAILED (rc=$rc):\n" . implode("\n", array_slice($out, 0, 20)) . "\n");
+    }
     return $rc === 0;
 }
 
