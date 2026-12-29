@@ -109,14 +109,6 @@ function Save-HealthHeartbeat([string]$status, [int]$exitCode) {
     } catch { }
 }
 
-function Get-FailureSignature([string[]]$codes) {
-    $unique = @($codes | Where-Object { $_ -ne '' } | Sort-Object -Unique)
-    if ($unique.Count -eq 0) {
-        return ''
-    }
-    return ($unique -join '|')
-}
-
 foreach ($file in @($logFile, $alertFile, $stateFile, $heartbeatFile)) {
     $dir = Split-Path -Parent $file
     if ($dir) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
@@ -155,13 +147,9 @@ if ($problems.Count -eq 0) {
         $lines = $check.Lines
         $exitCode = $check.ExitCode
         if ($exitCode -ne 0) {
-            $codes = @()
             foreach ($line in $lines) {
-                if ($line -match '^\s*Kod:\s*(.+?)\s*$') {
-                    foreach ($part in ($Matches[1] -split '[,\s]+')) {
-                        $code = $part.Trim().ToLowerInvariant()
-                        if ($code -ne '') { $codes += $code }
-                    }
+                if ($line -match '^\s*Kod:\s*(\S+)\s*$') {
+                    $failureCodes += $Matches[1].ToLowerInvariant()
                 }
             }
             $warnings = @(
@@ -172,13 +160,12 @@ if ($problems.Count -eq 0) {
             )
             if ($warnings.Count -gt 0) {
                 $problems += $warnings
-                if ($codes.Count -gt 0) { $failureCodes += $codes } else { $failureCodes += 'health_unclassified' }
             } else {
                 $text = (($lines | Where-Object { $_.Trim() -ne '' }) -join ' ').Trim()
                 if ($text -eq '') { $text = 'cikti yok' }
                 $problems += "health-check kod $exitCode : $text"
-                if ($codes.Count -gt 0) { $failureCodes += $codes } else { $failureCodes += 'health_unexpected' }
             }
+            if ($failureCodes.Count -eq 0) { $failureCodes += 'health_unclassified' }
         }
     }
 }
@@ -205,21 +192,24 @@ if ($problems.Count -eq 0) {
 
 $detail = 'Santral saglik kontrolu basarisiz: ' + ($problems -join '; ')
 $cleanDetail = ($detail -replace '\s+', ' ').Trim()
-$signatureDetail = Get-FailureSignature $failureCodes
+$failureSignature = (@($failureCodes | Sort-Object -Unique) -join '|')
 Set-Content -LiteralPath $alertFile -Value "$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss') $cleanDetail" -Encoding UTF8
 
-$sameFailure = $state.failing -and ($state.signature -eq $signatureDetail)
-if ($signatureDetail -eq 'telephony_unavailable') {
-    if ($sameFailure) {
-        Write-Health 'INFO' "Ayni hata suruyor; uyari baglanti izleyicisi tarafindan gonderilir: $cleanDetail"
-    } else {
-        Write-Health 'FAIL' $cleanDetail
-        $state.failing = $true
-        $state.signature = $signatureDetail
-        $state.last_alert = ''
+$sameFailure = $state.failing -and ($state.signature -eq $failureSignature)
+$telephonyOnly = ($failureSignature -eq 'telephony_unavailable')
+if (-not $sameFailure) {
+    Write-Health 'FAIL' $cleanDetail
+    $state.failing = $true
+    $state.signature = $failureSignature
+    if ($telephonyOnly) {
         Write-Health 'INFO' 'AMI/ARI baglanti hatasi; uyari baglanti izleyicisi tarafindan gonderilir.'
+    } else {
+        $state.last_alert = (Get-Date).ToString('o')
+        [void](Send-HealthAlert 'failure' "Proars CRM santral saglik kontrolu BASARISIZ: $cleanDetail")
     }
-} elseif ($sameFailure) {
+} elseif ($telephonyOnly) {
+    Write-Health 'INFO' "Ayni hata suruyor; uyari baglanti izleyicisi tarafindan gonderilir: $cleanDetail"
+} else {
     $remind = $true
     if ($state.last_alert) {
         try {
@@ -234,12 +224,6 @@ if ($signatureDetail -eq 'telephony_unavailable') {
     } else {
         Write-Health 'INFO' "Ayni hata suruyor; masaustu uyarisi tekrar gonderilmedi: $cleanDetail"
     }
-} else {
-    Write-Health 'FAIL' $cleanDetail
-    $state.failing = $true
-    $state.signature = $signatureDetail
-    $state.last_alert = (Get-Date).ToString('o')
-    [void](Send-HealthAlert 'failure' "Proars CRM santral saglik kontrolu BASARISIZ: $cleanDetail")
 }
 $state.last_check = (Get-Date).ToString('o')
 Save-HealthState $state

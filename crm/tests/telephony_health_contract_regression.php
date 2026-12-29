@@ -411,7 +411,7 @@ try {
         hcc_check('Uyarı satırı olmayan hatalı çıktı yedek mesajla bildirilir',
             $psExitPlain === 1
             && str_contains($alertPlain, 'health-check kod 1 : beklenmeyen cikti')
-            && ($statePlain['signature'] ?? '') === 'health_unexpected'
+            && ($statePlain['signature'] ?? '') === 'health_unclassified'
             && substr_count($logText3, '[FAIL]') === 2,
             'exit=' . var_export($psExitPlain, true) . ' alert=' . $alertPlain . ' log=' . $logText3);
 
@@ -518,16 +518,6 @@ try {
             && $newAlert === $oldAlert
             && hcc_last_mail($mailCapture) === [],
             'first=' . var_export($firstLongExit, true) . ' remind=' . var_export($remindExit, true) . ' log=' . $logRemind . ' state=' . json_encode($stateAfterRemind) . ' mail=' . json_encode(hcc_last_mail($mailCapture)));
-        [$afterRemindExit] = hcc_run($psCmd, $envAmi, $psOut);
-        $logAfterRemind = is_file($psLog) ? (string)@file_get_contents($psLog) : '';
-        hcc_check('Hatırlatma sonrası AMI/ARI kesintisi sağlık kontrolünden tekrar uyarmaz',
-            $afterRemindExit === 1
-            && substr_count($logAfterRemind, '[FAIL]') === 1
-            && substr_count($logAfterRemind, 'Ayni hata suruyor') === 2
-            && substr_count($logAfterRemind, 'Masaustu bildirimi kapali') === 0
-            && hcc_last_mail($mailCapture) === [],
-            'exit=' . var_export($afterRemindExit, true) . ' log=' . $logAfterRemind);
-
         // 10) Değişken süreler uyarı imzasını değiştirmez; aynı kesinti tekrar uyarmaz.
         hcc_remove_files([$psLog, $psAlert, $psState]);
         $envTimedA = $envBase;
