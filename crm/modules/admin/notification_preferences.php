@@ -209,17 +209,12 @@ require_once __DIR__ . '/../../includes/header.php';
                         </select>
                     </div>
                 </div>
-                <div id="quietWarning" class="alert alert-warning small mt-2 d-none">
-                    <i class="bi bi-exclamation-triangle me-1"></i>
-                    Sessiz saatler gece yarısını geçemez. Lütfen başlangıç ve bitiş saatlerini kontrol edin.
-                </div>
                 <small class="text-muted">Acil olmayan bildirimler bu saatlerde ertelenir.</small>
             </div>
             <div class="card-footer d-flex justify-content-between align-items-center">
                 <button type="submit" class="btn btn-sm btn-app" id="saveBtn">
                     <i class="bi bi-check-lg me-1"></i>Kaydet
                 </button>
-                <small class="text-muted" id="changeCount"></small>
             </div>
         </form>
 
@@ -239,35 +234,6 @@ require_once __DIR__ . '/../../includes/header.php';
                 });
             });
 
-            // Quiet hours validation
-            function validateQuiet() {
-                var start = parseInt(document.getElementById('quietStart').value);
-                var end = parseInt(document.getElementById('quietEnd').value);
-                var warning = document.getElementById('quietWarning');
-                // If start < end and end - start < 12, warn (half day or less)
-                // If start > end, spans midnight - valid
-                if (start < end && (end - start) < 1) {
-                    warning.classList.remove('d-none');
-                } else {
-                    warning.classList.add('d-none');
-                }
-            }
-            document.getElementById('quietStart').addEventListener('change', validateQuiet);
-            document.getElementById('quietEnd').addEventListener('change', validateQuiet);
-            validateQuiet();
-
-            // Change counter
-            var form = document.getElementById('prefForm');
-            var initial = new FormData(form);
-            form.addEventListener('change', function() {
-                var current = new FormData(form);
-                var changed = 0;
-                for (var pair of current.entries()) {
-                    var initialVal = initial.get(pair[0]);
-                    if (initialVal !== pair[1]) changed++;
-                }
-                document.getElementById('changeCount').textContent = changed > 0 ? changed + ' değişiklik' : '';
-            });
         });
         </script>
     <?php else: ?>
