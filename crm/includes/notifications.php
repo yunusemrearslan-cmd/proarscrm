@@ -72,6 +72,9 @@ if (!function_exists('notify')) {
                                 if (!notificationPreferenceEnabled($pdo, $staffId, $event)) {
                                     continue;
                                 }
+                                if (!isUserChannelEnabled($pdo, $staffId, 'in_app')) {
+                                    continue;
+                                }
                                 createInAppNotification($pdo, $staffId, $event, $inAppTitle, $inAppBody, $meta[1], $relId);
                             }
                         } catch (Throwable $e) {

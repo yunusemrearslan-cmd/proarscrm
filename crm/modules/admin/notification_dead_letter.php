@@ -123,15 +123,6 @@ require_once __DIR__ . '/../../includes/header.php';
         <div class="col"><div class="card text-center"><div class="card-body py-2"><div class="small text-muted">İşleniyor</div><div class="fw-bold"><?= (int)($stats['queue_processing'] ?? 0) ?></div></div></div></div>
     </div>
     
-    <?php
-    $dlThreshold = function_exists('deadLetterAlertThreshold') ? deadLetterAlertThreshold() : 5;
-    if ($deadCount >= $dlThreshold): ?>
-        <div class="alert alert-warning">
-            <i class="bi bi-exclamation-triangle me-2"></i>
-            Dead-letter sayısı (<?= (int)$deadCount ?>) eşiği (<?= (int)$dlThreshold ?>) aştı. Lütfen inceleyin.
-        </div>
-    <?php endif; ?>
-
     <?php if (!empty($failedItems)): ?>
         <h2 class="h6 mt-3">Başarısız (yeniden denenecek)</h2>
         <div class="table-responsive mb-3">
