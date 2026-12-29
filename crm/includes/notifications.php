@@ -394,7 +394,7 @@ if (!function_exists('createInAppNotification')) {
         if ($relatedId > 0 && $relatedType !== '') {
             $lockName = 'inapp_' . $userId . '_' . $relatedType . '_' . $relatedId;
             try {
-                $pdo->exec("SELECT GET_LOCK(" . $pdo->quote($lockName) . ", 5)");
+                $pdo->query("SELECT GET_LOCK(" . $pdo->quote($lockName) . ", 5)")->fetch();
                 $pdo->beginTransaction();
                 $chk = $pdo->prepare('SELECT id, body FROM notifications WHERE user_id = ? AND related_type = ? AND related_id = ? AND is_read = 0 LIMIT 1 FOR UPDATE');
                 $chk->execute([$userId, $relatedType, $relatedId]);
@@ -411,14 +411,14 @@ if (!function_exists('createInAppNotification')) {
                     $stmt->execute([$userId, $event, $title, $body, $relatedType, $relatedId]);
                 }
                 $pdo->commit();
-                $pdo->exec("SELECT RELEASE_LOCK(" . $pdo->quote($lockName) . ")");
+                $pdo->query("SELECT RELEASE_LOCK(" . $pdo->quote($lockName) . ")")->fetch();
                 return;
             } catch (Throwable $e) {
                 if ($pdo->inTransaction()) {
                     $pdo->rollBack();
                 }
                 try {
-                    $pdo->exec("SELECT RELEASE_LOCK(" . $pdo->quote($lockName) . ")");
+                    $pdo->query("SELECT RELEASE_LOCK(" . $pdo->quote($lockName) . ")")->fetch();
                 } catch (Throwable $e2) {
                 }
                 error_log('[notify] in-app group failed: ' . $e->getMessage());
