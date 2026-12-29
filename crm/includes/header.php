@@ -368,6 +368,11 @@ $roleLabels = ['admin' => 'Yönetici', 'manager' => 'İşletme Yöneticisi', 'us
                                 <i class="bi bi-exclamation-triangle me-2"></i> Başarısız Bildirimler
                             </a>
                         </li>
+                        <li>
+                            <a class="dropdown-item" href="<?= BASE_URL ?>modules/admin/notification_templates.php">
+                                <i class="bi bi-file-text me-2"></i> Bildirim Şablonları
+                            </a>
+                        </li>
                     </ul>
                 </li>
                 <?php endif; ?>

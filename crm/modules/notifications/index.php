@@ -16,6 +16,30 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['mark_all_read'])) {
     exit;
 }
 
+// Delete all notifications
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['delete_all'])) {
+    try {
+        $pdo->prepare('DELETE FROM notifications WHERE user_id = ?')->execute([$userId]);
+    } catch (Throwable $e) {
+    }
+    header('Location: ' . BASE_URL . 'modules/notifications/index.php');
+    exit;
+}
+
+// Bulk delete selected
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['bulk_delete']) && !empty($_POST['selected_ids']) && is_array($_POST['selected_ids'])) {
+    $ids = array_filter(array_map('intval', $_POST['selected_ids']));
+    if (!empty($ids)) {
+        $placeholders = implode(',', array_fill(0, count($ids), '?'));
+        try {
+            $pdo->prepare("DELETE FROM notifications WHERE user_id = ? AND id IN ({$placeholders})")->execute(array_merge([$userId], $ids));
+        } catch (Throwable $e) {
+        }
+    }
+    header('Location: ' . BASE_URL . 'modules/notifications/index.php');
+    exit;
+}
+
 // Mark single as read (stay on the list; use 'Kayda git' to open the record)
 if (isset($_GET['read']) && ctype_digit((string)$_GET['read'])) {
     try {
@@ -59,6 +83,7 @@ $filter = $_GET['filter'] ?? 'all';
 if (!in_array($filter, ['all', 'unread'], true)) {
     $filter = 'all';
 }
+$eventFilter = trim((string)($_GET['event'] ?? ''));
 $q = trim((string)($_GET['q'] ?? ''));
 $page = isset($_GET['page']) ? max(1, (int)$_GET['page']) : 1;
 $perPage = 25;
@@ -74,6 +99,10 @@ try {
     $params = [$userId];
     if ($filter === 'unread') {
         $where .= ' AND (is_read = 0 OR is_read IS NULL)';
+    }
+    if ($eventFilter !== '') {
+        $where .= ' AND event = ?';
+        $params[] = $eventFilter;
     }
     if ($q !== '') {
         $where .= ' AND (title LIKE ? OR body LIKE ? OR event LIKE ?)';
@@ -105,9 +134,26 @@ $totalPages = max(1, (int)ceil($total / $perPage));
                 <a href="<?= BASE_URL ?>modules/notifications/index.php?filter=all<?= $q !== '' ? '&q=' . urlencode($q) : '' ?>" class="btn btn-outline-secondary <?= $filter === 'all' ? 'active' : '' ?>">Tümü</a>
                 <a href="<?= BASE_URL ?>modules/notifications/index.php?filter=unread<?= $q !== '' ? '&q=' . urlencode($q) : '' ?>" class="btn btn-outline-secondary <?= $filter === 'unread' ? 'active' : '' ?>">Okunmamış</a>
             </div>
+            <form method="get" class="d-flex gap-1 m-0">
+                <input type="hidden" name="filter" value="<?= e($filter) ?>">
+                <select name="event" class="form-select form-select-sm" style="width:140px" onchange="this.form.submit()">
+                    <option value="">Tüm türler</option>
+                    <?php
+                    $evStmt = $pdo->prepare('SELECT DISTINCT event FROM notifications WHERE user_id = ? ORDER BY event');
+                    $evStmt->execute([$userId]);
+                    foreach ($evStmt->fetchAll(PDO::FETCH_COLUMN) as $ev): ?>
+                        <option value="<?= e($ev) ?>" <?= $eventFilter === $ev ? 'selected' : '' ?>><?= e($ev) ?></option>
+                    <?php endforeach; ?>
+                </select>
+            </form>
             <form method="post" class="m-0">
                 <button type="submit" name="mark_all_read" value="1" class="btn btn-sm btn-outline-secondary">
                     <i class="bi bi-check2-all me-1"></i>Tümünü okundu işaretle
+                </button>
+            </form>
+            <form method="post" class="m-0" onsubmit="return confirm('Tüm bildirimler silinecek. Emin misiniz?');">
+                <button type="submit" name="delete_all" value="1" class="btn btn-sm btn-outline-danger">
+                    <i class="bi bi-trash me-1"></i>Tümünü sil
                 </button>
             </form>
         </div>

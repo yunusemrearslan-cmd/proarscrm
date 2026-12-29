@@ -193,9 +193,40 @@ if (!function_exists('notify')) {
     }
 }
 
+if (!function_exists('notificationTemplateLoad')) {
+    function notificationTemplateLoad(string $event): ?array
+    {
+        try {
+            $pdo = getDBConnection();
+            $st = $pdo->prepare('SELECT subject_template, body_template FROM notification_templates WHERE event = ? LIMIT 1');
+            $st->execute([$event]);
+            $row = $st->fetch(PDO::FETCH_ASSOC);
+            if ($row && ($row['subject_template'] !== null || $row['body_template'] !== null)) {
+                return $row;
+            }
+        } catch (Throwable $e) {
+        }
+        return null;
+    }
+}
+
+if (!function_exists('notificationTemplateRender')) {
+    function notificationTemplateRender(string $template, array $data): string
+    {
+        return preg_replace_callback('/\{\{(\w+)\}\}/', static function ($m) use ($data) {
+            $key = $m[1];
+            return htmlspecialchars((string)($data[$key] ?? ''));
+        }, $template);
+    }
+}
+
 if (!function_exists('notificationSubject')) {
     function notificationSubject(string $event, array $data): string
     {
+        $tpl = notificationTemplateLoad($event);
+        if ($tpl && $tpl['subject_template'] !== null && $tpl['subject_template'] !== '') {
+            return notificationTemplateRender($tpl['subject_template'], $data);
+        }
         return match ($event) {
             'ticket.created' => 'Yeni bilet oluşturuldu: #' . ($data['id'] ?? ''),
             'customer.created' => 'Yeni müşteri: ' . ($data['name'] ?? ''),
@@ -221,6 +252,12 @@ if (!function_exists('notificationBody')) {
     {
         $id = (int)($data['id'] ?? 0);
         $name = htmlspecialchars($recipientName);
+        $data['_recipient_name'] = $recipientName;
+
+        $tpl = notificationTemplateLoad($event);
+        if ($tpl && $tpl['body_template'] !== null && $tpl['body_template'] !== '') {
+            return notificationTemplateRender($tpl['body_template'], $data);
+        }
 
         return match ($event) {
             'ticket.created' => "<p>Sayın {$name},</p>"
@@ -757,17 +794,18 @@ if (!function_exists('setNotificationPreference')) {
 }
 
 if (!function_exists('enqueueNotification')) {
-    function enqueueNotification(string $event, array $data, array $recipients, ?string $nextAttemptAt = null, ?int $relatedId = null): int
+    function enqueueNotification(string $event, array $data, array $recipients, ?string $nextAttemptAt = null, ?int $relatedId = null, ?string $scheduledAt = null): int
     {
         try {
             $pdo = getDBConnection();
-            $stmt = $pdo->prepare('INSERT INTO notification_queue (event, data_json, recipients_json, related_id, next_attempt_at) VALUES (?, ?, ?, ?, COALESCE(?, CURRENT_TIMESTAMP))');
+            $stmt = $pdo->prepare('INSERT INTO notification_queue (event, data_json, recipients_json, related_id, next_attempt_at, scheduled_at) VALUES (?, ?, ?, ?, COALESCE(?, CURRENT_TIMESTAMP), ?)');
             $stmt->execute([
                 $event,
                 json_encode($data, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
                 json_encode($recipients, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
                 $relatedId,
                 $nextAttemptAt,
+                $scheduledAt,
             ]);
             return (int)$pdo->lastInsertId();
         } catch (Throwable $e) {
@@ -796,7 +834,7 @@ if (!function_exists('processNotificationQueue')) {
         }
         $rows = [];
         try {
-            $stmt = $pdo->prepare("SELECT * FROM notification_queue WHERE status IN ('queued','failed') AND next_attempt_at <= NOW() ORDER BY id ASC LIMIT " . (int)$limit);
+            $stmt = $pdo->prepare("SELECT * FROM notification_queue WHERE status IN ('queued','failed') AND next_attempt_at <= NOW() AND (scheduled_at IS NULL OR scheduled_at <= NOW()) ORDER BY id ASC LIMIT " . (int)$limit);
             $stmt->execute();
             $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
         } catch (Throwable $e) {
