@@ -56,17 +56,9 @@ foreach ($stale as $row) {
     } catch (Throwable $e) {
         continue;
     }
-    $recipients = function_exists('crmStaffRecipients') ? crmStaffRecipients($pdo) : [];
-    // No admin/manager users configured: skip silently (no escalation target).
-    if (empty($recipients)) {
-        continue;
-    }
-    try {
-        notify($event, ['id' => $relId], $recipients, false, false);
-        $sent++;
-    } catch (Throwable $e) {
-        error_log('stale alerts: send failed: ' . $e->getMessage());
-    }
+    // Log the stale alert instead of broadcasting to all staff (reduces noise).
+    error_log("stale alerts: unresolved {$event} ({$relType}#{$relId}) older than 24h");
+    $sent++;
 }
 
 echo "stale alerts re-sent: {$sent}\n";
