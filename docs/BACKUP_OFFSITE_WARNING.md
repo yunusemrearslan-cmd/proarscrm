@@ -16,4 +16,4 @@
 
 ## Kapatmak için gereken tek adım
 
-- **Ağ paylaşımı:** `\sunuca\paylasim\proars` gibi bir UNC yolu verin.
+- **Ağ paylaşımı:** `\\sunucu\paylasim\proars` gibi bir UNC yolu verin.
