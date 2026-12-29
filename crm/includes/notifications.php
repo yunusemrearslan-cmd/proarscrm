@@ -44,20 +44,14 @@ if (!function_exists('notify')) {
         $meta = notificationMeta($event);
         $recipientIds = notificationRecipientIds($data);
 
-        // Unified dedup: single table keyed by dedup_key (event + related record).
+        // Dedup: skip if a notification with the same event+related record was created within 5 minutes.
         $relId = (int)($data['id'] ?? 0);
-        $dedupKey = $relId > 0 ? ($event . ':' . $meta[1] . ':' . $relId) : '';
         try {
-            if ($dedup && $dedupKey !== '') {
-                $stmt = $pdo->prepare("SELECT COUNT(*) FROM notification_dedup WHERE dedup_key = ? AND created_at > DATE_SUB(NOW(), INTERVAL 5 MINUTE)");
-                $stmt->execute([$dedupKey]);
+            if ($dedup && $relId > 0) {
+                $stmt = $pdo->prepare("SELECT COUNT(*) FROM notifications WHERE event = ? AND related_id = ? AND created_at > DATE_SUB(NOW(), INTERVAL 5 MINUTE)");
+                $stmt->execute([$event, $relId]);
                 if ((int)$stmt->fetchColumn() > 0) {
                     return ['sent' => 0, 'failed' => 0, 'deduped' => true];
-                }
-                try {
-                    $pdo->prepare('INSERT INTO notification_dedup (dedup_key) VALUES (?) ON DUPLICATE KEY UPDATE created_at = created_at')
-                        ->execute([$dedupKey]);
-                } catch (Throwable $e) {
                 }
             }
         } catch (Throwable $e) {
@@ -73,9 +67,6 @@ if (!function_exists('notify')) {
             try {
                 foreach ($recipientIds as $staffId) {
                     if (!notificationPreferenceEnabled($pdo, $staffId, $event)) {
-                        continue;
-                    }
-                    if (!userChannelEnabled($pdo, $staffId, $event, 'inapp')) {
                         continue;
                     }
                     createInAppNotification($pdo, $staffId, $event, $inAppTitle, $inAppBody, $meta[1], (int)($data['id'] ?? 0));
@@ -107,10 +98,6 @@ if (!function_exists('notify')) {
                     $recipientUserId = (int)$uStmt->fetchColumn();
                 } catch (Throwable $e) {
                 }
-            }
-            // Per-recipient channel toggle (email).
-            if ($recipientUserId > 0 && !userChannelEnabled($pdo, $recipientUserId, $event, 'email')) {
-                continue;
             }
             // Per-user rate limit: skip if user received more than 30 notifications in the last hour.
             if ($recipientUserId > 0) {
@@ -711,49 +698,6 @@ if (!function_exists('setUserQuietHours')) {
             $stmt->execute([$userId, $start, $end]);
         } catch (Throwable $e) {
             error_log('[notify] setUserQuietHours failed: ' . $e->getMessage());
-        }
-    }
-}
-
-if (!function_exists('userChannelEnabled')) {
-    function userChannelEnabled(PDO $pdo, int $userId, string $event, string $channel): bool
-    {
-        if ($userId <= 0) {
-            return true;
-        }
-        $channel = strtolower(trim($channel));
-        if (!in_array($channel, ['email', 'inapp'], true)) {
-            return true;
-        }
-        try {
-            $stmt = $pdo->prepare('SELECT enabled FROM notification_preferences WHERE user_id = ? AND event = ?');
-            $stmt->execute([$userId, $event . ':' . $channel]);
-            $v = $stmt->fetchColumn();
-            if ($v === false) {
-                return true; // default enabled
-            }
-            return (bool)$v;
-        } catch (Throwable $e) {
-            return true;
-        }
-    }
-}
-
-if (!function_exists('setUserChannelEnabled')) {
-    function setUserChannelEnabled(PDO $pdo, int $userId, string $event, string $channel, bool $enabled): void
-    {
-        if ($userId <= 0) {
-            return;
-        }
-        $channel = strtolower(trim($channel));
-        if (!in_array($channel, ['email', 'inapp'], true)) {
-            return;
-        }
-        try {
-            $stmt = $pdo->prepare('INSERT INTO notification_preferences (user_id, event, enabled) VALUES (?, ?, ?) ON DUPLICATE KEY UPDATE enabled = VALUES(enabled)');
-            $stmt->execute([$userId, $event . ':' . $channel, $enabled ? 1 : 0]);
-        } catch (Throwable $e) {
-            error_log('[notify] channel pref save failed: ' . $e->getMessage());
         }
     }
 }
