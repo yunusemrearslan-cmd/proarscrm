@@ -44,13 +44,20 @@ if (!function_exists('notify')) {
         $meta = notificationMeta($event);
         $recipientIds = notificationRecipientIds($data);
 
+        // Unified dedup: single table keyed by dedup_key (event + related record).
         $relId = (int)($data['id'] ?? 0);
+        $dedupKey = $relId > 0 ? ($event . ':' . $meta[1] . ':' . $relId) : '';
         try {
-            if ($dedup && $relId > 0) {
-                $stmt = $pdo->prepare("SELECT COUNT(*) FROM notifications WHERE event = ? AND related_id = ? AND created_at > DATE_SUB(NOW(), INTERVAL 5 MINUTE)");
-                $stmt->execute([$event, $relId]);
+            if ($dedup && $dedupKey !== '') {
+                $stmt = $pdo->prepare("SELECT COUNT(*) FROM notification_dedup WHERE dedup_key = ? AND created_at > DATE_SUB(NOW(), INTERVAL 5 MINUTE)");
+                $stmt->execute([$dedupKey]);
                 if ((int)$stmt->fetchColumn() > 0) {
                     return ['sent' => 0, 'failed' => 0, 'deduped' => true];
+                }
+                try {
+                    $pdo->prepare('INSERT INTO notification_dedup (dedup_key) VALUES (?) ON DUPLICATE KEY UPDATE created_at = created_at')
+                        ->execute([$dedupKey]);
+                } catch (Throwable $e) {
                 }
             }
         } catch (Throwable $e) {
@@ -66,6 +73,9 @@ if (!function_exists('notify')) {
             try {
                 foreach ($recipientIds as $staffId) {
                     if (!notificationPreferenceEnabled($pdo, $staffId, $event)) {
+                        continue;
+                    }
+                    if (!userChannelEnabled($pdo, $staffId, $event, 'inapp')) {
                         continue;
                     }
                     createInAppNotification($pdo, $staffId, $event, $inAppTitle, $inAppBody, $meta[1], (int)($data['id'] ?? 0));
@@ -84,12 +94,29 @@ if (!function_exists('notify')) {
             if ($email === '') {
                 continue;
             }
-
-            // Resolve recipient user id once (used for rate limit, quiet hours, unsubscribe).
+            // Per-recipient channel toggle (email).
+            if ($recipientUserId > 0 && !userChannelEnabled($pdo, $recipientUserId, $event, 'email')) {
+                continue;
+            }
+            // Resolve recipient user id once (used for quiet hours + unsubscribe).
             $recipientUserId = 0;
             if (isset($r['user_id'])) {
                 $recipientUserId = (int)$r['user_id'];
             }
+            // Per-user rate limit: skip if user received more than 30 notifications in the last hour.
+            if ($recipientUserId > 0) {
+                try {
+                    $rlStmt = $pdo->prepare("SELECT COUNT(*) FROM mail_outbox WHERE created_at >= DATE_SUB(NOW(), INTERVAL 1 HOUR) AND to_email = ?");
+                    $rlStmt->execute([$email]);
+                    $recentCount = (int)$rlStmt->fetchColumn();
+                    if ($recentCount >= 30) {
+                        $deferredRecipients[] = ['r' => $r, 'next' => date('Y-m-d H:i:s', strtotime('+1 hour'))];
+                        continue;
+                    }
+                } catch (Throwable $e) {
+                }
+            }
+            // Resolve recipient user id from email if not provided via user_id.
             if ($recipientUserId <= 0 && $email !== '') {
                 try {
                     $uStmt = $pdo->prepare('SELECT id FROM users WHERE email = ? LIMIT 1');
@@ -98,26 +125,22 @@ if (!function_exists('notify')) {
                 } catch (Throwable $e) {
                 }
             }
-
-            // Per-user rate limit: skip if user received more than the configured limit in the last hour.
-            // Urgent events (telephony, SLA, security) bypass the rate limit.
-            // Limit is configurable via CRM_NOTIFICATION_RATE_LIMIT env var or settings.notifications.rate_limit_per_hour (default 30).
-            if ($recipientUserId > 0 && !isUrgentEvent($event)) {
-                try {
-                    $rlStmt = $pdo->prepare("SELECT COUNT(*) FROM mail_outbox WHERE created_at >= DATE_SUB(NOW(), INTERVAL 1 HOUR) AND user_id = ?");
-                    $rlStmt->execute([$recipientUserId]);
-                    $recentCount = (int)$rlStmt->fetchColumn();
-                    if ($recentCount >= notificationRateLimit()) {
-                        $deferredRecipients[] = ['r' => $r, 'next' => date('Y-m-d H:i:s', strtotime('+1 hour'))];
-                        continue;
-                    }
-                } catch (Throwable $e) {
-                }
-            }
             // Per-recipient quiet hours (falls back to global). Urgent events bypass.
-            if (!isUrgentEvent($event) && isUserQuietHours($pdo, $recipientUserId)) {
-                $deferredRecipients[] = ['r' => $r, 'next' => nextQuietHoursAttemptAt($pdo, $recipientUserId)];
-                continue;
+            if (!isUrgentEvent($event)) {
+                $inQuiet = ($recipientUserId > 0)
+                    ? isUserQuietHours($pdo, $recipientUserId)
+                    : isQuietHours();
+                if ($inQuiet) {
+                    $endHour = ($recipientUserId > 0)
+                        ? userQuietHoursEndHour($pdo, $recipientUserId)
+                        : quietHoursRange()[1];
+                    $nextMorning = new DateTime('today ' . sprintf('%02d:00', $endHour));
+                    if ($nextMorning <= new DateTime()) {
+                        $nextMorning->modify('+1 day');
+                    }
+                    $deferredRecipients[] = ['r' => $r, 'next' => $nextMorning->format('Y-m-d H:i:s')];
+                    continue;
+                }
             }
 
             $name = trim((string)($r['name'] ?? ''));
@@ -137,7 +160,6 @@ if (!function_exists('notify')) {
                     'context' => $meta[0],
                     'related_type' => $meta[1],
                     'related_id' => (int)($data['id'] ?? 0),
-                    'user_id' => $recipientUserId,
                 ];
                 if (!empty($data['attachments']) && is_array($data['attachments'])) {
                     $opts['attachments'] = $data['attachments'];
@@ -157,16 +179,15 @@ if (!function_exists('notify')) {
             }
         // Deferred recipients (quiet hours / rate limit) are enqueued so processNotificationQueue()
         // (cron/notification_queue_process.php) sends them later. These rows are not dead markers.
-        $priority = notificationPriority($event);
         foreach ($deferredRecipients as $dr) {
-            enqueueNotification($event, $data, [$dr['r']], $dr['next'], $relId > 0 ? $relId : null, $priority);
+            enqueueNotification($event, $data, [$dr['r']], $dr['next'], $relId > 0 ? $relId : null);
         }
 
         // Failed recipients are re-queued so processNotificationQueue() retries them with backoff.
         // These rows feed the retry pipeline; they are not dead markers.
         if ($dedup && !empty($failedRecipients)) {
             $relId = (int)($data['id'] ?? 0);
-            enqueueNotification($event, $data, $failedRecipients, null, $relId > 0 ? $relId : null, notificationPriority($event));
+            enqueueNotification($event, $data, $failedRecipients, null, $relId > 0 ? $relId : null);
         }
         return ['sent' => $sent, 'failed' => $failed, 'deduped' => false];
     }
@@ -219,8 +240,6 @@ if (!function_exists('notificationBody')) {
             'contract.expiring' => "<p>Sözleşme süresi 30 gün içinde doluyor.</p>",
             'security.login_failed' => "<p>Başarısız giriş denemesi: " . htmlspecialchars((string)($data['username'] ?? '')) . "</p>",
             'security.login_blocked' => "<p>Pasif hesapla giriş denemesi: " . htmlspecialchars((string)($data['username'] ?? '')) . "</p>",
-            'backup.failed' => "<p>Yedekleme başarısız oldu.</p>" . (isset($data['detail']) ? "<p>Detay: " . htmlspecialchars((string)$data['detail']) . "</p>" : ''),
-            'job.health_failed' => "<p>Zamanlanmış iş sağlık kontrolü başarısız oldu.</p>" . (isset($data['detail']) ? "<p>Detay: " . htmlspecialchars((string)$data['detail']) . "</p>" : ''),
             default => "<p>Bildirim: " . htmlspecialchars($event) . "</p>",
         };
     }
@@ -232,19 +251,18 @@ if (!function_exists('notificationMeta')) {
      */
     function notificationMeta(string $event): array
     {
-        return match (true) {
-        str_starts_with($event, 'ticket.') => ['ticket', 'ticket'],
-        str_starts_with($event, 'invoice.') => ['invoice', 'invoice'],
-        str_starts_with($event, 'order.') => ['order', 'order'],
-        str_starts_with($event, 'customer.') => ['customer', 'customer'],
-        str_starts_with($event, 'contract.') => ['contract', 'contract'],
-        str_starts_with($event, 'telephony.') => ['telephony_health', ''],
-        str_starts_with($event, 'security.') => ['security', ''],
-        str_starts_with($event, 'sla.') => ['ticket', 'ticket'],
-        str_starts_with($event, 'backup.') => ['backup', ''],
-        str_starts_with($event, 'job.') => ['job', ''],
-        default => ['notification', ''],
-    };
+        [$context, $related] = match (true) {
+            str_starts_with($event, 'ticket.') => ['ticket', 'ticket'],
+            str_starts_with($event, 'invoice.') => ['invoice', 'invoice'],
+            str_starts_with($event, 'order.') => ['order', 'order'],
+            str_starts_with($event, 'customer.') => ['customer', 'customer'],
+            str_starts_with($event, 'contract.') => ['contract', 'contract'],
+            str_starts_with($event, 'telephony.') => ['telephony_health', ''],
+            str_starts_with($event, 'security.') => ['security', ''],
+            str_starts_with($event, 'sla.') => ['ticket', 'ticket'],
+            default => ['notification', ''],
+        };
+    return [$context, $related];
     }
 }
 
@@ -255,24 +273,7 @@ if (!function_exists('isUrgentEvent')) {
      */
     function isUrgentEvent(string $event): bool
     {
-        return notificationPriority($event) >= 2;
-    }
-}
-
-if (!function_exists('notificationPriority')) {
-    /**
-     * Bildirim önceliği: 0=normal, 1=high, 2=urgent.
-     * Kritik olaylar (telephony, security, sla) urgent; ticket/invoice/order high.
-     */
-    function notificationPriority(string $event): int
-    {
-        if (str_starts_with($event, 'telephony.') || str_starts_with($event, 'security.') || str_starts_with($event, 'sla.') || str_starts_with($event, 'backup.') || str_starts_with($event, 'job.')) {
-            return 2;
-        }
-        if (str_starts_with($event, 'ticket.') || str_starts_with($event, 'invoice.') || str_starts_with($event, 'order.')) {
-            return 1;
-        }
-        return 0;
+        return str_starts_with($event, 'telephony.');
     }
 }
 
@@ -359,12 +360,19 @@ if (!function_exists('createInAppNotification')) {
         if ($userId <= 0) {
             return;
         }
+        // Idempotency: avoid duplicate in-app rows within 5 minutes (unified dedup).
+        $dedupKey = $relatedId > 0 ? ($event . ':' . $relatedType . ':' . $relatedId . ':u' . $userId) : '';
         try {
-            if ($relatedId > 0) {
-                $chk = $pdo->prepare("SELECT COUNT(*) FROM notifications WHERE user_id = ? AND event = ? AND related_id = ? AND created_at > DATE_SUB(NOW(), INTERVAL 5 MINUTE)");
-                $chk->execute([$userId, $event, $relatedId]);
+            if ($dedupKey !== '') {
+                $chk = $pdo->prepare("SELECT COUNT(*) FROM notification_dedup WHERE dedup_key = ? AND created_at > DATE_SUB(NOW(), INTERVAL 5 MINUTE)");
+                $chk->execute([$dedupKey]);
                 if ((int)$chk->fetchColumn() > 0) {
                     return;
+                }
+                try {
+                    $pdo->prepare('INSERT INTO notification_dedup (dedup_key) VALUES (?) ON DUPLICATE KEY UPDATE created_at = created_at')
+                        ->execute([$dedupKey]);
+                } catch (Throwable $e) {
                 }
             }
         } catch (Throwable $e) {
@@ -428,7 +436,7 @@ if (!function_exists('retryDeadLetter')) {
     function retryDeadLetter(PDO $pdo, int $queueId): bool
     {
         try {
-            $stmt = $pdo->prepare("SELECT last_error, max_attempts, attempts FROM notification_queue WHERE id = ? AND status = 'dead'");
+            $stmt = $pdo->prepare("SELECT event, data_json, recipients_json, related_id, last_error, max_attempts, attempts FROM notification_queue WHERE id = ? AND status = 'dead'");
             $stmt->execute([$queueId]);
             $row = $stmt->fetch(PDO::FETCH_ASSOC);
             if (!$row) {
@@ -444,9 +452,13 @@ if (!function_exists('retryDeadLetter')) {
             if ($attempts >= $max) {
                 return false;
             }
-            // Just re-queue the dead letter item. processNotificationQueue() will
-            // pick it up and handle delivery + retry scheduling.
-            $pdo->prepare("UPDATE notification_queue SET status='queued', last_error=NULL, next_attempt_at=CURRENT_TIMESTAMP WHERE id=?")->execute([$queueId]);
+            $event = (string)$row['event'];
+            $data = json_decode((string)$row['data_json'], true) ?: [];
+            $recipients = json_decode((string)$row['recipients_json'], true) ?: [];
+            // Tekrar deneme sayacını artır.
+            $pdo->prepare("UPDATE notification_queue SET attempts=attempts+1, status='queued', last_error=NULL, next_attempt_at=CURRENT_TIMESTAMP WHERE id=?")->execute([$queueId]);
+            // Bildirimi normalize et ve gönder.
+            notify($event, $data, $recipients, false, false);
             return true;
         } catch (Throwable $e) {
             error_log('[notify] retryDeadLetter failed: ' . $e->getMessage());
@@ -557,31 +569,31 @@ if (!function_exists('notificationRecipientIds')) {
     function notificationRecipientIds(array $data): array
     {
         $ids = [];
-        // Explicit recipient IDs passed by callers (admin/manager/recipient lists).
-        if (isset($data['recipient_ids']) && is_array($data['recipient_ids'])) {
-            foreach ($data['recipient_ids'] as $v) {
-                $v = (int)$v;
-                if ($v > 0) {
-                    $ids[] = $v;
-                }
-            }
-        }
-        // Single convenience key (assignee / related user / creator) — first match wins.
-        foreach (['assigned_to', 'assignee_id', 'user_id', 'created_by'] as $key) {
-            $v = (int)($data[$key] ?? 0);
+    // Explicit recipient IDs passed by callers (admin/manager/recipient lists).
+    if (isset($data['recipient_ids']) && is_array($data['recipient_ids'])) {
+        foreach ($data['recipient_ids'] as $v) {
+            $v = (int)$v;
             if ($v > 0) {
                 $ids[] = $v;
-                break;
             }
         }
-        $ids = array_values(array_unique($ids));
-        if ($ids !== []) {
-            return $ids;
-        }
-        // Çözümlenemedi: in-app bildirim atlanır (tüm personele yayılma yok).
-        error_log('[notify] no resolvable recipient in data: ' . json_encode($data));
-        return [];
     }
+    // Single convenience key (assignee / related user / creator) — first match wins.
+    foreach (['assigned_to', 'assignee_id', 'user_id', 'created_by'] as $key) {
+        $v = (int)($data[$key] ?? 0);
+        if ($v > 0) {
+            $ids[] = $v;
+            break;
+        }
+    }
+    $ids = array_values(array_unique($ids));
+    if ($ids !== []) {
+        return $ids;
+    }
+    // Çözümlenemedi: in-app bildirim atlanır (tüm personele yayılma yok).
+    error_log('[notify] no resolvable recipient in data: ' . json_encode($data));
+    return [];
+}
 }
 
 if (!function_exists('userQuietHours')) {
@@ -594,7 +606,7 @@ if (!function_exists('userQuietHours')) {
             return null;
         }
         try {
-            $stmt = $pdo->prepare("SELECT quiet_hours_start, quiet_hours_end, timezone FROM notification_user_settings WHERE user_id = ? LIMIT 1");
+            $stmt = $pdo->prepare("SELECT quiet_hours_start, quiet_hours_end FROM notification_preferences WHERE user_id = ? AND event = '__quiet_hours__' LIMIT 1");
             $stmt->execute([$userId]);
             $row = $stmt->fetch(PDO::FETCH_ASSOC);
             if (!$row) {
@@ -605,8 +617,7 @@ if (!function_exists('userQuietHours')) {
             if ($s === null || $e === null) {
                 return null;
             }
-            $tz = $row['timezone'] ?? null;
-            return [(int)$s, (int)$e, $tz];
+            return [(int)$s, (int)$e];
         } catch (Throwable $e) {
             return null;
         }
@@ -621,14 +632,15 @@ if (!function_exists('isUserQuietHours')) {
             // Fall back to global.
             return isQuietHours();
         }
-        [$start, $end, $tz] = $range;
-        try {
-            $tzObj = new DateTimeZone($tz ?: date_default_timezone_get());
-        } catch (Throwable $e) {
-            $tzObj = new DateTimeZone(date_default_timezone_get());
+        [$start, $end] = $range;
+        $hour = (int)date('G');
+        if ($start > $end) {
+            return $hour >= $start || $hour < $end;
         }
-        $hour = (int)(new DateTime('now', $tzObj))->format('G');
-        return isHourInQuietRange($hour, $start, $end);
+        if ($start === $end) {
+            return false;
+        }
+        return $hour >= $start && $hour < $end;
     }
 }
 
@@ -644,46 +656,147 @@ if (!function_exists('userQuietHoursEndHour')) {
     }
 }
 
-if (!function_exists('nextQuietHoursAttemptAt')) {
-    /**
-     * Sessiz saatlerin bitisini (örn. 08:00) bulur; bugün geçtiyse yarın.
-     * Kullanıcının timezone biliniyorsa onu kullanır.
-     */
-    function nextQuietHoursAttemptAt(PDO $pdo, int $userId): string
-    {
-        $range = userQuietHours($pdo, $userId);
-        $endHour = $range !== null ? $range[1] : quietHoursRange()[1];
-        $tzName = ($range !== null && !empty($range[2])) ? $range[2] : date_default_timezone_get();
-        $tz = new DateTimeZone($tzName);
-        $now = new DateTime('now', $tz);
-        $next = new DateTime('today ' . sprintf('%02d:00', $endHour), $tz);
-        if ($next <= $now) {
-            $next->modify('+1 day');
-        }
-        return $next->format('Y-m-d H:i:s');
-    }
-}
-
 if (!function_exists('setUserQuietHours')) {
-    function setUserQuietHours(PDO $pdo, int $userId, int $start, int $end, ?string $timezone = null): void
+    function setUserQuietHours(PDO $pdo, int $userId, int $start, int $end): void
     {
         if ($userId <= 0) {
             return;
         }
         try {
-            if ($timezone !== null) {
-                $stmt = $pdo->prepare("INSERT INTO notification_user_settings (user_id, quiet_hours_start, quiet_hours_end, timezone)
-                    VALUES (?, ?, ?, ?)
-                    ON DUPLICATE KEY UPDATE quiet_hours_start = VALUES(quiet_hours_start), quiet_hours_end = VALUES(quiet_hours_end), timezone = VALUES(timezone)");
-                $stmt->execute([$userId, $start, $end, $timezone]);
-            } else {
-                $stmt = $pdo->prepare("INSERT INTO notification_user_settings (user_id, quiet_hours_start, quiet_hours_end)
-                    VALUES (?, ?, ?)
-                    ON DUPLICATE KEY UPDATE quiet_hours_start = VALUES(quiet_hours_start), quiet_hours_end = VALUES(quiet_hours_end)");
-                $stmt->execute([$userId, $start, $end]);
-            }
+            $stmt = $pdo->prepare("INSERT INTO notification_preferences (user_id, event, enabled, quiet_hours_start, quiet_hours_end)
+                VALUES (?, '__quiet_hours__', 1, ?, ?)
+                ON DUPLICATE KEY UPDATE quiet_hours_start = VALUES(quiet_hours_start), quiet_hours_end = VALUES(quiet_hours_end)");
+            $stmt->execute([$userId, $start, $end]);
         } catch (Throwable $e) {
             error_log('[notify] setUserQuietHours failed: ' . $e->getMessage());
+        }
+    }
+}
+
+if (!function_exists('notificationDigestEnabled')) {
+    function notificationDigestEnabled(PDO $pdo, int $userId): bool
+    {
+        if ($userId <= 0) {
+            return false;
+        }
+        try {
+            $stmt = $pdo->prepare("SELECT enabled FROM notification_preferences WHERE user_id = ? AND event = '__digest__'");
+            $stmt->execute([$userId]);
+            $v = $stmt->fetchColumn();
+            if ($v === false) {
+                return false;
+            }
+            return (bool)$v;
+        } catch (Throwable $e) {
+            return false;
+        }
+    }
+}
+
+if (!function_exists('setNotificationDigest')) {
+    function setNotificationDigest(PDO $pdo, int $userId, bool $enabled): void
+    {
+        if ($userId <= 0) {
+            return;
+        }
+        try {
+            $stmt = $pdo->prepare("INSERT INTO notification_preferences (user_id, event, enabled) VALUES (?, '__digest__', ?) ON DUPLICATE KEY UPDATE enabled = VALUES(enabled)");
+            $stmt->execute([$userId, $enabled ? 1 : 0]);
+        } catch (Throwable $e) {
+            error_log('[notify] digest pref save failed: ' . $e->getMessage());
+        }
+    }
+}
+
+if (!function_exists('sendNotificationDigest')) {
+    /**
+     * Send a daily digest email summarising unread in-app notifications for a user.
+     * @return bool true if sent
+     */
+    function sendNotificationDigest(PDO $pdo, int $userId): bool
+    {
+        if ($userId <= 0) {
+            return false;
+        }
+        if (!notificationDigestEnabled($pdo, $userId)) {
+            return false;
+        }
+        try {
+            $uStmt = $pdo->prepare('SELECT email, full_name FROM users WHERE id = ? AND is_active = 1');
+            $uStmt->execute([$userId]);
+            $user = $uStmt->fetch(PDO::FETCH_ASSOC);
+            if (!$user || empty($user['email'])) {
+                return false;
+            }
+            $nStmt = $pdo->prepare("SELECT title, body, created_at FROM notifications WHERE user_id = ? AND is_read = 0 ORDER BY created_at DESC LIMIT 20");
+            $nStmt->execute([$userId]);
+            $rows = $nStmt->fetchAll(PDO::FETCH_ASSOC);
+            if (empty($rows)) {
+                return false;
+            }
+            $items = '';
+            foreach ($rows as $r) {
+                $items .= '<li><strong>' . htmlspecialchars((string)$r['title']) . '</strong> <small>' . htmlspecialchars((string)$r['created_at']) . '</small></li>';
+            }
+            $body = '<p>Sayın ' . htmlspecialchars((string)$user['full_name']) . ',</p>'
+                . '<p>Okunmamış bildirimleriniz:</p><ul>' . $items . '</ul>';
+            if (!function_exists('sendMailWithSettings')) {
+                require_once INCLUDES_PATH . 'mailer.php';
+            }
+            return sendMailWithSettings($pdo, [
+                'to' => $user['email'],
+                'subject' => 'Günlük bildirim özeti',
+                'body' => $body,
+                'context' => 'notification_digest',
+                'related_type' => 'user',
+                'related_id' => $userId,
+            ]);
+        } catch (Throwable $e) {
+            error_log('[notify] digest failed: ' . $e->getMessage());
+            return false;
+        }
+    }
+}
+
+if (!function_exists('userChannelEnabled')) {
+    function userChannelEnabled(PDO $pdo, int $userId, string $event, string $channel): bool
+    {
+        if ($userId <= 0) {
+            return true;
+        }
+        $channel = strtolower(trim($channel));
+        if (!in_array($channel, ['email', 'inapp'], true)) {
+            return true;
+        }
+        try {
+            $stmt = $pdo->prepare('SELECT enabled FROM notification_preferences WHERE user_id = ? AND event = ?');
+            $stmt->execute([$userId, $event . ':' . $channel]);
+            $v = $stmt->fetchColumn();
+            if ($v === false) {
+                return true; // default enabled
+            }
+            return (bool)$v;
+        } catch (Throwable $e) {
+            return true;
+        }
+    }
+}
+
+if (!function_exists('setUserChannelEnabled')) {
+    function setUserChannelEnabled(PDO $pdo, int $userId, string $event, string $channel, bool $enabled): void
+    {
+        if ($userId <= 0) {
+            return;
+        }
+        $channel = strtolower(trim($channel));
+        if (!in_array($channel, ['email', 'inapp'], true)) {
+            return;
+        }
+        try {
+            $stmt = $pdo->prepare('INSERT INTO notification_preferences (user_id, event, enabled) VALUES (?, ?, ?) ON DUPLICATE KEY UPDATE enabled = VALUES(enabled)');
+            $stmt->execute([$userId, $event . ':' . $channel, $enabled ? 1 : 0]);
+        } catch (Throwable $e) {
+            error_log('[notify] channel pref save failed: ' . $e->getMessage());
         }
     }
 }
@@ -723,79 +836,17 @@ if (!function_exists('setNotificationPreference')) {
     }
 }
 
-if (!function_exists('encodeQueueAttachments')) {
-    /**
-     * Prepare attachment entries for storage in notification_queue.data_json.
-     * File references are stored as paths; raw bytes are base64-encoded.
-     * @return array<int,array<string,mixed>>
-     */
-    function encodeQueueAttachments(array $attachments): array
-    {
-        $out = [];
-        foreach ($attachments as $att) {
-            if (!is_array($att)) {
-                continue;
-            }
-            if (!empty($att['path']) && is_string($att['path'])) {
-                // File reference: store path so the worker can re-read the file on retry.
-                $att['_path'] = $att['path'];
-                unset($att['path']);
-            }
-            if (isset($att['data']) && is_string($att['data'])) {
-                $att['_data_b64'] = base64_encode($att['data']);
-                unset($att['data']);
-            }
-            $out[] = $att;
-        }
-        return $out;
-    }
-}
-
-if (!function_exists('decodeQueueAttachments')) {
-    /**
-     * Restore attachment entries from notification_queue.data_json.
-     * @return array<int,array<string,mixed>>
-     */
-    function decodeQueueAttachments(array $attachments): array
-    {
-        $out = [];
-        foreach ($attachments as $att) {
-            if (!is_array($att)) {
-                continue;
-            }
-            if (isset($att['_path']) && is_string($att['_path']) && is_file($att['_path'])) {
-                $att['path'] = $att['_path'];
-            }
-            unset($att['_path']);
-            if (isset($att['_data_b64'])) {
-                $decoded = base64_decode((string)$att['_data_b64'], true);
-                if ($decoded !== false) {
-                    $att['data'] = $decoded;
-                }
-                unset($att['_data_b64']);
-            }
-            $out[] = $att;
-        }
-        return $out;
-    }
-}
-
 if (!function_exists('enqueueNotification')) {
-    function enqueueNotification(string $event, array $data, array $recipients, ?string $nextAttemptAt = null, ?int $relatedId = null, int $priority = 0): int
+    function enqueueNotification(string $event, array $data, array $recipients, ?string $nextAttemptAt = null, ?int $relatedId = null): int
     {
         try {
             $pdo = getDBConnection();
-            $stmt = $pdo->prepare('INSERT INTO notification_queue (event, data_json, recipients_json, related_id, priority, next_attempt_at) VALUES (?, ?, ?, ?, ?, COALESCE(?, CURRENT_TIMESTAMP))');
-            $encData = $data;
-            if (!empty($encData['attachments']) && is_array($encData['attachments'])) {
-                $encData['attachments'] = encodeQueueAttachments($encData['attachments']);
-            }
+            $stmt = $pdo->prepare('INSERT INTO notification_queue (event, data_json, recipients_json, related_id, next_attempt_at) VALUES (?, ?, ?, ?, COALESCE(?, CURRENT_TIMESTAMP))');
             $stmt->execute([
                 $event,
-                json_encode($encData, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
+                json_encode($data, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
                 json_encode($recipients, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
                 $relatedId,
-                $priority,
                 $nextAttemptAt,
             ]);
             return (int)$pdo->lastInsertId();
@@ -825,7 +876,7 @@ if (!function_exists('processNotificationQueue')) {
         }
         $rows = [];
         try {
-            $stmt = $pdo->prepare("SELECT * FROM notification_queue WHERE status IN ('queued','failed') AND next_attempt_at <= NOW() ORDER BY priority DESC, id ASC LIMIT " . (int)$limit);
+            $stmt = $pdo->prepare("SELECT * FROM notification_queue WHERE status IN ('queued','failed') AND next_attempt_at <= NOW() ORDER BY id ASC LIMIT " . (int)$limit);
             $stmt->execute();
             $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
         } catch (Throwable $e) {
@@ -841,24 +892,18 @@ if (!function_exists('processNotificationQueue')) {
             $event = (string)$row['event'];
             $data = json_decode((string)$row['data_json'], true) ?: [];
             $recipients = json_decode((string)$row['recipients_json'], true) ?: [];
-            if (!empty($data['attachments']) && is_array($data['attachments'])) {
-                $data['attachments'] = decodeQueueAttachments($data['attachments']);
-            }
             $attempts = (int)$row['attempts'] + 1;
-            // Per-event retry policy: urgent=8 attempts/30s, high=5/60s, normal=3/120s.
-            $prio = notificationPriority($event);
-            if ($prio >= 2) {
-                $baseDelay = 30;
-                $max = min((int)$row['max_attempts'], 8);
-            } elseif ($prio >= 1) {
-                $baseDelay = 60;
-                $max = min((int)$row['max_attempts'], 5);
-            } else {
-                $baseDelay = 120;
-                $max = min((int)$row['max_attempts'], 3);
+            $max = (int)$row['max_attempts'];
+            // Use configurable max attempts from email module if available.
+            if (function_exists('emailRetryMaxAttempts')) {
+                $max = min($max, emailRetryMaxAttempts());
+                if ($max < 1) {
+                    $max = 1;
+                }
             }
-            if ($max < 1) {
-                $max = 1;
+            $baseDelay = 60;
+            if (function_exists('emailRetryBaseDelaySeconds')) {
+                $baseDelay = emailRetryBaseDelaySeconds();
             }
             $markFailed = static function (string $err) use ($pdo, $row, $attempts, $max, $baseDelay): void {
                 // Permanent SMTP errors are not retried.
@@ -870,8 +915,8 @@ if (!function_exists('processNotificationQueue')) {
                     $pdo->prepare("UPDATE notification_queue SET status='dead', processed_at=NOW(), last_error=? WHERE id=?")->execute([$err, (int)$row['id']]);
                 } else {
                     $delay = min(3600, (int)pow(2, $attempts - 1) * $baseDelay);
-                    // Add small jitter to avoid thundering herd on retry.
-                    $delay = max(1, $delay + random_int(0, (int)ceil($delay * 0.1)));
+        // Add small jitter to avoid thundering herd on retry.
+        $delay = max(1, $delay + random_int(0, (int)ceil($delay * 0.1)));
                     $pdo->prepare("UPDATE notification_queue SET status='failed', next_attempt_at=DATE_ADD(NOW(), INTERVAL ? SECOND), last_error=? WHERE id=?")->execute([$delay, $err, (int)$row['id']]);
                 }
             };
@@ -905,34 +950,9 @@ if (!function_exists('processNotificationQueue')) {
     }
 }
 
-if (!function_exists('notificationRateLimit')) {
-    /**
-     * Per-user notification rate limit per hour.
-     * Configurable via CRM_NOTIFICATION_RATE_LIMIT env var,
-     * or settings.notifications.rate_limit_per_hour, default 30.
-     */
-    function notificationRateLimit(): int
-    {
-        $env = getenv('CRM_NOTIFICATION_RATE_LIMIT');
-        if ($env !== false && $env !== '' && is_numeric($env)) {
-            $v = (int)$env;
-            if ($v > 0) {
-                return $v;
-            }
-        }
-        try {
-            if (function_exists('getSettings')) {
-                $s = getSettings();
-                $v = (int)($s['notifications']['rate_limit_per_hour'] ?? 0);
-                if ($v > 0) {
-                    return $v;
-                }
-            }
-        } catch (Throwable $e) {
-        }
-        return 30;
-    }
-}
+
+
+
 
 if (!function_exists('quietHoursRange')) {
     /**
@@ -959,24 +979,18 @@ if (!function_exists('quietHoursRange')) {
     }
 }
 
-if (!function_exists('isHourInQuietRange')) {
-    /** Check if an hour falls within a quiet-hours range (handles midnight wrap). */
-    function isHourInQuietRange(int $hour, int $start, int $end): bool
+if (!function_exists('isQuietHours')) {
+    function isQuietHours(): bool
     {
+        [$start, $end] = quietHoursRange();
+        $hour = (int)date('G');
         if ($start > $end) {
+            // wraps midnight, e.g. 22..8
             return $hour >= $start || $hour < $end;
         }
         if ($start === $end) {
             return false;
         }
         return $hour >= $start && $hour < $end;
-    }
-}
-
-if (!function_exists('isQuietHours')) {
-    function isQuietHours(): bool
-    {
-        [$start, $end] = quietHoursRange();
-        return isHourInQuietRange((int)date('G'), $start, $end);
     }
 }
