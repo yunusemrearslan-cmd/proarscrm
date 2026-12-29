@@ -683,6 +683,7 @@ function itsmEscalationRun(PDO $pdo, bool $force = false): array
                         createInAppNotification($pdo, (int)$uid, 'sla.breached', $inAppTitle, $inAppBody, 'ticket', (int)($ticket['id'] ?? 0));
                     }
                 } catch (Throwable $e) {
+                    error_log('[sla_escalation] in-app notification failed: ' . $e->getMessage());
                 }
             }
 
