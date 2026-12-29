@@ -3628,7 +3628,7 @@ INSERT INTO `schema_migrations` VALUES
 ('migrate_139_views.sql','cb507aedbbfda6f41343ca5c95ad9398','2026-12-22 23:30:00'),
 ('migrate_140_softphone.sql','fd6461f97c9ca4d5f8006cdd195ec470','2026-12-22 23:30:00'),
 ('migrate_141_contracts_reminder_sent_at.sql','b85bf2d8de2b02a34e1060a38507365f','2026-12-22 23:30:00'),
-('migrate_142_portal_rbac_history_ip.sql','b1a575e8e6467b5a0a330a80a47ad20c','2026-12-22 23:30:00'),
+('migrate_142_portal_rbac_history_ip.sql','7838096009b31580d6b314cf74167f75','2026-12-22 23:30:00'),
 ('migrate_2fa_users.sql','9d175ad2f7f21db085f065f0bb09cc37','2026-12-22 23:29:58'),
 ('migrate_local_001_missing_tables.sql','a042e86c40a39d19f7e47534f1aeee88','2026-12-22 23:30:00');
 /*!40000 ALTER TABLE `schema_migrations` ENABLE KEYS */;
