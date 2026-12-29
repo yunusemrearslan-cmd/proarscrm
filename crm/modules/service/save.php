@@ -79,7 +79,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
 
         // NEW: Resolve ticket notifications when service form is saved
-        if ($ticketId > 0 && function_exists('resolveNotifications')) {
+        if ($ticketId > 0) {
             resolveNotifications($pdo, 'ticket', $ticketId);
         }
         // NEW: Time entry recording - record labor hours for profitability

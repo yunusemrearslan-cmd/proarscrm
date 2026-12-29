@@ -122,7 +122,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $pdo->prepare('UPDATE orders SET status = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?')
             ->execute([$newStatus, $id]);
 
-        if ($newStatus === 'delivered' && function_exists('resolveNotifications')) {
+        if ($newStatus === 'delivered') {
             resolveNotifications($pdo, 'order', $id);
         }
 

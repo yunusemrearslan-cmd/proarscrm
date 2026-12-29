@@ -103,6 +103,55 @@ function jobStatusDefinitions(): array
             'script'      => 'bin/daily_backup.php',
             'args'        => [],
             'timeout'     => 300,
+            'failure_alert_threshold' => 1,
+        ],
+        'backup_files' => [
+            'name'        => 'Yedek Dosyaları',
+            'description' => 'Günlük veritabanı dökümü ve uygulama dosyaları arşivinin varlığını ve tazeliğini denetler.',
+            'task_name'   => 'Proars CRM Daily Backup',
+            'schedule'    => 'Her gün 02:30',
+            'max_age_minutes' => 1560,
+            'script'      => 'bin/daily_backup.php',
+            'args'        => [],
+            'timeout'     => 60,
+            'virtual'     => true,
+            'monitor_staleness' => true,
+        ],
+        'live_scheduler' => [
+            'name'        => 'Canlı Zamanlayıcı',
+            'description' => 'SLA eskalasyonu, hatırlatmalar, bildirim temizliği ve ölü kuyruk yeniden denemesini çalıştırır.',
+            'task_name'   => 'Proars CRM Live Scheduler',
+            'schedule'    => 'Her gün 02:00',
+            'max_age_minutes' => 1560,
+            'script'      => 'crm/scheduler.php',
+            'args'        => [],
+            'timeout'     => 180,
+            'failure_alert_threshold' => 1,
+            'monitor_staleness' => true,
+        ],
+        'live_mail_archive' => [
+            'name'        => 'Canlı E-posta Arşivleme',
+            'description' => '90 günden eski mail_outbox kayıtlarını arşiv tablosuna taşır.',
+            'task_name'   => 'Proars CRM Live Mail Archive',
+            'schedule'    => 'Her gün 02:10',
+            'max_age_minutes' => 1560,
+            'script'      => 'crm/cron_archive_mail_outbox.php',
+            'args'        => [],
+            'timeout'     => 180,
+            'failure_alert_threshold' => 1,
+            'monitor_staleness' => true,
+        ],
+        'live_reminders' => [
+            'name'        => 'Canlı Hatırlatıcılar',
+            'description' => 'Teklif, sözleşme ve fatura hatırlatmalarını çalıştırır.',
+            'task_name'   => 'Proars CRM Live Reminders',
+            'schedule'    => 'Her gün 08:00',
+            'max_age_minutes' => 1560,
+            'script'      => 'crm/cron_reminders.php',
+            'args'        => [],
+            'timeout'     => 180,
+            'failure_alert_threshold' => 1,
+            'monitor_staleness' => true,
         ],
         'sla_breach_queue' => [
             'name'        => 'SLA İhlal Kuyruğu İşlemci',
@@ -120,7 +169,19 @@ function jobStatusDefinitions(): array
 /** Sağlık panelinde öne çıkan temel zamanlanmış işler. */
 function jobStatusCoreKeys(): array
 {
-    return ['activity_reminders', 'sla_escalations', 'mail_fetch', 'email_sync', 'mail_outbox', 'daily_backup', 'sla_breach_queue'];
+    return ['activity_reminders', 'sla_escalations', 'mail_fetch', 'email_sync', 'mail_outbox', 'daily_backup', 'backup_files', 'live_scheduler', 'live_mail_archive', 'live_reminders', 'sla_breach_queue'];
+}
+
+/** Gecikme uyarısı izlenecek işler. */
+function jobStatusStalenessKeys(): array
+{
+    $keys = [];
+    foreach (jobStatusDefinitions() as $key => $def) {
+        if (!empty($def['monitor_staleness'])) {
+            $keys[] = $key;
+        }
+    }
+    return $keys;
 }
 
 function jobStatusDir(): string
@@ -174,6 +235,18 @@ function jobStatusDb(): ?PDO
         $pdo = null;
     }
     return $pdo;
+}
+
+/** İşe özel eşik; küresel eşik 0 ise uyarılar kapalı kalır. */
+function jobStatusAlertThresholdFor(string $jobKey): int
+{
+    $global = jobStatusAlertThreshold();
+    if ($global === 0) {
+        return 0;
+    }
+    $definitions = jobStatusDefinitions();
+    $override = (int)($definitions[$jobKey]['failure_alert_threshold'] ?? 0);
+    return $override > 0 ? min($global, $override) : $global;
 }
 
 /** Ardışık hata uyarı eşiği. 0 = uyarıyı kapat. */
@@ -247,7 +320,7 @@ function jobStatusSendAlertEmail(array $record, array $recipients): array
     if (!function_exists('sendMailWithSettings')) {
         require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'mailer.php';
     }
-    $threshold = jobStatusAlertThreshold();
+    $threshold = jobStatusAlertThresholdFor((string)($record['job_key'] ?? ''));
     $name = (string)($record['name'] ?? $record['job_key'] ?? 'Zamanlanmış iş');
     $count = (int)($record['consecutive_failures'] ?? 0);
     $errorText = trim((string)($record['error'] ?? ''));
@@ -298,6 +371,274 @@ function jobStatusSendAlertEmail(array $record, array $recipients): array
     }
 }
 
+/**
+ * Son yedek dosyasını bulur.
+ * @return array{path:string,name:string,mtime:int,size:int}|null
+ */
+function jobStatusBackupLatestFile(string $dir, string $pattern): ?array
+{
+    $files = glob(rtrim($dir, "/\\") . DIRECTORY_SEPARATOR . $pattern) ?: [];
+    $best = null;
+    foreach ($files as $file) {
+        if (!is_file($file)) {
+            continue;
+        }
+        $row = [
+            'path' => $file,
+            'name' => basename($file),
+            'mtime' => (int)@filemtime($file),
+            'size' => (int)@filesize($file),
+        ];
+        if ($best === null || $row['mtime'] > $best['mtime']) {
+            $best = $row;
+        }
+    }
+    return $best;
+}
+
+/**
+ * Yerel yedek dosyalarının varlığını ve tazeliğini denetler.
+ * @param array{backup_dir?:string,max_age_minutes?:int} $options
+ * @return array{state:string,detail:string,files:array,max_age_minutes:int,checked_at:int}
+ */
+function jobStatusBackupFilesHealth(?int $now = null, array $options = []): array
+{
+    $now = $now ?? time();
+    $definitions = jobStatusDefinitions();
+    $maxAge = (int)($options['max_age_minutes'] ?? getenv('CRM_BACKUP_MAX_AGE_MINUTES') ?: ($definitions['backup_files']['max_age_minutes'] ?? 1560));
+    if ($maxAge < 1) {
+        $maxAge = 1560;
+    }
+    $backupDir = trim((string)($options['backup_dir'] ?? getenv('PROARS_BACKUP_DIR') ?: (dirname(__DIR__) . DIRECTORY_SEPARATOR . 'backup')));
+    $expected = [
+        'dump' => ['label' => 'Veritabanı dökümü', 'pattern' => 'proars_crm_*.sql'],
+        'archive' => ['label' => 'Dosya arşivi', 'pattern' => 'proars_crm_files_*.zip'],
+    ];
+    $files = [];
+    $issues = [];
+    $missing = false;
+    $latestMtime = 0;
+    foreach ($expected as $key => $spec) {
+        $file = jobStatusBackupLatestFile($backupDir, $spec['pattern']);
+        if ($file === null || $file['size'] <= 0) {
+            $missing = true;
+            $files[$key] = ['exists' => false, 'label' => $spec['label'], 'name' => $file['name'] ?? '', 'size' => $file['size'] ?? 0];
+            $issues[] = $spec['label'] . ' bulunamadı veya boş';
+            continue;
+        }
+        $ageMinutes = max(0, (int)floor(($now - $file['mtime']) / 60));
+        $stale = $ageMinutes > $maxAge;
+        $files[$key] = [
+            'exists' => true,
+            'label' => $spec['label'],
+            'name' => $file['name'],
+            'path' => $file['path'],
+            'size' => $file['size'],
+            'mtime' => $file['mtime'],
+            'age_minutes' => $ageMinutes,
+            'stale' => $stale,
+        ];
+        if ($stale) {
+            $issues[] = sprintf('%s gecikmiş (%d dk önce; sınır %d dk)', $spec['label'], $ageMinutes, $maxAge);
+        }
+        $latestMtime = max($latestMtime, $file['mtime']);
+    }
+    $state = 'healthy';
+    if ($missing) {
+        $state = 'missing';
+    } elseif ($issues) {
+        $state = 'stale';
+    }
+    if ($issues) {
+        $detail = implode('; ', $issues);
+    } else {
+        $age = $latestMtime > 0 ? max(0, (int)floor(($now - $latestMtime) / 60)) : 0;
+        $detail = sprintf('Veritabanı dökümü ve dosya arşivi güncel (son yedek %d dk önce).', $age);
+    }
+    return ['state' => $state, 'detail' => $detail, 'files' => $files, 'max_age_minutes' => $maxAge, 'checked_at' => $now];
+}
+
+/** Yedek dosyaları için sanal iş satırı. */
+function jobStatusBackupFilesRecord(?int $now = null): array
+{
+    $definitions = jobStatusDefinitions();
+    $def = $definitions['backup_files'];
+    $health = jobStatusBackupFilesHealth($now);
+    $stored = jobStatusRead('backup_files') ?? [];
+    $latestMtime = 0;
+    foreach ($health['files'] as $file) {
+        if (!empty($file['exists'])) {
+            $latestMtime = max($latestMtime, (int)($file['mtime'] ?? 0));
+        }
+    }
+    $finished = $latestMtime > 0 ? date('Y-m-d H:i:s', $latestMtime) : null;
+    $healthy = $health['state'] === 'healthy';
+    return [
+        'job_key' => 'backup_files',
+        'name' => $def['name'],
+        'description' => $def['description'],
+        'task_name' => $def['task_name'],
+        'schedule' => $def['schedule'],
+        'max_age_minutes' => $def['max_age_minutes'],
+        'status' => $healthy ? 'success' : 'error',
+        'started_at' => null,
+        'finished_at' => $finished,
+        'duration_s' => null,
+        'exit_code' => $healthy ? 0 : 1,
+        'message' => $health['detail'],
+        'error' => $healthy ? '' : $health['detail'],
+        'output' => $health['detail'],
+        'consecutive_failures' => 0,
+        'last_success_at' => $healthy ? $finished : ($stored['last_success_at'] ?? null),
+        'last_failure_at' => $healthy ? ($stored['last_failure_at'] ?? null) : ($stored['last_failure_at'] ?? $finished),
+        'alert_sent_at' => null,
+        'alert_error' => '',
+        'stale_alert_sent_at' => $stored['stale_alert_sent_at'] ?? null,
+        'stale_alert_error' => $stored['stale_alert_error'] ?? '',
+        'files' => $health['files'],
+        'health_override' => [
+            'state' => $healthy ? 'healthy' : 'stale',
+            'label' => $healthy ? 'Sağlıklı' : ($health['state'] === 'missing' ? 'Yedek eksik' : 'Gecikmiş'),
+            'detail' => $health['detail'],
+        ],
+    ];
+}
+
+/** Gecikme uyarısı e-postası. */
+function jobStatusSendStaleAlertEmail(array $record, array $recipients): array
+{
+    if (!$recipients) {
+        return ['ok' => false, 'error' => 'Yonetici alici e-posta adresi bulunamadi.'];
+    }
+    $pdo = jobStatusDb();
+    if (!$pdo) {
+        return ['ok' => false, 'error' => 'Uyari icin veritabani baglantisi kurulamadi.'];
+    }
+    if (!function_exists('sendMailWithSettings')) {
+        require_once dirname(__DIR__) . DIRECTORY_SEPARATOR . 'includes' . DIRECTORY_SEPARATOR . 'mailer.php';
+    }
+    $name = (string)($record['name'] ?? $record['job_key'] ?? 'Zamanlanmış iş');
+    $label = (string)($record['health_label'] ?? 'Gecikmiş');
+    $detail = trim((string)($record['health_detail'] ?? ($record['error'] ?? '')));
+    $detail = mb_substr($detail !== '' ? $detail : 'İş zamanında çalışmadı.', 0, 800);
+    $maxAge = (int)($record['max_age_minutes'] ?? 0);
+    $lastSuccess = (string)($record['last_success_at'] ?? '');
+    $panelUrl = (defined('BASE_URL') ? BASE_URL : '/crm/') . 'modules/admin/jobs.php';
+
+    $subject = '[Proars CRM] Zamanlanmış iş gecikti: ' . $name;
+    $html = '<p><strong>' . htmlspecialchars($name, ENT_QUOTES | ENT_HTML5, 'UTF-8') . '</strong> işi zamanında çalışmadı veya yedek dosyaları güncel değil.</p>'
+        . '<ul>'
+        . '<li>Durum: ' . htmlspecialchars($label, ENT_QUOTES | ENT_HTML5, 'UTF-8') . '</li>'
+        . '<li>Açıklama: ' . htmlspecialchars($detail, ENT_QUOTES | ENT_HTML5, 'UTF-8') . '</li>'
+        . '<li>Son başarı: ' . htmlspecialchars($lastSuccess !== '' ? $lastSuccess : '-', ENT_QUOTES | ENT_HTML5, 'UTF-8') . '</li>'
+        . '<li>Beklenen en fazla: ' . ($maxAge > 0 ? $maxAge . ' dk' : '-') . '</li>'
+        . '</ul>'
+        . '<p>Görev sağlık paneli: <a href="' . htmlspecialchars($panelUrl, ENT_QUOTES | ENT_HTML5, 'UTF-8') . '">'
+        . htmlspecialchars($panelUrl, ENT_QUOTES | ENT_HTML5, 'UTF-8') . '</a></p>';
+    $plain = $name . " işi zamanında çalışmadı veya yedek dosyaları güncel değil.\n"
+        . "Durum: {$label}\n"
+        . "Açıklama: {$detail}\n"
+        . 'Son başarı: ' . ($lastSuccess !== '' ? $lastSuccess : '-') . "\n"
+        . 'Beklenen en fazla: ' . ($maxAge > 0 ? $maxAge . ' dk' : '-') . "\n"
+        . "Panel: {$panelUrl}\n";
+
+    try {
+        $sent = sendMailWithSettings($pdo, [
+            'to' => $recipients,
+            'subject' => $subject,
+            'body' => $html,
+            'alt_body' => $plain,
+            'context' => 'job_stale_alert',
+            'related_type' => 'job',
+            'related_id' => 0,
+            'account_id' => mailResolveDefaultAccountId($pdo),
+        ]);
+        if ($sent) {
+            return ['ok' => true, 'error' => ''];
+        }
+        $lastError = function_exists('mailLastError') ? (string)mailLastError() : '';
+        return ['ok' => false, 'error' => mb_substr($lastError !== '' ? $lastError : 'Uyari e-postasi gonderilemedi.', 0, 500)];
+    } catch (Throwable $e) {
+        return ['ok' => false, 'error' => mb_substr($e->getMessage(), 0, 500)];
+    }
+}
+
+function jobStatusPersistStaleState(string $jobKey, ?string $sentAt, string $error): void
+{
+    $stored = jobStatusRead($jobKey) ?? [];
+    $definitions = jobStatusDefinitions();
+    $def = $definitions[$jobKey] ?? [];
+    $stored['job_key'] = $jobKey;
+    $stored['name'] = $def['name'] ?? $jobKey;
+    $stored['task_name'] = $def['task_name'] ?? '';
+    $stored['schedule'] = $def['schedule'] ?? '';
+    $stored['stale_alert_sent_at'] = $sentAt;
+    $stored['stale_alert_error'] = mb_substr($error, 0, 500);
+    jobStatusWriteFile($jobKey, $stored);
+}
+
+/**
+ * Gecikmiş veya hiç çalışmamış izlenen işler ve bayat yedek dosyaları için
+ * her sorun başlangıcında bir kez uyarı gönderir.
+ * @return array{checked:int,problems:int,alerts:int,errors:string[]}
+ */
+function jobStatusRunStalenessAlerts(?callable $notifier = null, ?int $now = null, array $options = []): array
+{
+    $now = $now ?? time();
+    $summary = ['checked' => 0, 'problems' => 0, 'alerts' => 0, 'errors' => []];
+    $all = jobStatusAll($now);
+    $keys = jobStatusStalenessKeys();
+    if ($options) {
+        $all['backup_files'] = array_merge(jobStatusBackupFilesRecord($now), []);
+        if (isset($options['backup_dir'])) {
+            putenv('PROARS_BACKUP_DIR=' . $options['backup_dir']);
+            $all['backup_files'] = jobStatusBackupFilesRecord($now);
+        }
+    }
+    foreach ($keys as $key) {
+        if (!isset($all[$key])) {
+            continue;
+        }
+        $job = $all[$key];
+        $summary['checked']++;
+        $health = jobStatusHealth($job, $now);
+        $problem = in_array($health['state'], ['stale', 'idle'], true);
+        if (!$problem) {
+            if (!empty($job['stale_alert_sent_at']) || !empty($job['stale_alert_error'])) {
+                jobStatusPersistStaleState($key, null, '');
+            }
+            continue;
+        }
+        $summary['problems']++;
+        if (!empty($job['stale_alert_sent_at']) && empty($job['stale_alert_error'])) {
+            continue;
+        }
+        $record = $job;
+        $record['health_label'] = $health['label'];
+        $record['health_detail'] = $health['detail'];
+        $recipients = jobStatusAlertRecipients();
+        try {
+            $result = $notifier ? $notifier($record, $recipients) : jobStatusSendStaleAlertEmail($record, $recipients);
+            if (!is_array($result)) {
+                $result = ['ok' => false, 'error' => 'Uyari gondericisi gecersiz sonuc dondurdu.'];
+            }
+            if (!empty($result['ok'])) {
+                jobStatusPersistStaleState($key, date('Y-m-d H:i:s', $now), '');
+                $summary['alerts']++;
+            } else {
+                $error = (string)($result['error'] ?? 'Uyari gonderilemedi.');
+                jobStatusPersistStaleState($key, null, $error);
+                $summary['errors'][] = $key . ': ' . $error;
+            }
+        } catch (Throwable $e) {
+            $error = $e->getMessage();
+            jobStatusPersistStaleState($key, null, $error);
+            $summary['errors'][] = $key . ': ' . $error;
+        }
+    }
+    return $summary;
+}
+
 function jobStatusWriteFile(string $jobKey, array $record): bool
 {
     $dir = jobStatusDir();
@@ -331,7 +672,7 @@ function jobStatusWriteFile(string $jobKey, array $record): bool
 function jobStatusRecord(string $jobKey, array $data, ?callable $notifier = null): bool
 {
     $definitions = jobStatusDefinitions();
-    if (!isset($definitions[$jobKey])) {
+    if (!isset($definitions[$jobKey]) || !empty($definitions[$jobKey]['virtual'])) {
         return false;
     }
     $prev = jobStatusRead($jobKey) ?? [];
@@ -355,6 +696,8 @@ function jobStatusRecord(string $jobKey, array $data, ?callable $notifier = null
         'last_failure_at' => null,
         'alert_sent_at' => null,
         'alert_error' => '',
+        'stale_alert_sent_at' => null,
+        'stale_alert_error' => '',
     ], $data, [
         'job_key'    => $jobKey,
         'name'       => $def['name'],
@@ -382,6 +725,8 @@ function jobStatusRecord(string $jobKey, array $data, ?callable $notifier = null
         $record['last_failure_at'] = $prevLastFailure;
         $record['alert_sent_at'] = $prevAlertSent;
         $record['alert_error'] = $prevAlertError;
+        $record['stale_alert_sent_at'] = $prev['stale_alert_sent_at'] ?? null;
+        $record['stale_alert_error'] = (string)($prev['stale_alert_error'] ?? '');
         return jobStatusWriteFile($jobKey, $record);
     }
 
@@ -391,6 +736,8 @@ function jobStatusRecord(string $jobKey, array $data, ?callable $notifier = null
         $record['last_failure_at'] = !empty($record['finished_at']) ? (string)$record['finished_at'] : $nowText;
         $record['alert_sent_at'] = $prevAlertSent;
         $record['alert_error'] = $prevAlertError;
+        $record['stale_alert_sent_at'] = null;
+        $record['stale_alert_error'] = '';
     } else {
         $record['consecutive_failures'] = 0;
         $record['last_success_at'] = $status === 'success'
@@ -399,12 +746,14 @@ function jobStatusRecord(string $jobKey, array $data, ?callable $notifier = null
         $record['last_failure_at'] = $prevLastFailure;
         $record['alert_sent_at'] = null;
         $record['alert_error'] = '';
+        $record['stale_alert_sent_at'] = null;
+        $record['stale_alert_error'] = '';
     }
 
     $baseWritten = jobStatusWriteFile($jobKey, $record);
 
     if ($status === 'error') {
-        $threshold = jobStatusAlertThreshold();
+        $threshold = jobStatusAlertThresholdFor($jobKey);
         if ($threshold > 0 && $record['consecutive_failures'] >= $threshold && empty($record['alert_sent_at'])) {
             $recipients = jobStatusAlertRecipients();
             try {
@@ -439,7 +788,7 @@ function jobStatusRead(string $jobKey): ?array
     return is_array($data) ? $data : null;
 }
 
-function jobStatusAll(): array
+function jobStatusAll(?int $now = null): array
 {
     $rows = [];
     foreach (jobStatusDefinitions() as $key => $def) {
@@ -464,7 +813,13 @@ function jobStatusAll(): array
             'last_failure_at' => null,
             'alert_sent_at' => null,
             'alert_error' => '',
+            'stale_alert_sent_at' => null,
+            'stale_alert_error' => '',
         ];
+        if (!empty($def['virtual']) && $key === 'backup_files') {
+            $rows[$key] = jobStatusBackupFilesRecord($now);
+            continue;
+        }
         if ($row) {
             $base = array_merge($base, $row);
         }
@@ -482,6 +837,14 @@ function jobStatusAll(): array
 function jobStatusHealth(array $job, ?int $now = null): array
 {
     $now = $now ?? time();
+    if (!empty($job['health_override']) && is_array($job['health_override'])) {
+        $override = $job['health_override'];
+        return [
+            'state' => (string)($override['state'] ?? 'warning'),
+            'label' => (string)($override['label'] ?? 'Uyarı'),
+            'detail' => (string)($override['detail'] ?? ''),
+        ];
+    }
     $status = (string)($job['status'] ?? 'never');
     $finished = $job['finished_at'] ?? null;
     $started = $job['started_at'] ?? null;

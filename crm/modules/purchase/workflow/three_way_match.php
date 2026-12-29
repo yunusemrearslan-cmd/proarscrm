@@ -283,7 +283,7 @@ if ($dryRun) {
                     '',
                 ]);
                 $paymentReleased = true;
-                if (function_exists('resolveNotifications')) {
+                if (true) {
                     resolveNotifications($pdo, 'invoice', $singleInvoiceId);
                 }
             }

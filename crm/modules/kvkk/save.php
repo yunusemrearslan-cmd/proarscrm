@@ -114,7 +114,7 @@ if ($id > 0) {
     setFlashMessage('Başvuru kaydedildi. Son yanıt tarihi: ' . formatDate($dueAt), 'success');
 }
 
-if (in_array($status, ['closed', 'done', 'completed'], true) && function_exists('resolveNotifications')) {
+if (in_array($status, ['closed', 'done', 'completed'], true)) {
     resolveNotifications($pdo, 'kvkk', $id);
 }
 

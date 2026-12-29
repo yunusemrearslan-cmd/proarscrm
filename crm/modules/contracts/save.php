@@ -47,9 +47,7 @@ if ($action === 'renew') {
         redirect(BASE_URL . 'modules/contracts/form.php?id=' . $id . '&renew=1');
     }
 
-    if (function_exists('resolveNotifications')) {
-        resolveNotifications($pdo, 'contract', $id);
-    }
+    resolveNotifications($pdo, 'contract', $id);
     setFlashMessage('Sözleşme yenilendi: yeni dönem ' . date('d.m.Y', strtotime($result['start_date'])) . ' – ' . date('d.m.Y', strtotime($result['end_date'])) . '.', 'success');
     redirect($listUrl);
 }
@@ -63,9 +61,7 @@ if ($action === 'cancel') {
     }
 
     $pdo->prepare("UPDATE contracts SET status = 'cancelled', updated_at = NOW() WHERE id = ?")->execute([$id]);
-    if (function_exists('resolveNotifications')) {
-        resolveNotifications($pdo, 'contract', $id);
-    }
+    resolveNotifications($pdo, 'contract', $id);
     setFlashMessage($contract['contract_no'] . ' iptal edildi.', 'success');
     redirect($listUrl);
 }
@@ -79,9 +75,7 @@ if ($action === 'delete') {
     }
 
     // Audit history is intentionally kept when a contract is deleted.
-    if (function_exists('resolveNotifications')) {
-        resolveNotifications($pdo, 'contract', $id);
-    }
+    resolveNotifications($pdo, 'contract', $id);
     $pdo->prepare('DELETE FROM contracts WHERE id = ?')->execute([$id]);
     setFlashMessage($contract['contract_no'] . ' silindi.', 'success');
     redirect($listUrl);

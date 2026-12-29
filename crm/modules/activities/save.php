@@ -395,7 +395,7 @@ if ($reminderSent) {
         'warning'
     );
 }
-if ($status === 'completed' && function_exists('resolveNotifications')) {
+if ($status === 'completed') {
     // Resolve notifications linked to this activity's related record
     if ($linkedType !== '' && $linkedId > 0) {
         resolveNotifications($pdo, $linkedType, $linkedId);
