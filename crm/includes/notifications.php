@@ -622,7 +622,12 @@ if (!function_exists('isUserQuietHours')) {
             return isQuietHours();
         }
         [$start, $end, $tz] = $range;
-        $hour = (int)(new DateTime('now', new DateTimeZone($tz ?: date_default_timezone_get())))->format('G');
+        try {
+            $tzObj = new DateTimeZone($tz ?: date_default_timezone_get());
+        } catch (Throwable $e) {
+            $tzObj = new DateTimeZone(date_default_timezone_get());
+        }
+        $hour = (int)(new DateTime('now', $tzObj))->format('G');
         return isHourInQuietRange($hour, $start, $end);
     }
 }
