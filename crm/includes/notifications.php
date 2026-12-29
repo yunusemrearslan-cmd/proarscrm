@@ -110,6 +110,9 @@ if (!function_exists('notify')) {
                     if (!notificationPreferenceEnabled($pdo, $staffId, $event)) {
                         continue;
                     }
+                    if (function_exists('isUserChannelEnabled') && !isUserChannelEnabled($pdo, $staffId, 'in_app')) {
+                        continue;
+                    }
                     createInAppNotification($pdo, $staffId, $event, $inAppTitle, $inAppBody, $meta[1], (int)($data['id'] ?? 0));
                 }
             } catch (Throwable $e) {
@@ -153,6 +156,11 @@ if (!function_exists('notify')) {
                 } catch (Throwable $e) {
                 }
             }
+            // Per-recipient channel preference (email).
+            if ($recipientUserId > 0 && function_exists('isUserChannelEnabled') && !isUserChannelEnabled($pdo, $recipientUserId, 'email')) {
+                continue;
+            }
+
             // Per-recipient quiet hours (falls back to global). Urgent events bypass.
             if (!isUrgentEvent($event)) {
                 $inQuiet = ($recipientUserId > 0)
@@ -809,6 +817,42 @@ if (!function_exists('notificationPreferenceEnabled')) {
             $v = $stmt->fetchColumn();
             if ($v === false) {
                 return true; // default enabled
+            }
+            return (bool)$v;
+        } catch (Throwable $e) {
+            return true;
+        }
+    }
+}
+
+if (!function_exists('setUserChannelEnabled')) {
+    function setUserChannelEnabled(PDO $pdo, int $userId, string $channel, bool $enabled): void
+    {
+        if ($userId <= 0 || $channel === '') {
+            return;
+        }
+        try {
+            $event = '__channel__.' . $channel;
+            $stmt = $pdo->prepare('INSERT INTO notification_preferences (user_id, event, enabled) VALUES (?, ?, ?) ON DUPLICATE KEY UPDATE enabled = VALUES(enabled)');
+            $stmt->execute([$userId, $event, $enabled ? 1 : 0]);
+        } catch (Throwable $e) {
+            error_log('[notify] channel pref save failed: ' . $e->getMessage());
+        }
+    }
+}
+
+if (!function_exists('isUserChannelEnabled')) {
+    function isUserChannelEnabled(PDO $pdo, int $userId, string $channel): bool
+    {
+        if ($userId <= 0) {
+            return true;
+        }
+        try {
+            $stmt = $pdo->prepare('SELECT enabled FROM notification_preferences WHERE user_id = ? AND event = ?');
+            $stmt->execute([$userId, '__channel__.' . $channel]);
+            $v = $stmt->fetchColumn();
+            if ($v === false) {
+                return true;
             }
             return (bool)$v;
         } catch (Throwable $e) {
