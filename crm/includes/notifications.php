@@ -66,6 +66,7 @@ if (!function_exists('notify')) {
                 }
             }
         } catch (Throwable $e) {
+            error_log('[notify] dedup check failed: ' . $e->getMessage());
         }
         $subject = notificationSubject($event, $data);
 
