@@ -950,7 +950,7 @@ if (!function_exists('enqueueNotification')) {
         try {
             $pdo = getDBConnection();
             $data = encodeQueueAttachments($data);
-            $stmt = $pdo->prepare('INSERT INTO notification_queue (event, data_json, recipients_json, related_id, next_attempt_at, scheduled_at) VALUES (?, ?, ?, ?, COALESCE(?, CURRENT_TIMESTAMP), ?)');
+            $stmt = $pdo->prepare('INSERT INTO notification_queue (event, data_json, recipients_json, related_id, next_attempt_at, scheduled_at, queued_at) VALUES (?, ?, ?, ?, COALESCE(?, CURRENT_TIMESTAMP), ?, CURRENT_TIMESTAMP)');
             $params = [
                 $event,
                 json_encode($data, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
@@ -1053,7 +1053,7 @@ if (!function_exists('processNotificationQueue')) {
                 $failedCount = is_array($res) ? (int)($res['failed'] ?? 0) : 0;
                 if ($delivered && $failedCount === 0) {
                     // All emails delivered successfully.
-                    $pdo->prepare("UPDATE notification_queue SET status='sent', processed_at=NOW(), last_error=NULL WHERE id=?")->execute([(int)$row['id']]);
+                    $pdo->prepare("UPDATE notification_queue SET status='sent', processed_at=NOW(), delivered_at=NOW(), last_error=NULL WHERE id=?")->execute([(int)$row['id']]);
                     $stats['sent']++;
                 } else {
                     // Some or all emails failed - schedule retry with exponential backoff.

@@ -27,6 +27,20 @@ try {
     $qStats = [];
 }
 
+// SLA delivery times (queued_at -> delivered_at)
+$slaStats = ['p50_min' => 0, 'p95_min' => 0, 'backlog' => 0];
+try {
+    $base = "FROM notification_queue WHERE status = 'sent' AND queued_at IS NOT NULL AND delivered_at IS NOT NULL";
+    $count = (int)$pdo->query("SELECT COUNT(*) $base")->fetchColumn();
+    if ($count > 0) {
+        $slaStats['p50_min'] = (int)$pdo->query("SELECT TIMESTAMPDIFF(MINUTE, queued_at, delivered_at) as dt $base ORDER BY dt LIMIT 1 OFFSET " . intdiv($count, 2))->fetchColumn();
+        $slaStats['p95_min'] = (int)$pdo->query("SELECT TIMESTAMPDIFF(MINUTE, queued_at, delivered_at) as dt $base ORDER BY dt LIMIT 1 OFFSET " . intdiv($count * 95, 100))->fetchColumn();
+    }
+    $slaStats['backlog'] = (int)$pdo->query("SELECT COUNT(*) FROM notification_queue WHERE status IN ('queued','processing')")->fetchColumn();
+} catch (Throwable $e) {
+    // keep defaults
+}
+
 // Per-event counts
 $eventCounts = [];
 try {
@@ -112,6 +126,47 @@ require_once __DIR__ . '/../../includes/header.php';
             </div>
         </div>
         <div class="col-md-6">
+            <div class="card">
+                <div class="card-header"><strong>E-posta Teslimat</strong></div>
+                <div class="card-body">
+                    <table class="table table-sm mb-0">
+                        <tbody>
+                            <?php foreach ($mailStats as $s => $c): ?>
+                                <tr><td><?= e($s) ?></td><td class="text-end"><?= number_format($c) ?></td></tr>
+                            <?php endforeach; ?>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="row g-3 mb-4">
+        <div class="col-md-4">
+            <div class="card">
+                <div class="card-header"><strong>SLA Teslimat Süreleri</strong></div>
+                <div class="card-body">
+                    <p class="mb-1">p50 (median): <?= number_format($slaStats['p50_min']) ?> dk</p>
+                    <p class="mb-1">p95: <?= number_format($slaStats['p95_min']) ?> dk</p>
+                    <p class="mb-0 text-muted">Backlog: <?= number_format($slaStats['backlog']) ?> satır</p>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-4">
+            <div class="card">
+                <div class="card-header"><strong>Kuyruk Durumu</strong></div>
+                <div class="card-body">
+                    <table class="table table-sm mb-0">
+                        <tbody>
+                            <?php foreach ($qStats as $s => $c): ?>
+                                <tr><td><?= e($s) ?></td><td class="text-end"><?= number_format($c) ?></td></tr>
+                            <?php endforeach; ?>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-4">
             <div class="card">
                 <div class="card-header"><strong>E-posta Teslimat</strong></div>
                 <div class="card-body">
