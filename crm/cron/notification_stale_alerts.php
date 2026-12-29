@@ -47,8 +47,9 @@ foreach ($stale as $row) {
     $relId = (int)$row['related_id'];
     // 24h cooldown via mail_outbox.
     try {
-        $cd = $pdo->prepare("SELECT COUNT(*) FROM mail_outbox WHERE context = ? AND related_type = ? AND related_id = ? AND created_at >= (NOW() - INTERVAL 24 HOUR)");
-        $cd->execute([$event, $relType, $relId]);
+        $ctx = function_exists('notificationMeta') ? notificationMeta($event)[0] : $event;
+    $cd = $pdo->prepare("SELECT COUNT(*) FROM mail_outbox WHERE context = ? AND related_type = ? AND related_id = ? AND created_at >= (NOW() - INTERVAL 24 HOUR)");
+        $cd->execute([$ctx, $relType, $relId]);
         if ((int)$cd->fetchColumn() > 0) {
             continue;
         }
