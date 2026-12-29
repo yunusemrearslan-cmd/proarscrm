@@ -4,7 +4,7 @@ require_once __DIR__ . '/../../includes/auth_check.php';
 require_once INCLUDES_PATH . 'notifications.php';
 
 $pdo = getDBConnection();
-$role = (string)($_SESSION['role'] ?? '');
+$role = (string)($_SESSION['user_role'] ?? $_SESSION['role'] ?? '');
 if (!in_array($role, ['admin', 'manager'], true)) {
     http_response_code(403);
     echo 'Yetkisiz';
