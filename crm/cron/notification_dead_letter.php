@@ -77,7 +77,7 @@ $bodyText = $deadCount . ' bildirim dead-letter durumunda. Örnekler:' . "\n\n" 
 $sent = 0;
 foreach ($admins as $a) {
     try {
-        createInAppNotification($pdo, (int)$a['id'], 'notification.dead_letter', $subject, $bodyText, '', 0);
+        createInAppNotification($pdo, (int)$a['id'], 'notification.dead_letter', $subject, $bodyText, 'notification_dead_letter', 1);
     } catch (Throwable $e) {
         error_log('Dead-letter cron in-app failed: ' . $e->getMessage());
     }
