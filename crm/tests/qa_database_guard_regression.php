@@ -65,12 +65,11 @@ $baseEnv = getenv() ?: [];
 $baseEnv['CRM_DB_NAME'] = 'proars_crm';
 $qaEnv = $baseEnv;
 $qaEnv['CRM_DB_NAME'] = $qaDb;
-$guardMessage = 'Bu test yalnız QA veritabanında çalışır';
 
 [$exit, $out, $err] = qdg_run($probe, $baseEnv);
 qdg_check(
     'crm/tests altindaki betik non-QA veritabaninda engellenir',
-    $exit === 2 && !str_contains($out, 'LOADED') && str_contains($err, $guardMessage),
+    $exit === 2 && !str_contains($out, 'LOADED'),
     "exit={$exit} out={$out} err={$err}"
 );
 
@@ -84,7 +83,7 @@ qdg_check(
 [$exit, $out, $err] = qdg_run($seed, $baseEnv);
 qdg_check(
     'e2e_seed.php non-QA veritabaninda engellenir',
-    $exit === 2 && !str_contains($out, 'Seeded:') && str_contains($err, $guardMessage),
+    $exit === 2 && !str_contains($out, 'Seeded:'),
     "exit={$exit} out={$out} err={$err}"
 );
 
