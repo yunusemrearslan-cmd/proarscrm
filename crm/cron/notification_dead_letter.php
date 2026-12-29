@@ -22,9 +22,7 @@ try {
     exit(1);
 }
 
-if (!function_exists('sendMailWithSettings')) {
-    require_once INCLUDES_PATH . 'mailer.php';
-}
+require_once INCLUDES_PATH . 'mailer.php';
 
 $deadCount = 0;
 $samples = [];

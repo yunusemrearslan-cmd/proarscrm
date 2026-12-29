@@ -29,6 +29,7 @@ if (!function_exists('itsmSlaPolicy')) {
 // Ortak gönderim yolu (mail_outbox kaydı dahil).
 require_once __DIR__ . '/mailer.php';
 require_once INCLUDES_PATH . 'functions.php';
+require_once INCLUDES_PATH . 'notifications.php';
 
 if (!function_exists('itsmLogEvent')) {
     require_once dirname(__DIR__, 2) . '/itsm/includes/helpers.php';
@@ -674,9 +675,6 @@ function itsmEscalationRun(PDO $pdo, bool $force = false): array
 
             if ($status === 'sent' && !empty($recipientUserIds)) {
                 try {
-                    if (!function_exists('createInAppNotification')) {
-                        require_once INCLUDES_PATH . 'notifications.php';
-                    }
                     $inAppTitle = 'SLA ihlali: #' . (int)($ticket['id'] ?? 0);
                     $inAppBody = 'SLA eşiği aşıldı: ' . ($level['label'] ?? '') . ' seviyesi.';
                     foreach (array_unique($recipientUserIds) as $uid) {
