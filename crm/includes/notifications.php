@@ -86,7 +86,16 @@ if (!function_exists('notify')) {
         $failed = 0;
         $failedRecipients = [];
         $deferredRecipients = [];
+        // Batch: if recipients exceed threshold, defer excess to queue with delay.
+        $batchThreshold = notificationBatchThreshold();
+        $processed = 0;
         foreach ($recipients as $r) {
+            if ($processed >= $batchThreshold) {
+                // Defer remaining recipients to queue with 5-minute delay.
+                $deferredRecipients[] = ['r' => $r, 'next' => date('Y-m-d H:i:s', strtotime('+5 minutes'))];
+                continue;
+            }
+            $processed++;
             $email = trim((string)($r['email'] ?? ''));
             if ($email === '') {
                 continue;
@@ -293,6 +302,40 @@ if (!function_exists('notificationPriority')) {
             return 1;
         }
         return 0;
+    }
+}
+
+if (!function_exists('notificationRetryPolicy')) {
+    /**
+     * Per-event retry policy: max_attempts and base_delay_seconds.
+     * Critical events get more retries with shorter delays.
+     * @return array{max_attempts:int, base_delay:int}
+     */
+    function notificationRetryPolicy(string $event): array
+    {
+        $priority = notificationPriority($event);
+        if ($priority >= 2) {
+            return ['max_attempts' => 8, 'base_delay' => 30];
+        }
+        if ($priority >= 1) {
+            return ['max_attempts' => 5, 'base_delay' => 60];
+        }
+        return ['max_attempts' => 3, 'base_delay' => 120];
+    }
+}
+
+if (!function_exists('notificationBatchThreshold')) {
+    /**
+     * Maximum recipients processed in a single notify() call before deferring.
+     * Prevents SMTP overload during high-volume events.
+     */
+    function notificationBatchThreshold(): int
+    {
+        $val = (int)(getenv('CRM_NOTIFICATION_BATCH_THRESHOLD') ?: 0);
+        if ($val < 1) {
+            $val = 20;
+        }
+        return $val;
     }
 }
 
@@ -730,9 +773,22 @@ if (!function_exists('enqueueNotification')) {
         try {
             $pdo = getDBConnection();
             $stmt = $pdo->prepare('INSERT INTO notification_queue (event, data_json, recipients_json, related_id, priority, next_attempt_at) VALUES (?, ?, ?, ?, ?, COALESCE(?, CURRENT_TIMESTAMP))');
+            // Preserve binary attachment data through JSON round-trip by base64-encoding.
+            $encData = $data;
+            if (!empty($encData['attachments']) && is_array($encData['attachments'])) {
+                $encAtts = [];
+                foreach ($encData['attachments'] as $att) {
+                    if (is_array($att) && isset($att['data']) && is_string($att['data'])) {
+                        $att['_data_b64'] = base64_encode($att['data']);
+                        unset($att['data']);
+                    }
+                    $encAtts[] = $att;
+                }
+                $encData['attachments'] = $encAtts;
+            }
             $stmt->execute([
                 $event,
-                json_encode($data, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
+                json_encode($encData, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
                 json_encode($recipients, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
                 $relatedId,
                 $priority,
@@ -804,6 +860,18 @@ if (!function_exists('processNotificationQueue')) {
             $event = (string)$row['event'];
             $data = json_decode((string)$row['data_json'], true) ?: [];
             $recipients = json_decode((string)$row['recipients_json'], true) ?: [];
+            // Restore binary attachment data from base64.
+            if (!empty($data['attachments']) && is_array($data['attachments'])) {
+                $decAtts = [];
+                foreach ($data['attachments'] as $att) {
+                    if (is_array($att) && isset($att['_data_b64'])) {
+                        $att['data'] = base64_decode($att['_data_b64'], true);
+                        unset($att['_data_b64']);
+                    }
+                    $decAtts[] = $att;
+                }
+                $data['attachments'] = $decAtts;
+            }
             $attempts = (int)$row['attempts'] + 1;
             $max = (int)$row['max_attempts'];
             // Use configurable max attempts from email module if available.
@@ -816,6 +884,17 @@ if (!function_exists('processNotificationQueue')) {
             $baseDelay = 60;
             if (function_exists('emailRetryBaseDelaySeconds')) {
                 $baseDelay = emailRetryBaseDelaySeconds();
+            }
+            // Per-event retry policy overrides base delay and max attempts.
+            if (function_exists('notificationRetryPolicy')) {
+                $policy = notificationRetryPolicy($event);
+                $baseDelay = (int)$policy['base_delay'];
+                if ((int)$policy['max_attempts'] > 0) {
+                    $max = min($max, (int)$policy['max_attempts']);
+                    if ($max < 1) {
+                        $max = 1;
+                    }
+                }
             }
             $markFailed = static function (string $err) use ($pdo, $row, $attempts, $max, $baseDelay): void {
                 // Permanent SMTP errors are not retried.
