@@ -177,7 +177,7 @@ Remove-Item $stage -Recurse -Force -ErrorAction SilentlyContinue
 
 Write-Log 'OK' "Yedek alindi: $stamp.zip ($zipMB MB; DB $sqlMB MB, dosya $fileMB MB / $($fileStats.Count))"
 
-# 7) Yerel eski arsivleri temizle
+# Yerel eski arsivleri temizle (son $keep arsiv tutulur).
 Remove-OldArchives $root
 
 # 6) Ikinci konuma kopyala
