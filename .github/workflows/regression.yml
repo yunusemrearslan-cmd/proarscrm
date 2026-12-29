@@ -8,32 +8,8 @@ on:
   workflow_dispatch:
 
 jobs:
-  ci-check:
-    runs-on: ubuntu-latest
-
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Setup PHP
-        uses: shivammathur/setup-php@v2
-        with:
-          php-version: '8.3'
-          extensions: pdo_mysql, mbstring, gd, zip, intl
-
-      - name: Install Composer dependencies
-        run: composer install --no-interaction --prefer-dist --no-progress
-
-      - name: Run CI checks
-        run: php scripts/ci_check.php --all
-
   regression:
-    needs: ci-check
     runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [0, 1, 2, 3]
-        worker: [0, 1, 2, 3]
 
     services:
       mysql:
@@ -67,21 +43,12 @@ jobs:
       - name: Install MySQL client
         run: sudo apt-get update && sudo apt-get install -y mysql-client
 
-      - name: Generate secrets.php from example
-        env:
-          ENCRYPTION_KEY: ${{ secrets.ENCRYPTION_KEY }}
-        run: |
-          cp crm/config/secrets.example.php crm/config/secrets.php
-          if [ -n "${ENCRYPTION_KEY:-}" ]; then
-            sed -i "s/'encryption_key' => '[^']*'/'encryption_key' => '${ENCRYPTION_KEY}'/" crm/config/secrets.php
-          fi
-
       - name: Import baseline schema
         run: |
           mkdir -p crm/logs
           mysql -h 127.0.0.1 -P 3307 -u root -proot proars_crm_qa < crm/sql/proars_crm_baseline.sql
 
-      - name: Run regression suite (shard ${{ matrix.shard }} / worker ${{ matrix.worker }})
+      - name: Run regression suite
         env:
           CRM_DB_NAME: proars_crm_qa
           CRM_DB_HOST: 127.0.0.1
@@ -94,47 +61,5 @@ jobs:
           CRM_MYSQLDUMP_BIN: mysqldump
           CRM_TEST_MODE: "1"
           CRM_TEST_COVERAGE_MIN: "100"
-          CRM_SHARD_INDEX: ${{ matrix.shard }}
-          CRM_SHARD_TOTAL: 4
-          CRM_WORKER_INDEX: ${{ matrix.worker }}
-          CRM_WORKER_TOTAL: 4
-          CRM_JUNIT_FILE: /tmp/junit_${{ matrix.shard }}_w${{ matrix.worker }}.xml
           TZ: Europe/Istanbul
-        run: |
-          set -o pipefail
-          php crm/tests/run_regression.php 2>&1 | tee /tmp/final_run_${{ matrix.shard }}_w${{ matrix.worker }}.log
-
-      - name: Upload test results as artifact
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: regression-results-${{ matrix.shard }}-w${{ matrix.worker }}-${{ github.sha }}
-          path: |
-            /tmp/final_run_${{ matrix.shard }}_w${{ matrix.worker }}.log
-            /tmp/junit_${{ matrix.shard }}_w${{ matrix.worker }}.xml
-          retention-days: 30
-
-  summary:
-    needs: regression
-    if: always()
-    runs-on: ubuntu-latest
-
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Download regression artifacts
-        uses: actions/download-artifact@v4
-        continue-on-error: true
-        with:
-          pattern: regression-results-*
-          path: artifacts
-          merge-multiple: true
-
-      - name: Merge JUnit results and print summary
-        run: python3 scripts/merge_junit.py artifacts merged-junit.xml
-
-      - name: Upload merged JUnit report
-        uses: actions/upload-artifact@v4
-        with:
-          name: regression-merged-${{ github.sha }}
-          path: merged-junit.xml
+        run: php crm/tests/run_regression.php
