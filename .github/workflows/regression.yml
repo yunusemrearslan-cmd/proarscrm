@@ -26,7 +26,7 @@ jobs:
           --health-interval=10s
           --health-timeout=5s
           --health-retries=5
-        command: mysqld --default-authentication-plugin=mysql_native_password --skip-log-bin --skip-name-resolve
+        command: mysqld --default-authentication-plugin=mysql_native_password --skip-log-bin --skip-name-resolve --sql-mode=NO_ZERO_IN_DATE,NO_ZERO_DATE,NO_ENGINE_SUBSTITUTION
 
     steps:
       - uses: actions/checkout@v4
