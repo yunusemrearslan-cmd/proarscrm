@@ -53,6 +53,15 @@ if (!function_exists('notify')) {
                 if ((int)$stmt->fetchColumn() > 0) {
                     return ['sent' => 0, 'failed' => 0, 'deduped' => true];
                 }
+                // In-app dedup: aynı olay + kayıt için son 5 dakikada bildirim varsa atla.
+                try {
+                    $nstmt = $pdo->prepare("SELECT COUNT(*) FROM notifications WHERE event = ? AND COALESCE(related_type,'') = ? AND related_id = ? AND created_at > DATE_SUB(NOW(), INTERVAL 5 MINUTE)");
+                    $nstmt->execute([$event, $meta[1], $relId]);
+                    if ((int)$nstmt->fetchColumn() > 0) {
+                        return ['sent' => 0, 'failed' => 0, 'deduped' => true];
+                    }
+                } catch (Throwable $e) {
+                }
                 // Also dedup against recently queued rows (async / deferred path).
                 try {
                     $qstmt = $pdo->prepare('SELECT COUNT(*) FROM notification_queue WHERE event = ? AND related_id = ? AND created_at >= (NOW() - INTERVAL 5 MINUTE)');
@@ -121,8 +130,8 @@ if (!function_exists('notify')) {
                 } catch (Throwable $e) {
                 }
             }
-            // Per-recipient quiet hours (falls back to global). Telephony alerts bypass.
-            if (!str_starts_with($event, 'telephony.')) {
+            // Per-recipient quiet hours (falls back to global). Urgent events bypass.
+            if (!isUrgentEvent($event)) {
                 $inQuiet = ($recipientUserId > 0)
                     ? isUserQuietHours($pdo, $recipientUserId)
                     : isQuietHours();
@@ -260,6 +269,17 @@ if (!function_exists('notificationMeta')) {
     }
 }
 
+if (!function_exists('isUrgentEvent')) {
+    /**
+     * Acil (sessiz saatleri aşan) olayları işaretler.
+     * Varsayılan: telephony.* olayları acildir.
+     */
+    function isUrgentEvent(string $event): bool
+    {
+        return str_starts_with($event, 'telephony.');
+    }
+}
+
 if (!function_exists('notificationUrl')) {
     /**
      * Bildirimin ilgili kaydına giden URL'yi döner (yoksa boş string).
@@ -342,6 +362,15 @@ if (!function_exists('createInAppNotification')) {
     {
         if ($userId <= 0) {
             return;
+        }
+        // Idempotency: avoid duplicate in-app rows within 5 minutes.
+        try {
+            $chk = $pdo->prepare("SELECT COUNT(*) FROM notifications WHERE user_id = ? AND event = ? AND COALESCE(related_type,'') = ? AND related_id <=> ? AND created_at > DATE_SUB(NOW(), INTERVAL 5 MINUTE)");
+            $chk->execute([$userId, $event, $relatedType ?: '', $relatedId ?: null]);
+            if ((int)$chk->fetchColumn() > 0) {
+                return;
+            }
+        } catch (Throwable $e) {
         }
         try {
             $stmt = $pdo->prepare('INSERT INTO notifications (user_id, event, title, body, related_type, related_id) VALUES (?, ?, ?, ?, ?, ?)');
@@ -439,7 +468,7 @@ if (!function_exists('retryDeadLetter')) {
     function retryDeadLetter(PDO $pdo, int $queueId): bool
     {
         try {
-            $stmt = $pdo->prepare("SELECT event, data_json, recipients_json, related_id FROM notification_queue WHERE id = ? AND status = 'dead'");
+            $stmt = $pdo->prepare("SELECT event, data_json, recipients_json, related_id, last_error, max_attempts, attempts FROM notification_queue WHERE id = ? AND status = 'dead'");
             $stmt->execute([$queueId]);
             $row = $stmt->fetch(PDO::FETCH_ASSOC);
             if (!$row) {
@@ -502,6 +531,53 @@ if (!function_exists('unreadNotificationCount')) {
         } catch (Throwable $e) {
             return 0;
         }
+    }
+}
+
+if (!function_exists('notificationStats')) {
+    /**
+     * Bildirim kuyruğu ve uygulama içi bildirim sayaçlarını döner (gözlemlenebilirlik).
+     */
+    function notificationStats(PDO $pdo): array
+    {
+        $stats = [
+            'queue_total' => 0,
+            'queue_queued' => 0,
+            'queue_failed' => 0,
+            'queue_dead' => 0,
+            'queue_processing' => 0,
+            'notifications_total' => 0,
+            'notifications_unread' => 0,
+        ];
+        try {
+            $row = $pdo->query("SELECT COUNT(*) AS c, SUM(status='queued') AS q, SUM(status='failed') AS f, SUM(status='dead') AS d, SUM(status='processing') AS p FROM notification_queue")->fetch(PDO::FETCH_ASSOC);
+            if ($row) {
+                $stats['queue_total'] = (int)($row['c'] ?? 0);
+                $stats['queue_queued'] = (int)($row['q'] ?? 0);
+                $stats['queue_failed'] = (int)($row['f'] ?? 0);
+                $stats['queue_dead'] = (int)($row['d'] ?? 0);
+                $stats['queue_processing'] = (int)($row['p'] ?? 0);
+            }
+        } catch (Throwable $e) {
+        }
+        try {
+            $stats['notifications_total'] = (int)$pdo->query('SELECT COUNT(*) FROM notifications')->fetchColumn();
+            $stats['notifications_unread'] = (int)$pdo->query('SELECT COUNT(*) FROM notifications WHERE is_read = 0')->fetchColumn();
+        } catch (Throwable $e) {
+        }
+        return $stats;
+    }
+}
+if (!function_exists('notificationMetrics')) {
+    function notificationMetrics(PDO $pdo): array
+    {
+        return notificationStats($pdo);
+    }
+}
+if (!function_exists('notificationHealth')) {
+    function notificationHealth(PDO $pdo): array
+    {
+        return notificationStats($pdo);
     }
 }
 

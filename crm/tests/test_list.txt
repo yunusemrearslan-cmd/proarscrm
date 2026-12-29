@@ -89,6 +89,10 @@ calls_reference_time
 qa_database_guard
 notification_deep_links
 notification_preferences
+notification_admin_preferences
 notification_resolve
 notification_queue_health
+notification_unresolve
+notification_quiet_hours
+notification_queue_process
 notification_queue_process

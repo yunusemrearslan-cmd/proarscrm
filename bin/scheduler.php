@@ -241,6 +241,7 @@ if (is_file($escalationPath)) {
 
 // Dead-letter alert: notify admins of unacknowledged failed queue items.
 $deadLetterPath = ROOT_DIR . '/cron/notification_dead_letter.php';
+$queueProcessPath = ROOT_DIR . '/cron/notification_queue_process.php';
 if (is_file($deadLetterPath)) {
     logEntry("-> Running notification_dead_letter.php...");
     try {
