@@ -536,7 +536,13 @@ $serverPort = (int)(getenv('CRM_TEST_PORT') ?: (8099 + (getmypid() % 500)));
 // Start our own built-in PHP server on the QA database.
 $serverLog = $qaRunTmpDir . DIRECTORY_SEPARATOR . 'server.log';
 $serverEnv = getenv() ?: [];
+// Ensure the built-in server always uses the QA database, regardless of
+// whether the parent environment propagated these values.
 $serverEnv['CRM_DB_NAME'] = $qaDb;
+$serverEnv['CRM_DB_HOST'] = getenv('CRM_DB_HOST') ?: '127.0.0.1';
+$serverEnv['CRM_DB_PORT'] = getenv('CRM_DB_PORT') ?: '3307';
+$serverEnv['CRM_DB_USER'] = getenv('CRM_DB_USER') ?: 'proars_app';
+$serverEnv['CRM_DB_PASS'] = getenv('CRM_DB_PASS') ?: 'proars_app';
 $serverEnv['CRM_TEST_TMP_DIR'] = $qaRunTmpDir;
 $serverProc = null;
 
