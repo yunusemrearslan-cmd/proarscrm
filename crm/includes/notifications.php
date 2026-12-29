@@ -796,6 +796,29 @@ if (!function_exists('processNotificationQueue')) {
     function processNotificationQueue(int $limit = 50): array
     {
         $stats = ['processed' => 0, 'sent' => 0, 'failed' => 0];
+        // Circuit breaker: stop processing if too many consecutive failures.
+        $cbFile = defined('BASE_PATH') ? (BASE_PATH . 'logs' . DIRECTORY_SEPARATOR . 'notification_queue_circuit.json') : null;
+        $cbState = ['state' => 'closed', 'failures' => 0, 'opened_at' => 0];
+        if ($cbFile !== null && is_file($cbFile)) {
+            $raw = @file_get_contents($cbFile);
+            if (is_string($raw)) {
+                $dec = json_decode($raw, true);
+                if (is_array($dec)) {
+                    $cbState = array_merge($cbState, $dec);
+                }
+            }
+        }
+        $cbThreshold = 5;
+        $cbCooldown = 300; // seconds
+        $now = time();
+        if ($cbState['state'] === 'open') {
+            if (($now - (int)$cbState['opened_at']) >= $cbCooldown) {
+                $cbState['state'] = 'half-open';
+            } else {
+                // Circuit is open; skip processing.
+                return $stats;
+            }
+        }
         try {
             $pdo = getDBConnection();
         } catch (Throwable $e) {
@@ -875,13 +898,24 @@ if (!function_exists('processNotificationQueue')) {
                 $stats['failed']++;
             }
         }
+        // Update circuit breaker state based on results.
+        if ($cbFile !== null) {
+            if ($stats['failed'] > 0 && $stats['sent'] === 0) {
+                $cbState['failures'] = (int)$cbState['failures'] + $stats['failed'];
+                if ($cbState['failures'] >= $cbThreshold) {
+                    $cbState['state'] = 'open';
+                    $cbState['opened_at'] = $now;
+                }
+            } elseif ($stats['sent'] > 0) {
+                $cbState['state'] = 'closed';
+                $cbState['failures'] = 0;
+                $cbState['opened_at'] = 0;
+            }
+            @file_put_contents($cbFile, json_encode($cbState));
+        }
         return $stats;
     }
 }
-
-
-
-
 
 if (!function_exists('quietHoursRange')) {
     /**
