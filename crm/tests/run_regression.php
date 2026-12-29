@@ -213,6 +213,10 @@ $tests = [
     'email_page_load_slow_smtp' => ['label' => 'E-posta yavaş SMTP sayfa açılışı guard: 5 saniyelik bütçe aşılmaz', 'script' => 'email_page_load_slow_smtp_regression.php'],
     'email_outbox' => ['label' => 'E-posta gönderim kuyruğu: iş tanımı, status dosyası, hata kaydı', 'script' => 'email_outbox_regression.php'],
     'email_retry' => ['label' => 'E-posta kuyruk retry / backoff / stuck recovery', 'script' => 'email_retry_regression.php'],
+    'email_delete_linked' => ['label' => 'E-posta bağlı maili silme: mail → bağlı kayıda kopyalanır → Çöp kutusuna taşınır', 'script' => 'email_delete_linked_regression.php'],
+    'email_imap_folder' => ['label' => 'IMAP klasör senkronu ve bayrak aktarımı: 60li parçacık senkronu ve bayraktransferi', 'script' => 'email_imap_folder_regression.php'],
+    'email_phase1' => ['label' => 'E-posta 1. faz regresyon: eklilerin diskte tutulması, kopyala, IMAP bayrak yardımcıları', 'script' => 'email_phase1_regression.php'],
+    'email_phase2' => ['label' => 'E-posta 2. faz regresyon: konu grubu, toplu işlem, yıldızlılar, alıcı önerisi, imza, gönderim kuyruğu / geri al, yanıt işaretleri, hesap rozetleri, OAuth alanları', 'script' => 'email_phase2_regression.php'],
     'calls' => ['label' => 'Çağrı modülü: yetki, CSRF, sahiplik, arama/not/kapanış, kontroller, aktarma, ITSM bağlama', 'script' => 'calls_regression.php'],
     'calls_reference_time' => ['label' => 'Çağrı referans zamanı ve answered_at SQL bağlama regresyon testi', 'script' => 'calls_reference_time_regression.php'],
     'softphone_smoke' => ['label' => 'WebRTC softphone duman testi: sayfa/varlık, SIP config parolası, CSRF, çağrı yaşam döngüsü', 'script' => 'softphone_smoke_regression.php'],
@@ -650,7 +654,7 @@ echo "=== Proars CRM Regresyon Testleri ===\n";
 echo "PHP: " . PHP_BINARY . "\nHTTP tabanı: {$baseUrl}\n";
 
 // Start the fake IMAP server for the sync-save-failure tests on demand.
-$fakeImapTests = ['email_sync_save_failure_repeat'];
+$fakeImapTests = ['email_sync_save_failure_repeat', 'email_imap_folder'];
 $fakeImapPort = (int)(getenv('CRM_FAKE_IMAP_PORT') ?: qaFreeTcpPort());
 $fakeImapProc = null;
 $fakeImapReady = false;
