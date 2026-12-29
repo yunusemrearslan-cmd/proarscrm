@@ -761,18 +761,6 @@ if (!function_exists('isUserQuietHours')) {
     }
 }
 
-if (!function_exists('userQuietHoursEndHour')) {
-    function userQuietHoursEndHour(PDO $pdo, int $userId): int
-    {
-        $range = userQuietHours($pdo, $userId);
-        if ($range === null) {
-            [, $end] = quietHoursRange();
-            return $end;
-        }
-        return $range[1];
-    }
-}
-
 if (!function_exists('nextQuietHoursAttemptAt')) {
     /**
      * Sessiz saatlerin bitis saatini (örn. 08:00) bulur; bugün geçtiyse yarını verir.
@@ -834,9 +822,8 @@ if (!function_exists('setUserChannelEnabled')) {
             return;
         }
         try {
-            $event = '__channel__.' . $channel;
-            $stmt = $pdo->prepare('INSERT INTO notification_preferences (user_id, event, enabled) VALUES (?, ?, ?) ON DUPLICATE KEY UPDATE enabled = VALUES(enabled)');
-            $stmt->execute([$userId, $event, $enabled ? 1 : 0]);
+            $stmt = $pdo->prepare('INSERT INTO user_channel_preferences (user_id, channel, enabled) VALUES (?, ?, ?) ON DUPLICATE KEY UPDATE enabled = VALUES(enabled)');
+            $stmt->execute([$userId, $channel, $enabled ? 1 : 0]);
         } catch (Throwable $e) {
             error_log('[notify] channel pref save failed: ' . $e->getMessage());
         }
@@ -850,10 +837,18 @@ if (!function_exists('isUserChannelEnabled')) {
             return true;
         }
         try {
-            $stmt = $pdo->prepare('SELECT enabled FROM notification_preferences WHERE user_id = ? AND event = ?');
-            $stmt->execute([$userId, '__channel__.' . $channel]);
+            $stmt = $pdo->prepare('SELECT enabled FROM user_channel_preferences WHERE user_id = ? AND channel = ?');
+            $stmt->execute([$userId, $channel]);
             $v = $stmt->fetchColumn();
             if ($v === false) {
+                // Backward compat: migrate legacy __channel__ rows lazily.
+                $stmt2 = $pdo->prepare('SELECT enabled FROM notification_preferences WHERE user_id = ? AND event = ?');
+                $stmt2->execute([$userId, '__channel__.' . $channel]);
+                $v2 = $stmt2->fetchColumn();
+                if ($v2 !== false) {
+                    setUserChannelEnabled($pdo, $userId, $channel, (bool)$v2);
+                    return (bool)$v2;
+                }
                 return true;
             }
             return (bool)$v;
@@ -949,50 +944,21 @@ if (!function_exists('decodeQueueAttachments')) {
     }
 }
 
-/**
- * Check if notification_queue has priority column.
- * Used for backward compatibility with older databases.
- * @return bool
- */
-function notificationQueueHasPriorityColumn(PDO $pdo): bool
-{
-    static $cache = [];
-    $pid = getmypid();
-    if (!isset($cache[$pid])) {
-        try {
-            $stmt = $pdo->prepare('SHOW COLUMNS FROM notification_queue LIKE ' . chr(39) . 'priority' . chr(39));
-            $stmt->execute();
-            $cache[$pid] = ($stmt->rowCount() > 0);
-        } catch (Throwable $e) {
-            $cache[$pid] = false;
-        }
-    }
-    return $cache[$pid];
-}
-
 if (!function_exists('enqueueNotification')) {
     function enqueueNotification(string $event, array $data, array $recipients, ?string $nextAttemptAt = null, ?int $relatedId = null, ?string $scheduledAt = null, int $priority = 0): int
     {
         try {
             $pdo = getDBConnection();
-            $hasPriority = notificationQueueHasPriorityColumn($pdo);
-            if ($hasPriority) {
-                $stmt = $pdo->prepare('INSERT INTO notification_queue (event, data_json, recipients_json, related_id, priority, next_attempt_at, scheduled_at) VALUES (?, ?, ?, ?, ?, COALESCE(?, CURRENT_TIMESTAMP), ?)');
-            } else {
-                $stmt = $pdo->prepare('INSERT INTO notification_queue (event, data_json, recipients_json, related_id, next_attempt_at, scheduled_at) VALUES (?, ?, ?, ?, COALESCE(?, CURRENT_TIMESTAMP), ?)');
-            }
             $data = encodeQueueAttachments($data);
+            $stmt = $pdo->prepare('INSERT INTO notification_queue (event, data_json, recipients_json, related_id, next_attempt_at, scheduled_at) VALUES (?, ?, ?, ?, COALESCE(?, CURRENT_TIMESTAMP), ?)');
             $params = [
                 $event,
                 json_encode($data, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
                 json_encode($recipients, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
                 $relatedId,
+                $nextAttemptAt,
+                $scheduledAt,
             ];
-            if ($hasPriority) {
-                $params[] = $priority;
-            }
-            $params[] = $nextAttemptAt;
-            $params[] = $scheduledAt;
             $stmt->execute($params);
             return (int)$pdo->lastInsertId();
         } catch (Throwable $e) {
@@ -1021,7 +987,7 @@ if (!function_exists('processNotificationQueue')) {
         }
         $rows = [];
         try {
-            $stmt = $pdo->prepare("SELECT * FROM notification_queue WHERE status IN ('queued','failed') AND next_attempt_at <= NOW() AND (scheduled_at IS NULL OR scheduled_at <= NOW()) " . (notificationQueueHasPriorityColumn($pdo) ? "ORDER BY priority DESC, id ASC" : "ORDER BY id ASC") . " LIMIT " . (int)$limit);
+            $stmt = $pdo->prepare("SELECT * FROM notification_queue WHERE status IN ('queued','failed') AND next_attempt_at <= NOW() AND (scheduled_at IS NULL OR scheduled_at <= NOW()) ORDER BY id ASC LIMIT " . (int)$limit);
             $stmt->execute();
             $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
         } catch (Throwable $e) {
@@ -1107,6 +1073,10 @@ if (!function_exists('processNotificationQueue')) {
                 $stats['failed']++;
             }
         }
+        // Clean up sent notification_queue rows older than 30 days
+        $cutoff = date('Y-m-d H:i:s', strtotime('-30 days'));
+        $pdo->prepare("DELETE FROM notification_queue WHERE status = 'sent' AND next_attempt_at < ?")->execute([$cutoff]);
+
         return $stats;
     }
 }
@@ -1117,7 +1087,7 @@ if (!function_exists('processNotificationQueue')) {
 
 if (!function_exists('quietHoursRange')) {
     /**
-     * @return array{0:int,1:int} [start, end]
+     * @return array{0:int, 1:int} [start, end]
      */
     function quietHoursRange(): array
     {

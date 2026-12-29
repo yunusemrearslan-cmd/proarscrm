@@ -51,6 +51,7 @@ try {
     check('no-op on userId 0', true);
 } finally {
     $pdo->exec("DELETE FROM notification_preferences WHERE user_id = {$uid}");
+    $pdo->exec("DELETE FROM user_channel_preferences WHERE user_id = {$uid}");
     $pdo->exec("DELETE FROM users WHERE id = {$uid}");
 }
 
