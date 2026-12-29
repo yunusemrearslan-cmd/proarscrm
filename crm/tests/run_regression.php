@@ -208,6 +208,7 @@ $tests = [
     'notification_resolve' => ['label' => 'Bildirim çözme: ticket kapanınca ilgili bildirimler is_read=1 ve resolved_at set edilir', 'script' => 'notification_resolve_regression.php'],
     'notification_resolve_e2e_http' => ['label' => 'Bildirim cozme HTTP e2e: ticket durumu kapatilinca ilgili bildirimler cozulur', 'script' => 'notification_resolve_e2e_http_regression.php'],
     'notification_queue_health' => ['label' => 'Bildirim kuyruğu sağlık kontrolü: sıkışmış kuyruk yöneticilere bildirilir', 'script' => 'notification_queue_health_regression.php'],
+    'notification_queue_process' => ['label' => 'Bildirim kuyruğu işleme: kuyruktaki satırları işler, processed/sent/failed sayılarını döndürür', 'script' => 'notification_queue_process_regression.php'],
     'notification_cleanup' => ['label' => 'Bildirim temizliği: dedup, sessiz saat erteleme, kuyruk işleme', 'script' => 'notification_cleanup_regression.php'],
     'notification_business_events' => ['label' => 'İş olayı bildirimleri: sözleşme, fatura ve SLA olayları doğru olay anahtarıyla gider', 'script' => 'notification_business_events_regression.php'],
     'notification_unsubscribe' => ['label' => 'Bildirim aboneliği iptali: geçerli imzalı token kabul edilir, geçersiz token reddedilir', 'script' => 'notification_unsubscribe_regression.php'],
