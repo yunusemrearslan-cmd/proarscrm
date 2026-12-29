@@ -45,16 +45,7 @@ if (!function_exists('notify')) {
         $recipientIds = notificationRecipientIds($data);
 
         $relId = (int)($data['id'] ?? 0);
-        try {
-            if ($dedup && $relId > 0) {
-                $stmt = $pdo->prepare("SELECT COUNT(*) FROM notifications WHERE event = ? AND related_id = ? AND created_at > DATE_SUB(NOW(), INTERVAL 5 MINUTE)");
-                $stmt->execute([$event, $relId]);
-                if ((int)$stmt->fetchColumn() > 0) {
-                    return ['sent' => 0, 'failed' => 0, 'deduped' => true];
-                }
-            }
-        } catch (Throwable $e) {
-        }
+
         $subject = notificationSubject($event, $data);
 
         // Uygulama içi bildirim: CRM personeline de bildir.
