@@ -44,7 +44,8 @@ if (!function_exists('notify')) {
         $meta = notificationMeta($event);
         $recipientIds = notificationRecipientIds($data);
 
-        // Dedup: skip if a notification with the same event+related record was created within 5 minutes.
+        // Dedup/grouping: if a recent mail_outbox row exists for this record, append to it
+        // as a change log instead of sending a separate email.
         $relId = (int)($data['id'] ?? 0);
         try {
             if ($dedup && $relId > 0) {
@@ -63,7 +64,7 @@ if (!function_exists('notify')) {
                 }
                 if ($isDup) {
                     // In-app grouping: merge the new event into the existing unread notification.
-                    if ($sendInApp && !empty($recipientIds) && $relId > 0 && $meta[1] !== '') {
+                    if ($sendInApp && !empty($recipientIds) && $meta[1] !== '') {
                         $inAppTitle = notificationSubject($event, $data);
                         $inAppBody = strip_tags(notificationBody($event, $data, ''));
                         try {
@@ -110,7 +111,7 @@ if (!function_exists('notify')) {
                     if (!notificationPreferenceEnabled($pdo, $staffId, $event)) {
                         continue;
                     }
-                    if (function_exists('isUserChannelEnabled') && !isUserChannelEnabled($pdo, $staffId, 'in_app')) {
+                    if (!isUserChannelEnabled($pdo, $staffId, 'in_app')) {
                         continue;
                     }
                     createInAppNotification($pdo, $staffId, $event, $inAppTitle, $inAppBody, $meta[1], (int)($data['id'] ?? 0));
@@ -157,7 +158,7 @@ if (!function_exists('notify')) {
                 }
             }
             // Per-recipient channel preference (email).
-            if ($recipientUserId > 0 && function_exists('isUserChannelEnabled') && !isUserChannelEnabled($pdo, $recipientUserId, 'email')) {
+            if ($recipientUserId > 0 && !isUserChannelEnabled($pdo, $recipientUserId, 'email')) {
                 continue;
             }
 
