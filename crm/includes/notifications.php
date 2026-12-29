@@ -106,8 +106,8 @@ if (!function_exists('notify')) {
             // Per-user rate limit: skip if user received more than 30 notifications in the last hour.
             if ($recipientUserId > 0) {
                 try {
-                    $rlStmt = $pdo->prepare("SELECT COUNT(*) FROM mail_outbox WHERE created_at >= DATE_SUB(NOW(), INTERVAL 1 HOUR) AND to_email = ?");
-                    $rlStmt->execute([$email]);
+                    $rlStmt = $pdo->prepare("SELECT COUNT(*) FROM mail_outbox WHERE created_at >= DATE_SUB(NOW(), INTERVAL 1 HOUR) AND to_emails LIKE ?");
+                    $rlStmt->execute(['%' . $email . '%']);
                     $recentCount = (int)$rlStmt->fetchColumn();
                     if ($recentCount >= 30) {
                         $deferredRecipients[] = ['r' => $r, 'next' => date('Y-m-d H:i:s', strtotime('+1 hour'))];
