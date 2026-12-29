@@ -403,7 +403,7 @@ if (!function_exists('createInAppNotification')) {
                 $chk = $pdo->prepare('SELECT id, body FROM notifications WHERE user_id = ? AND related_type = ? AND related_id = ? AND is_read = 0 LIMIT 1 FOR UPDATE');
                 $chk->execute([$userId, $relatedType, $relatedId]);
                 $existing = $chk->fetch(PDO::FETCH_ASSOC);
-                if (is_array($existing) && !empty($existing['id'])) {
+                if (is_array($existing)) {
                     $mergedBody = trim((string)($existing['body'] ?? ''));
                     if ($body !== '' && strpos($mergedBody, $body) === false) {
                         $mergedBody = $mergedBody === '' ? $body : $mergedBody . "\n" . $body;
