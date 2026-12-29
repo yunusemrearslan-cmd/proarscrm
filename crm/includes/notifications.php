@@ -17,7 +17,7 @@ if (!function_exists('notify')) {
     /**
      * @return array{sent:int,failed:int,deduped:bool}
      */
-    function notify(string $event, array $data, array $recipients, bool $sendInApp = true, bool $dedup = true, ?string $dedupKey = null): array
+    function notify(string $event, array $data, array $recipients, bool $sendInApp = true, bool $dedup = true): array
     {
         // Alıcı listesi boş olabilir; uygulama içi bildirim yine de üretilir.
         $emptyResult = ['sent' => 0, 'failed' => 0, 'deduped' => false];
@@ -43,37 +43,20 @@ if (!function_exists('notify')) {
         }
         $meta = notificationMeta($event);
         $recipientIds = notificationRecipientIds($data);
-        $effectiveDedupKey = $dedupKey;
-        if ($effectiveDedupKey === null && isset($data['dedup_key'])) {
-            $effectiveDedupKey = (string)$data['dedup_key'];
-        }
-        if ($effectiveDedupKey !== null && trim($effectiveDedupKey) === '') {
-            $effectiveDedupKey = null;
-        }
 
         // Tekrar bildirim engelleme: aynı olay + kayıt son 5 dakikada gönderildiyse atla
         $relId = (int)($data['id'] ?? 0);
         try {
-            if ($dedup && ($relId > 0 || $effectiveDedupKey !== null)) {
-                if ($effectiveDedupKey !== null) {
-                    $stmt = $pdo->prepare("SELECT COUNT(*) FROM mail_outbox WHERE dedup_key = ? AND created_at > DATE_SUB(NOW(), INTERVAL 5 MINUTE)");
-                    $stmt->execute([$effectiveDedupKey]);
-                } else {
-                    $stmt = $pdo->prepare("SELECT COUNT(*) FROM mail_outbox WHERE context = ? AND related_type = ? AND related_id = ? AND created_at > DATE_SUB(NOW(), INTERVAL 5 MINUTE)");
-                    $stmt->execute([$meta[0], $meta[1], $relId]);
-                }
+            if ($dedup && $relId > 0) {
+                $stmt = $pdo->prepare("SELECT COUNT(*) FROM mail_outbox WHERE context = ? AND related_type = ? AND related_id = ? AND created_at > DATE_SUB(NOW(), INTERVAL 5 MINUTE)");
+                $stmt->execute([$meta[0], $meta[1], $relId]);
                 if ((int)$stmt->fetchColumn() > 0) {
                     return ['sent' => 0, 'failed' => 0, 'deduped' => true];
                 }
                 // Also dedup against recently queued rows (async / deferred path).
                 try {
-                    if ($effectiveDedupKey !== null) {
-                        $qstmt = $pdo->prepare('SELECT COUNT(*) FROM notification_queue WHERE dedup_key = ? AND created_at >= (NOW() - INTERVAL 5 MINUTE)');
-                        $qstmt->execute([$effectiveDedupKey]);
-                    } else {
-                        $qstmt = $pdo->prepare('SELECT COUNT(*) FROM notification_queue WHERE event = ? AND related_id = ? AND created_at >= (NOW() - INTERVAL 5 MINUTE)');
-                        $qstmt->execute([$event, $relId]);
-                    }
+                    $qstmt = $pdo->prepare('SELECT COUNT(*) FROM notification_queue WHERE event = ? AND related_id = ? AND created_at >= (NOW() - INTERVAL 5 MINUTE)');
+                    $qstmt->execute([$event, $relId]);
                     if ((int)$qstmt->fetchColumn() > 0) {
                         return ['sent' => 0, 'failed' => 0, 'deduped' => true];
                     }
@@ -95,10 +78,7 @@ if (!function_exists('notify')) {
                     if (!notificationPreferenceEnabled($pdo, $staffId, $event)) {
                         continue;
                     }
-                    if (!userChannelEnabled($pdo, $staffId, 'inapp')) {
-                        continue;
-                    }
-                    createInAppNotification($pdo, $staffId, $event, $inAppTitle, $inAppBody, $meta[1], (int)($data['id'] ?? 0), $effectiveDedupKey);
+                    createInAppNotification($pdo, $staffId, $event, $inAppTitle, $inAppBody, $meta[1], (int)($data['id'] ?? 0));
                 }
             } catch (Throwable $e) {
                 error_log('[notify] in-app failed: ' . $e->getMessage());
@@ -141,10 +121,6 @@ if (!function_exists('notify')) {
                 } catch (Throwable $e) {
                 }
             }
-            // Per-recipient channel preference: skip email if user disabled email channel.
-            if ($recipientUserId > 0 && !userChannelEnabled($pdo, $recipientUserId, 'email')) {
-                continue;
-            }
             // Per-recipient quiet hours (falls back to global). Urgent events bypass.
             if (!isUrgentEvent($event)) {
                 $inQuiet = ($recipientUserId > 0)
@@ -180,7 +156,6 @@ if (!function_exists('notify')) {
                     'context' => $meta[0],
                     'related_type' => $meta[1],
                     'related_id' => (int)($data['id'] ?? 0),
-                    'dedup_key' => $effectiveDedupKey,
                 ];
                 if (!empty($data['attachments']) && is_array($data['attachments'])) {
                     $opts['attachments'] = $data['attachments'];
@@ -200,13 +175,13 @@ if (!function_exists('notify')) {
             }
         // Enqueue recipients deferred by their quiet hours.
         foreach ($deferredRecipients as $dr) {
-            enqueueNotification($event, $data, [$dr['r']], $dr['next'], $relId > 0 ? $relId : null, $effectiveDedupKey);
+            enqueueNotification($event, $data, [$dr['r']], $dr['next'], $relId > 0 ? $relId : null);
         }
 
         // Re-queue failed recipients for retry (only when called directly, not by the queue processor).
         if ($dedup && !empty($failedRecipients)) {
             $relId = (int)($data['id'] ?? 0);
-            enqueueNotification($event, $data, $failedRecipients, null, $relId > 0 ? $relId : null, $effectiveDedupKey);
+            enqueueNotification($event, $data, $failedRecipients, null, $relId > 0 ? $relId : null);
         }
         return ['sent' => $sent, 'failed' => $failed, 'deduped' => false];
     }
@@ -374,28 +349,23 @@ if (!function_exists('createInAppNotification')) {
     /**
      * Kullanıcıya uygulama içi bildirim oluşturur.
      */
-    function createInAppNotification(PDO $pdo, int $userId, string $event, string $title, string $body = '', string $relatedType = '', int $relatedId = 0, ?string $dedupKey = null): void
+    function createInAppNotification(PDO $pdo, int $userId, string $event, string $title, string $body = '', string $relatedType = '', int $relatedId = 0): void
     {
         if ($userId <= 0) {
             return;
         }
         // Idempotency: avoid duplicate in-app rows within 5 minutes.
         try {
-            if ($dedupKey !== null && trim($dedupKey) !== '') {
-                $chk = $pdo->prepare("SELECT COUNT(*) FROM notifications WHERE user_id = ? AND dedup_key = ? AND created_at > DATE_SUB(NOW(), INTERVAL 5 MINUTE)");
-                $chk->execute([$userId, $dedupKey]);
-            } else {
-                $chk = $pdo->prepare("SELECT COUNT(*) FROM notifications WHERE user_id = ? AND event = ? AND COALESCE(related_type,'') = ? AND related_id <=> ? AND created_at > DATE_SUB(NOW(), INTERVAL 5 MINUTE)");
-                $chk->execute([$userId, $event, $relatedType ?: '', $relatedId ?: null]);
-            }
+            $chk = $pdo->prepare("SELECT COUNT(*) FROM notifications WHERE user_id = ? AND event = ? AND COALESCE(related_type,'') = ? AND related_id <=> ? AND created_at > DATE_SUB(NOW(), INTERVAL 5 MINUTE)");
+            $chk->execute([$userId, $event, $relatedType ?: '', $relatedId ?: null]);
             if ((int)$chk->fetchColumn() > 0) {
                 return;
             }
         } catch (Throwable $e) {
         }
         try {
-            $stmt = $pdo->prepare('INSERT INTO notifications (user_id, event, title, body, related_type, related_id, dedup_key) VALUES (?, ?, ?, ?, ?, ?, ?)');
-            $stmt->execute([$userId, $event, $title, $body, $relatedType ?: null, $relatedId ?: null, ($dedupKey !== null && trim($dedupKey) !== '') ? $dedupKey : null]);
+            $stmt = $pdo->prepare('INSERT INTO notifications (user_id, event, title, body, related_type, related_id) VALUES (?, ?, ?, ?, ?, ?)');
+            $stmt->execute([$userId, $event, $title, $body, $relatedType ?: null, $relatedId ?: null]);
         } catch (Throwable $e) {
             error_log('[notify] in-app insert failed: ' . $e->getMessage());
         }
@@ -421,76 +391,26 @@ if (!function_exists('resolveNotifications')) {
     }
 }
 
-if (!function_exists('escalateStaleCriticalAlerts')) {
+if (!function_exists('acknowledgeNotification')) {
     /**
-     * Kritik uyarıları yöneticiye tek bir hatırlatma e-postası olarak iletir.
-     * Uygulama içi bildirim satırı oluşturmaz; orijinal kayıt okunmamış kalır.
+     * Mark a notification as handled (acknowledged), distinct from seen (is_read).
      */
-    function escalateStaleCriticalAlerts(PDO $pdo, int $hoursThreshold = 0): int
+    function acknowledgeNotification(PDO $pdo, int $id, int $userId = 0): void
     {
-        if ($hoursThreshold <= 0) {
-            $hoursThreshold = 2;
-            try {
-                if (function_exists('getSettings')) {
-                    $s = getSettings();
-                    $v = $s['notifications']['escalation_hours'] ?? $s['general']['escalation_hours'] ?? null;
-                    if ($v !== null && (int)$v > 0) {
-                        $hoursThreshold = (int)$v;
-                    }
-                }
-            } catch (Throwable $e) {
-            }
+        if ($id <= 0) {
+            return;
         }
-        if (defined('INCLUDES_PATH') && is_file(INCLUDES_PATH . 'mailer.php')) {
-            require_once INCLUDES_PATH . 'mailer.php';
-        }
-        $criticalEvents = ['telephony.health_failed', 'security.login_blocked', 'sla.breached'];
-        $escalated = 0;
         try {
-            $placeholders = implode(',', array_fill(0, count($criticalEvents), '?'));
-            $stmt = $pdo->prepare("SELECT id, user_id, event, title, body, related_type, related_id FROM notifications WHERE is_read = 0 AND resolved_at IS NULL AND escalated_at IS NULL AND created_at <= (NOW() - INTERVAL ? HOUR) AND event IN ($placeholders)");
-            $params = array_merge([$hoursThreshold], $criticalEvents);
-            $stmt->execute($params);
-            $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
-        } catch (Throwable $e) {
-            return 0;
-        }
-        if (empty($rows)) {
-            return 0;
-        }
-        $managers = [];
-        try {
-            $mStmt = $pdo->query("SELECT email FROM users WHERE is_active = 1 AND role IN ('admin','manager') ORDER BY id ASC");
-            foreach ($mStmt->fetchAll(PDO::FETCH_ASSOC) as $m) {
-                $email = trim((string)($m['email'] ?? ''));
-                if ($email !== '') {
-                    $managers[] = $email;
-                }
+            if ($userId > 0) {
+                $pdo->prepare('UPDATE notifications SET acknowledged_at = NOW() WHERE id = ? AND user_id = ? AND acknowledged_at IS NULL')
+                    ->execute([$id, $userId]);
+            } else {
+                $pdo->prepare('UPDATE notifications SET acknowledged_at = NOW() WHERE id = ? AND acknowledged_at IS NULL')
+                    ->execute([$id]);
             }
         } catch (Throwable $e) {
+            error_log('[notify] acknowledge failed: ' . $e->getMessage());
         }
-        $managers = array_values(array_unique($managers));
-        if (empty($managers)) {
-            return 0;
-        }
-        foreach ($rows as $r) {
-            try {
-                if (!empty($managers)) {
-                    sendMailWithSettings($pdo, [
-                        'to' => $managers,
-                        'subject' => '[Reminder] ' . (string)$r['title'],
-                        'body' => (string)($r['body'] ?? ''),
-                        'context' => 'notification_escalation',
-                        'related_type' => (string)($r['related_type'] ?? ''),
-                        'related_id' => (int)($r['related_id'] ?? 0),
-                    ]);
-                }
-                $pdo->prepare('UPDATE notifications SET escalated_at = NOW() WHERE id = ?')->execute([(int)$r['id']]);
-                $escalated++;
-            } catch (Throwable $e) {
-            }
-        }
-        return $escalated;
     }
 }
 
@@ -600,18 +520,6 @@ if (!function_exists('notificationStats')) {
         } catch (Throwable $e) {
         }
         return $stats;
-    }
-}
-if (!function_exists('notificationMetrics')) {
-    function notificationMetrics(PDO $pdo): array
-    {
-        return notificationStats($pdo);
-    }
-}
-if (!function_exists('notificationHealth')) {
-    function notificationHealth(PDO $pdo): array
-    {
-        return notificationStats($pdo);
     }
 }
 
@@ -751,46 +659,6 @@ if (!function_exists('setUserQuietHours')) {
     }
 }
 
-if (!function_exists('userChannelEnabled')) {
-    /**
-     * Kullanıcının belirtilen kanalı (email/inapp) açık mı?
-     */
-    function userChannelEnabled(PDO $pdo, int $userId, string $channel): bool
-    {
-        if ($userId <= 0) {
-            return true;
-        }
-        $col = $channel === 'email' ? 'email_enabled' : 'inapp_enabled';
-        try {
-            $stmt = $pdo->prepare("SELECT {$col} FROM notification_user_channels WHERE user_id = ?");
-            $stmt->execute([$userId]);
-            $v = $stmt->fetchColumn();
-            if ($v === false) {
-                return true; // default enabled
-            }
-            return (bool)$v;
-        } catch (Throwable $e) {
-            return true;
-        }
-    }
-}
-
-if (!function_exists('setUserChannelEnabled')) {
-    function setUserChannelEnabled(PDO $pdo, int $userId, string $channel, bool $enabled): void
-    {
-        if ($userId <= 0) {
-            return;
-        }
-        $col = $channel === 'email' ? 'email_enabled' : 'inapp_enabled';
-        try {
-            $pdo->prepare("INSERT INTO notification_user_channels (user_id, {$col}) VALUES (?, ?) ON DUPLICATE KEY UPDATE {$col} = VALUES({$col})")
-                ->execute([$userId, $enabled ? 1 : 0]);
-        } catch (Throwable $e) {
-            error_log('[notify] channel save failed: ' . $e->getMessage());
-        }
-    }
-}
-
 if (!function_exists('notificationPreferenceEnabled')) {
     function notificationPreferenceEnabled(PDO $pdo, int $userId, string $event): bool
     {
@@ -827,17 +695,16 @@ if (!function_exists('setNotificationPreference')) {
 }
 
 if (!function_exists('enqueueNotification')) {
-    function enqueueNotification(string $event, array $data, array $recipients, ?string $nextAttemptAt = null, ?int $relatedId = null, ?string $dedupKey = null): int
+    function enqueueNotification(string $event, array $data, array $recipients, ?string $nextAttemptAt = null, ?int $relatedId = null): int
     {
         try {
             $pdo = getDBConnection();
-            $stmt = $pdo->prepare('INSERT INTO notification_queue (event, data_json, recipients_json, related_id, dedup_key, next_attempt_at) VALUES (?, ?, ?, ?, ?, COALESCE(?, CURRENT_TIMESTAMP))');
+            $stmt = $pdo->prepare('INSERT INTO notification_queue (event, data_json, recipients_json, related_id, next_attempt_at) VALUES (?, ?, ?, ?, COALESCE(?, CURRENT_TIMESTAMP))');
             $stmt->execute([
                 $event,
                 json_encode($data, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
                 json_encode($recipients, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
                 $relatedId,
-                $dedupKey,
                 $nextAttemptAt,
             ]);
             return (int)$pdo->lastInsertId();

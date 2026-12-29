@@ -11,6 +11,16 @@ if (!in_array($role, ['admin', 'manager'], true)) {
     exit;
 }
 
+// Load summary stats
+$stats = ['queue_queued' => 0, 'queue_failed' => 0, 'queue_dead' => 0, 'queue_processing' => 0];
+try {
+    if (function_exists('notificationStats')) {
+        $s = notificationStats($pdo);
+        $stats = array_merge($stats, $s);
+    }
+} catch (Throwable $e) {
+}
+
 // Load dead-letter items
 $deadCount = 0;
 $items = [];
@@ -20,6 +30,14 @@ try {
     $items = $stmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
 } catch (Throwable $e) {
     error_log('Dead-letter admin: ' . $e->getMessage());
+}
+
+// Load failed (not-yet-dead) items
+$failedItems = [];
+try {
+    $fstmt = $pdo->query("SELECT id, event, last_error, created_at, related_id, attempts, max_attempts FROM notification_queue WHERE status = 'failed' ORDER BY created_at DESC LIMIT 20");
+    $failedItems = $fstmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
+} catch (Throwable $e) {
 }
 
 // Handle CSRF validation for POST requests
@@ -96,8 +114,35 @@ $pageTitle = 'Ölü Bildirimler (Dead-Letter)';
 require_once __DIR__ . '/../../includes/header.php';
 ?>
 <div class="container-fluid px-3 px-lg-4 py-4">
-    <h1 class="h4 mb-3"><i class="bi bi-exclamation-triangle me-2"></i>Ölü Bildirimler (Dead-Letter)</h1>
+    <h1 class="h4 mb-3"><i class="bi bi-exclamation-triangle me-2"></i>Bildirim Teslimat Durumu</h1>
+
+    <div class="row g-2 mb-3">
+        <div class="col"><div class="card text-center"><div class="card-body py-2"><div class="small text-muted">Kuyrukta</div><div class="fw-bold"><?= (int)($stats['queue_queued'] ?? 0) ?></div></div></div></div>
+        <div class="col"><div class="card text-center"><div class="card-body py-2"><div class="small text-muted">Başarısız</div><div class="fw-bold text-warning"><?= (int)($stats['queue_failed'] ?? 0) ?></div></div></div></div>
+        <div class="col"><div class="card text-center"><div class="card-body py-2"><div class="small text-muted">Ölü</div><div class="fw-bold text-danger"><?= (int)($stats['queue_dead'] ?? 0) ?></div></div></div></div>
+        <div class="col"><div class="card text-center"><div class="card-body py-2"><div class="small text-muted">İşleniyor</div><div class="fw-bold"><?= (int)($stats['queue_processing'] ?? 0) ?></div></div></div></div>
+    </div>
     
+    <?php if (!empty($failedItems)): ?>
+        <h2 class="h6 mt-3">Başarısız (yeniden denenecek)</h2>
+        <div class="table-responsive mb-3">
+            <table class="table table-sm table-striped">
+                <thead><tr><th>#</th><th>Olay</th><th>Tries</th><th>Max</th><th>Hata</th></tr></thead>
+                <tbody>
+                    <?php foreach ($failedItems as $i => $item): ?>
+                        <tr>
+                            <td><?= $i + 1 ?></td>
+                            <td><?= htmlspecialchars((string)($item['event'] ?? '')) ?></td>
+                            <td><?= (int)($item['attempts'] ?? 0) ?></td>
+                            <td><?= (int)($item['max_attempts'] ?? 5) ?></td>
+                            <td class="small"><?= htmlspecialchars((string)($item['last_error'] ?? '')) ?></td>
+                        </tr>
+                    <?php endforeach; ?>
+                </tbody>
+            </table>
+        </div>
+    <?php endif; ?>
+
     <?php if ($deadCount > 0): ?>
         <p class="text-muted small">
             <strong><?= $deadCount ?></strong> bildirim dead-letter durumunda. Aşağıdakiler retry edilebilir değildir (permanent hatalar veya max attempts aşıldı).

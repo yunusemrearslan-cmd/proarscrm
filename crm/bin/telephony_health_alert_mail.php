@@ -20,7 +20,6 @@ if (PHP_SAPI !== 'cli') {
 require_once __DIR__ . '/../config/app.php';
 require_once INCLUDES_PATH . 'job_status.php';
 require_once INCLUDES_PATH . 'notifications.php';
-require_once INCLUDES_PATH . 'telephony_alert_dedup.php';
 
 $kind = (string)($argv[1] ?? '');
 $encodedMessage = (string)($argv[2] ?? '');
@@ -45,14 +44,6 @@ if ($encodedMessage !== '') {
 }
 if ($message === '') {
     $message = $eventMap[$kind];
-}
-
-// Alert deduplication: skip duplicate alerts during extended outages.
-$telephonyOk = ($kind === 'recovery');
-$dedupResult = telephonyAlertShouldSend(!$telephonyOk);
-if (!$dedupResult['send']) {
-    echo "Uyarı atlandı (tekilleştirme): " . $dedupResult['message'] . "\n";
-    exit(0);
 }
 
 try {

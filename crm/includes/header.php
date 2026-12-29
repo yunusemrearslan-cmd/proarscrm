@@ -356,6 +356,18 @@ $roleLabels = ['admin' => 'Yönetici', 'manager' => 'İşletme Yöneticisi', 'us
                                 <i class="bi bi-plug me-2"></i> Entegrasyonlar
                             </a>
                         </li>
+                        <li><hr class="dropdown-divider"></li>
+                        <li class="dropdown-item-text text-uppercase" style="font-size:0.66rem; letter-spacing:0.08em;">Bildirimler</li>
+                        <li>
+                            <a class="dropdown-item" href="<?= BASE_URL ?>modules/admin/notification_preferences.php">
+                                <i class="bi bi-sliders me-2"></i> Bildirim Tercihleri
+                            </a>
+                        </li>
+                        <li>
+                            <a class="dropdown-item" href="<?= BASE_URL ?>modules/admin/notification_dead_letter.php">
+                                <i class="bi bi-exclamation-triangle me-2"></i> Başarısız Bildirimler
+                            </a>
+                        </li>
                     </ul>
                 </li>
                 <?php endif; ?>

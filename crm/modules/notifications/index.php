@@ -22,6 +22,25 @@ if (isset($_GET['read']) && ctype_digit((string)$_GET['read'])) {
         $pdo->prepare('UPDATE notifications SET is_read = 1, read_at = NOW() WHERE id = ? AND user_id = ?')->execute([(int)$_GET['read'], $userId]);
     } catch (Throwable $e) {
     }
+    $goto = (string)($_GET['goto'] ?? '');
+    if ($goto !== '' && (str_starts_with($goto, BASE_URL) || str_starts_with($goto, '/'))) {
+        header('Location: ' . $goto);
+        exit;
+    }
+    header('Location: ' . BASE_URL . 'modules/notifications/index.php');
+    exit;
+}
+
+// Acknowledge (handled) a notification
+if (isset($_GET['ack']) && ctype_digit((string)$_GET['ack'])) {
+    if (function_exists('acknowledgeNotification')) {
+        acknowledgeNotification($pdo, (int)$_GET['ack'], $userId);
+    } else {
+        try {
+            $pdo->prepare('UPDATE notifications SET acknowledged_at = NOW() WHERE id = ? AND user_id = ? AND acknowledged_at IS NULL')->execute([(int)$_GET['ack'], $userId]);
+        } catch (Throwable $e) {
+        }
+    }
     header('Location: ' . BASE_URL . 'modules/notifications/index.php');
     exit;
 }
@@ -106,7 +125,7 @@ $totalPages = max(1, (int)ceil($total / $perPage));
                             <span><?= e((string)$n['title']) ?></span>
                             <small class="text-muted ms-2"><?= e((string)$n['created_at']) ?></small>
                             <?php if ($url !== ''): ?>
-                                <small class="d-block mt-1"><a href="<?= e($url) ?>" class="text-decoration-none"><i class="bi bi-box-arrow-up-right me-1"></i>Kayda git</a></small>
+                                <small class="d-block mt-1"><a href="<?= BASE_URL ?>modules/notifications/index.php?read=<?= (int)$n['id'] ?>&goto=<?= urlencode($url) ?>" class="text-decoration-none"><i class="bi bi-box-arrow-up-right me-1"></i>Kayda git</a></small>
                             <?php endif; ?>
                         </div>
                         <div class="d-flex gap-1">

@@ -222,9 +222,6 @@ try {
 }
 
 
-// Notification escalation: remind managers of stale critical alerts.
-runCron(ROOT_DIR . '/cron/notification_escalation.php', 'notification_escalation.php');
-
 // Helper: run a standalone cron file and log the result.
 function runCron(string $path, string $label): void {
     if (!is_file($path)) {

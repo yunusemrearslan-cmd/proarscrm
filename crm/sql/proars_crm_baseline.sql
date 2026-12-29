@@ -1973,7 +1973,6 @@ CREATE TABLE `mail_outbox` (
   `context` varchar(50) DEFAULT NULL,
   `related_type` varchar(50) DEFAULT NULL,
   `related_id` int(10) unsigned DEFAULT NULL,
-  `dedup_key` varchar(128) DEFAULT NULL,
   `user_id` int(10) unsigned DEFAULT NULL,
   `created_at` datetime NOT NULL DEFAULT current_timestamp(),
   `resent_at` datetime DEFAULT NULL,
@@ -1991,7 +1990,7 @@ CREATE TABLE `mail_outbox` (
 LOCK TABLES `mail_outbox` WRITE;
 /*!40000 ALTER TABLE `mail_outbox` DISABLE KEYS */;
 INSERT INTO `mail_outbox` VALUES
-(71,'qa-alici-0@example.invalid',NULL,'QA retry test 3fce10','','skipped','SMTP yapılandırılmadı; gönderim simüle edildi.','email_module',NULL,NULL,NULL,103,'2026-12-25 01:29:55',NULL);
+(71,'qa-alici-0@example.invalid',NULL,'QA retry test 3fce10','','skipped','SMTP yapılandırılmadı; gönderim simüle edildi.','email_module',NULL,NULL,103,'2026-12-25 01:29:55',NULL);
 /*!40000 ALTER TABLE `mail_outbox` ENABLE KEYS */;
 UNLOCK TABLES;
 
@@ -4354,7 +4353,6 @@ CREATE TABLE `users` (
   `department_id` int(10) unsigned DEFAULT NULL,
   `manager_id` int(10) unsigned DEFAULT NULL,
   `is_active` tinyint(1) NOT NULL DEFAULT 1,
-  `digest_frequency` enum('daily','weekly','none') NOT NULL DEFAULT 'daily',
   `last_login` datetime DEFAULT NULL,
   `created_at` datetime NOT NULL DEFAULT current_timestamp(),
   `updated_at` datetime NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
@@ -4377,12 +4375,12 @@ CREATE TABLE `users` (
 LOCK TABLES `users` WRITE;
 /*!40000 ALTER TABLE `users` DISABLE KEYS */;
 INSERT INTO `users` VALUES
-(1,'qa_admin','qa_admin@example.invalid','$2y$10$4kwRATZITaTr1CvZmR4DZetQr6udGeP4XihlZ/iA9DLQ58KJ8AW7a','QA Admin','admin',NULL,NULL,1,'daily',NULL,'2026-12-23 00:00:00','2026-12-23 00:00:00'),
-(79,'qa_pm_admin_dbg2','qa_pm_admin_dbg2@example.invalid','$2y$10$/h1hFrGRQCjXG7Uk1.m/vedcbeFUcNVMgmUGdbrXhuB45aT5aYM6e','QA PM Admin dbg2','admin',NULL,NULL,1,'daily',NULL,'2026-12-23 16:08:43','2026-12-23 16:08:43'),
-(80,'qa_pm_admin_dbg3','qa_pm_admin_dbg3@example.invalid','$2y$10$wzwEjmDGW16TjqQ9wTAzaORqA83XEcBXQdD/LgxfNwYGEbrxbdh2i','QA PM Admin dbg3','admin',NULL,NULL,1,'daily',NULL,'2026-12-23 16:09:20','2026-12-23 16:09:20'),
-(90,'testuser123','testuser123@example.invalid','$2y$10$VzgWb74NQWH/nvXGatl/xuKsgITcN7lBPdaAmXHvdI2cUWEPalvJe','Test User','user',NULL,NULL,1,'daily',NULL,'2026-12-24 15:57:04','2026-12-24 15:57:04'),
-(91,'testuser999','testuser999@example.invalid','$2y$10$0D194LasDR.3atdI6eJzO.emfDCB9vfoedlLgw18dAq6H2ZmJFZru','Test User','user',NULL,NULL,1,'daily',NULL,'2026-12-24 16:00:04','2026-12-24 16:00:04'),
-(95,'qa_job_outbox_debug123','qa_job_outbox_debug123@example.invalid','$2y$10$QDcL3oHxXEcpFz.XL.Odyu0n.7tyOgNNVng1kSVikeAh5.8Got9om','QA Job Outbox','admin',NULL,NULL,1,'daily',NULL,'2026-12-24 23:45:48','2026-12-24 23:45:48');
+(1,'qa_admin','qa_admin@example.invalid','$2y$10$4kwRATZITaTr1CvZmR4DZetQr6udGeP4XihlZ/iA9DLQ58KJ8AW7a','QA Admin','admin',NULL,NULL,1,NULL,'2026-12-23 00:00:00','2026-12-23 00:00:00'),
+(79,'qa_pm_admin_dbg2','qa_pm_admin_dbg2@example.invalid','$2y$10$/h1hFrGRQCjXG7Uk1.m/vedcbeFUcNVMgmUGdbrXhuB45aT5aYM6e','QA PM Admin dbg2','admin',NULL,NULL,1,NULL,'2026-12-23 16:08:43','2026-12-23 16:08:43'),
+(80,'qa_pm_admin_dbg3','qa_pm_admin_dbg3@example.invalid','$2y$10$wzwEjmDGW16TjqQ9wTAzaORqA83XEcBXQdD/LgxfNwYGEbrxbdh2i','QA PM Admin dbg3','admin',NULL,NULL,1,NULL,'2026-12-23 16:09:20','2026-12-23 16:09:20'),
+(90,'testuser123','testuser123@example.invalid','$2y$10$VzgWb74NQWH/nvXGatl/xuKsgITcN7lBPdaAmXHvdI2cUWEPalvJe','Test User','user',NULL,NULL,1,NULL,'2026-12-24 15:57:04','2026-12-24 15:57:04'),
+(91,'testuser999','testuser999@example.invalid','$2y$10$0D194LasDR.3atdI6eJzO.emfDCB9vfoedlLgw18dAq6H2ZmJFZru','Test User','user',NULL,NULL,1,NULL,'2026-12-24 16:00:04','2026-12-24 16:00:04'),
+(95,'qa_job_outbox_debug123','qa_job_outbox_debug123@example.invalid','$2y$10$QDcL3oHxXEcpFz.XL.Odyu0n.7tyOgNNVng1kSVikeAh5.8Got9om','QA Job Outbox','admin',NULL,NULL,1,NULL,'2026-12-24 23:45:48','2026-12-24 23:45:48');
 /*!40000 ALTER TABLE `users` ENABLE KEYS */;
 UNLOCK TABLES;
 
@@ -4906,15 +4904,13 @@ CREATE TABLE `notifications` (
   `body` text DEFAULT NULL,
   `related_type` varchar(50) DEFAULT NULL,
   `related_id` int(10) unsigned DEFAULT NULL,
-  `dedup_key` varchar(128) DEFAULT NULL,
   `is_read` tinyint(1) NOT NULL DEFAULT 0,
-  `digest_sent` tinyint(1) NOT NULL DEFAULT 0,
+  `acknowledged_at` datetime DEFAULT NULL,
   `resolved_at` datetime DEFAULT NULL,
   `escalated_at` datetime DEFAULT NULL,
   `created_at` datetime NOT NULL DEFAULT current_timestamp(),
   PRIMARY KEY (`id`),
   KEY `idx_notifications_user_read` (`user_id`,`is_read`),
-  KEY `idx_notifications_digest` (`user_id`,`is_read`,`digest_sent`),
   KEY `idx_notifications_created` (`created_at`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
@@ -4925,7 +4921,6 @@ CREATE TABLE `notification_queue` (
   `data_json` mediumtext DEFAULT NULL,
   `recipients_json` mediumtext DEFAULT NULL,
   `related_id` bigint(20) unsigned DEFAULT NULL,
-  `dedup_key` varchar(128) DEFAULT NULL,
   `status` enum('queued','processing','sent','failed','dead') NOT NULL DEFAULT 'queued',
   `attempts` int(10) unsigned NOT NULL DEFAULT 0,
   `max_attempts` int(10) unsigned NOT NULL DEFAULT 5,
@@ -4949,14 +4944,5 @@ CREATE TABLE `notification_preferences` (
   `updated_at` datetime NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
   PRIMARY KEY (`id`),
   UNIQUE KEY `uq_np_user_event` (`user_id`,`event`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
-DROP TABLE IF EXISTS `notification_user_channels`;
-CREATE TABLE `notification_user_channels` (
-  `user_id` int(10) unsigned NOT NULL,
-  `email_enabled` tinyint(1) NOT NULL DEFAULT 1,
-  `inapp_enabled` tinyint(1) NOT NULL DEFAULT 1,
-  `updated_at` datetime NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
-  PRIMARY KEY (`user_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 

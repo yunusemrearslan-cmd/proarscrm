@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/../config/app.php';
 require_once __DIR__ . '/qa_http_helper.php';
+require_once INCLUDES_PATH . 'notifications.php';
 
 if (PHP_SAPI !== 'cli') {
     http_response_code(403);
@@ -23,8 +24,15 @@ echo "DB connected\n";
 
 // Seed users using the existing qa_seed pattern
 $adminId = qa_seed_admin($pdo);
-$regularId = (int)$pdo->query("INSERT INTO users (username, email, password, full_name, role, is_active, created_at, updated_at) VALUES ('qa_nap_reg_" . bin2hex(random_bytes(4)) . "', 'reg@example.test', 'pass', 'QA Regular', 'user', 1, NOW(), NOW())")->lastInsertId();
-$targetId = (int)$pdo->query("INSERT INTO users (username, email, password, full_name, role, is_active, created_at, updated_at) VALUES ('qa_nap_target_" . bin2hex(random_bytes(4)) . "', 'target@example.test', 'pass', 'QA Target', 'user', 1, NOW(), NOW())")->lastInsertId();
+try {
+    $pdo->query("INSERT INTO users (username, email, password, full_name, role, is_active, created_at, updated_at) VALUES ('qa_nap_reg', 'reg@example.test', '$2y$10$92IXUNpkjO0rOQ5byMi.Ye4oKoEa3Ro9llC/.og/at2.uheWG/igi', 'QA Regular', 'user', 1, NOW(), NOW())");
+    $regularId = (int)$pdo->lastInsertId();
+} catch (Throwable $e) {
+    echo "INSERT regular failed: " . $e->getMessage() . "\n";
+    exit(1);
+}
+$pdo->query("INSERT INTO users (username, email, password, full_name, role, is_active, created_at, updated_at) VALUES ('qa_nap_target', 'target@example.test', '$2y$10$92IXUNpkjO0rOQ5byMi.Ye4oKoEa3Ro9llC/.og/at2.uheWG/igi', 'QA Target', 'user', 1, NOW(), NOW())");
+$targetId = (int)$pdo->lastInsertId();
 
 $createdUserIds = [$adminId, $regularId, $targetId];
 $createdUsernames = ['qa_admin', 'qa_nap_reg', 'qa_nap_target'];
@@ -58,7 +66,7 @@ check('Admin: sayfa 200', $res['status'] === 200, "status={$res['status']}");
 // Test 2: Regular user gets 403
 $regularClient = new QaHttpClient($baseUrl, true);
 try {
-    $regularClient->login('qa_nap_reg', 'pass');
+    $regularClient->login('qa_nap_reg', 'password');
 } catch (Throwable $e) {
     // ignore - we just need the client configured
 }

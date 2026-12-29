@@ -304,6 +304,7 @@ The script runs `telephony_worker.php --health-check` with a 30-second timeout. 
 - The same failure does not send another alert or `FAIL` log line. Later checks update the log and the alert file with the current detail.
 - When AMI/ARI connection failure is the only problem, the connection watcher sends the alert and recovery notice; the health check does not send a second alert.
 - The failure signature is built from the structured `Kod:` error codes (sorted and unique), not from display text. Variable durations in timeout and age messages (for example `3012 milliseconds` or `12 sn`) therefore do not repeat the alert. Script-level failures use codes such as `php_missing`, `worker_missing`, `health_start_failed`, `health_timeout`, or `health_unclassified`.
+- Alert suppression is owned by each caller (health-check state signature and 24-hour reminder, connection-watcher alerted flag, watchdog run). `crm/bin/telephony_health_alert_mail.php` always queues the alert it receives and does not keep its own dedup state.
 - If the same failure lasts 24 hours since the last alert, one reminder is sent and the reminder time is reset, so repeats happen at most once every 24 hours.
 - A changed failure signature sends a new warning, even during an AMI/ARI outage.
 - A healthy check after a failure sends a `TOPARLANDI` message, removes the alert file, and logs the recovery.

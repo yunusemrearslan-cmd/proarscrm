@@ -242,8 +242,11 @@ function qa_seed_admin(PDO $pdo): int
     $userId = (int)$pdo->query("SELECT id FROM users WHERE username = 'qa_admin' LIMIT 1")->fetchColumn();
     if ($userId === 0) {
         $stmt = $pdo->prepare("INSERT INTO users (username, email, password, full_name, role, is_active, created_at, updated_at) VALUES ('qa_admin', 'qa_admin@example.invalid', ?, 'QA Admin', 'admin', 1, NOW(), NOW())");
-        $stmt->execute(['$2y$10$4kwRATZITaTr1CvZmR4DZetQr6udGeP4XihlZ/iA9DLQ58KJ8AW7a']);
+        $stmt->execute(['$2y$10$jGxCnLIFmMfeEkwc31oeWONT7ooCwpU3VX0Ml0aB7MM0Yd7QCX2.q']);
         $userId = (int)$pdo->lastInsertId();
+    } else {
+        $pdo->prepare("UPDATE users SET password = ? WHERE id = ?")
+            ->execute(['$2y$10$jGxCnLIFmMfeEkwc31oeWONT7ooCwpU3VX0Ml0aB7MM0Yd7QCX2.q', $userId]);
     }
     return $userId;
 }

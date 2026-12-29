@@ -95,4 +95,6 @@ notification_queue_health
 notification_unresolve
 notification_quiet_hours
 notification_queue_process
-notification_dedup_key
+notification_idempotency
+notification_quiet_deferred
+notification_resolve_e2e_http
