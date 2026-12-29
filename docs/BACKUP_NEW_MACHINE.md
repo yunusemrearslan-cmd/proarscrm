@@ -83,7 +83,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\common\make_db_cnf.ps1
 The output is `C:\Users\yunemar\.proars\crm-app.cnf`. The helper sets the
 permissions to your user and SYSTEM only.
 
-### `db-backup.cnf` (needed by `crm_backup.ps1`)
+### `db-backup.cnf` (needed by `tools/backup/crm_backup.ps1`)
 
 Only `tools/backup/crm_backup.ps1` reads this file. Write it because that
 script needs the read-only user.
