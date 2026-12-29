@@ -50,7 +50,7 @@ $pdo->exec("DELETE FROM mail_outbox WHERE context = " . $pdo->quote('ticket'));
 
 $recipients = [['email' => "qa_qd_{$suffix}@example.invalid", 'name' => 'QA QD', 'user_id' => $userId]];
 $data = ['id' => $relId, 'recipient_ids' => [$userId]];
-error_log('DEBUG userId=' . $userId . ' curHour=' . $curHour . ' endHour=' . $endHour . ' userQH=' . var_export(userQuietHours($pdo, $userId), true) . ' isQuiet=' . var_export(isUserQuietHours($pdo, $userId), true));
+echo 'DEBUG userId=' . $userId . ' curHour=' . $curHour . ' endHour=' . $endHour . ' userQH=' . var_export(userQuietHours($pdo, $userId), true) . ' isQuiet=' . var_export(isUserQuietHours($pdo, $userId), true) . "\n";
 
 // ---- 1. notify() during quiet hours defers the recipient ----
 $res = notify($event, $data, $recipients, true, true);
