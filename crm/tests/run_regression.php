@@ -180,7 +180,7 @@ $tests = [
     'migration_rollback_exclusion' => ['label' => 'Migration koşucusu: rollback dosyaları durum ve --all listesinden hariç', 'script' => 'migration_rollback_exclusion_regression.php'],
     'run_migration_ledger' => ['label' => 'Migration koşucusu kayıt defteri: dosya adı ve checksum doğru saklanır', 'script' => 'run_migration_ledger_regression.php'],
     'ci_shard_check' => ['label' => 'CI shard kapsam kontrolü: eksik, tekrar eden ve boş shard reddedilir', 'script' => 'ci_shard_check_regression.php'],
-    'qa_database_guard' => ['label' => 'QA veritabanı koruması: crm/tests altındaki non-QA betikler database.php yüklemeyi reddeder', 'script' => 'qa_database_guard_regression.php'],
+    'qa_database_guard' => ['label' => 'QA veritabanı koruması: non-QA engelleme, QA erişimi ve e2e_seed.php', 'script' => 'qa_database_guard_regression.php'],
     'telephony_connection_watch' => ['label' => 'Santral bağlantı hatası izleyici: eşik, tekrar azaltma, toparlanma ve yapılandırılmış hata imzası', 'script' => 'telephony_connection_watch_regression.php'],
     'telephony_health_contract' => ['label' => 'Santral sağlık kontrolü çıktı sözleşmesi ve uyarı kanalı: ayrı uyarılar, tekrar azaltma, toparlanma', 'script' => 'telephony_health_contract_regression.php'],
     'telephony_health_admin' => ['label' => 'Admin santral sağlık yardımcıları: worker kalp atışı ve zamanlanmış görev durumları', 'script' => 'telephony_health_admin_regression.php'],
