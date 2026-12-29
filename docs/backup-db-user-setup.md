@@ -1,11 +1,11 @@
-# Yedek veritabanı kullanıcısı kurulumu (proars_backup, eski ve isteğe bağlı)
+# Yedek veritabanı kullanıcısı kurulumu (proars_backup ve db-backup.cnf)
 
 Günlük yedek `bin/daily_backup.php` uygulama kullanıcısıyla (`DB_USER`,
 `crm/config/local.php`) çalışır. Root ile bağlanmaz.
 
 `proars_backup`
-kullanıcısı ve `db-backup.cnf` artık gerekli değil. Bu not, eski kurulumu olan
-makineler için adımları korur.
+kullanıcısı ve `db-backup.cnf` artık gerekli. Bu not,
+`tools/backup/crm_backup.ps1` için adımları korur.
 
 ## 1. Kullanıcıyı oluştur
 
