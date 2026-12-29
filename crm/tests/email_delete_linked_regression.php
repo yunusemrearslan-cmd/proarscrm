@@ -15,6 +15,8 @@ require_once __DIR__ . '/qa_http_helper.php';
 $baseUrl = rtrim($argv[1] ?? (getenv('CRM_TEST_BASE_URL') ?: 'http://127.0.0.1:8010/crm/'), '/') . '/';
 $pdo = getDBConnection();
 $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
+// Clear any leftover qa_admin from previous runs.
+try { qa_cleanup_qa_rows($pdo); } catch (Throwable $e) { }
 $results = ['pass' => 0, 'fail' => 0, 'failures' => []];
 
 $userId = qa_seed_admin($pdo);
@@ -120,6 +122,9 @@ try {
         echo "[WARN] Temizlik: " . $e->getMessage() . "\n";
     }
     try {
+        if ($pdo->inTransaction()) {
+            $pdo->commit();
+        }
         $pdo->exec('SET FOREIGN_KEY_CHECKS = 0');
         if ($userId > 0) {
             $pdo->exec('DELETE FROM users WHERE id = ' . (int)$userId);

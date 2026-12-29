@@ -292,6 +292,9 @@ function qa_seed_qa_rows(PDO $pdo, bool $withCustomer = true, bool $withQuote = 
 function qa_cleanup_qa_rows(PDO $pdo): void
 {
     try {
+        if ($pdo->inTransaction()) {
+            $pdo->commit();
+        }
         $pdo->exec('SET FOREIGN_KEY_CHECKS = 0');
         $pdo->prepare("DELETE FROM quotes WHERE quote_no = 'QA-QUOTE-1'")->execute();
         $pdo->prepare("DELETE FROM customers WHERE email = 'qa1@example.invalid'")->execute();
