@@ -393,9 +393,13 @@ if (!function_exists('createInAppNotification')) {
         // unread in-app notification instead of creating separate rows.
         if ($relatedId > 0 && $relatedType !== '') {
             $lockName = 'inapp_' . $userId . '_' . $relatedType . '_' . $relatedId;
+            $ownsTx = false;
             try {
                 $pdo->query("SELECT GET_LOCK(" . $pdo->quote($lockName) . ", 5)")->fetch();
-                $pdo->beginTransaction();
+                $ownsTx = !$pdo->inTransaction();
+                if ($ownsTx) {
+                    $pdo->beginTransaction();
+                }
                 $chk = $pdo->prepare('SELECT id, body FROM notifications WHERE user_id = ? AND related_type = ? AND related_id = ? AND is_read = 0 LIMIT 1 FOR UPDATE');
                 $chk->execute([$userId, $relatedType, $relatedId]);
                 $existing = $chk->fetch(PDO::FETCH_ASSOC);
@@ -410,11 +414,13 @@ if (!function_exists('createInAppNotification')) {
                     $stmt = $pdo->prepare('INSERT INTO notifications (user_id, event, title, body, related_type, related_id) VALUES (?, ?, ?, ?, ?, ?)');
                     $stmt->execute([$userId, $event, $title, $body, $relatedType, $relatedId]);
                 }
-                $pdo->commit();
+                if ($ownsTx) {
+                    $pdo->commit();
+                }
                 $pdo->query("SELECT RELEASE_LOCK(" . $pdo->quote($lockName) . ")")->fetch();
                 return;
             } catch (Throwable $e) {
-                if ($pdo->inTransaction()) {
+                if ($ownsTx && $pdo->inTransaction()) {
                     $pdo->rollBack();
                 }
                 try {
