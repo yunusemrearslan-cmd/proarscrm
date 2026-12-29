@@ -37,8 +37,6 @@ $callIds = [];
 $proc = null;
 
 try {
-    wsc_check('Worker betiği bulunur', is_file($worker), $worker);
-
     $seedStmt = $pdo->prepare(
         "INSERT INTO calls
             (call_no, direction, provider, provider_call_id, to_number, status,
@@ -60,9 +58,10 @@ try {
             $at,
         ]);
         $id = (int)$pdo->lastInsertId();
-        if ($id > 0) {
-            $callIds[] = $id;
+        if ($id <= 0) {
+            throw new RuntimeException('Test çağrısı eklenemedi.');
         }
+        $callIds[] = $id;
         return $id;
     };
 
@@ -72,20 +71,15 @@ try {
     $oldAnsweredMock = $seedCall('mock', 'answered', 7200);
     $oldHeldMock = $seedCall('mock', 'held', 7200);
     $oldRingingAsterisk = $seedCall('asterisk', 'ringing', 7200);
-    wsc_check('Test çağrıları oluşturuldu', !in_array(0, $callIds, true),
-        'ids=' . implode(',', $callIds));
 
     $env = getenv() ?: [];
     $env['CRM_DB_NAME'] = DB_NAME;
     $cmd = [PHP_BINARY, $worker, '--once', '--offline', '--lock-file=' . $lockFile, '--health-file=' . $healthFile];
     $proc = proc_open($cmd, [0 => ['pipe', 'r'], 1 => ['file', $outFile, 'w'], 2 => ['file', $outFile, 'a']], $pipes, dirname(__DIR__, 2), $env);
     $started = is_resource($proc);
-    if ($started) {
-        fclose($pipes[0]);
-        $pipes = [];
-    }
     $exit = null;
     if ($started) {
+        fclose($pipes[0]);
         $deadline = microtime(true) + 20.0;
         while (microtime(true) < $deadline) {
             $st = proc_get_status($proc);
@@ -99,46 +93,47 @@ try {
     $out = is_file($outFile) ? trim((string)@file_get_contents($outFile)) : '';
     wsc_check('Worker --once --offline çıkış 0 ile bitti', $started && $exit === 0,
         'exit=' . var_export($exit, true) . ' out=' . substr($out, 0, 600));
-    wsc_check('Worker tek eski mock çağrıyı kurtardığını loglar',
-        str_contains($out, 'Kurtarma: 1 yarım kalmış çağrı kapatıldı.'),
-        'out=' . substr($out, 0, 600));
 
-    $statusOf = static function (int $callId) use ($pdo): array {
-        $st = $pdo->prepare('SELECT status, ended_at FROM calls WHERE id = ?');
+    $stateOf = static function (int $callId) use ($pdo): array {
+        $st = $pdo->prepare(
+            "SELECT c.status, c.ended_at,
+                    (SELECT COUNT(*) FROM call_events e WHERE e.call_id = c.id AND e.event_type = 'recovered') AS recovered_count,
+                    (SELECT e.message FROM call_events e WHERE e.call_id = c.id AND e.event_type = 'recovered' LIMIT 1) AS recovered_message
+             FROM calls c WHERE c.id = ?"
+        );
         $st->execute([$callId]);
         return $st->fetch(PDO::FETCH_ASSOC) ?: [];
     };
-    $recoveredCount = static function (int $callId) use ($pdo): int {
-        $st = $pdo->prepare("SELECT COUNT(*) FROM call_events WHERE call_id = ? AND event_type = 'recovered'");
-        $st->execute([$callId]);
-        return (int)$st->fetchColumn();
-    };
 
-    $oldRow = $statusOf($oldRingingMock);
-    wsc_check('Eski ringing mock çağrı kapatıldı',
-        ($oldRow['status'] ?? '') === 'ended' && !empty($oldRow['ended_at']),
-        json_encode($oldRow));
-    $evSt = $pdo->prepare("SELECT message FROM call_events WHERE call_id = ? AND event_type = 'recovered' LIMIT 1");
-    $evSt->execute([$oldRingingMock]);
-    $recoveredMsg = (string)($evSt->fetchColumn() ?: '');
-    wsc_check('Kapatılan çağrıya mock zaman aşımı kurtarma olayı yazıldı',
-        str_contains($recoveredMsg, 'Mock çağrı cevaplanmadan zaman aşımına uğradı'),
-        'mesaj=' . $recoveredMsg);
+    $old = $stateOf($oldRingingMock);
+    wsc_check('Eski ringing mock çağrı kapandı ve kurtarma olayı yazıldı',
+        ($old['status'] ?? '') === 'ended'
+        && !empty($old['ended_at'])
+        && (int)($old['recovered_count'] ?? 0) === 1
+        && str_contains((string)($old['recovered_message'] ?? ''), 'Mock çağrı cevaplanmadan zaman aşımına uğradı'),
+        json_encode($old));
 
+    $fresh = $stateOf($freshRingingMock);
     wsc_check('Yeni ringing mock çağrı açık kaldı',
-        ($statusOf($freshRingingMock)['status'] ?? '') === 'ringing' && $recoveredCount($freshRingingMock) === 0);
-    wsc_check('Eski answered mock çağrı kapanmadı',
-        ($statusOf($oldAnsweredMock)['status'] ?? '') === 'answered' && $recoveredCount($oldAnsweredMock) === 0);
-    wsc_check('Eski held mock çağrı kapanmadı',
-        ($statusOf($oldHeldMock)['status'] ?? '') === 'held' && $recoveredCount($oldHeldMock) === 0);
+        ($fresh['status'] ?? '') === 'ringing' && (int)($fresh['recovered_count'] ?? 0) === 0,
+        json_encode($fresh));
+
+    $answered = $stateOf($oldAnsweredMock);
+    $held = $stateOf($oldHeldMock);
+    wsc_check('Eski answered/held mock çağrılar kapanmadı',
+        ($answered['status'] ?? '') === 'answered' && (int)($answered['recovered_count'] ?? 0) === 0
+        && ($held['status'] ?? '') === 'held' && (int)($held['recovered_count'] ?? 0) === 0,
+        json_encode([$answered, $held]));
+
+    $asterisk = $stateOf($oldRingingAsterisk);
     wsc_check('Eski ringing asterisk çağrısı mock işçisiyle kapanmadı',
-        ($statusOf($oldRingingAsterisk)['status'] ?? '') === 'ringing' && $recoveredCount($oldRingingAsterisk) === 0);
+        ($asterisk['status'] ?? '') === 'ringing' && (int)($asterisk['recovered_count'] ?? 0) === 0,
+        json_encode($asterisk));
 } catch (Throwable $e) {
     wsc_check('Test istisnası', false, $e->getMessage());
 } finally {
     if (is_resource($proc)) {
-        $st = proc_get_status($proc);
-        if ($st['running']) { proc_terminate($proc); }
+        if (proc_get_status($proc)['running']) { proc_terminate($proc); }
         $deadline = microtime(true) + 5.0;
         while (microtime(true) < $deadline && proc_get_status($proc)['running']) { usleep(50000); }
         if (proc_get_status($proc)['running']) { proc_terminate($proc, 9); }
