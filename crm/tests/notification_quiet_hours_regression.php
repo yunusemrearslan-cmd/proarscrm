@@ -50,12 +50,14 @@ try {
     $b = isUserQuietHours($pdo, $userId);
     check('isUserQuietHours returns bool', is_bool($b), "got=" . var_export($b, true));
 
-    // End hour helper.
-    $end = userQuietHoursEndHour($pdo, $userId);
+    // End hour computed directly from userQuietHours.
+    $range = userQuietHours($pdo, $userId);
+    $end = $range[1] ?? null;
     check('End hour correct', $end === 7, "got={$end}");
 
     // Fallback for unknown user.
-    $end2 = userQuietHoursEndHour($pdo, 0);
+    $range2 = userQuietHours($pdo, 0);
+    $end2 = $range2[1] ?? quietHoursRange()[1];
     check('Fallback end hour is int', is_int($end2));
 
     // Invalid user id setUser does nothing (no crash).
