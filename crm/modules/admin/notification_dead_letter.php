@@ -22,7 +22,35 @@ try {
     error_log('Dead-letter admin: ' . $e->getMessage());
 }
 
-// Handle retry
+// Handle CSRF validation for POST requests
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    if (!validateCSRFToken()) {
+        setFlashMessage('Güvenlik doğrulaması başarısız.', 'danger');
+        header('Location: ' . BASE_URL . 'modules/admin/notification_dead_letter.php');
+        exit;
+    }
+}
+
+// Handle dismiss
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['dismiss_id'])) {
+    $did = (int)$_POST['dismiss_id'];
+    if ($did > 0) {
+        try {
+            $pdo->prepare("DELETE FROM notification_queue WHERE id = ? AND status = 'dead'")->execute([$did]);
+            echo '<div class="alert alert-success">Bildirim silindi.</div>';
+        } catch (Throwable $e) {
+            echo '<div class="alert alert-danger">Silme hatası: ' . htmlspecialchars($e->getMessage()) . '</div>';
+        }
+        // Reload items
+        try {
+            $stmt2 = $pdo->query("SELECT id, event, last_error, created_at, related_id, attempts, max_attempts FROM notification_queue WHERE status = 'dead' ORDER BY created_at DESC LIMIT 20");
+            $items = $stmt2->fetchAll(PDO::FETCH_ASSOC) ?: [];
+        } catch (Throwable $e) {
+        }
+    }
+}
+
+    // Handle retry
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['retry_id'])) {
     $rid = (int)$_POST['retry_id'];
     if ($rid > 0) {
@@ -97,8 +125,14 @@ require_once __DIR__ . '/../../includes/header.php';
                             <td title="<?= htmlspecialchars((string)($item['last_error'] ?? '')) ?>" class="small"><?= strlen($item['last_error'] ?? '') > 40 ? substr(htmlspecialchars($item['last_error']), 0, 40) . '...' : htmlspecialchars($item['last_error'] ?? '') ?></td>
                             <td class="text-end">
                                 <form method="post" style="display:inline">
+                                    <?= csrfField() ?>
                                     <input type="hidden" name="retry_id" value="<?= (int)($item['id']) ?>">
                                     <button type="submit" class="btn btn-sm btn-outline-primary" onclick="return confirm('Bu bildirimi tekrar dene?')" title="Retry">Retry</button>
+                                </form>
+                                <form method="post" style="display:inline">
+                                    <?= csrfField() ?>
+                                    <input type="hidden" name="dismiss_id" value="<?= (int)($item['id']) ?>">
+                                    <button type="submit" class="btn btn-sm btn-outline-danger" onclick="return confirm('Bu bildirimi kalıcı olarak sil?')" title="Dismiss">Dismiss</button>
                                 </form>
                             </td>
                         </tr>
