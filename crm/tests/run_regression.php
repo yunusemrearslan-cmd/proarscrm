@@ -150,6 +150,23 @@ function qaBaselineFailure(string $stage, string $detail): never
     exit(1);
 }
 
+
+function qaSnapshotDatabase(string $mysqldumpBin, string $dbHost, string $dbPort, string $adminUser, string $adminPass, string $qaDb, string $snapshotFile): bool
+{
+    $cmd = $mysqldumpBin . ' -h' . qaMysqlOptionValue($dbHost) . ' -P' . qaMysqlOptionValue($dbPort) . ' -u' . qaMysqlOptionValue($adminUser) . ' --single-transaction --routines --triggers ' . qaMysqlOptionValue($qaDb) . ' > ' . qaMysqlOptionValue($snapshotFile) . ' 2>&1';
+    $rc = 0; $out = [];
+    exec($cmd, $out, $rc);
+    return $rc === 0;
+}
+
+function qaRestoreSnapshot(string $mysqlBin, string $dbHost, string $dbPort, string $adminUser, string $adminPass, string $qaDb, string $snapshotFile): bool
+{
+    $cmd = $mysqlBin . ' -h' . qaMysqlOptionValue($dbHost) . ' -P' . qaMysqlOptionValue($dbPort) . ' -u' . qaMysqlOptionValue($adminUser) . ' ' . qaMysqlOptionValue($qaDb) . ' < ' . qaMysqlOptionValue($snapshotFile) . ' 2>&1';
+    $rc = 0; $out = [];
+    exec($cmd, $out, $rc);
+    return $rc === 0;
+}
+
 function qaCleanupDatabase(string $mysqlBin, string $dbHost, string $dbPort, string $adminUser, string $adminPass, string $qaDb): void
 {
     crmRequireTestDatabaseName($qaDb, 'cleanup');
@@ -365,6 +382,7 @@ $dbUser = getenv('CRM_DB_USER') ?: 'proars_app';
 $mysqlBin = getenv('CRM_MYSQL_BIN') ?: ((PHP_OS_FAMILY === 'Windows')
     ? 'C:/Program Files/MySQL/MySQL Server 8.0/bin/mysql.exe'
     : 'mysql');
+$mysqldumpBin = getenv('CRM_MYSQLDUMP_BIN') ?: str_replace('mysql', 'mysqldump', $mysqlBin);
 // Resolve DB passwords from env, or fall back to local.php.
 // Default admin credentials use the app account (proars_app), matching port 3307.
 $dbPass = getenv('CRM_DB_PASS') ?: null;
@@ -489,6 +507,10 @@ if (!qaBuildBaseline($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $qaDb,
     qaBaselineFailure('startup', (string)$baselineError);
 }
 echo "QA DB ready.\n\n";
+
+// Take a snapshot of the clean baseline for fast restore between tests.
+$qaSnapshotFile = $qaRunTmpDir . DIRECTORY_SEPARATOR . 'first_snapshot.sql';
+qaSnapshotDatabase($mysqldumpBin, $dbHost, $dbPort, $adminUser, $adminPass, $qaDb, $qaSnapshotFile);
 
 // Migration guard: portal tests need portal_role_capabilities table in the QA DB.
 $portalTests = array_filter(array_keys($selected), static fn($k) => str_starts_with($k, 'portal'));
@@ -703,9 +725,11 @@ foreach (array_keys($selected) as $name) {
     if ($firstTest) {
         $firstTest = false;
     } else {
-        $rebuildError = null;
-        if (!qaBuildBaseline($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $qaDb, $rebuildError)) {
-            qaBaselineFailure("before {$name}", (string)$rebuildError);
+        // Restore from snapshot instead of re-importing SQL for speed and reliability.
+        $snapshotFile = $qaSnapshotFile;
+        $restoreError = null;
+        if (!qaRestoreSnapshot($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $qaDb, $snapshotFile)) {
+            qaBaselineFailure("restore before {$name}", 'snapshot restore failed');
         }
     }
     // Clear login attempts so the IP/username throttle does not carry over between tests.

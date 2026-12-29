@@ -4923,6 +4923,7 @@ CREATE TABLE `notification_queue` (
   `attempts` int(10) unsigned NOT NULL DEFAULT 0,
   `max_attempts` int(10) unsigned NOT NULL DEFAULT 5,
   `next_attempt_at` datetime NOT NULL DEFAULT current_timestamp(),
+  `scheduled_at` datetime DEFAULT NULL,
   `last_error` text DEFAULT NULL,
   `created_at` datetime NOT NULL DEFAULT current_timestamp(),
   `processed_at` datetime DEFAULT NULL,
