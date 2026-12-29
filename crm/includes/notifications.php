@@ -360,22 +360,27 @@ if (!function_exists('createInAppNotification')) {
         if ($userId <= 0) {
             return;
         }
-        // Idempotency: avoid duplicate in-app rows within 5 minutes (unified dedup).
-        $dedupKey = $relatedId > 0 ? ($event . ':' . $relatedType . ':' . $relatedId . ':u' . $userId) : '';
-        try {
-            if ($dedupKey !== '') {
-                $chk = $pdo->prepare("SELECT COUNT(*) FROM notification_dedup WHERE dedup_key = ? AND created_at > DATE_SUB(NOW(), INTERVAL 5 MINUTE)");
-                $chk->execute([$dedupKey]);
-                if ((int)$chk->fetchColumn() > 0) {
+        // Grouping by record: collapse multiple alerts for the same record into one
+        // unread in-app notification instead of creating separate rows.
+        if ($relatedId > 0 && $relatedType !== '') {
+            try {
+                $chk = $pdo->prepare('SELECT id, body FROM notifications WHERE user_id = ? AND related_type = ? AND related_id = ? AND is_read = 0 LIMIT 1');
+                $chk->execute([$userId, $relatedType, $relatedId]);
+                $existing = $chk->fetch(PDO::FETCH_ASSOC);
+                if (is_array($existing) && !empty($existing['id'])) {
+                    $mergedBody = trim((string)($existing['body'] ?? ''));
+                    if ($mergedBody !== '' && $body !== '' && strpos($mergedBody, $body) === false) {
+                        $mergedBody .= "\n" . $body;
+                    } elseif ($body !== '') {
+                        $mergedBody = $body;
+                    }
+                    $pdo->prepare('UPDATE notifications SET event = ?, title = ?, body = ?, created_at = NOW() WHERE id = ?')
+                        ->execute([$event, $title, $mergedBody, (int)$existing['id']]);
                     return;
                 }
-                try {
-                    $pdo->prepare('INSERT INTO notification_dedup (dedup_key) VALUES (?) ON DUPLICATE KEY UPDATE created_at = created_at')
-                        ->execute([$dedupKey]);
-                } catch (Throwable $e) {
-                }
+            } catch (Throwable $e) {
+                error_log('[notify] in-app group failed: ' . $e->getMessage());
             }
-        } catch (Throwable $e) {
         }
         try {
             $stmt = $pdo->prepare('INSERT INTO notifications (user_id, event, title, body, related_type, related_id) VALUES (?, ?, ?, ?, ?, ?)');
