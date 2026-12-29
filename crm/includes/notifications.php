@@ -623,7 +623,6 @@ if (!function_exists('notificationRecipientIds')) {
         return $ids;
     }
     // Çözümlenemedi: in-app bildirim atlanır (tüm personele yayılma yok).
-    error_log('[notify] no resolvable recipient in data: ' . json_encode($data));
     return [];
 }
 }
