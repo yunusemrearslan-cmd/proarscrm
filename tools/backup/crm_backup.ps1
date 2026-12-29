@@ -49,11 +49,13 @@ function Strip-Definer($path) {
 
 # Son $keep arsivi tutar, eskilerini siler.
 function Remove-OldArchives($dir) {
-    Get-ChildItem $dir -Filter '*.zip' -File | Sort-Object Name -Descending |
-        Select-Object -Skip $keep | ForEach-Object {
-            Remove-Item $_.FullName -Force -ErrorAction SilentlyContinue
-            Write-Log 'INFO' "eski arsiv silindi: $($_.FullName)"
-        }
+    $toRemove = Get-ChildItem $dir -Filter '*.zip' -File | Sort-Object Name -Descending |
+        Select-Object -Skip $keep
+    foreach ($item in $toRemove) {
+        Remove-Item $item.FullName -Force -ErrorAction SilentlyContinue
+        Write-Log 'INFO' "eski arsiv silindi: $($item.FullName)"
+    }
+    Write-Log 'INFO' "Yerel eski arsiv temizlendi: $($toRemove.Count) adet"
 }
 
 # Ikinci konum kopyasi olmazsa yerel arsiv silinmez; cikis kodu 1 olur.
@@ -175,11 +177,11 @@ Remove-Item $stage -Recurse -Force -ErrorAction SilentlyContinue
 
 Write-Log 'OK' "Yedek alindi: $stamp.zip ($zipMB MB; DB $sqlMB MB, dosya $fileMB MB / $($fileStats.Count))"
 
-# 6) Ikinci konuma kopyala
-Copy-Offsite $zip $offsiteDir
-
 # 7) Yerel eski arsivleri temizle
 Remove-OldArchives $root
+
+# 6) Ikinci konuma kopyala
+Copy-Offsite $zip $offsiteDir
 
 Trim-LogFile $logFile
 exit 0
