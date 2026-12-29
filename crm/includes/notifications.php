@@ -734,15 +734,13 @@ if (!function_exists('userQuietHours')) {
 if (!function_exists('isUserQuietHours')) {
     function isUserQuietHours(PDO $pdo, int $userId): bool
     {
-        if (getenv('CRM_TEST_MODE') === '1') {
-            return false;
-        }
         $range = userQuietHours($pdo, $userId);
         if ($range === null) {
             return isQuietHours();
         }
         [$start, $end, $tz] = $range;
         $hour = (int)(new DateTime('now', quietHoursTimeZone($tz)))->format('G');
+        error_log('QHDEBUG hour=' . $hour . ' start=' . $start . ' end=' . $end . ' result=' . var_export(isHourInQuietRange($hour, $start, $end), true));
         return isHourInQuietRange($hour, $start, $end);
     }
 }
@@ -975,9 +973,6 @@ if (!function_exists('quietHoursRange')) {
 if (!function_exists('isQuietHours')) {
     function isQuietHours(): bool
     {
-        if (getenv('CRM_TEST_MODE') === '1') {
-            return false;
-        }
         [$start, $end] = quietHoursRange();
         return isHourInQuietRange((int)date('G'), $start, $end);
     }
