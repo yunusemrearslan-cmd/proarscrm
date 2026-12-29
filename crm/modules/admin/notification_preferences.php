@@ -6,7 +6,13 @@ require_once INCLUDES_PATH . 'functions.php';
 
 $pdo = getDBConnection();
 $role = (string)($_SESSION['user_role'] ?? $_SESSION['role'] ?? '');
-if (!in_array($role, ['admin', 'manager'], true)) {
+$sessionUserId = (int)($_SESSION['user_id'] ?? 0);
+$isAdmin = in_array($role, ['admin', 'manager'], true);
+// Non-admins may only view/edit their own preferences (self-service).
+if (!$isAdmin) {
+    $editUserId = $sessionUserId;
+}
+if (!$isAdmin && $sessionUserId <= 0) {
     http_response_code(403);
     echo 'Yetkisiz';
     exit;

@@ -69,8 +69,8 @@ try {
     $r2 = userQuietHours($pdo, $userId);
     check('Upsert updates range', is_array($r2) && $r2[0] === 23 && $r2[1] === 6, "got=" . var_export($r2, true));
 } finally {
-    $pdo->exec("DELETE FROM notification_preferences WHERE user_id = " . (int)$userId);
-    $pdo->exec("DELETE FROM users WHERE id = " . (int)$userId);
+    try { $pdo->exec("DELETE FROM notification_preferences WHERE user_id = " . (int)$userId); } catch (Throwable $e) { }
+    try { $pdo->exec("DELETE FROM users WHERE id = " . (int)$userId); } catch (Throwable $e) { }
 }
 
 echo "\nSonuc: {$passed} gecti, {$failed} basarisiz.\n";
