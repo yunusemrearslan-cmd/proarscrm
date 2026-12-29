@@ -44,22 +44,19 @@ if (!function_exists('notify')) {
         $meta = notificationMeta($event);
         $recipientIds = notificationRecipientIds($data);
 
-        // Tekrar bildirim engelleme: aynı olay + kayıt son 5 dakikada gönderildiyse atla
+        // Unified dedup: single table keyed by dedup_key (event + related record).
         $relId = (int)($data['id'] ?? 0);
+        $dedupKey = $relId > 0 ? ($event . ':' . $meta[1] . ':' . $relId) : '';
         try {
-            if ($dedup && $relId > 0) {
-                $stmt = $pdo->prepare("SELECT COUNT(*) FROM mail_outbox WHERE context = ? AND related_type = ? AND related_id = ? AND created_at > DATE_SUB(NOW(), INTERVAL 5 MINUTE)");
-                $stmt->execute([$meta[0], $meta[1], $relId]);
+            if ($dedup && $dedupKey !== '') {
+                $stmt = $pdo->prepare("SELECT COUNT(*) FROM notification_dedup WHERE dedup_key = ? AND created_at > DATE_SUB(NOW(), INTERVAL 5 MINUTE)");
+                $stmt->execute([$dedupKey]);
                 if ((int)$stmt->fetchColumn() > 0) {
                     return ['sent' => 0, 'failed' => 0, 'deduped' => true];
                 }
-                // Also dedup against recently queued rows (async / deferred path).
                 try {
-                    $qstmt = $pdo->prepare('SELECT COUNT(*) FROM notification_queue WHERE event = ? AND related_id = ? AND created_at >= (NOW() - INTERVAL 5 MINUTE)');
-                    $qstmt->execute([$event, $relId]);
-                    if ((int)$qstmt->fetchColumn() > 0) {
-                        return ['sent' => 0, 'failed' => 0, 'deduped' => true];
-                    }
+                    $pdo->prepare('INSERT INTO notification_dedup (dedup_key) VALUES (?) ON DUPLICATE KEY UPDATE created_at = created_at')
+                        ->execute([$dedupKey]);
                 } catch (Throwable $e) {
                 }
             }
@@ -363,12 +360,20 @@ if (!function_exists('createInAppNotification')) {
         if ($userId <= 0) {
             return;
         }
-        // Idempotency: avoid duplicate in-app rows within 5 minutes.
+        // Idempotency: avoid duplicate in-app rows within 5 minutes (unified dedup).
+        $dedupKey = $relatedId > 0 ? ($event . ':' . $relatedType . ':' . $relatedId . ':u' . $userId) : '';
         try {
-            $chk = $pdo->prepare("SELECT COUNT(*) FROM notifications WHERE user_id = ? AND event = ? AND COALESCE(related_type,'') = ? AND related_id <=> ? AND created_at > DATE_SUB(NOW(), INTERVAL 5 MINUTE)");
-            $chk->execute([$userId, $event, $relatedType ?: '', $relatedId ?: null]);
-            if ((int)$chk->fetchColumn() > 0) {
-                return;
+            if ($dedupKey !== '') {
+                $chk = $pdo->prepare("SELECT COUNT(*) FROM notification_dedup WHERE dedup_key = ? AND created_at > DATE_SUB(NOW(), INTERVAL 5 MINUTE)");
+                $chk->execute([$dedupKey]);
+                if ((int)$chk->fetchColumn() > 0) {
+                    return;
+                }
+                try {
+                    $pdo->prepare('INSERT INTO notification_dedup (dedup_key) VALUES (?) ON DUPLICATE KEY UPDATE created_at = created_at')
+                        ->execute([$dedupKey]);
+                } catch (Throwable $e) {
+                }
             }
         } catch (Throwable $e) {
         }
