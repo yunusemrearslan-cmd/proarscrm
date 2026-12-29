@@ -136,7 +136,12 @@ $pageTitle = 'Bildirim Tercihleri (Yönetici)';
 require_once __DIR__ . '/../../includes/header.php';
 ?>
 <div class="container-fluid px-3 px-lg-4 py-4">
-    <h1 class="h4 mb-3"><i class="bi bi-sliders me-2"></i>Bildirim Tercihleri (Yönetici)</h1>
+    <div class="d-flex justify-content-between align-items-center mb-3">
+        <h1 class="h4 mb-0"><i class="bi bi-sliders me-2"></i>Bildirim Tercihleri (Yönetici)</h1>
+        <a href="<?= BASE_URL ?>modules/admin/notification_dead_letter.php" class="btn btn-sm btn-outline-secondary">
+            <i class="bi bi-exclamation-triangle me-1"></i> Başarısız Bildirimler
+        </a>
+    </div>
     <?php if (isset($_GET['saved'])): ?>
         <div class="alert alert-success alert-dismissible fade show">
             <i class="bi bi-check-circle me-1"></i> Kullanıcı bildirim tercihleri kaydedildi.
