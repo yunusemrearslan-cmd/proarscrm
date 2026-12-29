@@ -153,7 +153,7 @@ function qaBaselineFailure(string $stage, string $detail): never
 
 function qaSnapshotDatabase(string $mysqldumpBin, string $dbHost, string $dbPort, string $adminUser, string $adminPass, string $qaDb, string $snapshotFile): bool
 {
-    $cmd = $mysqldumpBin . ' -h' . qaMysqlOptionValue($dbHost) . ' -P' . qaMysqlOptionValue($dbPort) . ' -u' . qaMysqlOptionValue($adminUser) . ' --single-transaction --routines --triggers ' . qaMysqlOptionValue($qaDb) . ' > ' . qaMysqlOptionValue($snapshotFile) . ' 2>&1';
+    $cmd = qaMysqlBase($mysqldumpBin, $dbHost, $dbPort, $adminUser, $adminPass) . ' --single-transaction --routines --triggers ' . escapeshellarg($qaDb) . ' > ' . escapeshellarg($snapshotFile) . ' 2>&1';
     $rc = 0; $out = [];
     exec($cmd, $out, $rc);
     return $rc === 0;
@@ -161,7 +161,7 @@ function qaSnapshotDatabase(string $mysqldumpBin, string $dbHost, string $dbPort
 
 function qaRestoreSnapshot(string $mysqlBin, string $dbHost, string $dbPort, string $adminUser, string $adminPass, string $qaDb, string $snapshotFile): bool
 {
-    $cmd = $mysqlBin . ' -h' . qaMysqlOptionValue($dbHost) . ' -P' . qaMysqlOptionValue($dbPort) . ' -u' . qaMysqlOptionValue($adminUser) . ' ' . qaMysqlOptionValue($qaDb) . ' < ' . qaMysqlOptionValue($snapshotFile) . ' 2>&1';
+    $cmd = qaMysqlBase($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass) . ' ' . escapeshellarg($qaDb) . ' < ' . escapeshellarg($snapshotFile) . ' 2>&1';
     $rc = 0; $out = [];
     exec($cmd, $out, $rc);
     return $rc === 0;
