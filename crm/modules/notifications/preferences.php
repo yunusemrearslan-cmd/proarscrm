@@ -120,16 +120,31 @@ require_once __DIR__ . '/../../includes/header.php';
             </div>
             <div class="col-auto mt-2">
                 <label class="form-label small">Saat dilimi</label>
-                <select name="timezone" class="form-select form-select-sm">
-                    <?php foreach (DateTimeZone::listIdentifiers() as $tzId): ?>
-                        <option value="<?= e($tzId) ?>" <?= $tzId === $quietTz ? 'selected' : '' ?>><?= e($tzId) ?></option>
+                <select name="timezone" class="form-select form-select-sm" id="quietTzUser">
+                    <?php
+                    $tzGroups = [];
+                    foreach (DateTimeZone::listIdentifiers() as $tzId) {
+                        $parts = explode('/', $tzId, 2);
+                        $group = count($parts) > 1 ? $parts[0] : 'General';
+                        $tzGroups[$group][] = $tzId;
+                    }
+                    ksort($tzGroups);
+                    foreach ($tzGroups as $group => $ids): ?>
+                        <optgroup label="<?= e($group) ?>">
+                            <?php foreach ($ids as $tzId): ?>
+                                <option value="<?= e($tzId) ?>" <?= $tzId === $quietTz ? 'selected' : '' ?>><?= e($tzId) ?></option>
+                            <?php endforeach; ?>
+                        </optgroup>
                     <?php endforeach; ?>
                 </select>
             </div>
             <small class="text-muted">Acil olmayan bildirimler bu saatlerde ertelenir.</small>
         </div>
         <div class="card-footer">
-            <button type="submit" class="btn btn-sm btn-app">Kaydet</button>
+            <script>
+        $(function(){ if ($.fn.select2) { $('#quietTzUser').select2({ theme: 'bootstrap-5', width: '100%', placeholder: 'Saat dilimi seçin' }); } });
+    </script>
+    <button type="submit" class="btn btn-sm btn-app">Kaydet</button>
         </div>
     </form>
 

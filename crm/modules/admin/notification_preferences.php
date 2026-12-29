@@ -215,9 +215,21 @@ require_once __DIR__ . '/../../includes/header.php';
                     </div>
                     <div class="col-auto">
                         <label class="form-label small">Saat dilimi</label>
-                        <select name="timezone" class="form-select form-select-sm" id="quietTz">
-                            <?php foreach (DateTimeZone::listIdentifiers() as $tzId): ?>
-                                <option value="<?= e($tzId) ?>" <?= $tzId === $quietTz ? 'selected' : '' ?>><?= e($tzId) ?></option>
+                        <select name="timezone" class="form-select form-select-sm select2-tz" id="quietTz">
+                            <?php
+                            $tzGroups = [];
+                            foreach (DateTimeZone::listIdentifiers() as $tzId) {
+                                $parts = explode('/', $tzId, 2);
+                                $group = count($parts) > 1 ? $parts[0] : 'General';
+                                $tzGroups[$group][] = $tzId;
+                            }
+                            ksort($tzGroups);
+                            foreach ($tzGroups as $group => $ids): ?>
+                                <optgroup label="<?= e($group) ?>">
+                                    <?php foreach ($ids as $tzId): ?>
+                                        <option value="<?= e($tzId) ?>" <?= $tzId === $quietTz ? 'selected' : '' ?>><?= e($tzId) ?></option>
+                                    <?php endforeach; ?>
+                                </optgroup>
                             <?php endforeach; ?>
                         </select>
                     </div>
@@ -225,6 +237,9 @@ require_once __DIR__ . '/../../includes/header.php';
                 <small class="text-muted">Acil olmayan bildirimler bu saatlerde ertelenir.</small>
             </div>
             <div class="card-footer d-flex justify-content-between align-items-center">
+                <script>
+                    $(function(){ if ($.fn.select2) { $('#quietTz').select2({ theme: 'bootstrap-5', width: '100%', placeholder: 'Saat dilimi seçin' }); } });
+                </script>
                 <button type="submit" class="btn btn-sm btn-app" id="saveBtn">
                     <i class="bi bi-check-lg me-1"></i>Kaydet
                 </button>
