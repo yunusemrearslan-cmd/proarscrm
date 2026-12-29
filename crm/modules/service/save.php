@@ -8,6 +8,7 @@ require_once __DIR__ . '/../../config/app.php';
 startSecureSession();
 require_once INCLUDES_PATH . 'auth_check.php';
 require_once INCLUDES_PATH . 'audit.php';
+require_once INCLUDES_PATH . 'notifications.php';
 requirePostModuleAccess('crm.service', BASE_URL . 'modules/service/index.php', 'manage');
 
 if (($_SESSION['user_role'] ?? '') !== 'admin') {
@@ -77,6 +78,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $formId = $pdo->lastInsertId();
         }
 
+        // NEW: Resolve ticket notifications when service form is saved
+        if ($ticketId > 0 && function_exists('resolveNotifications')) {
+            resolveNotifications($pdo, 'ticket', $ticketId);
+        }
         // NEW: Time entry recording - record labor hours for profitability
         $timeEntryStmt = $pdo->prepare("INSERT INTO time_entries (project_id, activity_id, user_id, date, hours, rate, billable, description, notes) VALUES (?, ?, ?, CURDATE(), ?, ?, 1, ?, ?)");
         $timeEntryStmt->execute([$customerId, 1, $_SESSION[user_id] ?? 0, $laborHours, $laborRate, "Servis formu: " . $formNo, "Form No: " . $formNo . " | Müşteri: " . $customerId]);
