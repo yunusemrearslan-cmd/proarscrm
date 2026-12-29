@@ -291,13 +291,6 @@ function qa_seed_qa_rows(PDO $pdo, bool $withCustomer = true, bool $withQuote = 
 
 function qa_cleanup_qa_rows(PDO $pdo): void
 {
-    // Birden fazla cagri (shutdown + finally) ayni isi tekrar etmez.
-    static $done = false;
-    if ($done) {
-        return;
-    }
-    $done = true;
-
     try {
         $pdo->exec('SET FOREIGN_KEY_CHECKS = 0');
         $pdo->prepare("DELETE FROM quotes WHERE quote_no = 'QA-QUOTE-1'")->execute();
