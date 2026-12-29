@@ -95,6 +95,9 @@ if (!function_exists('notify')) {
                     if (!notificationPreferenceEnabled($pdo, $staffId, $event)) {
                         continue;
                     }
+                    if (!userChannelEnabled($pdo, $staffId, 'inapp')) {
+                        continue;
+                    }
                     createInAppNotification($pdo, $staffId, $event, $inAppTitle, $inAppBody, $meta[1], (int)($data['id'] ?? 0), $effectiveDedupKey);
                 }
             } catch (Throwable $e) {
@@ -137,6 +140,10 @@ if (!function_exists('notify')) {
                     $recipientUserId = (int)$uStmt->fetchColumn();
                 } catch (Throwable $e) {
                 }
+            }
+            // Per-recipient channel preference: skip email if user disabled email channel.
+            if ($recipientUserId > 0 && !userChannelEnabled($pdo, $recipientUserId, 'email')) {
+                continue;
             }
             // Per-recipient quiet hours (falls back to global). Urgent events bypass.
             if (!isUrgentEvent($event)) {
@@ -740,6 +747,46 @@ if (!function_exists('setUserQuietHours')) {
             $stmt->execute([$userId, $start, $end]);
         } catch (Throwable $e) {
             error_log('[notify] setUserQuietHours failed: ' . $e->getMessage());
+        }
+    }
+}
+
+if (!function_exists('userChannelEnabled')) {
+    /**
+     * Kullanıcının belirtilen kanalı (email/inapp) açık mı?
+     */
+    function userChannelEnabled(PDO $pdo, int $userId, string $channel): bool
+    {
+        if ($userId <= 0) {
+            return true;
+        }
+        $col = $channel === 'email' ? 'email_enabled' : 'inapp_enabled';
+        try {
+            $stmt = $pdo->prepare("SELECT {$col} FROM notification_user_channels WHERE user_id = ?");
+            $stmt->execute([$userId]);
+            $v = $stmt->fetchColumn();
+            if ($v === false) {
+                return true; // default enabled
+            }
+            return (bool)$v;
+        } catch (Throwable $e) {
+            return true;
+        }
+    }
+}
+
+if (!function_exists('setUserChannelEnabled')) {
+    function setUserChannelEnabled(PDO $pdo, int $userId, string $channel, bool $enabled): void
+    {
+        if ($userId <= 0) {
+            return;
+        }
+        $col = $channel === 'email' ? 'email_enabled' : 'inapp_enabled';
+        try {
+            $pdo->prepare("INSERT INTO notification_user_channels (user_id, {$col}) VALUES (?, ?) ON DUPLICATE KEY UPDATE {$col} = VALUES({$col})")
+                ->execute([$userId, $enabled ? 1 : 0]);
+        } catch (Throwable $e) {
+            error_log('[notify] channel save failed: ' . $e->getMessage());
         }
     }
 }
