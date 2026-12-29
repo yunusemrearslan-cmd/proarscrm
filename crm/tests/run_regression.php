@@ -457,8 +457,6 @@ if ($adminPass === '') {
     exit(1);
 }
 
-$runStartedAt = microtime(true);
-
 // Each run gets a private temp folder for logs and the MySQL option file.
 $qaRunTmpDir = rtrim(sys_get_temp_dir(), '/\\') . DIRECTORY_SEPARATOR . 'proars_regression_' . getmypid() . '_' . bin2hex(random_bytes(4));
 if (!is_dir($qaRunTmpDir) && !mkdir($qaRunTmpDir, 0700, true) && !is_dir($qaRunTmpDir)) {
@@ -480,9 +478,8 @@ if (file_put_contents($qaMysqlDefaultsFile, $qaMysqlDefaults) === false) {
 $GLOBALS['qaMysqlDefaultsFile'] = $qaMysqlDefaultsFile;
 putenv('CRM_TEST_TMP_DIR=' . $qaRunTmpDir);
 
-// Register cleanup + history persistence on shutdown so they survive early exits.
-register_shutdown_function(static function () use ($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $dbUser, $dbPass, $qaDb, $runStartedAt, $qaRunTmpDir, &$fakeImapProc, &$serverProc): void {
-    $testsRan = isset($GLOBALS['runRegressionPassed']);
+// Register cleanup on shutdown so it survives early exits.
+register_shutdown_function(static function () use ($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $dbUser, $dbPass, $qaDb, $qaRunTmpDir, &$fakeImapProc, &$serverProc): void {
     qaCleanupDatabase($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $qaDb);
     foreach ([$serverProc, $fakeImapProc] as $proc) {
         if (is_resource($proc)) {
@@ -494,29 +491,6 @@ register_shutdown_function(static function () use ($mysqlBin, $dbHost, $dbPort, 
         if (is_file($tmpFile)) { @unlink($tmpFile); }
     }
     @rmdir($qaRunTmpDir);
-
-    // Append this run to qa_test_history.json for analyze_test_history.php.
-    if ($testsRan) {
-        $historyFile = getenv('CRM_TEST_HISTORY_FILE') ?: (sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'qa_test_history.json');
-        $history = [];
-        if (is_file($historyFile)) {
-            $decoded = json_decode((string)@file_get_contents($historyFile), true);
-            if (is_array($decoded)) { $history = $decoded; }
-        }
-        $history[] = [
-            'failed_tests' => array_values((array)$GLOBALS['runRegressionFailedNames']),
-            'skipped_tests' => array_values((array)($GLOBALS['runRegressionSkippedNames'] ?? [])),
-            'retried_tests' => array_values((array)($GLOBALS['runRegressionRetried'] ?? [])),
-            'duration_ms' => (int)round((microtime(true) - $runStartedAt) * 1000),
-            'passed' => (int)$GLOBALS['runRegressionPassed'],
-            'failed' => (int)$GLOBALS['runRegressionFailed'],
-            'timestamp' => date('c'),
-        ];
-        $written = @file_put_contents($historyFile, json_encode($history, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE), LOCK_EX);
-        if ($written !== false) {
-            echo "Kosu gecmisi: {$historyFile}\n";
-        }
-    }
 
     // Always write JUnit XML on exit when CRM_JUNIT_FILE is set or --junit was used.
     $junitFile = getenv('CRM_JUNIT_FILE');
@@ -540,9 +514,7 @@ register_shutdown_function(static function () use ($mysqlBin, $dbHost, $dbPort, 
     }
 });
 if (!qaProvisionDatabase($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $dbUser, $dbPass, $qaDb)) {
-    fwrite(STDERR, "QA DB provision failed.
-");
-    exit(1);
+    qaBaselineFailure('provision', 'QA DB provision failed.');
 }
 echo "QA DB: {$qaDb}\n";
 echo "Building QA DB from baseline schema ...\n";
@@ -709,14 +681,7 @@ $failedNames = [];
 $skippedNames = [];
 $junitResults = [];
 $GLOBALS["runRegressionJunitResults"] = &$junitResults;
-$retryNeeded = false;
-$retriedTests = [];
-// Expose to shutdown function for history persistence across early exits.
-$GLOBALS['runRegressionPassed'] = &$passed;
-$GLOBALS['runRegressionRetried'] = &$retriedTests;
 $GLOBALS['runRegressionFailed'] = &$failed;
-$GLOBALS['runRegressionFailedNames'] = &$failedNames;
-$GLOBALS['runRegressionSkippedNames'] = &$skippedNames;
 
 $recordFailure = static function (string $name, string $message, float $duration = 0.0, bool $timeout = false) use (&$failed, &$failedNames, &$junitResults, $testTimeout): void {
     if ($timeout) {
@@ -763,9 +728,6 @@ $runTestProcess = static function (array $command, array $env, string $logFile, 
     @unlink($logFile);
     return [$exitCode, $output, $timedOut];
 };
-
-// Only these (documented in FLAKY_TESTS.md) are retried once on failure.
-$flakyTests = ['calendar_delete', 'calendar_permission'];
 
 $firstTest = true;
 foreach (array_keys($selected) as $name) {
@@ -840,22 +802,6 @@ foreach (array_keys($selected) as $name) {
         echo "[OK] {$name} testi gecti.\n\n";
         $passed++;
         $junitResults[] = ['name' => $name, 'passed' => true, 'duration' => round((microtime(true) - $testStart) * 1000, 1)];
-    } elseif (in_array($name, $flakyTests, true)) {
-        echo "[RETRY] {$name} testi ilk calisma basarisiz, bir kez deneme yapiliyor...\n\n";
-        $retryOutLog = $qaRunTmpDir . DIRECTORY_SEPARATOR . 'retry_' . $name . '.log';
-        [$retryExitCode, $retryOut, $retryTimedOut] = $runTestProcess($command, $testEnv, $retryOutLog, $testTimeout);
-        $retryExitCode ??= 1;
-        if (trim($retryOut) !== '') { echo $retryOut; }
-        if ($retryExitCode === 0) {
-            echo "[WARN] {$name} testi denemede gecti ama flakili gosterilmek icin build durduruluyor.\n\n";
-            $retryNeeded = true;
-            $retriedTests[] = $name;
-        } else {
-            $retryMsg = $retryTimedOut
-                ? "{$name} testi denemede zaman asimina ugradi (timeout: {$testTimeout}s)"
-                : "{$name} testi deneme sonunda basarisiz (cikis kodu: {$retryExitCode})";
-            $recordFailure($name, $retryMsg, microtime(true) - $testStart, $retryTimedOut);
-        }
     } else {
         $failMsg = $timedOut
             ? "{$name} testi zaman asimina ugradi (timeout: {$testTimeout}s)"
@@ -903,4 +849,4 @@ if ($minCoverage > 0) {
     }
 }
 
-exit(($failed > 0 || $retryNeeded) ? 1 : 0);
+exit($failed > 0 ? 1 : 0);

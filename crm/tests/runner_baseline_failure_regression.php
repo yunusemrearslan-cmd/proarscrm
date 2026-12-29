@@ -92,7 +92,7 @@ $runRunner = static function (string $mode, string $junitFile) use ($runner, $wr
 
 try {
     foreach ([
-        'hata kodu' => ['rc', $junitFailRc, 'mysql import exited'],
+        'hata kodu' => ['rc', $junitFailRc, 'provision'],
         'sessiz boş içe aktarma' => ['empty', $junitEmpty, 'baseline schema missing'],
     ] as $label => [$mode, $junitFile, $expected]) {
         [$exit, $out] = $runRunner($mode, $junitFile);
