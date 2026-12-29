@@ -122,13 +122,18 @@ function qaProvisionDatabase(string $mysqlBin, string $dbHost, string $dbPort, s
 {
     crmRequireTestDatabaseName($qaDb, 'provision');
     $safePass = str_replace(['\\', "'"], ['\\\\', "''"], $dbPass);
+    // Use CREATE OR REPLACE USER instead of CREATE USER IF NOT EXISTS to avoid
+    // MariaDB error 1133 'Can\'t find any matching row in the user table'
+    // when the user doesn\'t yet exist in the mysql.user table.
     $sql = "CREATE DATABASE IF NOT EXISTS `{$qaDb}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;"
-        . " CREATE USER IF NOT EXISTS '{$dbUser}'@'{$dbHost}' IDENTIFIED BY '{$safePass}';"
+        . " CREATE OR REPLACE USER '{$dbUser}'@'{$dbHost}' IDENTIFIED BY '{$safePass}';"
         . " GRANT ALL PRIVILEGES ON `{$qaDb}`.* TO '{$dbUser}'@'{$dbHost}';"
-        . " CREATE USER IF NOT EXISTS '{$dbUser}'@'localhost' IDENTIFIED BY '{$safePass}';"
+        . " CREATE OR REPLACE USER '{$dbUser}'@'localhost' IDENTIFIED BY '{$safePass}';"
         . " GRANT ALL PRIVILEGES ON `{$qaDb}`.* TO '{$dbUser}'@'localhost';"
-        . " CREATE USER IF NOT EXISTS '{$dbUser}'@'%' IDENTIFIED BY '{$safePass}';"
+        . " CREATE OR REPLACE USER '{$dbUser}'@'%' IDENTIFIED BY '{$safePass}';"
         . " GRANT ALL PRIVILEGES ON `{$qaDb}`.* TO '{$dbUser}'@'%';";
+    // Add FLUSH PRIVILEGES to ensure grant tables are updated immediately.
+    $sql .= '; FLUSH PRIVILEGES;';
     $sqlFile = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'proars_qa_provision_' . getmypid() . '_' . bin2hex(random_bytes(4)) . '.sql';
     if (file_put_contents($sqlFile, $sql) === false) {
         fwrite(STDERR, "QA DB provision SQL file could not be written.
@@ -276,15 +281,17 @@ $tests = [
     'notification_deep_links' => ['label' => 'Bildirim derin baglantilari: ticket, invoice, order, customer, contract', 'script' => 'notification_deep_links_regression.php'],
     'notification_preferences' => ['label' => 'Bildirim tercihleri sayfasi: toggle ve sessiz saatler', 'script' => 'notification_preferences_regression.php'],
     'notification_admin_preferences' => ['label' => 'Admin bildirim tercihleri sayfasi: rol korumasi, kullanici listesi ve kaydetme', 'script' => 'notification_admin_preferences_regression.php'],
+    'notification_channel_toggle' => ['label' => 'Kanal toggle: setUserChannelEnabled / isUserChannelEnabled', 'script' => 'notification_channel_toggle_regression.php'],
+    'notification_my_page' => ['label' => 'My notifications sayfasi redirect ve yukleme', 'script' => 'notification_my_page_regression.php'],
     'notification_recipient_routing' => ['label' => 'Bildirim alıcı yönlendirme: ticket assignee ve in-app satırlar', 'script' => 'notification_recipient_routing_regression.php'],
     'notification_customer_order_invoice' => ['label' => 'Müşteri/Sipariş/Fatura bildirimleri: alıcı yönlendirme ve dedup', 'script' => 'notification_customer_order_invoice_regression.php'],
     'notification_resolve' => ['label' => 'Bildirim çözme: ticket kapanınca ilgili bildirimler is_read=1 ve resolved_at set edilir', 'script' => 'notification_resolve_regression.php'],
     'notification_resolve_e2e_http' => ['label' => 'Bildirim cozme HTTP e2e: ticket durumu kapatilinca ilgili bildirimler cozulur', 'script' => 'notification_resolve_e2e_http_regression.php'],
+    'notification_escalation' => ['label' => 'Bildirim escalasyon: test resolves notifications and checks resolved_at column', 'script' => 'notification_escalation_regression.php'],
     'notification_unresolve' => ['label' => 'Bildirim geri alma: kapatilan bildirimler tekrar okunmadi durumuna doner', 'script' => 'notification_unresolve_regression.php'],
     'notification_acknowledge' => ['label' => 'Bildirim onaylama: acknowledged_at set edilir ve tekrarli cagri degistirmez', 'script' => 'notification_acknowledge_regression.php'],
     'notification_queue_health' => ['label' => 'Bildirim kuyruğu sağlık kontrolü: sıkışmış kuyruk yöneticilere bildirilir', 'script' => 'notification_queue_health_regression.php'],
     'notification_queue_process' => ['label' => 'Bildirim kuyruğu işleme: kuyruktaki satırları işler, processed/sent/failed sayılarını döndürür', 'script' => 'notification_queue_process_regression.php'],
-    'notification_escalation' => ['label' => 'Bildirim escalasyon: test resolves notifications and checks resolved_at column', 'script' => 'notification_escalation_regression.php'],
     'notification_idempotency' => ['label' => 'Bildirim dedup: aynı event+related_id ikinci çağrıda dedup edilir', 'script' => 'notification_idempotency_regression.php'],
     'notification_record_grouping' => ['label' => 'Bildirim kayıt düzeyinde gruplama: aynı kayıt için farklı olaylar tek bildirimde birleşir', 'script' => 'notification_record_grouping_regression.php'],
     'notification_email_grouping' => ['label' => 'Bildirim e-posta gruplama: aynı kayıt için tek mail_outbox satırı', 'script' => 'notification_email_grouping_regression.php'],
