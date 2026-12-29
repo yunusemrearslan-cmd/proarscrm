@@ -44,10 +44,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $enabled = isset($_POST['pref'][$ev]) ? 1 : 0;
         setNotificationPreference($pdo, $userId, $ev, (bool)$enabled);
     }
-    foreach (array_keys($events) as $ev) {
-        setUserChannelEnabled($pdo, $userId, $ev, 'email', isset($_POST['chan_email'][$ev]));
-        setUserChannelEnabled($pdo, $userId, $ev, 'inapp', isset($_POST['chan_inapp'][$ev]));
-    }
+
     if (isset($_POST['quiet_start'], $_POST['quiet_end'])) {
         setUserQuietHours($pdo, $userId, (int)$_POST['quiet_start'], (int)$_POST['quiet_end']);
     }
@@ -91,10 +88,7 @@ require_once __DIR__ . '/../../includes/header.php';
                     <input class="form-check-input" type="checkbox" name="pref[<?= e($ev) ?>]" id="pref_<?= e($ev) ?>" <?= $on ? 'checked' : '' ?>>
                     <label class="form-check-label" for="pref_<?= e($ev) ?>"><?= e($label) ?></label>
                 </div>
-                <div class="ms-4 small">
-                    <label class="me-3"><input type="checkbox" name="chan_email[<?= e($ev) ?>]" <?= userChannelEnabled($pdo, $userId, $ev, 'email') ? 'checked' : '' ?>> E-posta</label>
-                    <label><input type="checkbox" name="chan_inapp[<?= e($ev) ?>]" <?= userChannelEnabled($pdo, $userId, $ev, 'inapp') ? 'checked' : '' ?>> Uygulama içi</label>
-                </div>
+
             <?php endforeach; ?>
 
             <hr>
