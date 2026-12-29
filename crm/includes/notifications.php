@@ -625,6 +625,39 @@ if (!function_exists('notificationRecipientIds')) {
 }
 }
 
+if (!function_exists('quietHoursTimeZone')) {
+    /**
+     * Timezone adından DateTimeZone döner; ad boş veya geçersizse null (varsayılan timezone).
+     */
+    function quietHoursTimeZone(?string $name): ?DateTimeZone
+    {
+        if ($name === null || $name === '') {
+            return null;
+        }
+        try {
+            return new DateTimeZone($name);
+        } catch (Throwable $e) {
+            return null;
+        }
+    }
+}
+
+if (!function_exists('isHourInQuietRange')) {
+    /**
+     * Saat (0-23) sessiz saat aralığında mı? Aralık gece yarısını sarabilir (örn. 22..8).
+     */
+    function isHourInQuietRange(int $hour, int $start, int $end): bool
+    {
+        if ($start > $end) {
+            return $hour >= $start || $hour < $end;
+        }
+        if ($start === $end) {
+            return false;
+        }
+        return $hour >= $start && $hour < $end;
+    }
+}
+
 if (!function_exists('userQuietHours')) {
     /**
      * Kullanıcının sessiz saat aralığını döner: [start, end] veya null (genel ayar kullanılır).
@@ -658,23 +691,11 @@ if (!function_exists('isUserQuietHours')) {
     {
         $range = userQuietHours($pdo, $userId);
         if ($range === null) {
-            // Fall back to global.
             return isQuietHours();
         }
-        [$start, $end, $tz] = $range + [null, null, null];
-        try {
-            $now = new DateTime('now', $tz ? new DateTimeZone((string)$tz) : null);
-        } catch (Throwable $e) {
-            $now = new DateTime();
-        }
-        $hour = (int)$now->format('G');
-        if ($start > $end) {
-            return $hour >= $start || $hour < $end;
-        }
-        if ($start === $end) {
-            return false;
-        }
-        return $hour >= $start && $hour < $end;
+        [$start, $end, $tz] = $range;
+        $hour = (int)(new DateTime('now', quietHoursTimeZone($tz)))->format('G');
+        return isHourInQuietRange($hour, $start, $end);
     }
 }
 
@@ -692,15 +713,14 @@ if (!function_exists('userQuietHoursEndHour')) {
 
 if (!function_exists('nextQuietHoursAttemptAt')) {
     /**
-     * Sessiz saatlerin bitisini (örn. 08:00) bulur; bugün geçtiyse yarın.
+     * Sessiz saatlerin bitis saatini (örn. 08:00) bulur; bugün geçtiyse yarını verir.
      * Kullanıcının timezone biliniyorsa onu kullanır.
      */
     function nextQuietHoursAttemptAt(PDO $pdo, int $userId): string
     {
         $range = userQuietHours($pdo, $userId);
-        $endHour = $range !== null ? $range[1] : quietHoursRange()[1];
-        $tzName = ($range !== null && !empty($range[2])) ? $range[2] : date_default_timezone_get();
-        $tz = new DateTimeZone($tzName);
+        $endHour = $range[1] ?? quietHoursRange()[1];
+        $tz = quietHoursTimeZone($range[2] ?? null);
         $now = new DateTime('now', $tz);
         $next = new DateTime('today ' . sprintf('%02d:00', $endHour), $tz);
         if ($next <= $now) {
@@ -777,6 +797,7 @@ if (!function_exists('enqueueNotification')) {
             return (int)$pdo->lastInsertId();
         } catch (Throwable $e) {
             error_log('[notify] enqueue failed: ' . $e->getMessage());
+            fwrite(STDERR, '[notify] enqueue failed: ' . $e->getMessage() . "\n");
             return 0;
         }
     }
@@ -908,14 +929,6 @@ if (!function_exists('isQuietHours')) {
     function isQuietHours(): bool
     {
         [$start, $end] = quietHoursRange();
-        $hour = (int)date('G');
-        if ($start > $end) {
-            // wraps midnight, e.g. 22..8
-            return $hour >= $start || $hour < $end;
-        }
-        if ($start === $end) {
-            return false;
-        }
-        return $hour >= $start && $hour < $end;
+        return isHourInQuietRange((int)date('G'), $start, $end);
     }
 }
