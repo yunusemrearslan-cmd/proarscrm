@@ -410,63 +410,63 @@ if (!function_exists('notificationUnsubscribeUrl')) {
 }
 
 if (!function_exists('createInAppNotification')) {
-    /**
-     * Kullanıcıya uygulama içi bildirim oluşturur.
-     */
-    function createInAppNotification(PDO $pdo, int $userId, string $event, string $title, string $body = '', string $relatedType = '', int $relatedId = 0): void
+        function createInAppNotification(PDO $pdo, int $userId, string $event, string $title, string $body = '', string $relatedType = '', int $relatedId = 0): void
     {
         if ($userId <= 0) {
             return;
         }
         // Grouping by record: collapse multiple alerts for the same record into one
         // unread in-app notification instead of creating separate rows.
-        if ($relatedId > 0 && $relatedType !== '') {
-            $lockName = 'inapp_' . $userId . '_' . $relatedType . '_' . $relatedId;
-            $ownsTx = false;
+        if ($relatedId <= 0 || $relatedType === '') {
             try {
-                $pdo->query("SELECT GET_LOCK(" . $pdo->quote($lockName) . ", 5)")->fetch();
-                $ownsTx = !$pdo->inTransaction();
-                if ($ownsTx) {
-                    $pdo->beginTransaction();
-                }
-                $chk = $pdo->prepare('SELECT id, body FROM notifications WHERE user_id = ? AND related_type = ? AND related_id = ? AND is_read = 0 LIMIT 1 FOR UPDATE');
-                $chk->execute([$userId, $relatedType, $relatedId]);
-                $existing = $chk->fetch(PDO::FETCH_ASSOC);
-                if (is_array($existing)) {
-                    $mergedBody = trim((string)($existing['body'] ?? ''));
-                    if ($body !== '' && strpos($mergedBody, $body) === false) {
-                        $mergedBody = $mergedBody === '' ? $body : $mergedBody . "\n" . $body;
-                    }
-                    $pdo->prepare('UPDATE notifications SET event = ?, title = ?, body = ?, created_at = NOW() WHERE id = ?')
-                        ->execute([$event, $title, $mergedBody, (int)$existing['id']]);
-                } else {
-                    $stmt = $pdo->prepare('INSERT INTO notifications (user_id, event, title, body, related_type, related_id) VALUES (?, ?, ?, ?, ?, ?)');
-                    $stmt->execute([$userId, $event, $title, $body, $relatedType, $relatedId]);
-                }
-                if ($ownsTx) {
-                    $pdo->commit();
-                }
-                $pdo->query("SELECT RELEASE_LOCK(" . $pdo->quote($lockName) . ")")->fetch();
-                return;
+                $stmt = $pdo->prepare('INSERT INTO notifications (user_id, event, title, body, related_type, related_id) VALUES (?, ?, ?, ?, ?, ?)');
+                $stmt->execute([$userId, $event, $title, $body, $relatedType ?: null, $relatedId ?: null]);
             } catch (Throwable $e) {
-                if ($ownsTx && $pdo->inTransaction()) {
-                    $pdo->rollBack();
-                }
-                try {
-                    $pdo->query("SELECT RELEASE_LOCK(" . $pdo->quote($lockName) . ")")->fetch();
-                } catch (Throwable $e2) {
-                }
-                error_log('[notify] in-app group failed: ' . $e->getMessage());
+                error_log('[notify] in-app insert failed: ' . $e->getMessage());
             }
+            return;
         }
+
+        $lockName = 'inapp_' . $userId . '_' . $relatedType . '_' . $relatedId;
+        $ownsTx = false;
         try {
-            $stmt = $pdo->prepare('INSERT INTO notifications (user_id, event, title, body, related_type, related_id) VALUES (?, ?, ?, ?, ?, ?)');
-            $stmt->execute([$userId, $event, $title, $body, $relatedType ?: null, $relatedId ?: null]);
+            $pdo->query("SELECT GET_LOCK(" . $pdo->quote($lockName) . ", 5)")->fetch();
+            $ownsTx = !$pdo->inTransaction();
+            if ($ownsTx) {
+                $pdo->beginTransaction();
+            }
+            $chk = $pdo->prepare('SELECT id, body FROM notifications WHERE user_id = ? AND related_type = ? AND related_id = ? AND is_read = 0 LIMIT 1 FOR UPDATE');
+            $chk->execute([$userId, $relatedType, $relatedId]);
+            $existing = $chk->fetch(PDO::FETCH_ASSOC);
+            if (is_array($existing)) {
+                $mergedBody = trim((string)($existing['body'] ?? ''));
+                if ($body !== '' && strpos($mergedBody, $body) === false) {
+                    $mergedBody = $mergedBody === '' ? $body : $mergedBody . "
+" . $body;
+                }
+                $pdo->prepare('UPDATE notifications SET event = ?, title = ?, body = ?, created_at = NOW() WHERE id = ?')
+                    ->execute([$event, $title, $mergedBody, (int)$existing['id']]);
+            } else {
+                $stmt = $pdo->prepare('INSERT INTO notifications (user_id, event, title, body, related_type, related_id) VALUES (?, ?, ?, ?, ?, ?)');
+                $stmt->execute([$userId, $event, $title, $body, $relatedType, $relatedId]);
+            }
+            if ($ownsTx) {
+                $pdo->commit();
+            }
         } catch (Throwable $e) {
-            error_log('[notify] in-app insert failed: ' . $e->getMessage());
+            if ($ownsTx && $pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            error_log('[notify] in-app group failed: ' . $e->getMessage());
+        } finally {
+            try {
+                $pdo->query("SELECT RELEASE_LOCK(" . $pdo->quote($lockName) . ")")->fetch();
+            } catch (Throwable $e2) {
+            }
         }
     }
 }
+
 
 if (!function_exists('resolveNotifications')) {
     /**
