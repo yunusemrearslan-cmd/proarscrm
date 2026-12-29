@@ -740,7 +740,6 @@ if (!function_exists('isUserQuietHours')) {
         }
         [$start, $end, $tz] = $range;
         $hour = (int)(new DateTime('now', quietHoursTimeZone($tz)))->format('G');
-        error_log('QHDEBUG hour=' . $hour . ' start=' . $start . ' end=' . $end . ' result=' . var_export(isHourInQuietRange($hour, $start, $end), true));
         return isHourInQuietRange($hour, $start, $end);
     }
 }
