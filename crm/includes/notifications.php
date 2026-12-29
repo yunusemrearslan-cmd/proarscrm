@@ -130,14 +130,7 @@ if (!function_exists('notify')) {
                     ? isUserQuietHours($pdo, $recipientUserId)
                     : isQuietHours();
                 if ($inQuiet) {
-                    $endHour = ($recipientUserId > 0)
-                        ? userQuietHoursEndHour($pdo, $recipientUserId)
-                        : quietHoursRange()[1];
-                    $nextMorning = new DateTime('today ' . sprintf('%02d:00', $endHour));
-                    if ($nextMorning <= new DateTime()) {
-                        $nextMorning->modify('+1 day');
-                    }
-                    $deferredRecipients[] = ['r' => $r, 'next' => $nextMorning->format('Y-m-d H:i:s')];
+                    $deferredRecipients[] = ['r' => $r, 'next' => nextQuietHoursAttemptAt($pdo, $recipientUserId)];
                     continue;
                 }
             }
@@ -405,10 +398,8 @@ if (!function_exists('createInAppNotification')) {
                 $existing = $chk->fetch(PDO::FETCH_ASSOC);
                 if (is_array($existing) && !empty($existing['id'])) {
                     $mergedBody = trim((string)($existing['body'] ?? ''));
-                    if ($mergedBody !== '' && $body !== '' && strpos($mergedBody, $body) === false) {
-                        $mergedBody .= "\n" . $body;
-                    } elseif ($body !== '') {
-                        $mergedBody = $body;
+                    if ($body !== '' && strpos($mergedBody, $body) === false) {
+                        $mergedBody = $mergedBody === '' ? $body : $mergedBody . "\n" . $body;
                     }
                     $pdo->prepare('UPDATE notifications SET event = ?, title = ?, body = ?, created_at = NOW() WHERE id = ?')
                         ->execute([$event, $title, $mergedBody, (int)$existing['id']]);
@@ -809,7 +800,6 @@ if (!function_exists('enqueueNotification')) {
             return (int)$pdo->lastInsertId();
         } catch (Throwable $e) {
             error_log('[notify] enqueue failed: ' . $e->getMessage());
-            echo '[notify] enqueue failed: ' . $e->getMessage() . "\n";
             return 0;
         }
     }
