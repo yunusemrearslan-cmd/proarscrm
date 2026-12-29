@@ -46,11 +46,12 @@ if ($deadCount < $threshold) {
 // Yöneticilere bildir.
 $admins = [];
 try {
-    $rows = $pdo->query("SELECT id, email, username FROM users WHERE is_active = 1 AND role IN ('admin','manager') AND email IS NOT NULL AND email <> ''")->fetchAll(PDO::FETCH_ASSOC);
+    $rows = $pdo->query("SELECT id, email FROM users WHERE is_active = 1 AND role IN ('admin','manager') AND email <> ''")->fetchAll(PDO::FETCH_ASSOC);
     foreach ($rows as $u) {
-        $admins[] = ['id' => (int)$u['id'], 'email' => $u['email'], 'name' => $u['username']];
+        $admins[] = ['id' => (int)$u['id'], 'email' => $u['email']];
     }
 } catch (Throwable $e) {
+    error_log('Dead-letter cron: admin lookup failed: ' . $e->getMessage());
 }
 
 if (empty($admins)) {
