@@ -222,94 +222,60 @@ try {
 }
 
 
-// Notification escalation: remind managers of stale critical alerts.
-$escalationPath = ROOT_DIR . '/cron/notification_escalation.php';
-if (is_file($escalationPath)) {
-    logEntry("-> Running notification_escalation.php...");
-    try {
-        $cmd = escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg($escalationPath);
-        $out = [];
-        $rc = 0;
-        exec($cmd, $out, $rc);
-        logEntry("<- notification_escalation.php finished (rc=$rc): " . implode(' | ', array_slice($out, -2)));
-        echo "notification_escalation.php: rc=$rc\n";
-    } catch (Throwable $e) {
-        logEntry("notification_escalation error: " . $e->getMessage());
-        echo "notification_escalation.php error: " . $e->getMessage() . "\n";
-    }
+// Notification escalation: remind managers of stale critical alerts (inlined).
+try {
+    require_once INCLUDES_PATH . 'notifications.php';
+    $n = escalateStaleCriticalAlerts($pdo, 2);
+    logEntry("<- Escalation finished: {$n} reminded.");
+    echo "Escalation: {$n} reminded.\n";
+} catch (Throwable $e) {
+    logEntry("Escalation error: " . $e->getMessage());
+    echo "Escalation error: " . $e->getMessage() . "\n";
 }
 
-// Dead-letter alert: notify admins of unacknowledged failed queue items.
-$deadLetterPath = ROOT_DIR . '/cron/notification_dead_letter.php';
-$queueProcessPath = ROOT_DIR . '/cron/notification_queue_process.php';
-if (is_file($deadLetterPath)) {
-    logEntry("-> Running notification_dead_letter.php...");
+// Helper: run a standalone cron file and log the result.
+function runCron(string $path, string $label): void {
+    if (!is_file($path)) {
+        return;
+    }
+    logEntry("-> Running {$label}...");
     try {
-        $cmd = escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg($deadLetterPath);
+        $cmd = escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg($path);
         $out = [];
         $rc = 0;
         exec($cmd, $out, $rc);
-        logEntry("<- notification_dead_letter.php finished (rc=$rc): " . implode(' | ', array_slice($out, -2)));
-        echo "notification_dead_letter.php: rc=$rc
+        logEntry("<- {$label} finished (rc=$rc): " . implode(' | ', array_slice($out, -2)));
+        echo "{$label}: rc=$rc
 ";
     } catch (Throwable $e) {
-        logEntry("notification_dead_letter error: " . $e->getMessage());
-        echo "notification_dead_letter.php error: " . $e->getMessage() . "
+        logEntry("{$label} error: " . $e->getMessage());
+        echo "{$label} error: " . $e->getMessage() . "
 ";
     }
 }
 
-
-if (is_file($queueProcessPath)) {
-    logEntry("-> Running notification_queue_process.php...");
-    try {
-        $cmd = escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg($queueProcessPath);
-        $out = [];
-        $rc = 0;
-        exec($cmd, $out, $rc);
-        logEntry("<- notification_queue_process.php finished (rc=$rc): " . implode(' | ', array_slice($out, -2)));
-        echo "notification_queue_process.php: rc=$rc\n";
-    } catch (Throwable $e) {
-        logEntry("notification_queue_process error: " . $e->getMessage());
-        echo "notification_queue_process.php error: " . $e->getMessage() . "\n";
+// Notification cleanup: delete read in-app notifications older than configured days (inlined).
+try {
+    $days = (int)(getenv('CRM_NOTIFICATION_CLEANUP_DAYS') ?: 30);
+    if ($days < 1) {
+        $days = 30;
     }
-}
-
-// Queue health: alert ops if notification_queue is stuck.
-$queueHealthPath = ROOT_DIR . '/cron/notification_queue_health.php';
-if (is_file($queueHealthPath)) {
-    logEntry("-> Running notification_queue_health.php...");
-    try {
-        $cmd = escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg($queueHealthPath);
-        $out = [];
-        $rc = 0;
-        exec($cmd, $out, $rc);
-        logEntry("<- notification_queue_health.php finished (rc=$rc): " . implode(' | ', array_slice($out, -2)));
-        echo "notification_queue_health.php: rc=$rc
+    $stmt = $pdo->prepare("DELETE FROM notifications WHERE is_read = 1 AND created_at <= (NOW() - INTERVAL ? DAY)");
+    $stmt->execute([$days]);
+    $deleted = $stmt->rowCount();
+    logEntry("<- Cleanup finished: {$deleted} deleted (>{$days} days).");
+    echo "Cleanup: {$deleted} deleted.
 ";
-    } catch (Throwable $e) {
-        logEntry("notification_queue_health error: " . $e->getMessage());
-        echo "notification_queue_health.php error: " . $e->getMessage() . "
+} catch (Throwable $e) {
+    logEntry("Cleanup error: " . $e->getMessage());
+    echo "Cleanup error: " . $e->getMessage() . "
 ";
-    }
 }
 
-// Notification cleanup: delete read in-app notifications older than configured days.
-$cleanupPath = ROOT_DIR . '/cron/notification_cleanup.php';
-if (is_file($cleanupPath)) {
-    logEntry("-> Running notification_cleanup.php...");
-    try {
-        $cmd = escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg($cleanupPath);
-        $out = [];
-        $rc = 0;
-        exec($cmd, $out, $rc);
-        logEntry("<- notification_cleanup.php finished (rc=$rc): " . implode(' | ', array_slice($out, -2)));
-        echo "notification_cleanup.php: rc=$rc\n";
-    } catch (Throwable $e) {
-        logEntry("notification_cleanup error: " . $e->getMessage());
-        echo "notification_cleanup error: " . $e->getMessage() . "\n";
-    }
-}
+// Remaining notification crons (standalone files).
+runCron(ROOT_DIR . '/cron/notification_dead_letter.php', 'notification_dead_letter.php');
+runCron(ROOT_DIR . '/cron/notification_queue_process.php', 'notification_queue_process.php');
+runCron(ROOT_DIR . '/cron/notification_queue_health.php', 'notification_queue_health.php');
 
 logEntry("=== Scheduler finished (PID: " . getmypid() . ") ===");
 echo "Scheduler run completed.\n";
