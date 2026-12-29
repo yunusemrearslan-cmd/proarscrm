@@ -16,4 +16,4 @@
 
 ## Kapatmak için gereken tek adım
 
-Gerçek bir hedef için `.proars\offsite.txt` dosyasına harici disk veya ağ yolu yazın. Bugün makinede uygun hedef yok: harici disk takılı değil, bağlı ağ paylaşımı yok (`net use` listesi boş).
+- **Ağ paylaşımı:** `\sunuca\paylasim\proars` gibi bir UNC yolu verin.
