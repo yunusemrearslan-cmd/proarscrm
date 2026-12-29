@@ -67,6 +67,7 @@ soft_delete_permission_http
 softphone_smoke
 supplier_invoice_null_handling
 telephony_adapter
+telephony_connection_watch
 telephony_health_contract
 telephony_health_admin
 telephony_preflight
