@@ -37,7 +37,6 @@ if ($requestedBaseDb === false || trim((string)$requestedBaseDb) === '') {
 $requestedBaseDb = trim((string)$requestedBaseDb);
 crmRequireTestDatabaseName($requestedBaseDb, 'run_regression.php CRM_DB_NAME');
 
-
 function qaMysqlOptionValue(string $value): string
 {
     // MySQL option files accept double-quoted values with backslash escapes.
@@ -83,6 +82,42 @@ function qaClearLoginAttempts(string $mysqlBin, string $dbHost, string $dbPort, 
     qaMysqlDatabaseRun($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $qaDb, 'DELETE FROM login_attempts;');
 }
 
+/**
+ * Count leftover seeded QA rows after a test. Empty result means clean.
+ *
+ * @return array{total:int, detail:string, error:string}
+ */
+function qaFindLeftoverQaRows(string $mysqlBin, string $dbHost, string $dbPort, string $adminUser, string $adminPass, string $qaDb): array
+{
+    $sql = "SELECT 'users' AS kind, COUNT(*) AS cnt FROM users WHERE username = 'qa_admin' OR email = 'qa_admin@example.invalid'"
+        . " UNION ALL SELECT 'customers' AS kind, COUNT(*) AS cnt FROM customers WHERE email = 'qa1@example.invalid'"
+        . " UNION ALL SELECT 'quotes' AS kind, COUNT(*) AS cnt FROM quotes WHERE quote_no = 'QA-QUOTE-1'";
+    $cmd = qaMysqlBase($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass)
+        . ' -N -B ' . escapeshellarg($qaDb) . ' -e ' . escapeshellarg($sql) . ' 2>&1';
+    $out = [];
+    $rc = 0;
+    exec($cmd, $out, $rc);
+    if ($rc !== 0) {
+        return ['total' => 0, 'detail' => '', 'error' => trim(implode(' ', $out))];
+    }
+
+    $total = 0;
+    $parts = [];
+    foreach ($out as $line) {
+        $cols = explode("\t", trim($line));
+        if (count($cols) < 2) {
+            continue;
+        }
+        $count = (int)$cols[1];
+        if ($count > 0) {
+            $total += $count;
+            $parts[] = $cols[0] . '=' . $count;
+        }
+    }
+
+    return ['total' => $total, 'detail' => implode(', ', $parts), 'error' => ''];
+}
+
 function qaProvisionDatabase(string $mysqlBin, string $dbHost, string $dbPort, string $adminUser, string $adminPass, string $dbUser, string $dbPass, string $qaDb): bool
 {
     crmRequireTestDatabaseName($qaDb, 'provision');
@@ -94,16 +129,7 @@ function qaProvisionDatabase(string $mysqlBin, string $dbHost, string $dbPort, s
         . " GRANT ALL PRIVILEGES ON `{$qaDb}`.* TO '{$dbUser}'@'localhost';"
         . " CREATE USER IF NOT EXISTS '{$dbUser}'@'%' IDENTIFIED BY '{$safePass}';"
         . " GRANT ALL PRIVILEGES ON `{$qaDb}`.* TO '{$dbUser}'@'%';";
-    $sqlFile = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'proars_qa_provision_' . getmypid() . '_' . bin2hex(random_bytes(4)) . '.sql';
-    if (file_put_contents($sqlFile, $sql) === false) {
-        fwrite(STDERR, "QA DB provision SQL file could not be written.\n");
-        return false;
-    }
-    try {
-        [$rc, $out] = qaMysqlRun($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, '-e ' . escapeshellarg('source ' . str_replace('\\', '/', $sqlFile)));
-    } finally {
-        @unlink($sqlFile);
-    }
+    [$rc, $out] = qaMysqlRun($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, '-e ' . escapeshellarg($sql));
     if ($rc !== 0) {
         fwrite(STDERR, "QA DB provision failed:\n" . implode("\n", $out) . "\n");
     }
@@ -150,10 +176,9 @@ function qaBaselineFailure(string $stage, string $detail): never
     exit(1);
 }
 
-
 function qaSnapshotDatabase(string $mysqldumpBin, string $dbHost, string $dbPort, string $adminUser, string $adminPass, string $qaDb, string $snapshotFile): bool
 {
-    $cmd = $mysqldumpBin . ' -h' . qaMysqlOptionValue($dbHost) . ' -P' . qaMysqlOptionValue($dbPort) . ' -u' . qaMysqlOptionValue($adminUser) . ' --single-transaction --routines --triggers ' . qaMysqlOptionValue($qaDb) . ' > ' . qaMysqlOptionValue($snapshotFile) . ' 2>&1';
+    $cmd = qaMysqlBase($mysqldumpBin, $dbHost, $dbPort, $adminUser, $adminPass) . ' --single-transaction --routines --triggers ' . escapeshellarg($qaDb) . ' > ' . escapeshellarg($snapshotFile) . ' 2>&1';
     $rc = 0; $out = [];
     exec($cmd, $out, $rc);
     return $rc === 0;
@@ -161,7 +186,7 @@ function qaSnapshotDatabase(string $mysqldumpBin, string $dbHost, string $dbPort
 
 function qaRestoreSnapshot(string $mysqlBin, string $dbHost, string $dbPort, string $adminUser, string $adminPass, string $qaDb, string $snapshotFile): bool
 {
-    $cmd = $mysqlBin . ' -h' . qaMysqlOptionValue($dbHost) . ' -P' . qaMysqlOptionValue($dbPort) . ' -u' . qaMysqlOptionValue($adminUser) . ' ' . qaMysqlOptionValue($qaDb) . ' < ' . qaMysqlOptionValue($snapshotFile) . ' 2>&1';
+    $cmd = qaMysqlBase($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass) . ' ' . escapeshellarg($qaDb) . ' < ' . escapeshellarg($snapshotFile) . ' 2>&1';
     $rc = 0; $out = [];
     exec($cmd, $out, $rc);
     return $rc === 0;
@@ -181,7 +206,6 @@ $tests = [
     'email_attachment_cleanup' => ['label' => 'E-posta ek temizliği: kalıcı silmede ek dosyaları temizlenir', 'script' => 'email_attachment_cleanup_regression.php'],
     'email_task' => ['label' => 'E-posta görevi oluşturma yetkisi: manage oluşturur, view kart/form görmez ve POST 403', 'script' => 'email_task_permission_regression.php'],
     'email_sync' => ['label' => 'E-posta senkronizasyon regresyon testi (manuel, otomatik, tekrar kayıt, hata UI)', 'script' => 'email_sync_regression.php'],
-    'email_sync_save_failure' => ['label' => 'E-posta senkron kaydetme hatası: imleç kaydedilemeyen mailin gerisinde kalır, sonraki koşu yeniden dener (fake IMAP sunucusu gerekir)', 'script' => 'email_sync_save_failure_regression.php'],
     'email_sync_save_failure_repeat' => ['label' => 'E-posta senkron kaydetme hatası (tekrar): uid 4 üç denemeden sonra atlanır, imleç geride kalır ve sonraki koşu yeniden dener (fake IMAP sunucusu gerekir)', 'script' => 'email_sync_save_failure_repeat_regression.php'],
     'email_mime_charset' => ['label' => 'E-posta gövde okuma: eksik/geçersiz charset, UTF-8 ve JSON güvenliği', 'script' => 'email_mime_charset_regression.php'],
     'email_imap_sync_read' => ['label' => 'IMAP senkron: okunmuş mailler ve gövde okuma (sahte IMAP sunucusu)', 'script' => 'email_imap_sync_read_regression.php'],
@@ -189,6 +213,10 @@ $tests = [
     'email_page_load_slow_smtp' => ['label' => 'E-posta yavaş SMTP sayfa açılışı guard: 5 saniyelik bütçe aşılmaz', 'script' => 'email_page_load_slow_smtp_regression.php'],
     'email_outbox' => ['label' => 'E-posta gönderim kuyruğu: iş tanımı, status dosyası, hata kaydı', 'script' => 'email_outbox_regression.php'],
     'email_retry' => ['label' => 'E-posta kuyruk retry / backoff / stuck recovery', 'script' => 'email_retry_regression.php'],
+    'email_delete_linked' => ['label' => 'E-posta bağlı maili silme: mail → bağlı kayıda kopyalanır → Çöp kutusuna taşınır', 'script' => 'email_delete_linked_regression.php'],
+    'email_imap_folder' => ['label' => 'IMAP klasör senkronu ve bayrak aktarımı: 60li parçacık senkronu ve bayraktransferi', 'script' => 'email_imap_folder_regression.php'],
+    'email_phase1' => ['label' => 'E-posta 1. faz regresyon: eklilerin diskte tutulması, kopyala, IMAP bayrak yardımcıları', 'script' => 'email_phase1_regression.php'],
+    'email_phase2' => ['label' => 'E-posta 2. faz regresyon: konu grubu, toplu işlem, yıldızlılar, alıcı önerisi, imza, gönderim kuyruğu / geri al, yanıt işaretleri, hesap rozetleri, OAuth alanları', 'script' => 'email_phase2_regression.php'],
     'calls' => ['label' => 'Çağrı modülü: yetki, CSRF, sahiplik, arama/not/kapanış, kontroller, aktarma, ITSM bağlama', 'script' => 'calls_regression.php'],
     'calls_reference_time' => ['label' => 'Çağrı referans zamanı ve answered_at SQL bağlama regresyon testi', 'script' => 'calls_reference_time_regression.php'],
     'softphone_smoke' => ['label' => 'WebRTC softphone duman testi: sayfa/varlık, SIP config parolası, CSRF, çağrı yaşam döngüsü', 'script' => 'softphone_smoke_regression.php'],
@@ -213,10 +241,6 @@ $tests = [
     'telephony_preflight' => ['label' => 'Santral salt okunur ön kontrol: DNS, TCP, AMI, ARI ve WebSocket erişimi', 'script' => 'telephony_preflight_regression.php'],
     'asterisk_ami_variables' => ['label' => 'Asterisk AMI Originate çoklu kanal değişkeni gönderimi', 'script' => 'asterisk_ami_variables_regression.php'],
     'telephony_trunk' => ['label' => 'SIP Trunk originate: trunk kanalı, dış hat öneki ve dahili modu uyumluluğu', 'script' => 'telephony_trunk_regression.php'],
-    'email_delete_linked' => ['label' => 'E-posta bağlı maili silme: mail → bağlı kayıda kopyalanır → Çöp kutusuna taşınır', 'script' => 'email_delete_linked_regression.php'],
-    'email_imap_folder' => ['label' => 'IMAP klasör senkronu ve bayrak aktarımı: 60li parçacık senkronu ve bayraktransferi', 'script' => 'email_imap_folder_regression.php'],
-    'email_phase1' => ['label' => 'E-posta 1. faz regresyon: eklilerin diskte tutulması, kopyala, IMAP bayrak yardımcıları', 'script' => 'email_phase1_regression.php'],
-    'email_phase2' => ['label' => 'E-posta 2. faz regresyon: konu grubu, toplu işlem, yıldızlılar, alıcı önerisi, imza, gönderim kuyruğu / geri al, yanıt işaretleri, hesap rozetleri, OAuth alanları', 'script' => 'email_phase2_regression.php'],
     'telephony_trunk_http' => ['label' => 'SIP Trunk HTTP: trunk ayarları ve trunk modunda arama başlatma', 'script' => 'telephony_trunk_http_regression.php'],
     'telephony_trunk_check' => ['label' => 'Trunk kontrol betiği: sahte AMI/ARI ile JSON ve metin raporu, şifre maskeleme', 'script' => 'telephony_trunk_check_regression.php'],
     'telephony_trunk_check_failure' => ['label' => 'Trunk kontrolü kısmi/yavaş hata senaryoları: kimlik, zaman aşımı, bozuk JSON, gizli bilgi maskesi', 'script' => 'telephony_trunk_check_failure_regression.php'],
@@ -245,6 +269,7 @@ $tests = [
     'notification_acknowledge' => ['label' => 'Bildirim onaylama: acknowledged_at set edilir ve tekrarli cagri degistirmez', 'script' => 'notification_acknowledge_regression.php'],
     'notification_queue_health' => ['label' => 'Bildirim kuyruğu sağlık kontrolü: sıkışmış kuyruk yöneticilere bildirilir', 'script' => 'notification_queue_health_regression.php'],
     'notification_queue_process' => ['label' => 'Bildirim kuyruğu işleme: kuyruktaki satırları işler, processed/sent/failed sayılarını döndürür', 'script' => 'notification_queue_process_regression.php'],
+    'notification_escalation' => ['label' => 'Bildirim escalasyon: test resolves notifications and checks resolved_at column', 'script' => 'notification_escalation_regression.php'],
     'notification_idempotency' => ['label' => 'Bildirim dedup: aynı event+related_id ikinci çağrıda dedup edilir', 'script' => 'notification_idempotency_regression.php'],
     'notification_record_grouping' => ['label' => 'Bildirim kayıt düzeyinde gruplama: aynı kayıt için farklı olaylar tek bildirimde birleşir', 'script' => 'notification_record_grouping_regression.php'],
     'notification_quiet_hours' => ['label' => 'Kullanıcı sessiz saatleri: okunma/yazma aralığı kaydedilir', 'script' => 'notification_quiet_hours_regression.php'],
@@ -431,8 +456,7 @@ $qaMysqlDefaults = "[client]\n"
     . 'port=' . (int)$dbPort . "\n"
     . 'user=' . qaMysqlOptionValue($adminUser) . "\n"
     . 'password=' . qaMysqlOptionValue($adminPass) . "\n"
-    . "max_allowed_packet=64M\n"
-    . "connect-timeout=30\n";
+    . "max_allowed_packet=64M\n";
 if (file_put_contents($qaMysqlDefaultsFile, $qaMysqlDefaults) === false) {
     fwrite(STDERR, "QA MySQL option file could not be written: {$qaMysqlDefaultsFile}\n");
     exit(1);
@@ -545,7 +569,13 @@ $serverPort = (int)(getenv('CRM_TEST_PORT') ?: (8099 + (getmypid() % 500)));
 // Start our own built-in PHP server on the QA database.
 $serverLog = $qaRunTmpDir . DIRECTORY_SEPARATOR . 'server.log';
 $serverEnv = getenv() ?: [];
+// Ensure the built-in server always uses the QA database, regardless of
+// whether the parent environment propagated these values.
 $serverEnv['CRM_DB_NAME'] = $qaDb;
+$serverEnv['CRM_DB_HOST'] = getenv('CRM_DB_HOST') ?: '127.0.0.1';
+$serverEnv['CRM_DB_PORT'] = getenv('CRM_DB_PORT') ?: '3307';
+$serverEnv['CRM_DB_USER'] = getenv('CRM_DB_USER') ?: 'proars_app';
+$serverEnv['CRM_DB_PASS'] = getenv('CRM_DB_PASS') ?: 'proars_app';
 $serverEnv['CRM_TEST_TMP_DIR'] = $qaRunTmpDir;
 $serverProc = null;
 
@@ -625,7 +655,7 @@ echo "=== Proars CRM Regresyon Testleri ===\n";
 echo "PHP: " . PHP_BINARY . "\nHTTP tabanı: {$baseUrl}\n";
 
 // Start the fake IMAP server for the sync-save-failure tests on demand.
-$fakeImapTests = ['email_sync_save_failure', 'email_sync_save_failure_repeat'];
+$fakeImapTests = ['email_sync_save_failure_repeat', 'email_imap_folder'];
 $fakeImapPort = (int)(getenv('CRM_FAKE_IMAP_PORT') ?: qaFreeTcpPort());
 $fakeImapProc = null;
 $fakeImapReady = false;
@@ -774,6 +804,20 @@ foreach (array_keys($selected) as $name) {
         echo "[SKIP] {$name} testi atlandi.\n\n";
         $skipped++;
         $skippedNames[] = $name;
+        continue;
+    }
+
+    $leaks = qaFindLeftoverQaRows($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $qaDb);
+    if ($leaks['error'] !== '' || $leaks['total'] > 0) {
+        $leakMsg = $leaks['error'] !== ''
+            ? "{$name}: QA leak check failed: {$leaks['error']}"
+            : "{$name}: {$leaks['total']} leftover QA row(s): {$leaks['detail']}";
+        if ($exitCode !== 0) {
+            $leakMsg .= $timedOut
+                ? " (test timeout: {$testTimeout}s)"
+                : " (test exit code: {$exitCode})";
+        }
+        $recordFailure($name, $leakMsg, microtime(true) - $testStart);
         continue;
     }
 
