@@ -43,7 +43,7 @@ try {
 
     // Insert 30 mail_outbox rows in the last hour for this user (to trigger rate limit).
     for ($i = 0; $i < 30; $i++) {
-        $pdo->exec("INSERT INTO mail_outbox (to_emails, subject, body, status, context, created_at) VALUES ('{$email}', 'QA test', 'body', 'sent', 'qa_rl_test', NOW())");
+        $pdo->exec("INSERT INTO mail_outbox (to_emails, subject, body, status, context, user_id, created_at) VALUES ('{$email}', 'QA test', 'body', 'sent', 'qa_rl_test', {$userId}, NOW())");
     }
 
     $beforeCount = (int)$pdo->query("SELECT COUNT(*) FROM notification_queue WHERE event = 'qa_rl_event'")->fetchColumn();
@@ -74,7 +74,7 @@ try {
 
     // Only 5 mail_outbox rows (under the 30 limit).
     for ($i = 0; $i < 5; $i++) {
-        $pdo->exec("INSERT INTO mail_outbox (to_emails, subject, body, status, context, created_at) VALUES ('{$email2}', 'QA test', 'body', 'sent', 'qa_rl_test', NOW())");
+        $pdo->exec("INSERT INTO mail_outbox (to_emails, subject, body, status, context, user_id, created_at) VALUES ('{$email2}', 'QA test', 'body', 'sent', 'qa_rl_test', {$userId2}, NOW())");
     }
 
     $beforeCount2 = (int)$pdo->query("SELECT COUNT(*) FROM notification_queue WHERE event = 'qa_rl_event2'")->fetchColumn();

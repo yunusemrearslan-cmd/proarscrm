@@ -94,34 +94,33 @@ if (!function_exists('notify')) {
             if ($email === '') {
                 continue;
             }
-            // Per-recipient channel toggle (email).
-            if ($recipientUserId > 0 && !userChannelEnabled($pdo, $recipientUserId, $event, 'email')) {
-                continue;
-            }
-            // Resolve recipient user id once (used for quiet hours + unsubscribe).
+            // Resolve recipient user id once (used for channel, rate limit, quiet hours, unsubscribe).
             $recipientUserId = 0;
             if (isset($r['user_id'])) {
                 $recipientUserId = (int)$r['user_id'];
             }
-            // Per-user rate limit: skip if user received more than 30 notifications in the last hour.
-            if ($recipientUserId > 0) {
-                try {
-                    $rlStmt = $pdo->prepare("SELECT COUNT(*) FROM mail_outbox WHERE created_at >= DATE_SUB(NOW(), INTERVAL 1 HOUR) AND to_emails LIKE ?");
-                    $rlStmt->execute(['%' . $email . '%']);
-                    $recentCount = (int)$rlStmt->fetchColumn();
-                    if ($recentCount >= 30) {
-                        $deferredRecipients[] = ['r' => $r, 'next' => date('Y-m-d H:i:s', strtotime('+1 hour'))];
-                        continue;
-                    }
-                } catch (Throwable $e) {
-                }
-            }
-            // Resolve recipient user id from email if not provided via user_id.
             if ($recipientUserId <= 0 && $email !== '') {
                 try {
                     $uStmt = $pdo->prepare('SELECT id FROM users WHERE email = ? LIMIT 1');
                     $uStmt->execute([$email]);
                     $recipientUserId = (int)$uStmt->fetchColumn();
+                } catch (Throwable $e) {
+                }
+            }
+            // Per-recipient channel toggle (email).
+            if ($recipientUserId > 0 && !userChannelEnabled($pdo, $recipientUserId, $event, 'email')) {
+                continue;
+            }
+            // Per-user rate limit: skip if user received more than 30 notifications in the last hour.
+            if ($recipientUserId > 0) {
+                try {
+                    $rlStmt = $pdo->prepare("SELECT COUNT(*) FROM mail_outbox WHERE created_at >= DATE_SUB(NOW(), INTERVAL 1 HOUR) AND user_id = ?");
+                    $rlStmt->execute([$recipientUserId]);
+                    $recentCount = (int)$rlStmt->fetchColumn();
+                    if ($recentCount >= 30) {
+                        $deferredRecipients[] = ['r' => $r, 'next' => date('Y-m-d H:i:s', strtotime('+1 hour'))];
+                        continue;
+                    }
                 } catch (Throwable $e) {
                 }
             }
@@ -160,6 +159,7 @@ if (!function_exists('notify')) {
                     'context' => $meta[0],
                     'related_type' => $meta[1],
                     'related_id' => (int)($data['id'] ?? 0),
+                    'user_id' => $recipientUserId,
                 ];
                 if (!empty($data['attachments']) && is_array($data['attachments'])) {
                     $opts['attachments'] = $data['attachments'];
@@ -454,7 +454,7 @@ if (!function_exists('retryDeadLetter')) {
     function retryDeadLetter(PDO $pdo, int $queueId): bool
     {
         try {
-            $stmt = $pdo->prepare("SELECT event, data_json, recipients_json, related_id, last_error, max_attempts, attempts FROM notification_queue WHERE id = ? AND status = 'dead'");
+            $stmt = $pdo->prepare("SELECT last_error, max_attempts, attempts FROM notification_queue WHERE id = ? AND status = 'dead'");
             $stmt->execute([$queueId]);
             $row = $stmt->fetch(PDO::FETCH_ASSOC);
             if (!$row) {
@@ -470,13 +470,9 @@ if (!function_exists('retryDeadLetter')) {
             if ($attempts >= $max) {
                 return false;
             }
-            $event = (string)$row['event'];
-            $data = json_decode((string)$row['data_json'], true) ?: [];
-            $recipients = json_decode((string)$row['recipients_json'], true) ?: [];
-            // Tekrar deneme sayacını artır.
-            $pdo->prepare("UPDATE notification_queue SET attempts=attempts+1, status='queued', last_error=NULL, next_attempt_at=CURRENT_TIMESTAMP WHERE id=?")->execute([$queueId]);
-            // Bildirimi normalize et ve gönder.
-            notify($event, $data, $recipients, false, false);
+            // Just re-queue the dead letter item. processNotificationQueue() will
+            // pick it up and handle delivery + retry scheduling.
+            $pdo->prepare("UPDATE notification_queue SET status='queued', last_error=NULL, next_attempt_at=CURRENT_TIMESTAMP WHERE id=?")->execute([$queueId]);
             return true;
         } catch (Throwable $e) {
             error_log('[notify] retryDeadLetter failed: ' . $e->getMessage());

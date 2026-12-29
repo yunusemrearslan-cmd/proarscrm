@@ -52,7 +52,7 @@ try {
     // Verify the row status changed to 'queued' and attempts incremented
     $row = $pdo->query("SELECT status, attempts, last_error FROM notification_queue WHERE id = 1")->fetch();
     check('transient: status changed to queued', $row['status'] === 'queued', "status={$row['status']}");
-    check('transient: attempts incremented', $row['attempts'] === 1, "attempts={$row['attempts']}");
+    check('transient: attempts not incremented (processNotificationQueue handles that)', $row['attempts'] === 0, "attempts={$row['attempts']}");
     check('transient: last_error cleared', $row['last_error'] === null, "last_error={$row['last_error']}");
 
     // --- Test 2: Permanent error (550 user unknown) should NOT be retried ---
