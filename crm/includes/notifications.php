@@ -886,59 +886,69 @@ if (!function_exists('encodeQueueAttachments')) {
     /**
      * Prepare attachment entries for storage in notification_queue.data_json.
      * File references are stored as paths; raw bytes are base64-encoded.
-     * @return array<int,array<string,mixed>>
+     * Handles the $data array which may contain an 'attachments' key.
+     * @return array<string,mixed>
      */
-    function encodeQueueAttachments(array $attachments): array
+    function encodeQueueAttachments(array $data): array
     {
-        $out = [];
-        foreach ($attachments as $att) {
-            if (!is_array($att)) {
-                continue;
+        if (isset($data['attachments']) && is_array($data['attachments'])) {
+            $out = [];
+            foreach ($data['attachments'] as $att) {
+                if (!is_array($att)) {
+                    $out[] = $att;
+                    continue;
+                }
+                if (!empty($att['path']) && is_string($att['path'])) {
+                    $att['_path'] = $att['path'];
+                    unset($att['path']);
+                }
+                if (isset($att['data']) && is_string($att['data'])) {
+                    $att['_data_b64'] = base64_encode($att['data']);
+                    unset($att['data']);
+                }
+                $out[] = $att;
             }
-            if (!empty($att['path']) && is_string($att['path'])) {
-                $att['_path'] = $att['path'];
-                unset($att['path']);
-            }
-            if (isset($att['data']) && is_string($att['data'])) {
-                $att['_data_b64'] = base64_encode($att['data']);
-                unset($att['data']);
-            }
-            $out[] = $att;
+            $data['attachments'] = $out;
         }
-        return $out;
+        return $data;
     }
 }
 
 if (!function_exists('decodeQueueAttachments')) {
     /**
      * Restore attachment entries from notification_queue.data_json.
-     * @return array<int,array<string,mixed>>
+     * Handles the $data array which may contain an 'attachments' key.
+     * @return array<string,mixed>
      */
-    function decodeQueueAttachments(array $attachments): array
+    function decodeQueueAttachments(array $data): array
     {
-        $out = [];
-        foreach ($attachments as $att) {
-            if (!is_array($att)) {
-                continue;
-            }
-            if (isset($att['_path']) && is_string($att['_path'])) {
-                if (is_file($att['_path'])) {
-                    $att['path'] = $att['_path'];
-                } else {
-                    error_log('[notify] decodeQueueAttachments: _path file not found: ' . $att['_path']);
+        if (isset($data['attachments']) && is_array($data['attachments'])) {
+            $out = [];
+            foreach ($data['attachments'] as $att) {
+                if (!is_array($att)) {
+                    $out[] = $att;
+                    continue;
                 }
-            }
-            unset($att['_path']);
-            if (isset($att['_data_b64'])) {
-                $decoded = base64_decode((string)$att['_data_b64'], true);
-                if ($decoded !== false) {
-                    $att['data'] = $decoded;
+                if (isset($att['_path']) && is_string($att['_path'])) {
+                    if (is_file($att['_path'])) {
+                        $att['path'] = $att['_path'];
+                    } else {
+                        error_log('[notify] decodeQueueAttachments: _path file not found: ' . $att['_path']);
+                    }
                 }
-                unset($att['_data_b64']);
+                unset($att['_path']);
+                if (isset($att['_data_b64'])) {
+                    $decoded = base64_decode((string)$att['_data_b64'], true);
+                    if ($decoded !== false) {
+                        $att['data'] = $decoded;
+                    }
+                    unset($att['_data_b64']);
+                }
+                $out[] = $att;
             }
-            $out[] = $att;
+            $data['attachments'] = $out;
         }
-        return $out;
+        return $data;
     }
 }
 

@@ -292,6 +292,8 @@ $tests = [
     'notification_quiet_deferred' => ['label' => 'Sessiz saatte gecikmeli bildirim: kuyruga yazılır', 'script' => 'notification_quiet_deferred_regression.php'],
     'notification_dead_letter_retry' => ['label' => 'Dead-letter yeniden deneme: geçici hata yeniden denenir, kalıcı hata reddedilir', 'script' => 'notification_dead_letter_retry_regression.php'],
     'notification_rate_limit' => ['label' => 'Bildirim rate limit: 30/saat aşımı ertelenir, altıda gönderilir', 'script' => 'notification_rate_limit_regression.php'],
+    'notification_attachment_restore' => ['label' => 'Bildirim ek geri yükleme: veri ve yol ekleri kuyruktan işlenir ve temp dosyalar temizlenir', 'script' => 'notification_attachment_restore_regression.php'],
+    'notification_attachment_restore' => ['label' => 'Bildirim ek geri yükleme: veri ve yol ekleri kuyruktan doğru şekilde geri yüklenir', 'script' => 'notification_attachment_restore_regression.php'],
     'notification_cleanup' => ['label' => 'Bildirim temizliği: dedup, sessiz saat erteleme, kuyruk işleme', 'script' => 'notification_cleanup_regression.php'],
     'notification_business_events' => ['label' => 'İş olayı bildirimleri: sözleşme, fatura ve SLA olayları doğru olay anahtarıyla gider', 'script' => 'notification_business_events_regression.php'],
     'notification_unsubscribe' => ['label' => 'Bildirim aboneliği iptali: geçerli imzalı token kabul edilir, geçersiz token reddedilir', 'script' => 'notification_unsubscribe_regression.php'],
