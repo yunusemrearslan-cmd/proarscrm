@@ -265,7 +265,6 @@ try {
 runCron(ROOT_DIR . '/cron/notification_dead_letter.php', 'notification_dead_letter.php');
 runCron(ROOT_DIR . '/cron/notification_queue_process.php', 'notification_queue_process.php');
 runCron(ROOT_DIR . '/cron/notification_queue_health.php', 'notification_queue_health.php');
-runCron(ROOT_DIR . '/cron/notification_stale_alerts.php', 'notification_stale_alerts.php');
 
 logEntry("=== Scheduler finished (PID: " . getmypid() . ") ===");
 echo "Scheduler run completed.\n";
