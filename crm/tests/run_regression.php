@@ -352,15 +352,24 @@ $mysqlBin = getenv('CRM_MYSQL_BIN') ?: ((PHP_OS_FAMILY === 'Windows')
     ? 'C:/Program Files/MySQL/MySQL Server 8.0/bin/mysql.exe'
     : 'mysql');
 // Resolve DB passwords from env, or fall back to local.php.
+// Default admin credentials use the app account (proars_app), matching port 3307.
 $dbPass = getenv('CRM_DB_PASS') ?: null;
-$adminUser = getenv('CRM_DB_ADMIN_USER') ?: 'root';
+$adminUser = getenv('CRM_DB_ADMIN_USER') ?: 'proars_app';
 $adminPass = getenv('CRM_DB_ADMIN_PASS') ?: null;
 if ($dbPass === null || $adminPass === null) {
     $localFile = dirname(__DIR__, 2) . '/crm/config/local.php';
     if (is_file($localFile)) {
         require_once $localFile;
         if ($dbPass === null && defined('DB_PASS')) { $dbPass = DB_PASS; }
-        if ($adminPass === null && defined('MYSQL_ROOT_PASS')) { $adminPass = MYSQL_ROOT_PASS; }
+        if ($adminPass === null) {
+            if ($adminUser === 'root' && defined('MYSQL_ROOT_PASS')) {
+                $adminPass = MYSQL_ROOT_PASS;
+            } elseif (defined('DB_PASS')) {
+                $adminPass = DB_PASS;
+            } elseif (defined('MYSQL_ROOT_PASS')) {
+                $adminPass = MYSQL_ROOT_PASS;
+            }
+        }
     }
 }
 if ($dbPass === null || $dbPass === '') {

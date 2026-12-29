@@ -24,7 +24,7 @@ php crm/tests/run_regression.php --junit=/tmp/junit.xml
 | `CRM_DB_NAME` | proars_crm_qa | QA database name (PID suffix added automatically) |
 | `CRM_DB_USER` | proars_app | App database user |
 | `CRM_DB_PASS` | (empty) | App database password |
-| `CRM_DB_ADMIN_USER` | root | Admin user for DB creation |
+| `CRM_DB_ADMIN_USER` | proars_app | Admin user for DB creation |
 | `CRM_DB_ADMIN_PASS` | (empty) | Admin password |
 | `CRM_MYSQL_BIN` | auto-detect | Path to mysql binary |
 | `CRM_TEST_PORT` | 8099 | PHP dev server port |

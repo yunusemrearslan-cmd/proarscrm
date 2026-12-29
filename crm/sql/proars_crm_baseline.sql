@@ -4375,7 +4375,6 @@ CREATE TABLE `users` (
 LOCK TABLES `users` WRITE;
 /*!40000 ALTER TABLE `users` DISABLE KEYS */;
 INSERT INTO `users` VALUES
-(1,'qa_admin','qa_admin@example.invalid','$2y$10$4kwRATZITaTr1CvZmR4DZetQr6udGeP4XihlZ/iA9DLQ58KJ8AW7a','QA Admin','admin',NULL,NULL,1,NULL,'2026-12-23 00:00:00','2026-12-23 00:00:00'),
 (79,'qa_pm_admin_dbg2','qa_pm_admin_dbg2@example.invalid','$2y$10$/h1hFrGRQCjXG7Uk1.m/vedcbeFUcNVMgmUGdbrXhuB45aT5aYM6e','QA PM Admin dbg2','admin',NULL,NULL,1,NULL,'2026-12-23 16:08:43','2026-12-23 16:08:43'),
 (80,'qa_pm_admin_dbg3','qa_pm_admin_dbg3@example.invalid','$2y$10$wzwEjmDGW16TjqQ9wTAzaORqA83XEcBXQdD/LgxfNwYGEbrxbdh2i','QA PM Admin dbg3','admin',NULL,NULL,1,NULL,'2026-12-23 16:09:20','2026-12-23 16:09:20'),
 (90,'testuser123','testuser123@example.invalid','$2y$10$VzgWb74NQWH/nvXGatl/xuKsgITcN7lBPdaAmXHvdI2cUWEPalvJe','Test User','user',NULL,NULL,1,NULL,'2026-12-24 15:57:04','2026-12-24 15:57:04'),

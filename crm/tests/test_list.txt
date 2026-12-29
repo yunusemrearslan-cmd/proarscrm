@@ -98,3 +98,4 @@ notification_queue_process
 notification_idempotency
 notification_quiet_deferred
 notification_resolve_e2e_http
+notification_channel_preferences
