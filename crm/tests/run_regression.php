@@ -82,6 +82,42 @@ function qaClearLoginAttempts(string $mysqlBin, string $dbHost, string $dbPort, 
     qaMysqlDatabaseRun($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $qaDb, 'DELETE FROM login_attempts;');
 }
 
+/**
+ * Count leftover seeded QA rows after a test. Empty result means clean.
+ *
+ * @return array{total:int, detail:string, error:string}
+ */
+function qaFindLeftoverQaRows(string $mysqlBin, string $dbHost, string $dbPort, string $adminUser, string $adminPass, string $qaDb): array
+{
+    $sql = "SELECT 'users' AS kind, COUNT(*) AS cnt FROM users WHERE username = 'qa_admin' OR email = 'qa_admin@example.invalid'"
+        . " UNION ALL SELECT 'customers' AS kind, COUNT(*) AS cnt FROM customers WHERE email = 'qa1@example.invalid'"
+        . " UNION ALL SELECT 'quotes' AS kind, COUNT(*) AS cnt FROM quotes WHERE quote_no = 'QA-QUOTE-1'";
+    $cmd = qaMysqlBase($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass)
+        . ' -N -B ' . escapeshellarg($qaDb) . ' -e ' . escapeshellarg($sql) . ' 2>&1';
+    $out = [];
+    $rc = 0;
+    exec($cmd, $out, $rc);
+    if ($rc !== 0) {
+        return ['total' => 0, 'detail' => '', 'error' => trim(implode(' ', $out))];
+    }
+
+    $total = 0;
+    $parts = [];
+    foreach ($out as $line) {
+        $cols = explode("\t", trim($line));
+        if (count($cols) < 2) {
+            continue;
+        }
+        $count = (int)$cols[1];
+        if ($count > 0) {
+            $total += $count;
+            $parts[] = $cols[0] . '=' . $count;
+        }
+    }
+
+    return ['total' => $total, 'detail' => implode(', ', $parts), 'error' => ''];
+}
+
 function qaProvisionDatabase(string $mysqlBin, string $dbHost, string $dbPort, string $adminUser, string $adminPass, string $dbUser, string $dbPass, string $qaDb): bool
 {
     crmRequireTestDatabaseName($qaDb, 'provision');
@@ -238,6 +274,7 @@ $tests = [
     'notification_acknowledge' => ['label' => 'Bildirim onaylama: acknowledged_at set edilir ve tekrarli cagri degistirmez', 'script' => 'notification_acknowledge_regression.php'],
     'notification_queue_health' => ['label' => 'Bildirim kuyruğu sağlık kontrolü: sıkışmış kuyruk yöneticilere bildirilir', 'script' => 'notification_queue_health_regression.php'],
     'notification_queue_process' => ['label' => 'Bildirim kuyruğu işleme: kuyruktaki satırları işler, processed/sent/failed sayılarını döndürür', 'script' => 'notification_queue_process_regression.php'],
+    'notification_escalation' => ['label' => 'Bildirim escalasyon: test resolves notifications and checks resolved_at column', 'script' => 'notification_escalation_regression.php'],
     'notification_idempotency' => ['label' => 'Bildirim dedup: aynı event+related_id ikinci çağrıda dedup edilir', 'script' => 'notification_idempotency_regression.php'],
     'notification_quiet_hours' => ['label' => 'Kullanıcı sessiz saatleri: okunma/yazma aralığı kaydedilir', 'script' => 'notification_quiet_hours_regression.php'],
     'notification_quiet_deferred' => ['label' => 'Sessiz saatte gecikmeli bildirim: kuyruga yazılır', 'script' => 'notification_quiet_deferred_regression.php'],
@@ -771,6 +808,20 @@ foreach (array_keys($selected) as $name) {
         echo "[SKIP] {$name} testi atlandi.\n\n";
         $skipped++;
         $skippedNames[] = $name;
+        continue;
+    }
+
+    $leaks = qaFindLeftoverQaRows($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $qaDb);
+    if ($leaks['error'] !== '' || $leaks['total'] > 0) {
+        $leakMsg = $leaks['error'] !== ''
+            ? "{$name}: QA leak check failed: {$leaks['error']}"
+            : "{$name}: {$leaks['total']} leftover QA row(s): {$leaks['detail']}";
+        if ($exitCode !== 0) {
+            $leakMsg .= $timedOut
+                ? " (test timeout: {$testTimeout}s)"
+                : " (test exit code: {$exitCode})";
+        }
+        $recordFailure($name, $leakMsg, microtime(true) - $testStart);
         continue;
     }
 

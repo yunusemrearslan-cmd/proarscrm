@@ -392,8 +392,11 @@ if (!function_exists('createInAppNotification')) {
         // Grouping by record: collapse multiple alerts for the same record into one
         // unread in-app notification instead of creating separate rows.
         if ($relatedId > 0 && $relatedType !== '') {
+            $lockName = 'inapp_' . $userId . '_' . $relatedType . '_' . $relatedId;
             try {
-                $chk = $pdo->prepare('SELECT id, body FROM notifications WHERE user_id = ? AND related_type = ? AND related_id = ? AND is_read = 0 LIMIT 1');
+                $pdo->exec("SELECT GET_LOCK(" . $pdo->quote($lockName) . ", 5)");
+                $pdo->beginTransaction();
+                $chk = $pdo->prepare('SELECT id, body FROM notifications WHERE user_id = ? AND related_type = ? AND related_id = ? AND is_read = 0 LIMIT 1 FOR UPDATE');
                 $chk->execute([$userId, $relatedType, $relatedId]);
                 $existing = $chk->fetch(PDO::FETCH_ASSOC);
                 if (is_array($existing) && !empty($existing['id'])) {
@@ -403,9 +406,21 @@ if (!function_exists('createInAppNotification')) {
                     }
                     $pdo->prepare('UPDATE notifications SET event = ?, title = ?, body = ?, created_at = NOW() WHERE id = ?')
                         ->execute([$event, $title, $mergedBody, (int)$existing['id']]);
-                    return;
+                } else {
+                    $stmt = $pdo->prepare('INSERT INTO notifications (user_id, event, title, body, related_type, related_id) VALUES (?, ?, ?, ?, ?, ?)');
+                    $stmt->execute([$userId, $event, $title, $body, $relatedType, $relatedId]);
                 }
+                $pdo->commit();
+                $pdo->exec("SELECT RELEASE_LOCK(" . $pdo->quote($lockName) . ")");
+                return;
             } catch (Throwable $e) {
+                if ($pdo->inTransaction()) {
+                    $pdo->rollBack();
+                }
+                try {
+                    $pdo->exec("SELECT RELEASE_LOCK(" . $pdo->quote($lockName) . ")");
+                } catch (Throwable $e2) {
+                }
                 error_log('[notify] in-app group failed: ' . $e->getMessage());
             }
         }
