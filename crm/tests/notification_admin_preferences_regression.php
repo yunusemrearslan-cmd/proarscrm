@@ -24,7 +24,6 @@ echo "DB connected\n";
 
 // Clean stale users from prior runs to avoid duplicate-key failures.
 $pdo->exec("DELETE FROM notification_preferences WHERE user_id IN (SELECT id FROM users WHERE username IN ('qa_nap_reg','qa_nap_target'))");
-$pdo->exec("DELETE FROM notification_user_settings WHERE user_id IN (SELECT id FROM users WHERE username IN ('qa_nap_reg','qa_nap_target'))");
 $pdo->exec("DELETE FROM users WHERE username IN ('qa_nap_reg','qa_nap_target')");
 
 // Seed users using the existing qa_seed pattern
