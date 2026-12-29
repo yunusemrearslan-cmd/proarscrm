@@ -92,7 +92,7 @@ if (!function_exists('notify')) {
                 continue;
             }
 
-            // Resolve recipient user id once (used for channel, rate limit, quiet hours, unsubscribe).
+            // Resolve recipient user id once (used for rate limit, quiet hours, unsubscribe).
             $recipientUserId = 0;
             if (isset($r['user_id'])) {
                 $recipientUserId = (int)$r['user_id'];
