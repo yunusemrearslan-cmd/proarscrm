@@ -18,6 +18,7 @@ if (PHP_SAPI !== 'cli') {
 }
 
 require_once __DIR__ . '/config/app.php';
+require_once INCLUDES_PATH . 'job_status.php';
 
 $logFile = __DIR__ . '/logs/scheduler.log';
 
@@ -41,6 +42,8 @@ register_shutdown_function(static function () use ($lockHandle, $lockFile): void
 });
 
 $startedAt = microtime(true);
+$startedAtText = date('Y-m-d H:i:s');
+$errors = [];
 schedulerLog('=== Başladı (PID ' . getmypid() . ') ===');
 
 try {
@@ -51,7 +54,19 @@ try {
         [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]
     );
 } catch (PDOException $e) {
-    schedulerLog('DB bağlantı hatası: ' . $e->getMessage());
+    $message = 'DB bağlantı hatası: ' . $e->getMessage();
+    schedulerLog($message);
+    jobStatusRecord('live_scheduler', [
+        'status' => 'error',
+        'started_at' => $startedAtText,
+        'finished_at' => date('Y-m-d H:i:s'),
+        'duration_s' => round(microtime(true) - $startedAt, 2),
+        'exit_code' => 1,
+        'message' => $message,
+        'error' => $e->getMessage(),
+        'output' => $message,
+    ]);
+    $GLOBALS['crm_job_exit_code'] = 1;
     exit(1);
 }
 
@@ -66,6 +81,7 @@ try {
         (int)($summary['skipped'] ?? 0)
     ));
 } catch (Throwable $e) {
+    $errors[] = 'SLA eskalasyonu: ' . $e->getMessage();
     schedulerLog('SLA eskalasyonu hatası: ' . $e->getMessage());
 }
 
@@ -76,6 +92,7 @@ try {
     sendContractExpiryReminders($pdo);
     schedulerLog('Hatırlatmalar tamamlandı.');
 } catch (Throwable $e) {
+    $errors[] = 'Hatırlatmalar: ' . $e->getMessage();
     schedulerLog('Hatırlatma hatası: ' . $e->getMessage());
 }
 
@@ -90,6 +107,7 @@ try {
     }
     schedulerLog('Sözleşme süresi dolma bildirimleri tamamlandı.');
 } catch (Throwable $e) {
+    $errors[] = 'Sözleşme süresi dolma bildirimi: ' . $e->getMessage();
     schedulerLog('Sözleşme süresi dolma bildirimi hatası: ' . $e->getMessage());
 }
 try {
@@ -101,6 +119,7 @@ try {
     }
     schedulerLog('Fatura vadesi geçme bildirimleri tamamlandı.');
 } catch (Throwable $e) {
+    $errors[] = 'Fatura vadesi geçme bildirimi: ' . $e->getMessage();
     schedulerLog('Fatura vadesi geçme bildirimi hatası: ' . $e->getMessage());
 }
 
@@ -118,6 +137,7 @@ try {
     itsmMarkBreaches();
     schedulerLog('SLA ihlali bildirimleri tamamlandı.');
 } catch (Throwable $e) {
+    $errors[] = 'SLA ihlali bildirimi: ' . $e->getMessage();
     schedulerLog('SLA ihlali bildirimi hatası: ' . $e->getMessage());
 }
 
@@ -135,6 +155,7 @@ try {
     $queueDeleted = $stmt->rowCount();
     schedulerLog("Bildirim temizliği: {$notifDeleted} bildirim, {$queueDeleted} ölü kuyruk satırı silindi.");
 } catch (Throwable $e) {
+    $errors[] = 'Bildirim temizliği: ' . $e->getMessage();
     schedulerLog('Bildirim temizliği hatası: ' . $e->getMessage());
 }
 
@@ -156,8 +177,40 @@ try {
     }
     schedulerLog("Dead letter retry: {$retried} yeniden kuyruğa alındı, {$skipped} atlandı.");
 } catch (Throwable $e) {
+    $errors[] = 'Dead letter retry: ' . $e->getMessage();
     schedulerLog('Dead letter retry hatası: ' . $e->getMessage());
 }
 
+$finishedAt = date('Y-m-d H:i:s');
+$duration = round(microtime(true) - $startedAt, 2);
+if ($errors) {
+    $message = 'Zamanlanmış işler hata ile bitti: ' . implode('; ', $errors);
+    schedulerLog($message);
+    jobStatusRecord('live_scheduler', [
+        'status' => 'error',
+        'started_at' => $startedAtText,
+        'finished_at' => $finishedAt,
+        'duration_s' => $duration,
+        'exit_code' => 1,
+        'message' => $message,
+        'error' => implode("\n", $errors),
+        'output' => $message,
+    ]);
+    schedulerLog('=== Bitti (' . round(microtime(true) - $startedAt, 1) . ' sn) ===');
+    $GLOBALS['crm_job_exit_code'] = 1;
+    exit(1);
+}
+
+jobStatusRecord('live_scheduler', [
+    'status' => 'success',
+    'started_at' => $startedAtText,
+    'finished_at' => $finishedAt,
+    'duration_s' => $duration,
+    'exit_code' => 0,
+    'message' => 'Zamanlanmış işler tamamlandı.',
+    'error' => '',
+    'output' => 'Tüm adımlar tamamlandı.',
+]);
 schedulerLog('=== Bitti (' . round(microtime(true) - $startedAt, 1) . ' sn) ===');
+$GLOBALS['crm_job_exit_code'] = 0;
 exit(0);
