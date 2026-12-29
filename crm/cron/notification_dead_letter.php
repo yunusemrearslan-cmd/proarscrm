@@ -71,27 +71,21 @@ foreach ($samples as $s) {
 }
 $sampleHtml .= '</ul>';
 
-// In-app notification to admins (in addition to email).
-$inAppTitle = 'CRM: ' . $deadCount . ' ölü bildirim (dead-letter)';
-$inAppBody = '<p>' . $deadCount . ' bildirim dead-letter durumunda.</p>' . $sampleHtml . '<p>Lütfen notification_queue tablosunu inceleyin.</p>';
-foreach ($admins as $a) {
-    if (empty($a['id'])) {
-        continue;
-    }
-    try {
-        createInAppNotification($pdo, (int)$a['id'], 'notification.dead_letter', $inAppTitle, strip_tags($inAppBody), '', 0);
-    } catch (Throwable $e) {
-        error_log('Dead-letter cron in-app failed: ' . $e->getMessage());
-    }
-}
+$subject = 'CRM: ' . $deadCount . ' ölü bildirim (dead-letter)';
+$bodyHtml = '<p>' . $deadCount . ' bildirim dead-letter durumunda. Örnekler:</p>' . $sampleHtml . '<p>Lütfen notification_queue tablosunu inceleyin.</p>';
 
 $sent = 0;
 foreach ($admins as $a) {
     try {
+        createInAppNotification($pdo, (int)$a['id'], 'notification.dead_letter', $subject, strip_tags($bodyHtml), '', 0);
+    } catch (Throwable $e) {
+        error_log('Dead-letter cron in-app failed: ' . $e->getMessage());
+    }
+    try {
         $ok = sendMailWithSettings($pdo, [
             'to' => $a['email'],
-            'subject' => 'CRM: ' . $deadCount . ' ölü bildirim (dead-letter)',
-            'body' => '<p>' . $deadCount . ' bildirim dead-letter durumunda. Örnekler:</p>' . $sampleHtml . '<p>Lütfen notification_queue tablosunu inceleyin.</p>',
+            'subject' => $subject,
+            'body' => $bodyHtml,
             'context' => 'notification_dead_letter',
             'related_type' => '',
             'related_id' => 0,
