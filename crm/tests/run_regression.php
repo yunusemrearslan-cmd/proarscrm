@@ -207,6 +207,8 @@ $tests = [
     'email_task' => ['label' => 'E-posta görevi oluşturma yetkisi: manage oluşturur, view kart/form görmez ve POST 403', 'script' => 'email_task_permission_regression.php'],
     'email_sync' => ['label' => 'E-posta senkronizasyon regresyon testi (manuel, otomatik, tekrar kayıt, hata UI)', 'script' => 'email_sync_regression.php'],
     'email_sync_save_failure_repeat' => ['label' => 'E-posta senkron kaydetme hatası (tekrar): uid 4 üç denemeden sonra atlanır, imleç geride kalır ve sonraki koşu yeniden dener (fake IMAP sunucusu gerekir)', 'script' => 'email_sync_save_failure_repeat_regression.php'],
+    'email_sync_concurrency' => ['label' => 'E-posta senkron eşzamanlılığı: aynı hesap için ikinci koşu kilitlenir, mail iki kez indirilmez, UID durumu korunur (fake IMAP sunucusu gerekir)', 'script' => 'email_sync_concurrency_regression.php'],
+    'email_sync_kill_resume' => ['label' => 'E-posta senkron yarıda kesilme: öldürülen koşudan sonra ikinci koşu yalnızca eksik mailleri içe aktarır, UID durumu korunur (fake IMAP sunucusu gerekir)', 'script' => 'email_sync_kill_resume_regression.php'],
     'email_mime_charset' => ['label' => 'E-posta gövde okuma: eksik/geçersiz charset, UTF-8 ve JSON güvenliği', 'script' => 'email_mime_charset_regression.php'],
     'email_imap_sync_read' => ['label' => 'IMAP senkron: okunmuş mailler ve gövde okuma (sahte IMAP sunucusu)', 'script' => 'email_imap_sync_read_regression.php'],
     'email_page_load_guard' => ['label' => 'E-posta sayfa acilisi guard regresyon testi: SMTP timeout/kilit butcesi', 'script' => 'email_page_load_guard_regression.php'],

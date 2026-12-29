@@ -1444,14 +1444,57 @@ function emailNormalizeSyncInterval($value): int
     return array_key_exists($v, emailSyncIntervals()) ? $v : 5;
 }
 
+function emailSyncLockName(PDO $pdo, int $accountId): string
+{
+    try {
+        $dbName = (string)$pdo->query('SELECT DATABASE()')->fetchColumn();
+    } catch (Throwable $e) {
+        $dbName = '';
+    }
+    return 'proars_email_sync_' . substr(hash('sha256', $dbName . ':' . $accountId), 0, 40);
+}
+
 /**
  * Hesabı IMAP üzerinden senkronize eder.
  * Gelen kutusu ve (açıksa) gönderilen klasörünü çeker; okundu/yıldız/silindi
  * durumlarını sunucu bayraklarıyla eşitler.
+ * Aynı hesap için eşzamanlı ikinci koşu kilidi alamaz ve atlanır.
  *
  * @return array{ok:bool,new:int,error:string,status:string,last_checked_at:?string,retries:int}
  */
 function emailSyncAccount(PDO $pdo, array $account, ?int $fallbackUserId = null, int $perAccountTimeout = 30): array
+{
+    $accountId = (int)($account['id'] ?? 0);
+    if ($accountId <= 0) {
+        return ['ok' => false, 'new' => 0, 'error' => 'Hesap bulunamadı.', 'status' => 'Hata: Hesap bulunamadı.', 'last_checked_at' => null, 'retries' => 0];
+    }
+
+    $lockName = emailSyncLockName($pdo, $accountId);
+    try {
+        $lockStmt = $pdo->prepare('SELECT GET_LOCK(?, 0)');
+        $lockStmt->execute([$lockName]);
+        $acquired = (int)$lockStmt->fetchColumn() === 1;
+    } catch (Throwable $e) {
+        return ['ok' => false, 'new' => 0, 'error' => 'Senkron kilidi alınamadı: ' . $e->getMessage(), 'status' => 'Hata: Senkron kilidi alınamadı', 'last_checked_at' => null, 'retries' => 0];
+    }
+    if (!$acquired) {
+        return ['ok' => false, 'new' => 0, 'error' => 'Bu hesap zaten senkronize ediliyor.', 'status' => 'Atlandı: hesap zaten senkronize ediliyor', 'last_checked_at' => null, 'retries' => 0];
+    }
+
+    try {
+        return emailSyncAccountLocked($pdo, $account, $fallbackUserId, $perAccountTimeout);
+    } finally {
+        try {
+            $releaseStmt = $pdo->prepare('SELECT RELEASE_LOCK(?)');
+            $releaseStmt->execute([$lockName]);
+        } catch (Throwable $ignored) {
+            // Bağlantı kapanırsa MySQL kilidi kendisi bırakır.
+        }
+    }
+}
+
+/** @return array{ok:bool,new:int,error:string,status:string,last_checked_at:?string,retries:int} */
+function emailSyncAccountLocked(PDO $pdo, array $account, ?int $fallbackUserId = null, int $perAccountTimeout = 30): array
 {
     $accountId = (int)($account['id'] ?? 0);
     $imapClientFile = dirname(__DIR__, 2) . '/itsm/includes/imap_client.php';

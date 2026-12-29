@@ -16,6 +16,7 @@ import socketserver
 import sys
 import tempfile
 import threading
+import time
 
 
 def msg(headers: str, body: bytes) -> bytes:
@@ -145,6 +146,7 @@ SENT = [
 ]
 
 FOLDERS = {"INBOX": INBOX, "Sent": SENT}
+FETCH_DELAY = float(os.environ.get("FAKE_IMAP_FETCH_DELAY", "0") or 0)
 
 
 def plain_message(uid, subject, body, sent=False):
@@ -285,6 +287,8 @@ class Handler(socketserver.StreamRequestHandler):
                     self.send(f"{tag} OK SEARCH completed\r\n".encode())
                     continue
                 if subcmd == "FETCH":
+                    if FETCH_DELAY > 0 and "BODY" in args.upper():
+                        time.sleep(FETCH_DELAY)
                     m = re.match(r"([\d,:*]+)\s+\((.*)\)$", args)
                     if not m:
                         self.send(f"{tag} BAD FETCH syntax\r\n".encode())

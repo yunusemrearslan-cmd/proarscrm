@@ -31,7 +31,7 @@ if (!function_exists('qaTestTempDir')) {
         return qaTestTempDir() . DIRECTORY_SEPARATOR . 'fake_imap_state_' . $port . '.json';
     }
 
-    function qaStartFakeImapServer(?int $port = null): ?array
+    function qaStartFakeImapServer(?int $port = null, array $extraEnv = []): ?array
     {
         if ($port === null || $port <= 0) {
             $port = qaFreeTcpPort();
@@ -58,9 +58,14 @@ if (!function_exists('qaTestTempDir')) {
         }
         $imapScript = __DIR__ . '/fake_imap_server.py';
         $logFile = qaTestTempDir() . DIRECTORY_SEPARATOR . 'fake_imap_' . getmypid() . '.log';
+        $env = getenv();
+        $env = is_array($env) ? $env : [];
+        foreach ($extraEnv as $key => $value) {
+            $env[$key] = (string)$value;
+        }
         foreach ($candidates as $pyCmd) {
             $cmd = array_merge($pyCmd, [$imapScript, (string)$port, '--exit-on-stdin-eof']);
-            $proc = @proc_open($cmd, [0 => ['pipe', 'r'], 1 => ['file', $logFile, 'w'], 2 => ['file', $logFile, 'a']], $pipes);
+            $proc = @proc_open($cmd, [0 => ['pipe', 'r'], 1 => ['file', $logFile, 'w'], 2 => ['file', $logFile, 'a']], $pipes, null, $env);
             if (!is_resource($proc)) {
                 continue;
             }
