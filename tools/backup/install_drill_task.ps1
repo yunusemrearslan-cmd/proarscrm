@@ -24,8 +24,6 @@ Register-ScheduledTask -TaskName $task -Action $action -Trigger $trigger `
     -Description 'Proars CRM haftalik yedek geri yukleme tatbikati' -Force | Out-Null
 
 Write-Output "Gorev kuruldu: $task"
-Write-Output "  kullanici: $($principal.UserId) / $($principal.LogonType)"
-Write-Output "  komut: $($action.Execute) $($action.Arguments)"
 
 if ($RunOnce) {
     Write-Output 'Ilk calisma baslatiliyor...'
