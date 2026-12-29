@@ -49,12 +49,6 @@ if (!function_exists('notify')) {
         try {
             if ($dedup && $relId > 0) {
                 $isDup = false;
-                // In-app grouping: if an unread notification for this record exists recently, merge body.
-                $stmt = $pdo->prepare("SELECT COUNT(*) FROM notifications WHERE related_type = ? AND related_id = ? AND is_read = 0 AND created_at > DATE_SUB(NOW(), INTERVAL 5 MINUTE)");
-                $stmt->execute([$meta[1], $relId]);
-                if ((int)$stmt->fetchColumn() > 0) {
-                    $isDup = true;
-                }
                 // Email grouping: if a recent mail_outbox row exists for this record, append to it
                 // as a change log instead of sending a separate email.
                 $recentMailId = 0;
