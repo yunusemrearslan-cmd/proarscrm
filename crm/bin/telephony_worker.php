@@ -26,6 +26,7 @@ if (PHP_SAPI !== 'cli') {
 putenv('CRM_DB_THROW_ON_ERROR=1');
 $healthCheck = in_array('--health-check', $argv, true);
 require_once __DIR__ . '/../includes/cli_timeout.php';
+require_once __DIR__ . '/../includes/telephony_circuit_breaker.php';
 if ($healthCheck) {
     $outerTimeout = cliOuterTimeoutFromArgs($argv, 'PROARS_TELEPHONY_HEALTH_OUTER_TIMEOUT_SEC', 25.0);
     cliRunWithOuterTimeout('Santral health-check', $outerTimeout, 'health_timeout');
@@ -199,6 +200,16 @@ if ($healthCheck) {
             $teleLine = 'asterisk — hata — ' . $teleError;
             $addIssue('telephony_unavailable', 'AMI/ARI erişimi başarısız: ' . $teleError);
             $teleIssueAdded = true;
+            // Record failure in circuit breaker
+            $cb = new TelephonyCircuitBreaker('telephony', 5, 60);
+            $cb->recordFailure();
+            if ($cb->isOpen()) {
+                $addIssue('circuit_breaker_open', 'Santral devre kesici açık; ' . $cb->getFailureCount() . ' ardışık başarısızlık.');
+            }
+        } else {
+            // Record success in circuit breaker
+            $cb = new TelephonyCircuitBreaker('telephony', 5, 60);
+            $cb->recordSuccess();
         }
     }
     if (!$teleIssueAdded && $pendingTelephonyIssue !== '') {
