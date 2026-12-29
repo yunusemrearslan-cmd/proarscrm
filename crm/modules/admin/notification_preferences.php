@@ -215,7 +215,8 @@ require_once __DIR__ . '/../../includes/header.php';
                     </div>
                     <div class="col-auto">
                         <label class="form-label small">Saat dilimi</label>
-                        <select name="timezone" class="form-select form-select-sm select2-tz" id="quietTz">
+                        <select name="timezone" class="form-select form-select-sm select2-tz" id="quietTz" value="<?= e($quietTz) ?>">
+                            <option value=""><?= e(date_default_timezone_get()) ?> (varsayılan)</option>
                             <?php
                             $tzGroups = [];
                             foreach (DateTimeZone::listIdentifiers() as $tzId) {
@@ -238,7 +239,7 @@ require_once __DIR__ . '/../../includes/header.php';
             </div>
             <div class="card-footer d-flex justify-content-between align-items-center">
                 <script>
-                    $(function(){ if ($.fn.select2) { $('#quietTz').select2({ theme: 'bootstrap-5', width: '100%', placeholder: 'Saat dilimi seçin' }); } });
+                    $(function(){ if ($.fn.select2) { $('#quietTz').select2({ theme: 'bootstrap-5', width: '100%', placeholder: 'Saat dilimi seçin', allowClear: true }); $('#quietTz').val('<?= e($quietTz) ?>').trigger('change'); } });
                 </script>
                 <button type="submit" class="btn btn-sm btn-app" id="saveBtn">
                     <i class="bi bi-check-lg me-1"></i>Kaydet
