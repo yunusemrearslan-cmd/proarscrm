@@ -49,18 +49,18 @@ if (!function_exists('notify')) {
         $relId = (int)($data['id'] ?? 0);
         try {
             if ($dedup && $relId > 0) {
-                $isDup = false;
                 $recentMailId = 0;
                 $recentMailBody = '';
                 $mStmt = $pdo->prepare("SELECT id, body FROM mail_outbox WHERE context = ? AND related_type = ? AND related_id = ? AND created_at > DATE_SUB(NOW(), INTERVAL 5 MINUTE) ORDER BY id DESC LIMIT 1");
                 $mStmt->execute([$meta[0], $meta[1], $relId]);
                 $mRow = $mStmt->fetch(PDO::FETCH_ASSOC);
                 if (is_array($mRow) && !empty($mRow['id'])) {
-                    $isDup = true;
                     $recentMailId = (int)$mRow['id'];
                     $recentMailBody = (string)($mRow['body'] ?? '');
+                } else {
+                    // No recent row; fall through to normal send path.
                 }
-                if ($isDup) {
+                if ($recentMailId > 0) {
                     // In-app grouping: merge the new event into the existing unread notification.
                     if ($sendInApp && !empty($recipientIds) && $meta[1] !== '') {
                         $inAppTitle = notificationSubject($event, $data);
@@ -80,8 +80,7 @@ if (!function_exists('notify')) {
                         }
                     }
                     // Append to the recent mail_outbox row as a change log (if still queued).
-                    if ($recentMailId > 0) {
-                        try {
+                    try {
                             $newEntry = notificationBody($event, $data, '');
                             if ($newEntry !== '' && strpos($recentMailBody, $newEntry) === false) {
                                 $merged = trim($recentMailBody);
@@ -92,11 +91,11 @@ if (!function_exists('notify')) {
                         } catch (Throwable $e) {
                             error_log('[notify] email group append failed: ' . $e->getMessage());
                         }
-                    }
                     return ['sent' => 0, 'failed' => 0, 'deduped' => true];
+                    }
                 }
             }
-        } catch (Throwable $e) {
+        catch (Throwable $e) {
             error_log('[notify] dedup check failed: ' . $e->getMessage());
         }
         $subject = notificationSubject($event, $data);
