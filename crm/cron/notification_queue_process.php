@@ -24,6 +24,21 @@ $limit = isset($argv[1]) ? max(1, (int)$argv[1]) : 50;
 
 try {
     $stats = processNotificationQueue($limit);
+
+    // Cleanup: delete sent queue rows older than 7 days to prevent table bloat.
+    try {
+        $cleanupDays = (int)(getenv('CRM_QUEUE_SENT_CLEANUP_DAYS') ?: 7);
+        $pdo = getDBConnection();
+        $stmt = $pdo->prepare("DELETE FROM notification_queue WHERE status = 'sent' AND created_at < DATE_SUB(NOW(), INTERVAL ? DAY)");
+        $stmt->execute([$cleanupDays]);
+        $cleaned = $stmt->rowCount();
+        if ($cleaned > 0) {
+            error_log('Notification queue cleanup: ' . $cleaned . ' sent rows older than ' . $cleanupDays . ' days deleted.');
+        }
+    } catch (Throwable $e) {
+        error_log('Notification queue cleanup error: ' . $e->getMessage());
+    }
+
     error_log('Notification queue process: processed=' . ($stats['processed'] ?? 0)
         . ' sent=' . ($stats['sent'] ?? 0)
         . ' failed=' . ($stats['failed'] ?? 0));

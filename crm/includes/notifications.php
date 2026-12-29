@@ -548,6 +548,7 @@ if (!function_exists('retryDeadLetter')) {
             }
             $event = (string)$row['event'];
             $data = json_decode((string)$row['data_json'], true) ?: [];
+            $data = decodeQueueAttachments($data);
             $recipients = json_decode((string)$row['recipients_json'], true) ?: [];
             // Tekrar deneme sayacını artır.
             $pdo->prepare("UPDATE notification_queue SET status='queued', last_error=NULL, next_attempt_at=CURRENT_TIMESTAMP WHERE id=?")->execute([$queueId]);
@@ -880,20 +881,112 @@ if (!function_exists('setNotificationPreference')) {
     }
 }
 
+
+if (!function_exists('encodeQueueAttachments')) {
+    /**
+     * Prepare attachment entries for storage in notification_queue.data_json.
+     * File references are stored as paths; raw bytes are base64-encoded.
+     * @return array<int,array<string,mixed>>
+     */
+    function encodeQueueAttachments(array $attachments): array
+    {
+        $out = [];
+        foreach ($attachments as $att) {
+            if (!is_array($att)) {
+                continue;
+            }
+            if (!empty($att['path']) && is_string($att['path'])) {
+                $att['_path'] = $att['path'];
+                unset($att['path']);
+            }
+            if (isset($att['data']) && is_string($att['data'])) {
+                $att['_data_b64'] = base64_encode($att['data']);
+                unset($att['data']);
+            }
+            $out[] = $att;
+        }
+        return $out;
+    }
+}
+
+if (!function_exists('decodeQueueAttachments')) {
+    /**
+     * Restore attachment entries from notification_queue.data_json.
+     * @return array<int,array<string,mixed>>
+     */
+    function decodeQueueAttachments(array $attachments): array
+    {
+        $out = [];
+        foreach ($attachments as $att) {
+            if (!is_array($att)) {
+                continue;
+            }
+            if (isset($att['_path']) && is_string($att['_path'])) {
+                if (is_file($att['_path'])) {
+                    $att['path'] = $att['_path'];
+                } else {
+                    error_log('[notify] decodeQueueAttachments: _path file not found: ' . $att['_path']);
+                }
+            }
+            unset($att['_path']);
+            if (isset($att['_data_b64'])) {
+                $decoded = base64_decode((string)$att['_data_b64'], true);
+                if ($decoded !== false) {
+                    $att['data'] = $decoded;
+                }
+                unset($att['_data_b64']);
+            }
+            $out[] = $att;
+        }
+        return $out;
+    }
+}
+
+/**
+ * Check if notification_queue has priority column.
+ * Used for backward compatibility with older databases.
+ * @return bool
+ */
+function notificationQueueHasPriorityColumn(PDO $pdo): bool
+{
+    static $cache = [];
+    $pid = getmypid();
+    if (!isset($cache[$pid])) {
+        try {
+            $stmt = $pdo->prepare('SHOW COLUMNS FROM notification_queue LIKE ' . chr(39) . 'priority' . chr(39));
+            $stmt->execute();
+            $cache[$pid] = ($stmt->rowCount() > 0);
+        } catch (Throwable $e) {
+            $cache[$pid] = false;
+        }
+    }
+    return $cache[$pid];
+}
+
 if (!function_exists('enqueueNotification')) {
-    function enqueueNotification(string $event, array $data, array $recipients, ?string $nextAttemptAt = null, ?int $relatedId = null, ?string $scheduledAt = null): int
+    function enqueueNotification(string $event, array $data, array $recipients, ?string $nextAttemptAt = null, ?int $relatedId = null, ?string $scheduledAt = null, int $priority = 0): int
     {
         try {
             $pdo = getDBConnection();
-            $stmt = $pdo->prepare('INSERT INTO notification_queue (event, data_json, recipients_json, related_id, next_attempt_at, scheduled_at) VALUES (?, ?, ?, ?, COALESCE(?, CURRENT_TIMESTAMP), ?)');
-            $stmt->execute([
+            $hasPriority = notificationQueueHasPriorityColumn($pdo);
+            if ($hasPriority) {
+                $stmt = $pdo->prepare('INSERT INTO notification_queue (event, data_json, recipients_json, related_id, priority, next_attempt_at, scheduled_at) VALUES (?, ?, ?, ?, ?, COALESCE(?, CURRENT_TIMESTAMP), ?)');
+            } else {
+                $stmt = $pdo->prepare('INSERT INTO notification_queue (event, data_json, recipients_json, related_id, next_attempt_at, scheduled_at) VALUES (?, ?, ?, ?, COALESCE(?, CURRENT_TIMESTAMP), ?)');
+            }
+            $data = encodeQueueAttachments($data);
+            $params = [
                 $event,
                 json_encode($data, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
                 json_encode($recipients, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
                 $relatedId,
-                $nextAttemptAt,
-                $scheduledAt,
-            ]);
+            ];
+            if ($hasPriority) {
+                $params[] = $priority;
+            }
+            $params[] = $nextAttemptAt;
+            $params[] = $scheduledAt;
+            $stmt->execute($params);
             return (int)$pdo->lastInsertId();
         } catch (Throwable $e) {
             error_log('[notify] enqueue failed: ' . $e->getMessage());
@@ -921,7 +1014,7 @@ if (!function_exists('processNotificationQueue')) {
         }
         $rows = [];
         try {
-            $stmt = $pdo->prepare("SELECT * FROM notification_queue WHERE status IN ('queued','failed') AND next_attempt_at <= NOW() AND (scheduled_at IS NULL OR scheduled_at <= NOW()) ORDER BY id ASC LIMIT " . (int)$limit);
+            $stmt = $pdo->prepare("SELECT * FROM notification_queue WHERE status IN ('queued','failed') AND next_attempt_at <= NOW() AND (scheduled_at IS NULL OR scheduled_at <= NOW()) " . (notificationQueueHasPriorityColumn($pdo) ? "ORDER BY priority DESC, id ASC" : "ORDER BY id ASC") . " LIMIT " . (int)$limit);
             $stmt->execute();
             $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
         } catch (Throwable $e) {
@@ -936,6 +1029,7 @@ if (!function_exists('processNotificationQueue')) {
             }
             $event = (string)$row['event'];
             $data = json_decode((string)$row['data_json'], true) ?: [];
+            $data = decodeQueueAttachments($data);
             $recipients = json_decode((string)$row['recipients_json'], true) ?: [];
             $attempts = (int)$row['attempts'] + 1;
             $max = (int)$row['max_attempts'];

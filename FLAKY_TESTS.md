@@ -22,9 +22,7 @@ calculation when saving notes to already-ended calls. The grace period check in
   checking `callsGet()` for claim persistence before second claim.
 
 ### Retry Recommendation
-If the test fails, re-run once. The retry-once logic in `run_regression.php` automatically
-handles this: tests appearing in `qa_test_history.json` flaky list are re-run once before
-being reported as failed.
+The root cause fix above addresses this; the runner does not retry failed tests.
 
 ## Test 2: calendar_delete - Audit log timing window
 
@@ -40,8 +38,7 @@ assertion required exact `'pending'` match, which was too strict.
   `=== 'pending'` to `!empty($auditOld['status'])`.
 
 ### Retry Recommendation
-If the test fails, re-run once. The widened timing window (1 hour) should accommodate
-normal CI scheduling variance. The relaxed status check also reduces false failures.
+The widened timing window should accommodate normal CI scheduling variance.
 
 ## Test 3: calendar_permission - Audit log timing window
 
@@ -55,23 +52,20 @@ Same as calendar_delete: tight 600-second window + strict status check.
   relaxed from `=== 'pending'` to `!empty($auditOld['status'])`.
 
 ### Retry Recommendation
-Same as calendar_delete. The fixes are identical since both tests check the same audit
-log entries with the same timing/status constraints.
+Same as calendar_delete. Both tests check the same audit log entries with the same constraints.
 
 ## Test 4: email_outbox - 100% failure rate (historical)
 
 ### Known Cause
-Historical analysis (from `qa_test_history.json`) showed `email_outbox` had 100% failure rate
+Historical analysis showed `email_outbox` had a 100% failure rate
 across runs. This was identified as an environment/configuration issue rather than a code bug.
 
 ### Root Cause Fix (Applied)
 - The email_outbox test was removed along with `report_regressions.php`, `analyze_flaky_tests.php`,
-  and `dashboard.html` (these files depended on `qa_test_history.json` which was removed/gutted).
-- See commit history for removed files.
+  and `dashboard.html`.
 
 ### Current Status
-This test is no longer part of the regression suite. The `qa_test_history.json` tracking
-is maintained for the remaining tests via the retry logic.
+This test is no longer part of the regression suite.
 
 ## Summary
 
@@ -82,20 +76,10 @@ is maintained for the remaining tests via the retry logic.
 | calendar_permission | Same as calendar_delete | 60s (was 3600s) | !empty vs === 'pending' |
 | email_outbox | Removed from suite | N/A | N/A |
 
-## Retry Logic
-
-The regression runner (`run_regression.php`) includes automatic retry-once logic:
-- Tests appearing in `qa_test_history.json` failed list are re-run once
-- If retry passes → marked as passed, logged as `[RETRY OK]`
-- If retry also fails → recorded as failure with exit code
-- Flaky tests are tracked across runs (keeps last 30 runs)
-
-
 ## Migration Path
 
 Once the MySQL authentication issue for local execution is resolved (adding
 `proars_app@'localhost'` user, fixing `caching_sha2_password + skip_name_resolve=ON`),
 the full suite can run locally and achieve 107/107 CI pass rate.
 
-The remaining environment-dependent tests should be monitored via
-`qa_test_history.json` to detect any new flaky patterns.
+Test failures should be fixed at the root cause in the test or the code it covers.

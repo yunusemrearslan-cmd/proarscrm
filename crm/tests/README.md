@@ -30,7 +30,6 @@ php crm/tests/run_regression.php --junit=/tmp/junit.xml
 | `CRM_TEST_PORT` | 8099 | PHP dev server port |
 | `CRM_JUNIT_FILE` | /tmp/proars_regression_junit.xml | JUnit XML output path |
 | `CRM_TEST_COVERAGE_MIN` | 0 | Minimum pass coverage percentage |
-| `CRM_TEST_HISTORY_FILE` | /tmp/qa_test_history.json | Run history output path |
 
 ## CLI flags
 
@@ -52,5 +51,5 @@ php crm/tests/run_regression.php --changed
 
 1. Creates a per-run QA database and imports `crm/sql/proars_crm_baseline.sql`.
 2. Rebuilds the QA database from the baseline before each test.
-3. Runs the test PHP file. Known flaky tests are retried once.
-4. Drops the QA database, writes run history, and writes JUnit XML on exit.
+3. Runs the test PHP file.
+4. Drops the QA database and writes JUnit XML on exit.

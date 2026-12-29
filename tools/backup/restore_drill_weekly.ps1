@@ -16,8 +16,6 @@ $credFile = if ($env:PROARS_APP_CNF) { $env:PROARS_APP_CNF } else { Join-Path $u
 
 . "$PSScriptRoot\..\common\log.ps1"
 
-class DrillAbortException extends System.Exception {}
-
 function Write-Drill($status, $message) { Write-LogEntry $logFile $status $message }
 
 # Hata: log ve masaustu uyarisi yazilir; finally temizligi yine calisir.
@@ -25,7 +23,7 @@ function Stop-Drill($message) {
     Write-Drill 'FAIL' $message
     & msg.exe * /TIME:300 "Proars CRM yedek geri yukleme testi BASARISIZ: $message" 2>$null | Out-Null
     $script:drillFailed = $true
-    throw [DrillAbortException]::new()
+    throw 'drill abort'
 }
 
 # Sorgu calistirir.
@@ -53,14 +51,16 @@ try {
     $sw.Stop()
 
     # Tablo seti ve satir saylari canli ile karsilastirilir.
-    $liveTables = (Invoke-Sql "SELECT table_name FROM information_schema.tables WHERE table_schema='$live' AND table_type='BASE TABLE'") -split "`n" | Where-Object { $_ }
-    $restTables = (Invoke-Sql "SELECT table_name FROM information_schema.tables WHERE table_schema='$dumpDb' AND table_type='BASE TABLE'") -split "`n" | Where-Object { $_ }
+    $liveTables = @((Invoke-Sql "SELECT table_name FROM information_schema.tables WHERE table_schema='$live' AND table_type='BASE TABLE'") -split "`n" | Where-Object { $_ })
+    $restTables = @((Invoke-Sql "SELECT table_name FROM information_schema.tables WHERE table_schema='$dumpDb' AND table_type='BASE TABLE'") -split "`n" | Where-Object { $_ })
     $tables = @($liveTables) + @($restTables) | Sort-Object -Unique
     $rLive = 0
     $rRest = 0
     foreach ($t in $tables) {
         if ($liveTables -notcontains $t -or $restTables -notcontains $t) {
-            $problems += "$t tablo " + [int]($restTables -contains $t) + "/" + [int]($liveTables -contains $t)
+            $inLive = [int]($liveTables -contains $t)
+            $inRest = [int]($restTables -contains $t)
+            $problems += "tablo $t (canli=$inLive, geri=$inRest)"
             continue
         }
         $rLive += [int](Invoke-Sql "SELECT COUNT(*) FROM $live.$t")
@@ -74,16 +74,14 @@ try {
     if ($vRest -ne $vLive) { $problems += "view $vRest/$vLive" }
 
     $secs = [math]::Round($sw.Elapsed.TotalSeconds, 1)
-    $detail = "dosya=$($dump.Name) sure=${secs}sn tablo=$($restTables.Count)/$($liveTables.Count) view=$vRest/$vLive satir=$rRest/$rLive"
+    $detail = "dosya=$($dump.Name) sure=${secs}sn tablo(geri/canli)=$($restTables.Count)/$($liveTables.Count) view(geri/canli)=$vRest/$vLive satir(geri/canli)=$rRest/$rLive"
     if ($problems.Count -eq 0) {
         Write-Drill 'OK' "geri yukleme testi gecti: $detail"
     } else {
         Stop-Drill ("$detail | " + ($problems -join '; '))
     }
 } catch {
-    if ($_.Exception -is [DrillAbortException]) {
-        $script:drillFailed = $true
-    } else {
+    if (-not $script:drillFailed) {
         Write-Drill 'FAIL' "beklenmeyen hata: $($_.Exception.Message)"
         $script:drillFailed = $true
     }
