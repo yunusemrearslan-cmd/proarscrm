@@ -23,6 +23,8 @@ $events = [
     'telephony.health_failed' => 'Telefon sağlık kontrolü başarısız',
     'telephony.health_reminder' => 'Telefon sağlık hatırlatması',
     'telephony.health_recovery' => 'Telefon sağlık kontrolü toparlandı',
+    'backup.failed' => 'Yedekleme başarısız',
+    'job.health_failed' => 'Zamanlanmış iş sağlık kontrolü başarısız',
 ];
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['send_test'])) {

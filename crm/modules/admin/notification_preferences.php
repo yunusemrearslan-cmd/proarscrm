@@ -28,6 +28,8 @@ $events = [
     'telephony.health_failed' => 'Telefon sağlık kontrolü başarısız',
     'telephony.health_reminder' => 'Telefon sağlık hatırlatması',
     'telephony.health_recovery' => 'Telefon sağlık kontrolü toparlandı',
+    'backup.failed' => 'Yedekleme başarısız',
+    'job.health_failed' => 'Zamanlanmış iş sağlık kontrolü başarısız',
 ];
 
 // Event descriptions for tooltips
@@ -46,10 +48,12 @@ $eventDescriptions = [
     'telephony.health_failed' => 'Telefon sağlık kontrolü başarısız olduğunda bildirim gönderir',
     'telephony.health_reminder' => 'Telefon sağlık kontrolü hatırlatması gönderir',
     'telephony.health_recovery' => 'Telefon sağlık kontrolü toparlandığında bildirim gönderir',
+    'backup.failed' => 'Yedekleme başarısız olduğunda bildirim gönderir',
+    'job.health_failed' => 'Zamanlanmış iş sağlık kontrolü başarısız olduğunda bildirim gönderir',
 ];
 
 // Critical events that should not be disabled
-$criticalEvents = ['sla.breached', 'security.login_failed', 'security.login_blocked', 'telephony.health_failed'];
+$criticalEvents = ['sla.breached', 'security.login_failed', 'security.login_blocked', 'telephony.health_failed', 'backup.failed', 'job.health_failed'];
 
 $editUserId = (int)($_GET['user_id'] ?? 0);
 

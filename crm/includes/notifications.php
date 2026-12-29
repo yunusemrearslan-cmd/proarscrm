@@ -238,6 +238,8 @@ if (!function_exists('notificationBody')) {
             'contract.expiring' => "<p>Sözleşme süresi 30 gün içinde doluyor.</p>",
             'security.login_failed' => "<p>Başarısız giriş denemesi: " . htmlspecialchars((string)($data['username'] ?? '')) . "</p>",
             'security.login_blocked' => "<p>Pasif hesapla giriş denemesi: " . htmlspecialchars((string)($data['username'] ?? '')) . "</p>",
+            'backup.failed' => "<p>Yedekleme başarısız oldu.</p>" . (isset($data['detail']) ? "<p>Detay: " . htmlspecialchars((string)$data['detail']) . "</p>" : ''),
+            'job.health_failed' => "<p>Zamanlanmış iş sağlık kontrolü başarısız oldu.</p>" . (isset($data['detail']) ? "<p>Detay: " . htmlspecialchars((string)$data['detail']) . "</p>" : ''),
             default => "<p>Bildirim: " . htmlspecialchars($event) . "</p>",
         };
     }
@@ -258,6 +260,8 @@ if (!function_exists('notificationMeta')) {
             str_starts_with($event, 'telephony.') => ['telephony_health', ''],
             str_starts_with($event, 'security.') => ['security', ''],
             str_starts_with($event, 'sla.') => ['ticket', 'ticket'],
+            str_starts_with($event, 'backup.') => ['backup', ''],
+            str_starts_with($event, 'job.') => ['job', ''],
             default => ['notification', ''],
         };
     return [$context, $related];
@@ -282,7 +286,7 @@ if (!function_exists('notificationPriority')) {
      */
     function notificationPriority(string $event): int
     {
-        if (str_starts_with($event, 'telephony.') || str_starts_with($event, 'security.') || str_starts_with($event, 'sla.')) {
+        if (str_starts_with($event, 'telephony.') || str_starts_with($event, 'security.') || str_starts_with($event, 'sla.') || str_starts_with($event, 'backup.') || str_starts_with($event, 'job.')) {
             return 2;
         }
         if (str_starts_with($event, 'ticket.') || str_starts_with($event, 'invoice.') || str_starts_with($event, 'order.')) {
