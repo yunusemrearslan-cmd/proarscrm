@@ -933,3 +933,38 @@ if (!function_exists('isQuietHours')) {
         return isHourInQuietRange((int)date('G'), $start, $end);
     }
 }
+
+if (!function_exists('deadLetterAlertThreshold')) {
+    /**
+     * Threshold above which a dead-letter alert is raised.
+     * Configurable via env CRM_DEAD_LETTER_ALERT_THRESHOLD or settings key.
+     */
+    function deadLetterAlertThreshold(): int
+    {
+        $env = getenv('CRM_DEAD_LETTER_ALERT_THRESHOLD');
+        if (is_string($env) && trim($env) !== '' && ctype_digit(trim($env))) {
+            return max(1, (int)trim($env));
+        }
+        try {
+            $pdo = getDBConnection();
+            $val = getSetting('dead_letter_alert_threshold', null);
+            if (is_string($val) && ctype_digit(trim($val))) {
+                return max(1, (int)trim($val));
+            }
+        } catch (Throwable $e) {
+        }
+        return 5;
+    }
+}
+
+if (!function_exists('deadLetterCount')) {
+    function deadLetterCount(?PDO $pdo = null): int
+    {
+        try {
+            $pdo = $pdo ?: getDBConnection();
+            return (int)$pdo->query("SELECT COUNT(*) FROM notification_queue WHERE status = 'dead'")->fetchColumn();
+        } catch (Throwable $e) {
+            return 0;
+        }
+    }
+}

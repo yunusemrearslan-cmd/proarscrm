@@ -143,6 +143,15 @@ require_once __DIR__ . '/../../includes/header.php';
         </div>
     <?php endif; ?>
 
+    <?php
+        $dlThreshold = function_exists('deadLetterAlertThreshold') ? deadLetterAlertThreshold() : 5;
+        if ($deadCount >= $dlThreshold): ?>
+        <div class="alert alert-danger d-flex align-items-center" role="alert">
+            <i class="bi bi-exclamation-octagon me-2"></i>
+            <div><strong>Uyarı:</strong> Ölü bildirim sayısı (<?= $deadCount ?>) eşik değerini (<?= $dlThreshold ?>) aştı. Lütfen inceleyin.</div>
+        </div>
+    <?php endif; ?>
+
     <?php if ($deadCount > 0): ?>
         <p class="text-muted small">
             <strong><?= $deadCount ?></strong> bildirim dead-letter durumunda. Aşağıdakiler retry edilebilir değildir (permanent hatalar veya max attempts aşıldı).
