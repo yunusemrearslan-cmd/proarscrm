@@ -10,6 +10,7 @@ startSecureSession();
 require_once INCLUDES_PATH . 'auth_check.php';
 require_once INCLUDES_PATH . 'activities.php';
 require_once INCLUDES_PATH . 'audit.php';
+require_once INCLUDES_PATH . 'notifications.php';
 
 // Only POST requests are accepted – return 405 Method Not Allowed for GET/HEAD/etc.
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
@@ -50,43 +51,129 @@ if ($action === 'edit' && $id <= 0) {
 // ------------------------------------------------------------
 if ($action === 'bulk') {
     $ids = bulkIds($_POST['ids'] ?? null);
-    $bulkStatus = (string)($_POST['bulk_status'] ?? '');
+    $bulkAction = strtolower(trim((string)($_POST['bulk_action'] ?? '')));
+    if (in_array($bulkAction, ['assign', 'reassign', 'assign_owner'], true)) {
+        $bulkAction = 'reassign';
+    } elseif (in_array($bulkAction, ['reschedule', 'reschedule_due'], true)) {
+        $bulkAction = 'reschedule';
+    } elseif ($bulkAction === 'status') {
+        $bulkAction = '';
+    }
 
     if (empty($ids)) {
         setFlashMessage('Toplu islem için en az bir aktivite secin.', 'warning');
         redirect(BASE_URL . 'modules/activities/index.php');
     }
 
-    if (!in_array($bulkStatus, ['pending', 'completed', 'cancelled'], true)) {
+    if (!in_array($bulkAction, ['', 'cancel', 'reassign', 'reschedule'], true)) {
         setFlashMessage('Geçersiz toplu islem.', 'danger');
         redirect(BASE_URL . 'modules/activities/index.php');
     }
 
-    if ($bulkStatus === 'cancelled') {
-        $in = sqlPlaceholders($ids);
-        // Arşivlenecek kayıtların önceki hallerini al; audit eski değerleri kullanır.
-        $beforeStmt = $pdo->prepare("SELECT id, activity_no, title, activity_type, linked_type, linked_id, due_date, status, user_id, deleted_at
-            FROM activities WHERE id IN ($in) AND deleted_at IS NULL AND status <> 'cancelled' ORDER BY id");
-        $beforeStmt->execute($ids);
-        $beforeRows = $beforeStmt->fetchAll(PDO::FETCH_ASSOC);
-        $changed = activityArchive($pdo, $ids);
-        foreach ($beforeRows as $row) {
-            auditLog('crm.activities', 'activities', (int)$row['id'], 'delete',
-                ['status' => 'cancelled'], $row);
+    $ownerId = 0;
+    $dueDate = '';
+    if ($bulkAction === 'reassign') {
+        $ownerRaw = trim((string)($_POST['bulk_user_id'] ?? ($_POST['bulk_owner_id'] ?? '')));
+        if ($ownerRaw === '' || !preg_match('/^\d+$/', $ownerRaw) || (int)$ownerRaw <= 0) {
+            setFlashMessage('Geçerli bir sorumlu seçin.', 'danger');
+            redirect(BASE_URL . 'modules/activities/index.php');
         }
-        setFlashMessage($changed . ' aktivite iptal edildi ve arşivlendi.', 'success');
-    } else {
-        $in = sqlPlaceholders($ids);
-        $stmt = $pdo->prepare("UPDATE activities
-            SET status = ?,
-                completed_at = CASE WHEN ? = 'completed' THEN NOW() ELSE NULL END,
-                updated_at = CURRENT_TIMESTAMP
-            WHERE id IN ($in) AND status <> ? AND deleted_at IS NULL");
+        $ownerId = (int)$ownerRaw;
+        $ownerCheck = $pdo->prepare('SELECT id FROM users WHERE id = ? AND is_active = 1 LIMIT 1');
+        $ownerCheck->execute([$ownerId]);
+        if (!$ownerCheck->fetchColumn()) {
+            setFlashMessage('Geçerli bir sorumlu seçin.', 'danger');
+            redirect(BASE_URL . 'modules/activities/index.php');
+        }
+    } elseif ($bulkAction === 'reschedule') {
+        $dueDateRaw = trim((string)($_POST['bulk_due_date'] ?? ($_POST['due_date'] ?? '')));
+        $dateObj = DateTime::createFromFormat('Y-m-d', $dueDateRaw);
+        if ($dueDateRaw === '' || !$dateObj || $dateObj->format('Y-m-d') !== $dueDateRaw) {
+            setFlashMessage('Geçerli bir tarih seçin.', 'danger');
+            redirect(BASE_URL . 'modules/activities/index.php');
+        }
+        $dueDate = $dueDateRaw;
+    }
 
-        $stmt->execute(array_merge([$bulkStatus, $bulkStatus], $ids, [$bulkStatus]));
-        $changed = $stmt->rowCount();
+    $bulkStatus = '';
+    if ($bulkAction === '' || $bulkAction === 'cancel') {
+        $bulkStatus = $bulkAction === 'cancel' ? 'cancelled' : (string)($_POST['bulk_status'] ?? '');
+        if (!in_array($bulkStatus, ['pending', 'completed', 'cancelled'], true)) {
+            setFlashMessage('Geçersiz toplu islem.', 'danger');
+            redirect(BASE_URL . 'modules/activities/index.php');
+        }
+    }
 
-        setFlashMessage($changed . ' aktivite durumu güncellendi.', 'success');
+    $in = sqlPlaceholders($ids);
+    $pdo->beginTransaction();
+    try {
+        if ($bulkAction === 'reassign') {
+            // Etkilenecek kayıtların önceki hallerini al; audit eski değerleri kullanır.
+            $beforeStmt = $pdo->prepare("SELECT id, activity_no, title, activity_type, linked_type, linked_id, due_date, status, user_id, deleted_at
+                FROM activities WHERE id IN ($in) AND deleted_at IS NULL AND user_id <> ? ORDER BY id");
+            $beforeStmt->execute(array_merge($ids, [$ownerId]));
+            $beforeRows = $beforeStmt->fetchAll(PDO::FETCH_ASSOC);
+
+            $stmt = $pdo->prepare("UPDATE activities
+                SET user_id = ?, updated_at = CURRENT_TIMESTAMP
+                WHERE id IN ($in) AND deleted_at IS NULL AND user_id <> ?");
+            $stmt->execute(array_merge([$ownerId], $ids, [$ownerId]));
+            $changed = $stmt->rowCount();
+            $auditAction = 'update';
+            $auditNew = ['user_id' => $ownerId];
+            $flash = $changed . ' aktivitenin sorumlusu güncellendi.';
+        } elseif ($bulkAction === 'reschedule') {
+            $beforeStmt = $pdo->prepare("SELECT id, activity_no, title, activity_type, linked_type, linked_id, due_date, status, user_id, deleted_at
+                FROM activities WHERE id IN ($in) AND deleted_at IS NULL AND (due_date IS NULL OR due_date <> ?) ORDER BY id");
+            $beforeStmt->execute(array_merge($ids, [$dueDate]));
+            $beforeRows = $beforeStmt->fetchAll(PDO::FETCH_ASSOC);
+
+            $stmt = $pdo->prepare("UPDATE activities
+                SET due_date = ?, updated_at = CURRENT_TIMESTAMP
+                WHERE id IN ($in) AND deleted_at IS NULL AND (due_date IS NULL OR due_date <> ?)");
+            $stmt->execute(array_merge([$dueDate], $ids, [$dueDate]));
+            $changed = $stmt->rowCount();
+            $auditAction = 'update';
+            $auditNew = ['due_date' => $dueDate];
+            $flash = $changed . ' aktivitenin teslim tarihi güncellendi.';
+        } else {
+            // Etkilenecek kayıtların önceki hallerini al; audit eski değerleri kullanır.
+            $beforeStmt = $pdo->prepare("SELECT id, activity_no, title, activity_type, linked_type, linked_id, due_date, status, user_id, deleted_at
+                FROM activities WHERE id IN ($in) AND deleted_at IS NULL AND status <> ? ORDER BY id");
+            $beforeStmt->execute(array_merge($ids, [$bulkStatus]));
+            $beforeRows = $beforeStmt->fetchAll(PDO::FETCH_ASSOC);
+
+            if ($bulkStatus === 'cancelled') {
+                $changed = activityArchive($pdo, $ids);
+                $auditAction = 'delete';
+                $flash = $changed . ' aktivite iptal edildi ve arşivlendi.';
+            } else {
+                $stmt = $pdo->prepare("UPDATE activities
+                    SET status = ?,
+                        completed_at = CASE WHEN ? = 'completed' THEN NOW() ELSE NULL END,
+                        updated_at = CURRENT_TIMESTAMP
+                    WHERE id IN ($in) AND status <> ? AND deleted_at IS NULL");
+                $stmt->execute(array_merge([$bulkStatus, $bulkStatus], $ids, [$bulkStatus]));
+                $changed = $stmt->rowCount();
+                $auditAction = 'status_change';
+                $flash = $changed . ' aktivite durumu güncellendi.';
+            }
+            $auditNew = ['status' => $bulkStatus];
+        }
+
+        foreach ($beforeRows as $row) {
+            auditLog('crm.activities', 'activities', (int)$row['id'], $auditAction,
+                $auditNew, $row, null, true);
+        }
+
+        $pdo->commit();
+        setFlashMessage($flash, 'success');
+    } catch (Throwable $e) {
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+        error_log('[activities/save] bulk error: ' . $e->getMessage());
+        setFlashMessage('Toplu işlem kaydedilemedi. Lütfen tekrar deneyin.', 'danger');
     }
 
     redirect(BASE_URL . 'modules/activities/index.php');
@@ -308,4 +395,13 @@ if ($reminderSent) {
         'warning'
     );
 }
+if ($status === 'completed' && function_exists('resolveNotifications')) {
+    // Resolve notifications linked to this activity's related record
+    if ($linkedType !== '' && $linkedId > 0) {
+        resolveNotifications($pdo, $linkedType, $linkedId);
+    }
+    // Also resolve any activity-level notifications
+    resolveNotifications($pdo, 'activity', $id);
+}
+
 redirect(BASE_URL . 'modules/activities/form.php?id=' . $id . '&action=edit');
