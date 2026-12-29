@@ -66,18 +66,14 @@ foreach ($samples as $s) {
     $age = htmlspecialchars((string)($s['created_at'] ?? ''));
     $rel = (int)($s['related_id'] ?? 0);
     $sampleHtml .= '<li><strong>' . $event . '</strong> (related_id=' . $rel . ', created=' . $age . ')<br><small>' . $err . '</small></li>';
-    $sampleText .= '- ' . (string)($s['event'] ?? '') . ' (related_id=' . $rel . ', created=' . (string)($s['created_at'] ?? '') . ')' . "
-"
-        . '  ' . (string)($s['last_error'] ?? '') . "
-";
+    $sampleText .= '- ' . (string)($s['event'] ?? '') . ' (related_id=' . $rel . ', created=' . (string)($s['created_at'] ?? '') . ')' . "\n"
+        . '  ' . (string)($s['last_error'] ?? '') . "\n";
 }
 $sampleHtml .= '</ul>';
 
 $subject = 'CRM: ' . $deadCount . ' ölü bildirim (dead-letter)';
 $bodyHtml = '<p>' . $deadCount . ' bildirim dead-letter durumunda. Örnekler:</p>' . $sampleHtml . '<p>Lütfen notification_queue tablosunu inceleyin.</p>';
-$bodyText = $deadCount . ' bildirim dead-letter durumunda. Örnekler:' . "
-" . $sampleText . "
-" . 'Lütfen notification_queue tablosunu inceleyin.';
+$bodyText = $deadCount . ' bildirim dead-letter durumunda. Örnekler:' . "\n\n" . $sampleText . "\n" . 'Lütfen notification_queue tablosunu inceleyin.';
 
 $sent = 0;
 foreach ($admins as $a) {
