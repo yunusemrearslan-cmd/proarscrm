@@ -19,9 +19,18 @@ $principal = New-ScheduledTaskPrincipal -UserId 'SYSTEM' -LogonType ServiceAccou
 $settings  = New-ScheduledTaskSettingsSet -StartWhenAvailable `
              -ExecutionTimeLimit (New-TimeSpan -Hours 2) -MultipleInstances IgnoreNew
 
-Register-ScheduledTask -TaskName $task -Action $action -Trigger $trigger `
-    -Principal $principal -Settings $settings `
-    -Description 'Proars CRM haftalik yedek geri yukleme tatbikati' -Force -ErrorAction Stop | Out-Null
+$taskParams = @{
+    TaskName = $task
+    Action = $action
+    Trigger = $trigger
+    Principal = $principal
+    Settings = $settings
+    Description = 'Proars CRM haftalik yedek geri yukleme tatbikati'
+    Force = $true
+    ErrorAction = 'Stop'
+}
+
+Register-ScheduledTask @taskParams | Out-Null
 
 Write-Output "Gorev kuruldu: $task"
 
