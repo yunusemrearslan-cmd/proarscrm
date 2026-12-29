@@ -222,6 +222,23 @@ try {
 }
 
 
+// Notification escalation: remind managers of stale critical alerts.
+$escalationPath = ROOT_DIR . '/cron/notification_escalation.php';
+if (is_file($escalationPath)) {
+    logEntry("-> Running notification_escalation.php...");
+    try {
+        $cmd = escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg($escalationPath);
+        $out = [];
+        $rc = 0;
+        exec($cmd, $out, $rc);
+        logEntry("<- notification_escalation.php finished (rc=$rc): " . implode(' | ', array_slice($out, -2)));
+        echo "notification_escalation.php: rc=$rc\n";
+    } catch (Throwable $e) {
+        logEntry("notification_escalation error: " . $e->getMessage());
+        echo "notification_escalation.php error: " . $e->getMessage() . "\n";
+    }
+}
+
 // Dead-letter alert: notify admins of unacknowledged failed queue items.
 $deadLetterPath = ROOT_DIR . '/cron/notification_dead_letter.php';
 if (is_file($deadLetterPath)) {

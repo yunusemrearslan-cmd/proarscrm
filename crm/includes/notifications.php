@@ -98,7 +98,22 @@ if (!function_exists('notify')) {
             $recipientUserId = 0;
             if (isset($r['user_id'])) {
                 $recipientUserId = (int)$r['user_id'];
-            } elseif ($email !== '') {
+            }
+            // Per-user rate limit: skip if user received more than 30 notifications in the last hour.
+            if ($recipientUserId > 0) {
+                try {
+                    $rlStmt = $pdo->prepare("SELECT COUNT(*) FROM mail_outbox WHERE created_at >= DATE_SUB(NOW(), INTERVAL 1 HOUR) AND to_email = ? LIMIT 1");
+                    $rlStmt->execute([$email]);
+                    $recentCount = (int)$rlStmt->fetchColumn();
+                    if ($recentCount >= 30) {
+                        $deferredRecipients[] = ['r' => $r, 'next' => date('Y-m-d H:i:s', strtotime('+1 hour'))];
+                        continue;
+                    }
+                } catch (Throwable $e) {
+                }
+            }
+            // Resolve recipient user id from email if not provided via user_id.
+            if ($recipientUserId <= 0 && $email !== '') {
                 try {
                     $uStmt = $pdo->prepare('SELECT id FROM users WHERE email = ? LIMIT 1');
                     $uStmt->execute([$email]);
@@ -352,6 +367,105 @@ if (!function_exists('resolveNotifications')) {
                 ->execute([$relatedType, $relatedId]);
         } catch (Throwable $e) {
             error_log('[notify] resolve failed: ' . $e->getMessage());
+        }
+    }
+}
+
+if (!function_exists('escalateStaleCriticalAlerts')) {
+    /**
+     * Kritik uyarıları yöneticiye tek bir hatırlatma e-postası olarak iletir.
+     * Uygulama içi bildirim satırı oluşturmaz; orijinal kayıt okunmamış kalır.
+     */
+    function escalateStaleCriticalAlerts(PDO $pdo, int $hoursThreshold = 2): int
+    {
+        if (defined('INCLUDES_PATH') && is_file(INCLUDES_PATH . 'mailer.php')) {
+            require_once INCLUDES_PATH . 'mailer.php';
+        }
+        $criticalEvents = ['telephony.health_failed', 'security.login_blocked', 'sla.breached'];
+        $escalated = 0;
+        try {
+            $placeholders = implode(',', array_fill(0, count($criticalEvents), '?'));
+            $stmt = $pdo->prepare("SELECT id, user_id, event, title, body, related_type, related_id FROM notifications WHERE is_read = 0 AND resolved_at IS NULL AND escalated_at IS NULL AND created_at <= (NOW() - INTERVAL ? HOUR) AND event IN ($placeholders)");
+            $params = array_merge([$hoursThreshold], $criticalEvents);
+            $stmt->execute($params);
+            $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
+        } catch (Throwable $e) {
+            return 0;
+        }
+        if (empty($rows)) {
+            return 0;
+        }
+        $managers = [];
+        try {
+            $mStmt = $pdo->query("SELECT email FROM users WHERE is_active = 1 AND role IN ('admin','manager') ORDER BY id ASC");
+            foreach ($mStmt->fetchAll(PDO::FETCH_ASSOC) as $m) {
+                $email = trim((string)($m['email'] ?? ''));
+                if ($email !== '') {
+                    $managers[] = $email;
+                }
+            }
+        } catch (Throwable $e) {
+        }
+        $managers = array_values(array_unique($managers));
+        if (empty($managers)) {
+            return 0;
+        }
+        foreach ($rows as $r) {
+            try {
+                if (!empty($managers)) {
+                    sendMailWithSettings($pdo, [
+                        'to' => $managers,
+                        'subject' => '[Reminder] ' . (string)$r['title'],
+                        'body' => (string)($r['body'] ?? ''),
+                        'context' => 'notification_escalation',
+                        'related_type' => (string)($r['related_type'] ?? ''),
+                        'related_id' => (int)($r['related_id'] ?? 0),
+                    ]);
+                }
+                $pdo->prepare('UPDATE notifications SET escalated_at = NOW() WHERE id = ?')->execute([(int)$r['id']]);
+                $escalated++;
+            } catch (Throwable $e) {
+            }
+        }
+        return $escalated;
+    }
+}
+
+if (!function_exists('retryDeadLetter')) {
+    /**
+     * Dead-letter kuyruğundaki bildirimi tekrar dene.
+     * @return bool true if retried, false if cannot retry
+     */
+    function retryDeadLetter(PDO $pdo, int $queueId): bool
+    {
+        try {
+            $stmt = $pdo->prepare("SELECT event, data_json, recipients_json, related_id FROM notification_queue WHERE id = ? AND status = 'dead'");
+            $stmt->execute([$queueId]);
+            $row = $stmt->fetch(PDO::FETCH_ASSOC);
+            if (!$row) {
+                return false;
+            }
+            // Sadece transient (geçici) hatalar tekrar deneyebiliriz.
+            if ($row['last_error'] && function_exists('emailIsTransientSmtpError') && !emailIsTransientSmtpError($row['last_error'])) {
+                return false;
+            }
+            // Max attempt kontrolü - mevcut max_attempts ile sınırla.
+            $max = (int)$row['max_attempts'];
+            $attempts = (int)$row['attempts'];
+            if ($attempts >= $max) {
+                return false;
+            }
+            $event = (string)$row['event'];
+            $data = json_decode((string)$row['data_json'], true) ?: [];
+            $recipients = json_decode((string)$row['recipients_json'], true) ?: [];
+            // Tekrar deneme sayacını artır.
+            $pdo->prepare("UPDATE notification_queue SET attempts=attempts+1, status='queued', last_error=NULL, next_attempt_at=CURRENT_TIMESTAMP WHERE id=?")->execute([$queueId]);
+            // Bildirimi normalize et ve gönder.
+            notify($event, $data, $recipients, false, false);
+            return true;
+        } catch (Throwable $e) {
+            error_log('[notify] retryDeadLetter failed: ' . $e->getMessage());
+            return false;
         }
     }
 }
