@@ -62,18 +62,13 @@ $log = static function (string $msg): void {
 };
 
 $logDir = dirname(__DIR__) . DIRECTORY_SEPARATOR . 'logs';
-if (($lockFileArg === '' || $healthFileArg === '') && !is_dir($logDir)) {
-    @mkdir($logDir, 0775, true);
-}
 $lockPath = $lockFileArg !== '' ? $lockFileArg : $logDir . DIRECTORY_SEPARATOR . 'telephony_worker.lock';
-$lockDir = dirname($lockPath);
-if ($lockDir !== $logDir && !is_dir($lockDir)) {
-    @mkdir($lockDir, 0775, true);
-}
 $healthPath = $healthFileArg !== '' ? $healthFileArg : $logDir . DIRECTORY_SEPARATOR . 'telephony_worker_health.json';
-$healthDir = dirname($healthPath);
-if ($healthDir !== $logDir && !is_dir($healthDir)) {
-    @mkdir($healthDir, 0775, true);
+foreach ([$lockPath, $healthPath] as $path) {
+    $dir = dirname($path);
+    if (!is_dir($dir)) {
+        @mkdir($dir, 0775, true);
+    }
 }
 $sanitizeHealthText = static function (string $text): string {
     $text = preg_replace('/\b(password|passwd|secret|token)\s*[=:]\s*\S+/i', '$1=[gizli]', $text) ?? $text;
