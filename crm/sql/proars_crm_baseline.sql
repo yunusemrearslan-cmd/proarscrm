@@ -4939,6 +4939,7 @@ CREATE TABLE `notification_preferences` (
   `enabled` tinyint(1) NOT NULL DEFAULT 1,
   `quiet_hours_start` tinyint(4) DEFAULT NULL,
   `quiet_hours_end` tinyint(4) DEFAULT NULL,
+  `timezone` varchar(64) DEFAULT NULL,
   `updated_at` datetime NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
   PRIMARY KEY (`id`),
   UNIQUE KEY `uq_np_user_event` (`user_id`,`event`)

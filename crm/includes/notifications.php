@@ -48,9 +48,20 @@ if (!function_exists('notify')) {
         $relId = (int)($data['id'] ?? 0);
         try {
             if ($dedup && $relId > 0) {
+                $isDup = false;
                 $stmt = $pdo->prepare("SELECT COUNT(*) FROM notifications WHERE event = ? AND related_id = ? AND created_at > DATE_SUB(NOW(), INTERVAL 5 MINUTE)");
                 $stmt->execute([$event, $relId]);
                 if ((int)$stmt->fetchColumn() > 0) {
+                    $isDup = true;
+                }
+                if (!$isDup) {
+                    $stmt = $pdo->prepare("SELECT COUNT(*) FROM mail_outbox WHERE context = ? AND related_type = ? AND related_id = ? AND created_at > DATE_SUB(NOW(), INTERVAL 5 MINUTE)");
+                    $stmt->execute([$meta[0], $meta[1], $relId]);
+                    if ((int)$stmt->fetchColumn() > 0) {
+                        $isDup = true;
+                    }
+                }
+                if ($isDup) {
                     return ['sent' => 0, 'failed' => 0, 'deduped' => true];
                 }
             }
