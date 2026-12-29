@@ -59,22 +59,30 @@ if (empty($admins)) {
 }
 
 $sampleHtml = '<ul>';
+$sampleText = '';
 foreach ($samples as $s) {
     $event = htmlspecialchars((string)($s['event'] ?? ''));
     $err = htmlspecialchars((string)($s['last_error'] ?? ''));
     $age = htmlspecialchars((string)($s['created_at'] ?? ''));
     $rel = (int)($s['related_id'] ?? 0);
     $sampleHtml .= '<li><strong>' . $event . '</strong> (related_id=' . $rel . ', created=' . $age . ')<br><small>' . $err . '</small></li>';
+    $sampleText .= '- ' . (string)($s['event'] ?? '') . ' (related_id=' . $rel . ', created=' . (string)($s['created_at'] ?? '') . ')' . "
+"
+        . '  ' . (string)($s['last_error'] ?? '') . "
+";
 }
 $sampleHtml .= '</ul>';
 
 $subject = 'CRM: ' . $deadCount . ' ölü bildirim (dead-letter)';
 $bodyHtml = '<p>' . $deadCount . ' bildirim dead-letter durumunda. Örnekler:</p>' . $sampleHtml . '<p>Lütfen notification_queue tablosunu inceleyin.</p>';
+$bodyText = $deadCount . ' bildirim dead-letter durumunda. Örnekler:' . "
+" . $sampleText . "
+" . 'Lütfen notification_queue tablosunu inceleyin.';
 
 $sent = 0;
 foreach ($admins as $a) {
     try {
-        createInAppNotification($pdo, (int)$a['id'], 'notification.dead_letter', $subject, strip_tags($bodyHtml), '', 0);
+        createInAppNotification($pdo, (int)$a['id'], 'notification.dead_letter', $subject, $bodyText, '', 0);
     } catch (Throwable $e) {
         error_log('Dead-letter cron in-app failed: ' . $e->getMessage());
     }
