@@ -47,11 +47,9 @@ foreach ($recipients as $r) {
     }
 }
 
-$result = notify($event, $data, $normalized, false, false);
 $queued = enqueueNotification($event, $data, $normalized, null, $relatedId, $scheduledAt);
 
 echo json_encode([
     'ok' => true,
-    'notify' => $result,
     'queued_id' => $queued,
 ]);
