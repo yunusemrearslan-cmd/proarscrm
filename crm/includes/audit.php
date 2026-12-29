@@ -48,8 +48,7 @@ if (!function_exists('auditClientIp')) {
         string $action,
         array|string|null $newValues = null,
         array|string|null $oldValues = null,
-        ?int $userId = null,
-        bool $throwOnError = false
+        ?int $userId = null
     ): void {
         date_default_timezone_set('Europe/Istanbul');
         try {
@@ -84,9 +83,6 @@ if (!function_exists('auditClientIp')) {
             ]);
         } catch (Throwable $e) {
             error_log('[auditLog] ' . $e->getMessage());
-            if ($throwOnError) {
-                throw $e;
-            }
         }
     }
 

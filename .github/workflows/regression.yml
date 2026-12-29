@@ -55,7 +55,6 @@ jobs:
 
       - name: Import baseline schema
         run: |
-          mkdir -p crm/logs
           if [ -f crm/sql/proars_crm_baseline.sql ]; then
             mysql -h 127.0.0.1 -P 3307 -u root -proot proars_crm_qa < crm/sql/proars_crm_baseline.sql
           fi
