@@ -94,7 +94,16 @@ function qaProvisionDatabase(string $mysqlBin, string $dbHost, string $dbPort, s
         . " GRANT ALL PRIVILEGES ON `{$qaDb}`.* TO '{$dbUser}'@'localhost';"
         . " CREATE USER IF NOT EXISTS '{$dbUser}'@'%' IDENTIFIED BY '{$safePass}';"
         . " GRANT ALL PRIVILEGES ON `{$qaDb}`.* TO '{$dbUser}'@'%';";
-    [$rc, $out] = qaMysqlRun($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, '-e ' . escapeshellarg($sql));
+    $sqlFile = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'proars_qa_provision_' . getmypid() . '_' . bin2hex(random_bytes(4)) . '.sql';
+    if (file_put_contents($sqlFile, $sql) === false) {
+        fwrite(STDERR, "QA DB provision SQL file could not be written.\n");
+        return false;
+    }
+    try {
+        [$rc, $out] = qaMysqlRun($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, '-e ' . escapeshellarg('source ' . str_replace('\\', '/', $sqlFile)));
+    } finally {
+        @unlink($sqlFile);
+    }
     if ($rc !== 0) {
         fwrite(STDERR, "QA DB provision failed:\n" . implode("\n", $out) . "\n");
     }

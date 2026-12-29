@@ -30,13 +30,12 @@ require_once __DIR__ . '/../includes/telephony_circuit_breaker.php';
 if ($healthCheck) {
     $outerTimeout = cliOuterTimeoutFromArgs($argv, 'PROARS_TELEPHONY_HEALTH_OUTER_TIMEOUT_SEC', 25.0);
     cliRunWithOuterTimeout('Santral health-check', $outerTimeout, 'health_timeout');
-    // Sağlık kontrolü canlı veritabanını local.php'den alır; testler CRM_HEALTH_CHECK_DB_NAME ile QA veritabanını verir.
+    // Varsayılan canlı veritabanı proars_crm'dir; testler CRM_HEALTH_CHECK_DB_NAME ile QA veritabanını verir.
     $healthDbName = getenv('CRM_HEALTH_CHECK_DB_NAME');
-    if ($healthDbName !== false && $healthDbName !== '') {
-        putenv('CRM_DB_NAME=' . $healthDbName);
-    } else {
-        putenv('CRM_DB_NAME');
+    if ($healthDbName === false || $healthDbName === '') {
+        $healthDbName = 'proars_crm';
     }
+    putenv('CRM_DB_NAME=' . $healthDbName);
 }
 require_once __DIR__ . '/../config/app.php';
 require_once INCLUDES_PATH . 'calls.php';

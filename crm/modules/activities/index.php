@@ -10,6 +10,9 @@ require_once INCLUDES_PATH . 'activities.php';
 
 $canManage = canAccessModule('crm.activities', 'manage');
 $pdo = getDBConnection();
+$bulkOwners = $canManage
+    ? $pdo->query("SELECT id, full_name FROM users WHERE is_active = 1 ORDER BY full_name ASC")->fetchAll(PDO::FETCH_ASSOC)
+    : [];
 
 $perPage = 20;
 $page = max(1, (int)($_GET['page'] ?? 1));
@@ -103,11 +106,29 @@ require_once INCLUDES_PATH . 'header.php';
                 <select name="bulk_status" id="bulk_status" class="form-select form-select-sm w-auto" required>
                     <option value="completed">Tamamla</option>
                     <option value="pending">Bekliyor</option>
-                    <option value="cancelled">İptal et ve arşivle</option>
                 </select>
                 <button type="submit" class="btn btn-sm btn-app">
                     <i class="bi bi-check2-all me-1"></i>Seçilenlere uygula
                 </button>
+                <label for="bulk_user_id" class="form-label mb-0 small text-muted ms-sm-2">Sorumlu</label>
+                <select name="bulk_user_id" id="bulk_user_id" class="form-select form-select-sm w-auto" aria-label="Yeni sorumlu">
+                    <option value="">Sorumlu seçin</option>
+                    <?php foreach ($bulkOwners as $owner): ?>
+                        <option value="<?= (int)$owner['id'] ?>"><?= e($owner['full_name']) ?></option>
+                    <?php endforeach; ?>
+                </select>
+                <button type="submit" name="bulk_action" value="reassign" id="activitiesBulkReassign" class="btn btn-sm btn-outline-primary">
+                    <i class="bi bi-person-check me-1"></i>Sorumlu ata
+                </button>
+                <label for="bulk_due_date" class="form-label mb-0 small text-muted">Teslim tarihi</label>
+                <input type="date" name="bulk_due_date" id="bulk_due_date" class="form-control form-control-sm w-auto" aria-label="Yeni teslim tarihi">
+                <button type="submit" name="bulk_action" value="reschedule" id="activitiesBulkReschedule" class="btn btn-sm btn-outline-primary">
+                    <i class="bi bi-calendar-event me-1"></i>Tarihi güncelle
+                </button>
+                <button type="submit" name="bulk_action" value="cancel" id="activitiesBulkCancel" class="btn btn-sm btn-outline-danger">
+                    <i class="bi bi-x-circle me-1"></i>İptal et ve arşivle
+                </button>
+                <span id="activitiesSelectionCount" class="small text-muted ms-auto" aria-live="polite">0 seçili</span>
             </form>
             <?php endif; ?>
             <div class="table-responsive">
@@ -207,37 +228,48 @@ require_once INCLUDES_PATH . 'header.php';
     if (!form || !selectAll) {
         return;
     }
+    var count = document.getElementById('activitiesSelectionCount');
     var boxes = function () {
         return Array.prototype.slice.call(document.querySelectorAll('.activity-select'));
+    };
+    var updateSelection = function () {
+        var all = boxes();
+        var selected = all.filter(function (box) {
+            return box.checked;
+        });
+        if (count) {
+            count.textContent = selected.length + ' seçili';
+        }
+        selectAll.checked = all.length > 0 && selected.length === all.length;
+        selectAll.indeterminate = selected.length > 0 && selected.length < all.length;
+        return selected;
     };
     selectAll.addEventListener('change', function () {
         boxes().forEach(function (box) {
             box.checked = selectAll.checked;
         });
+        updateSelection();
     });
     document.addEventListener('change', function (event) {
         if (!event.target || !event.target.classList || !event.target.classList.contains('activity-select')) {
             return;
         }
-        var all = boxes();
-        selectAll.checked = all.length > 0 && all.every(function (box) {
-            return box.checked;
-        });
+        updateSelection();
     });
     form.addEventListener('submit', function (event) {
-        var selected = boxes().filter(function (box) {
-            return box.checked;
-        });
+        var selected = updateSelection();
         if (selected.length === 0) {
             event.preventDefault();
             window.alert('Lütfen en az bir aktivite seçin.');
             return;
         }
-        var status = form.querySelector('[name="bulk_status"]').value;
-        if (status === 'cancelled' && !window.confirm('Seçilen aktiviteler iptal edilip arşivlensin mi?')) {
+        var submitter = event.submitter || null;
+        var isCancel = submitter && submitter.name === 'bulk_action' && submitter.value === 'cancel';
+        if (isCancel && !window.confirm('Seçilen ' + selected.length + ' aktivite iptal edilip arşivlensin mi?')) {
             event.preventDefault();
         }
     });
+    updateSelection();
 })();
 </script>
 <?php endif; ?>
