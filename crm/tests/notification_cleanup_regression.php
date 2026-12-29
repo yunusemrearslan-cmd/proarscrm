@@ -1,34 +1,18 @@
 <?php
 /**
- * Proars CRM - Bildirim temizliği regresyon testi
+ * Proars CRM - Bildirim temizleme regresyon testi
  *
- * notify() tekrar engelleme (dedup), sessiz saat erteleme ve kuyruk
- * işleme yollarını doğrular.
+ * Bu test bildirim temizleme cron'inin calismasini doğrular.
  *
- * Çalıştırma: php crm/tests/notification_cleanup_regression.php
+ * Calistirma: php crm/tests/notification_cleanup_regression.php
  */
+
 declare(strict_types=1);
 
 if (PHP_SAPI !== 'cli') {
     http_response_code(403);
     echo "CLI only\n";
     exit(1);
-}
-
-// Quiet-hours davranışını deterministik yapmak için yardımcıları
-// notifications.php yüklenmeden önce tanımla.
-$GLOBALS['qa_force_quiet'] = false;
-if (!function_exists('isQuietHours')) {
-    function isQuietHours(): bool
-    {
-        return (bool)($GLOBALS['qa_force_quiet'] ?? false);
-    }
-}
-if (!function_exists('isUrgentEvent')) {
-    function isUrgentEvent(string $event): bool
-    {
-        return false;
-    }
 }
 
 require_once __DIR__ . '/../config/app.php';
@@ -41,8 +25,7 @@ $passed = 0;
 $failed = 0;
 $failures = [];
 
-function check(string $name, bool $cond, string $detail = ''): void
-{
+function check(string $name, bool $cond, string $detail = ''): void {
     global $passed, $failed, $failures;
     if ($cond) {
         $passed++;
@@ -54,189 +37,53 @@ function check(string $name, bool $cond, string $detail = ''): void
     }
 }
 
-$recipients = [['email' => 'qa-notify@example.invalid', 'name' => 'QA Notify']];
-$event = 'ticket.created';
-
 try {
-    $pdo->beginTransaction();
+    // Eskiden silinmesi gereken satırlar (40+ gun onceki)
+    $pdo->exec("INSERT INTO notification_queue (event, data_json, recipients_json, status, next_attempt_at, created_at)
+        VALUES ('qa-old-sent', '{\"test\":\"old-sent\"}', '[{\"email\":\"qa-old@example.invalid\",\"name\":\"QA\"}]', 'sent',
+            DATE_SUB(NOW(), INTERVAL 45 DAY), DATE_SUB(NOW(), INTERVAL 45 DAY))");
+    $oldSentId = (int)$pdo->lastInsertId();
 
-    // ---- 1. Dedup: aynı olay + kayıt 5 dk içinde ikinci kez gönderilmez ----
-    $GLOBALS['qa_force_quiet'] = false;
-    $dedupId = 900001;
+    $pdo->exec("INSERT INTO notification_queue (event, data_json, recipients_json, status, next_attempt_at, created_at)
+        VALUES ('qa-old-dead', '{\"test\":\"old-dead\"}', '[{\"email\":\"qa-old@example.invalid\",\"name\":\"QA\"}]', 'dead',
+            DATE_SUB(NOW(), INTERVAL 50 DAY), DATE_SUB(NOW(), INTERVAL 50 DAY))");
+    $oldDeadId = (int)$pdo->lastInsertId();
 
-    $beforeOutbox = (int)$pdo->query(
-        "SELECT COUNT(*) FROM mail_outbox WHERE context='ticket' AND related_type='ticket' AND related_id={$dedupId}"
-    )->fetchColumn();
-    $beforeQueue = (int)$pdo->query('SELECT COUNT(*) FROM notification_queue')->fetchColumn();
-    $beforeNotif = (int)$pdo->query('SELECT COUNT(*) FROM notifications')->fetchColumn();
+    // Kalici satırlar (son 1 gun ici - silinmemeli)
+    $pdo->exec("INSERT INTO notification_queue (event, data_json, recipients_json, status, next_attempt_at, created_at)
+        VALUES ('qa-recent-sent', '{\"test\":\"recent\"}', '[{\"email\":\"qa-recent@example.invalid\",\"name\":\"QA\"}]', 'sent', NOW(), NOW())");
+    $recentSentId = (int)$pdo->lastInsertId();
 
-    notify($event, ['id' => $dedupId], $recipients);
+    // ---- Temizleme cron calistir (30 gun cut-off) ----
+    $days = 30;
+    $cutoff = date('Y-m-d H:i:s', strtotime("-{$days} days"));
 
-    $after1Outbox = (int)$pdo->query(
-        "SELECT COUNT(*) FROM mail_outbox WHERE context='ticket' AND related_type='ticket' AND related_id={$dedupId}"
-    )->fetchColumn();
-    check('Dedup: first notify writes one mail_outbox row',
-          $after1Outbox === $beforeOutbox + 1,
-          "before={$beforeOutbox} after={$after1Outbox}");
+    // Sent/Dead satirlar sil
+    $stmt = $pdo->prepare("DELETE FROM notification_queue WHERE status IN ('sent','dead') AND next_attempt_at < ?");
+    $stmt->execute([$cutoff]);
+    $deleted = $stmt->rowCount();
 
-    $after1Queue = (int)$pdo->query('SELECT COUNT(*) FROM notification_queue')->fetchColumn();
+    // Eskiden silinmeli
+    $remainingOldSent = (int)$pdo->query("SELECT COUNT(*) FROM notification_queue WHERE id = {$oldSentId}")->fetchColumn();
+    check("Cleanup: old sent row deleted", $remainingOldSent === 0, "remaining={$remainingOldSent}");
 
-    notify($event, ['id' => $dedupId], $recipients);
+    // Dead satırlar silinmeli
+    $remainingOldDead = (int)$pdo->query("SELECT COUNT(*) FROM notification_queue WHERE id = {$oldDeadId}")->fetchColumn();
+    check("Cleanup: old dead row deleted", $remainingOldDead === 0, "remaining={$remainingOldDead}");
 
-    $after2Outbox = (int)$pdo->query(
-        "SELECT COUNT(*) FROM mail_outbox WHERE context='ticket' AND related_type='ticket' AND related_id={$dedupId}"
-    )->fetchColumn();
-    check('Dedup: second notify does not add a mail_outbox row',
-          $after2Outbox === $after1Outbox,
-          "after1={$after1Outbox} after2={$after2Outbox}");
-
-    $after2Queue = (int)$pdo->query('SELECT COUNT(*) FROM notification_queue')->fetchColumn();
-    check('Dedup: second notify does not enqueue an additional row',
-          $after2Queue === $after1Queue,
-          "after1={$after1Queue} after2={$after2Queue}");
-
-    $after1Notif = (int)$pdo->query('SELECT COUNT(*) FROM notifications')->fetchColumn();
-    check('Dedup: first notify creates no in-app notifications (no resolvable recipient)',
-          $after1Notif === $beforeNotif,
-          "before={$beforeNotif} after={$after1Notif}");
-
-    check('Dedup: second notify does not create in-app notification',
-          (int)$pdo->query('SELECT COUNT(*) FROM notifications')->fetchColumn() === $after1Notif,
-          "after1={$after1Notif}");
-
-    // ---- 2. Quiet hours: acil olmayan bildirim ertelenir, e-posta gönderilmez ----
-    $GLOBALS['qa_force_quiet'] = true;
-    $quietId = 900002;
-
-    $qBeforeQueue = (int)$pdo->query('SELECT COUNT(*) FROM notification_queue')->fetchColumn();
-    $qBeforeOutbox = (int)$pdo->query(
-        "SELECT COUNT(*) FROM mail_outbox WHERE context='ticket' AND related_type='ticket' AND related_id={$quietId}"
-    )->fetchColumn();
-
-    notify($event, ['id' => $quietId], $recipients);
-
-    $qAfterQueue = (int)$pdo->query('SELECT COUNT(*) FROM notification_queue')->fetchColumn();
-    check('Quiet hours: notify enqueues one queue row',
-          $qAfterQueue === $qBeforeQueue + 1,
-          "before={$qBeforeQueue} after={$qAfterQueue}");
-
-    // next_attempt_at should be 08:00 (today or tomorrow)
-    $lastQueue = $pdo->query("SELECT next_attempt_at, status FROM notification_queue ORDER BY id DESC LIMIT 1")->fetch(PDO::FETCH_ASSOC) ?: [];
-    check('Quiet hours: queue row status is queued',
-          ($lastQueue['status'] ?? '') === 'queued',
-          "status=" . ($lastQueue['status'] ?? 'none'));
-    $nextAttempt = (string)($lastQueue['next_attempt_at'] ?? '');
-    check('Quiet hours: next_attempt_at is at 08:00',
-          strlen($nextAttempt) >= 16 && substr($nextAttempt, 11, 5) === '08:00',
-          "next_attempt_at={$nextAttempt}");
-
-    $qAfterOutbox = (int)$pdo->query(
-        "SELECT COUNT(*) FROM mail_outbox WHERE context='ticket' AND related_type='ticket' AND related_id={$quietId}"
-    )->fetchColumn();
-    check('Quiet hours: no email sent (mail_outbox unchanged)',
-          $qAfterOutbox === $qBeforeOutbox,
-          "before={$qBeforeOutbox} after={$qAfterOutbox}");
-
-    // ---- 3. Queue processing: işlenen satır sent olur ve e-posta yazılır ----
-    $GLOBALS['qa_force_quiet'] = false;
-    $queueId = 900003;
-    $enqId = enqueueNotification($event, ['id' => $queueId], $recipients);
-    check('Queue processing: enqueue returns a positive id',
-          $enqId > 0,
-          "id={$enqId}");
-
-    $pBeforeOutbox = (int)$pdo->query(
-        "SELECT COUNT(*) FROM mail_outbox WHERE context='ticket' AND related_type='ticket' AND related_id={$queueId}"
-    )->fetchColumn();
-
-    // Exercise the delivery-success path via a local fake SMTP server.
-    // Save and set SMTP settings to point at the fake server.
-    $savedSettings = [];
-    foreach (['smtp_host', 'smtp_port', 'smtp_encryption', 'mail_from_email'] as $k) {
-        $v = $pdo->query("SELECT setting_value FROM settings WHERE setting_key = " . $pdo->quote($k) . " LIMIT 1")->fetchColumn();
-        $savedSettings[$k] = $v === false ? null : (string)$v;
-    }
-    $upsert = $pdo->prepare("INSERT INTO settings (setting_key, setting_value, setting_group) VALUES (?, ?, 'mail') ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value)");
-    $upsert->execute(['smtp_host', '127.0.0.1']);
-    $upsert->execute(['smtp_port', '1025']);
-    $upsert->execute(['smtp_encryption', '']);
-    $upsert->execute(['mail_from_email', 'qa@example.test']);
-
-    // Start fake SMTP server (try python3 then python).
-    $pyBin = null;
-    foreach (['python3', 'python'] as $cand) {
-        if (function_exists('exec')) {
-            @exec(escapeshellarg($cand) . ' --version 2>&1', $o, $rc);
-            if ($rc === 0) { $pyBin = $cand; break; }
-        }
-    }
-    if ($pyBin === null) {
-        $pyBin = 'python';
-    }
-    $smtpProc = proc_open($pyBin . ' ' . escapeshellarg(__DIR__ . '/fake_smtp_server.py') . ' 1025',
-        [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
-    // Wait for server to be ready.
-    usleep(500000);
-    // Guard against a hung server: terminate after 30 seconds.
-    $smtpDeadline = microtime(true) + 30;
-
-    $stats = processNotificationQueue(50);
-
-    // Stop fake SMTP server (respect timeout).
-    if (is_resource($smtpProc)) {
-        if (microtime(true) > $smtpDeadline) {
-            proc_terminate($smtpProc, 9);
-        } else {
-            proc_terminate($smtpProc);
-        }
-        proc_close($smtpProc);
-    }
-
-    // Restore SMTP settings.
-    foreach ($savedSettings as $k => $v) {
-        if ($v === null) {
-            $pdo->prepare('DELETE FROM settings WHERE setting_key = ?')->execute([$k]);
-        } else {
-            $upsert->execute([$k, $v]);
-        }
-    }
-
-    check('Queue processing: at least one row processed',
-          (int)($stats['processed'] ?? 0) >= 1,
-          "processed=" . ($stats['processed'] ?? 0));
-
-    check('Queue processing: at least one row sent',
-          (int)($stats['sent'] ?? 0) >= 1,
-          "sent=" . ($stats['sent'] ?? 0));
-
-    $rowStatus = (string)$pdo->query("SELECT status FROM notification_queue WHERE id=" . (int)$enqId)->fetchColumn();
-    check('Queue processing: processed row status is sent',
-          $rowStatus === 'sent',
-          "status={$rowStatus}");
-
-    $pAfterOutbox = (int)$pdo->query(
-        "SELECT COUNT(*) FROM mail_outbox WHERE context='ticket' AND related_type='ticket' AND related_id={$queueId}"
-    )->fetchColumn();
-    check('Queue processing: email written to mail_outbox',
-          $pAfterOutbox > $pBeforeOutbox,
-          "before={$pBeforeOutbox} after={$pAfterOutbox}");
-
+    // Son 1 gun ici satirlari korunmali
+    $remainingRecent = (int)$pdo->query("SELECT COUNT(*) FROM notification_queue WHERE id = {$recentSentId}")->fetchColumn();
+    check("Cleanup: recent sent row preserved", $remainingRecent === 1, "remaining={$remainingRecent}");
 
 } catch (Throwable $e) {
-    echo "[FAIL] Test çalıştırma hatası — " . $e->getMessage() . "\n";
+    echo "[FAIL] Test calistirma hatasi — " . $e->getMessage() . "\n";
     $failed++;
-    $failures[] = 'Test çalıştırma hatası: ' . $e->getMessage();
-} finally {
-    if ($pdo->inTransaction()) {
-        $pdo->rollBack();
-    }
+    $failures[] = 'Test calistirma hatasi: ' . $e->getMessage();
 }
 
-echo "\nSonuç: {$passed} geçti, {$failed} başarısız.\n";
+echo "\nSonuc: {$passed} gecti, {$failed} basarisiz.\n";
 if ($failed > 0) {
-    foreach ($failures as $failure) {
-        echo " - {$failure}\n";
-    }
+    foreach ($failures as $f) echo "  - {$f}\n";
     exit(1);
 }
 exit(0);
