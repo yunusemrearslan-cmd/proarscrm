@@ -14,6 +14,8 @@
 
 `bin/daily_backup.php` günlük görev olarak veritabanı dökümü ve uygulama dosyaları arşivi şifreli kopyalarını off-PC klasörüne yazar. `.proars\offsite.txt` dosyasının ilk satırı C: dışında bir klasör veya ağ paylaşımı gösteriyorsa o klasöre yazar. SHA-256 ile doğrulanır. A C: offsite path ise `tools/health/check_offsite_path.ps1` FAIL loglar ve exit 1 yapar.
 
+Saklama kuralı: yerel konumda son 14 günlük arşiv saklanır; off-PC konumda son 30 günlük arşiv saklanır.
+
 ## Kapatmak için gereken tek adım
 
 - **Ağ paylaşımı:** `\\sunucu\paylasim\proars` gibi bir UNC yolu verin.

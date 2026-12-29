@@ -6,7 +6,7 @@ Follow the steps in order.
 The database users and their grants are in
 [docs/backup-db-user-setup.md](backup-db-user-setup.md). This guide does not
 repeat the grant statements. Read that document before step 3. Its
-`proars_backup` part is needed because only `tools/backup/crm_backup.ps1` uses that user.
+`proars_backup` part is needed because only `bin/daily_backup.php` uses that user.
 The single daily backup job is `bin/daily_backup.php`.
 
 ## 1. What runs
@@ -44,7 +44,7 @@ it. The drill needs extra rights because it creates a temporary database.
 Create the user with the steps in
 [docs/backup-db-user-setup.md](backup-db-user-setup.md).
 
-`tools/backup/crm_backup.ps1` is present again. The single daily backup
+The single daily backup
 job is `bin/daily_backup.php`. The `proars_backup` user and the `db-backup.cnf`
 file are needed again.
 
@@ -83,9 +83,9 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\common\make_db_cnf.ps1
 The output is `C:\Users\yunemar\.proars\crm-app.cnf`. The helper sets the
 permissions to your user and SYSTEM only.
 
-### `db-backup.cnf` (needed by `tools/backup/crm_backup.ps1`)
+### `db-backup.cnf`
 
-Only `tools/backup/crm_backup.ps1` reads this file. Write it because that
+Only `bin/daily_backup.php` reads this file. Write it because that
 script needs the read-only user.
 
 Write this file by hand at `C:\Users\yunemar\.proars\db-backup.cnf`:
