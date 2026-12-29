@@ -56,6 +56,7 @@ foreach ($stale as $row) {
         continue;
     }
     $recipients = function_exists('crmStaffRecipients') ? crmStaffRecipients($pdo) : [];
+    // No admin/manager users configured: skip silently (no escalation target).
     if (empty($recipients)) {
         continue;
     }
