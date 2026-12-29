@@ -4906,7 +4906,6 @@ CREATE TABLE `notifications` (
   `is_read` tinyint(1) NOT NULL DEFAULT 0,
   `acknowledged_at` datetime DEFAULT NULL,
   `resolved_at` datetime DEFAULT NULL,
-  `escalated_at` datetime DEFAULT NULL,
   `created_at` datetime NOT NULL DEFAULT current_timestamp(),
   PRIMARY KEY (`id`),
   KEY `idx_notifications_user_read` (`user_id`,`is_read`),
