@@ -291,7 +291,7 @@ try {
     // 1) Worker --health-check çıktı sözleşmesi: sağlıklı durum.
     $fa = ['--health-check', '--lock-file=' . $lockFile, '--health-file=' . $healthFile];
     $workerEnv = getenv() ?: [];
-    unset($workerEnv['CRM_HEALTH_CHECK_DB_NAME']);
+    $workerEnv['CRM_HEALTH_CHECK_DB_NAME'] = (string)(getenv('CRM_DB_NAME') ?: DB_NAME);
     $lockFp = @fopen($lockFile, 'c');
     $locked = is_resource($lockFp) && flock($lockFp, LOCK_EX | LOCK_NB);
     if ($locked) {
@@ -306,14 +306,15 @@ try {
     ]));
     [$exit, $out] = hcc_run(array_merge([PHP_BINARY, $worker], $fa), $workerEnv, $outFile);
     $outNorm = str_replace(["\r\n", "\r"], "\n", $out);
-    hcc_check('Worker sağlık kontrolü çıktı sözleşmesini taşır',
-        in_array($exit, [0, 1], true)
+    hcc_check('Worker sağlıklı çıktı sözleşmesini taşır',
+        $exit === 0
         && preg_match('/^Çağrı İşçisi Sağlık Kontrolü$/mu', $outNorm) === 1
         && preg_match('/^Zaman: \S+$/mu', $outNorm) === 1
         && preg_match('/^Kilit: çalışıyor \(PID: \d+\)$/mu', $outNorm) === 1
-        && preg_match('/^Veritabanı: (sağlıklı|hata)/mu', $outNorm) === 1
-        && preg_match('/^AMI\/ARI: /mu', $outNorm) === 1
-        && preg_match('/^Sonuç: (sağlıklı|sorun var)$/mu', $outNorm) === 1,
+        && preg_match('/^Veritabanı: sağlıklı$/mu', $outNorm) === 1
+        && preg_match('/^AMI\/ARI: mock \(kontrol atlandı\)$/mu', $outNorm) === 1
+        && preg_match('/^Sonuç: sağlıklı$/mu', $outNorm) === 1
+        && !str_contains($outNorm, 'Uyarı:'),
         'exit=' . var_export($exit, true) . ' out=' . $out);
 
     // 2) Worker sorun çıktısı: her sorun satırı "Uyarı: " ile başlar.
