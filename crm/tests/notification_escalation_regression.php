@@ -30,9 +30,9 @@ function check(string $name, bool $cond, string $detail = ''): void
     }
 }
 
-// Clean stale notifications and related data from prior runs so counts start at zero.
-$pdo->exec("DELETE FROM notifications WHERE event IN ('ticket.created','telephony.health_failed','escalation.telephony.health_failed','telephony.health_reminder')");
-$pdo->exec("DELETE FROM notification_queue WHERE event LIKE 'qa_esc_%' OR event LIKE 'telephony.health_%'");
+// Clean ALL stale data from prior runs so counts start at zero.
+$pdo->exec("DELETE FROM notifications");
+$pdo->exec("DELETE FROM notification_queue");
 $pdo->exec("DELETE FROM users WHERE username LIKE 'qa_esc_%'");
 
 // --- Migration columns exist ---
