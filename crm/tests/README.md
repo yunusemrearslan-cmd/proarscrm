@@ -1,6 +1,6 @@
 # Regression Test Runner
 
-`run_regression.php` creates a temporary QA database, imports `crm/sql/proars_crm_baseline.sql`, and rebuilds the database before each test. `run_tests.sh` is the legacy shell runner that copies a template database built from the same baseline.
+`run_regression.php` creates a temporary QA database, imports `crm/sql/proars_crm_baseline.sql`, and rebuilds the database before each test.
 
 ## Run locally
 
@@ -29,8 +29,6 @@ php crm/tests/run_regression.php --junit=/tmp/junit.xml
 | `CRM_MYSQL_BIN` | auto-detect | Path to mysql binary |
 | `CRM_TEST_PORT` | 8099 | PHP dev server port |
 | `CRM_JUNIT_FILE` | /tmp/proars_regression_junit.xml | JUnit XML output path |
-| `CRM_SHARD_INDEX` | 0 | Shard index (0-based) |
-| `CRM_SHARD_TOTAL` | 1 | Total shards |
 | `CRM_TEST_COVERAGE_MIN` | 0 | Minimum pass coverage percentage |
 | `CRM_TEST_HISTORY_FILE` | /tmp/qa_test_history.json | Run history output path |
 
@@ -48,22 +46,6 @@ php crm/tests/run_regression.php --junit=/tmp/junit.xml
 ```bash
 # Run only changed tests
 php crm/tests/run_regression.php --changed
-```
-
-## Sharding
-
-```bash
-# Run shard 0 of 4
-CRM_SHARD_INDEX=0 CRM_SHARD_TOTAL=4 php crm/tests/run_regression.php
-```
-
-Legacy shell runner:
-
-```bash
-CRM_SHARD_INDEX=0 CRM_SHARD_TOTAL=4 bash crm/tests/run_tests.sh
-
-# Build the template from the fresh schema + migrations instead of the baseline
-bash crm/tests/run_tests.sh --fresh-template migration_rollback_exclusion run_migration_ledger
 ```
 
 ## How it works
