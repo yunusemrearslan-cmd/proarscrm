@@ -1061,6 +1061,21 @@ if (!function_exists('processNotificationQueue')) {
             };
             try {
                 $res = notify($event, $data, $recipients, false, false);
+            // Clean up temporary attachment files created during this run
+            $tmpFiles = [];
+            if (isset($data['attachments']) && is_array($data['attachments'])) {
+                foreach ($data['attachments'] as $att) {
+                    if (is_array($att) && isset($att['path']) && is_string($att['path'])) {
+                        $tmpFiles[] = $att['path'];
+                    }
+                }
+            }
+            foreach ($tmpFiles as $file) {
+                if (file_exists($file)) {
+                    @unlink($file);
+                }
+            }
+
                 $delivered = is_array($res) && (int)($res['sent'] ?? 0) > 0;
                 $failedCount = is_array($res) ? (int)($res['failed'] ?? 0) : 0;
                 if ($delivered && $failedCount === 0) {
