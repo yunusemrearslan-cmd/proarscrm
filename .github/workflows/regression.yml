@@ -26,7 +26,7 @@ jobs:
           --health-interval=10s
           --health-timeout=5s
           --health-retries=5
-        command: mysqld --default-authentication-plugin=mysql_native_password --skip-log-bin --skip-name-resolve --sql-mode=NO_ENGINE_SUBSTITUTION
+        command: mysqld --default-authentication-plugin=mysql_native_password --skip-log-bin --skip-name-resolve --sql-mode=NO_ENGINE_SUBSTITUTION --default-time-zone=+03:00
 
     steps:
       - uses: actions/checkout@v4
@@ -71,4 +71,5 @@ jobs:
           CRM_MYSQL_BIN: mysql
           CRM_TEST_MODE: "1"
           CRM_TEST_COVERAGE_MIN: "100"
+          TZ: Europe/Istanbul
         run: php crm/tests/run_regression.php
