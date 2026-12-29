@@ -157,16 +157,15 @@ if (!function_exists('notify')) {
             }
         // Deferred recipients (quiet hours / rate limit) are enqueued so processNotificationQueue()
         // (cron/notification_queue_process.php) sends them later. These rows are not dead markers.
-        $priority = notificationPriority($event);
         foreach ($deferredRecipients as $dr) {
-            enqueueNotification($event, $data, [$dr['r']], $dr['next'], $relId > 0 ? $relId : null, $priority);
+            enqueueNotification($event, $data, [$dr['r']], $dr['next'], $relId > 0 ? $relId : null);
         }
 
         // Failed recipients are re-queued so processNotificationQueue() retries them with backoff.
         // These rows feed the retry pipeline; they are not dead markers.
         if ($dedup && !empty($failedRecipients)) {
             $relId = (int)($data['id'] ?? 0);
-            enqueueNotification($event, $data, $failedRecipients, null, $relId > 0 ? $relId : null, $priority);
+            enqueueNotification($event, $data, $failedRecipients, null, $relId > 0 ? $relId : null);
         }
         return ['sent' => $sent, 'failed' => $failed, 'deduped' => false];
     }
@@ -557,31 +556,31 @@ if (!function_exists('notificationRecipientIds')) {
     function notificationRecipientIds(array $data): array
     {
         $ids = [];
-    // Explicit recipient IDs passed by callers (admin/manager/recipient lists).
-    if (isset($data['recipient_ids']) && is_array($data['recipient_ids'])) {
-        foreach ($data['recipient_ids'] as $v) {
-            $v = (int)$v;
-            if ($v > 0) {
-                $ids[] = $v;
+        // Explicit recipient IDs passed by callers (admin/manager/recipient lists).
+        if (isset($data['recipient_ids']) && is_array($data['recipient_ids'])) {
+            foreach ($data['recipient_ids'] as $v) {
+                $v = (int)$v;
+                if ($v > 0) {
+                    $ids[] = $v;
+                }
             }
         }
-    }
-    // Single convenience key (assignee / related user / creator) — first match wins.
-    foreach (['assigned_to', 'assignee_id', 'user_id', 'created_by'] as $key) {
-        $v = (int)($data[$key] ?? 0);
-        if ($v > 0) {
-            $ids[] = $v;
-            break;
+        // Single convenience key (assignee / related user / creator) — first match wins.
+        foreach (['assigned_to', 'assignee_id', 'user_id', 'created_by'] as $key) {
+            $v = (int)($data[$key] ?? 0);
+            if ($v > 0) {
+                $ids[] = $v;
+                break;
+            }
         }
+        $ids = array_values(array_unique($ids));
+        if ($ids !== []) {
+            return $ids;
+        }
+        // Çözümlenemedi: in-app bildirim atlanır (tüm personele yayılma yok).
+        error_log('[notify] no resolvable recipient in data: ' . json_encode($data));
+        return [];
     }
-    $ids = array_values(array_unique($ids));
-    if ($ids !== []) {
-        return $ids;
-    }
-    // Çözümlenemedi: in-app bildirim atlanır (tüm personele yayılma yok).
-    error_log('[notify] no resolvable recipient in data: ' . json_encode($data));
-    return [];
-}
 }
 
 if (!function_exists('userQuietHours')) {
@@ -623,13 +622,7 @@ if (!function_exists('isUserQuietHours')) {
         }
         [$start, $end, $tz] = $range;
         $hour = (int)(new DateTime('now', new DateTimeZone($tz ?: date_default_timezone_get())))->format('G');
-        if ($start > $end) {
-            return $hour >= $start || $hour < $end;
-        }
-        if ($start === $end) {
-            return false;
-        }
-        return $hour >= $start && $hour < $end;
+        return isHourInQuietRange($hour, $start, $end);
     }
 }
 
@@ -652,8 +645,8 @@ if (!function_exists('nextQuietHoursAttemptAt')) {
      */
     function nextQuietHoursAttemptAt(PDO $pdo, int $userId): string
     {
-        $endHour = userQuietHoursEndHour($pdo, $userId);
         $range = userQuietHours($pdo, $userId);
+        $endHour = $range !== null ? $range[1] : quietHoursRange()[1];
         $tzName = ($range !== null && !empty($range[2])) ? $range[2] : date_default_timezone_get();
         $tz = new DateTimeZone($tzName);
         $now = new DateTime('now', $tz);
@@ -718,11 +711,11 @@ if (!function_exists('setNotificationPreference')) {
 }
 
 if (!function_exists('enqueueNotification')) {
-    function enqueueNotification(string $event, array $data, array $recipients, ?string $nextAttemptAt = null, ?int $relatedId = null, int $priority = 0): int
+    function enqueueNotification(string $event, array $data, array $recipients, ?string $nextAttemptAt = null, ?int $relatedId = null): int
     {
         try {
             $pdo = getDBConnection();
-            $stmt = $pdo->prepare('INSERT INTO notification_queue (event, data_json, recipients_json, related_id, priority, next_attempt_at) VALUES (?, ?, ?, ?, ?, COALESCE(?, CURRENT_TIMESTAMP))');
+            $stmt = $pdo->prepare('INSERT INTO notification_queue (event, data_json, recipients_json, related_id, next_attempt_at) VALUES (?, ?, ?, ?, COALESCE(?, CURRENT_TIMESTAMP))');
             // Preserve binary attachment data through JSON round-trip by base64-encoding.
             $encData = $data;
             if (!empty($encData['attachments']) && is_array($encData['attachments'])) {
@@ -741,7 +734,6 @@ if (!function_exists('enqueueNotification')) {
                 json_encode($encData, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
                 json_encode($recipients, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
                 $relatedId,
-                $priority,
                 $nextAttemptAt,
             ]);
             return (int)$pdo->lastInsertId();
@@ -760,11 +752,6 @@ if (!function_exists('processNotificationQueue')) {
     function processNotificationQueue(int $limit = 50): array
     {
         $stats = ['processed' => 0, 'sent' => 0, 'failed' => 0];
-        // Connection timeout: stop processing if DB is unreachable.
-        $now = time();
-        // If we've had recent failures from the DB connection, skip this run.
-        // Simple timeout: if DB failed recently, retry next cycle.
-        // (The PDO connection attempt happens later in the loop; keep it light.)
         try {
             $pdo = getDBConnection();
         } catch (Throwable $e) {
@@ -776,7 +763,7 @@ if (!function_exists('processNotificationQueue')) {
         }
         $rows = [];
         try {
-            $stmt = $pdo->prepare("SELECT * FROM notification_queue WHERE status IN ('queued','failed') AND next_attempt_at <= NOW() ORDER BY priority DESC, id ASC LIMIT " . (int)$limit);
+            $stmt = $pdo->prepare("SELECT * FROM notification_queue WHERE status IN ('queued','failed') AND next_attempt_at <= NOW() ORDER BY id ASC LIMIT " . (int)$limit);
             $stmt->execute();
             $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
         } catch (Throwable $e) {
@@ -805,29 +792,17 @@ if (!function_exists('processNotificationQueue')) {
                 $data['attachments'] = $decAtts;
             }
             $attempts = (int)$row['attempts'] + 1;
-            $max = (int)$row['max_attempts'];
-            // Use configurable max attempts from email module if available.
-            if (function_exists('emailRetryMaxAttempts')) {
-                $max = min($max, emailRetryMaxAttempts());
-                if ($max < 1) {
-                    $max = 1;
-                }
-            }
-            $baseDelay = 60;
-            if (function_exists('emailRetryBaseDelaySeconds')) {
-                $baseDelay = emailRetryBaseDelaySeconds();
-            }
             // Per-event retry policy: urgent=8 attempts/30s, high=5/60s, normal=3/120s.
             $prio = notificationPriority($event);
             if ($prio >= 2) {
                 $baseDelay = 30;
-                $max = min($max, 8);
+                $max = min((int)$row['max_attempts'], 8);
             } elseif ($prio >= 1) {
                 $baseDelay = 60;
-                $max = min($max, 5);
+                $max = min((int)$row['max_attempts'], 5);
             } else {
                 $baseDelay = 120;
-                $max = min($max, 3);
+                $max = min((int)$row['max_attempts'], 3);
             }
             if ($max < 1) {
                 $max = 1;
@@ -931,18 +906,24 @@ if (!function_exists('quietHoursRange')) {
     }
 }
 
-if (!function_exists('isQuietHours')) {
-    function isQuietHours(): bool
+if (!function_exists('isHourInQuietRange')) {
+    /** Check if an hour falls within a quiet-hours range (handles midnight wrap). */
+    function isHourInQuietRange(int $hour, int $start, int $end): bool
     {
-        [$start, $end] = quietHoursRange();
-        $hour = (int)date('G');
         if ($start > $end) {
-            // wraps midnight, e.g. 22..8
             return $hour >= $start || $hour < $end;
         }
         if ($start === $end) {
             return false;
         }
         return $hour >= $start && $hour < $end;
+    }
+}
+
+if (!function_exists('isQuietHours')) {
+    function isQuietHours(): bool
+    {
+        [$start, $end] = quietHoursRange();
+        return isHourInQuietRange((int)date('G'), $start, $end);
     }
 }
