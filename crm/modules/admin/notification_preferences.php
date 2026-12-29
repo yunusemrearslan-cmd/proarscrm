@@ -73,7 +73,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $quietStart = 22;
             $quietEnd = 8;
         }
-        setUserQuietHours($pdo, $uid, $quietStart, $quietEnd);
+        $tz = trim((string)($_POST['timezone'] ?? ''));
+        if ($tz === '') {
+            $tz = null;
+        }
+        setUserQuietHours($pdo, $uid, $quietStart, $quietEnd, $tz);
         // Per-event preferences
         foreach (array_keys($events) as $ev) {
             $enabled = isset($_POST['pref'][$ev]) ? 1 : 0;
@@ -97,6 +101,7 @@ try {
 $prefs = [];
 $quietStart = 22;
 $quietEnd = 8;
+$quietTz = date_default_timezone_get();
 $selectedUser = null;
 if ($editUserId > 0) {
     foreach ($users as $u) {
@@ -119,6 +124,7 @@ if ($editUserId > 0) {
             $quietStart = $qh[0];
             $quietEnd = $qh[1];
         }
+        $quietTz = ($qh && isset($qh[2]) && $qh[2]) ? $qh[2] : date_default_timezone_get();
     }
 }
 
@@ -205,6 +211,14 @@ require_once __DIR__ . '/../../includes/header.php';
                             <?php for ($h = 0; $h < 24; $h++): ?>
                                 <option value="<?= $h ?>" <?= $h === $quietEnd ? 'selected' : '' ?>><?= sprintf('%02d:00', $h) ?></option>
                             <?php endfor; ?>
+                        </select>
+                    </div>
+                    <div class="col-auto">
+                        <label class="form-label small">Saat dilimi</label>
+                        <select name="timezone" class="form-select form-select-sm" id="quietTz">
+                            <?php foreach (DateTimeZone::listIdentifiers() as $tzId): ?>
+                                <option value="<?= e($tzId) ?>" <?= $tzId === $quietTz ? 'selected' : '' ?>><?= e($tzId) ?></option>
+                            <?php endforeach; ?>
                         </select>
                     </div>
                 </div>

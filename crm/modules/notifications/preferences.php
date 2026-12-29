@@ -48,7 +48,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 
     if (isset($_POST['quiet_start'], $_POST['quiet_end'])) {
-        setUserQuietHours($pdo, $userId, (int)$_POST['quiet_start'], (int)$_POST['quiet_end']);
+        $tz = trim((string)($_POST['timezone'] ?? ''));
+        if ($tz === '') {
+            $tz = null;
+        }
+        setUserQuietHours($pdo, $userId, (int)$_POST['quiet_start'], (int)$_POST['quiet_end'], $tz);
     }
     header('Location: ' . BASE_URL . 'modules/notifications/preferences.php?saved=1');
     exit;
@@ -72,6 +76,7 @@ try {
 $qh = userQuietHours($pdo, $userId);
 $quietStart = $qh ? $qh[0] : 22;
 $quietEnd = $qh ? $qh[1] : 8;
+$quietTz = $qh && isset($qh[2]) && $qh[2] ? $qh[2] : date_default_timezone_get();
 
 $pageTitle = 'Bildirim Tercihleri';
 require_once __DIR__ . '/../../includes/header.php';
@@ -112,6 +117,14 @@ require_once __DIR__ . '/../../includes/header.php';
                         <?php endfor; ?>
                     </select>
                 </div>
+            </div>
+            <div class="col-auto mt-2">
+                <label class="form-label small">Saat dilimi</label>
+                <select name="timezone" class="form-select form-select-sm">
+                    <?php foreach (DateTimeZone::listIdentifiers() as $tzId): ?>
+                        <option value="<?= e($tzId) ?>" <?= $tzId === $quietTz ? 'selected' : '' ?>><?= e($tzId) ?></option>
+                    <?php endforeach; ?>
+                </select>
             </div>
             <small class="text-muted">Acil olmayan bildirimler bu saatlerde ertelenir.</small>
         </div>
