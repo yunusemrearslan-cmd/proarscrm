@@ -106,14 +106,15 @@ if (!function_exists('notify')) {
                 }
             }
 
-            // Per-user rate limit: skip if user received more than 30 notifications in the last hour.
+            // Per-user rate limit: skip if user received more than the configured limit in the last hour.
             // Urgent events (telephony, SLA, security) bypass the rate limit.
+            // Limit is configurable via CRM_NOTIFICATION_RATE_LIMIT env var or settings.notifications.rate_limit_per_hour (default 30).
             if ($recipientUserId > 0 && !isUrgentEvent($event)) {
                 try {
                     $rlStmt = $pdo->prepare("SELECT COUNT(*) FROM mail_outbox WHERE created_at >= DATE_SUB(NOW(), INTERVAL 1 HOUR) AND user_id = ?");
                     $rlStmt->execute([$recipientUserId]);
                     $recentCount = (int)$rlStmt->fetchColumn();
-                    if ($recentCount >= 30) {
+                    if ($recentCount >= notificationRateLimit()) {
                         $deferredRecipients[] = ['r' => $r, 'next' => date('Y-m-d H:i:s', strtotime('+1 hour'))];
                         continue;
                     }
@@ -869,6 +870,35 @@ if (!function_exists('processNotificationQueue')) {
             @file_put_contents($cbFile, json_encode($cbState));
         }
         return $stats;
+    }
+}
+
+if (!function_exists('notificationRateLimit')) {
+    /**
+     * Per-user notification rate limit per hour.
+     * Configurable via CRM_NOTIFICATION_RATE_LIMIT env var,
+     * or settings.notifications.rate_limit_per_hour, default 30.
+     */
+    function notificationRateLimit(): int
+    {
+        $env = getenv('CRM_NOTIFICATION_RATE_LIMIT');
+        if ($env !== false && $env !== '' && is_numeric($env)) {
+            $v = (int)$env;
+            if ($v > 0) {
+                return $v;
+            }
+        }
+        try {
+            if (function_exists('getSettings')) {
+                $s = getSettings();
+                $v = (int)($s['notifications']['rate_limit_per_hour'] ?? 0);
+                if ($v > 0) {
+                    return $v;
+                }
+            }
+        } catch (Throwable $e) {
+        }
+        return 30;
     }
 }
 
