@@ -125,9 +125,21 @@ if (!function_exists('notify')) {
                 }
             }
             // Per-recipient quiet hours (falls back to global). Urgent events bypass.
-            if (!isUrgentEvent($event) && isUserQuietHours($pdo, $recipientUserId)) {
-                $deferredRecipients[] = ['r' => $r, 'next' => nextQuietHoursAttemptAt($pdo, $recipientUserId)];
-                continue;
+            if (!isUrgentEvent($event)) {
+                $inQuiet = ($recipientUserId > 0)
+                    ? isUserQuietHours($pdo, $recipientUserId)
+                    : isQuietHours();
+                if ($inQuiet) {
+                    $endHour = ($recipientUserId > 0)
+                        ? userQuietHoursEndHour($pdo, $recipientUserId)
+                        : quietHoursRange()[1];
+                    $nextMorning = new DateTime('today ' . sprintf('%02d:00', $endHour));
+                    if ($nextMorning <= new DateTime()) {
+                        $nextMorning->modify('+1 day');
+                    }
+                    $deferredRecipients[] = ['r' => $r, 'next' => $nextMorning->format('Y-m-d H:i:s')];
+                    continue;
+                }
             }
 
             $name = trim((string)($r['name'] ?? ''));
