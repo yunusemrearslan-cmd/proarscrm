@@ -157,15 +157,16 @@ if (!function_exists('notify')) {
             }
         // Deferred recipients (quiet hours / rate limit) are enqueued so processNotificationQueue()
         // (cron/notification_queue_process.php) sends them later. These rows are not dead markers.
+        $priority = notificationPriority($event);
         foreach ($deferredRecipients as $dr) {
-            enqueueNotification($event, $data, [$dr['r']], $dr['next'], $relId > 0 ? $relId : null);
+            enqueueNotification($event, $data, [$dr['r']], $dr['next'], $relId > 0 ? $relId : null, $priority);
         }
 
         // Failed recipients are re-queued so processNotificationQueue() retries them with backoff.
         // These rows feed the retry pipeline; they are not dead markers.
         if ($dedup && !empty($failedRecipients)) {
             $relId = (int)($data['id'] ?? 0);
-            enqueueNotification($event, $data, $failedRecipients, null, $relId > 0 ? $relId : null);
+            enqueueNotification($event, $data, $failedRecipients, null, $relId > 0 ? $relId : null, notificationPriority($event));
         }
         return ['sent' => $sent, 'failed' => $failed, 'deduped' => false];
     }
@@ -768,11 +769,11 @@ if (!function_exists('decodeQueueAttachments')) {
 }
 
 if (!function_exists('enqueueNotification')) {
-    function enqueueNotification(string $event, array $data, array $recipients, ?string $nextAttemptAt = null, ?int $relatedId = null): int
+    function enqueueNotification(string $event, array $data, array $recipients, ?string $nextAttemptAt = null, ?int $relatedId = null, int $priority = 0): int
     {
         try {
             $pdo = getDBConnection();
-            $stmt = $pdo->prepare('INSERT INTO notification_queue (event, data_json, recipients_json, related_id, next_attempt_at) VALUES (?, ?, ?, ?, COALESCE(?, CURRENT_TIMESTAMP))');
+            $stmt = $pdo->prepare('INSERT INTO notification_queue (event, data_json, recipients_json, related_id, priority, next_attempt_at) VALUES (?, ?, ?, ?, ?, COALESCE(?, CURRENT_TIMESTAMP))');
             $encData = $data;
             if (!empty($encData['attachments']) && is_array($encData['attachments'])) {
                 $encData['attachments'] = encodeQueueAttachments($encData['attachments']);
@@ -782,6 +783,7 @@ if (!function_exists('enqueueNotification')) {
                 json_encode($encData, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
                 json_encode($recipients, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
                 $relatedId,
+                $priority,
                 $nextAttemptAt,
             ]);
             return (int)$pdo->lastInsertId();
@@ -811,7 +813,7 @@ if (!function_exists('processNotificationQueue')) {
         }
         $rows = [];
         try {
-            $stmt = $pdo->prepare("SELECT * FROM notification_queue WHERE status IN ('queued','failed') AND next_attempt_at <= NOW() ORDER BY id ASC LIMIT " . (int)$limit);
+            $stmt = $pdo->prepare("SELECT * FROM notification_queue WHERE status IN ('queued','failed') AND next_attempt_at <= NOW() ORDER BY priority DESC, id ASC LIMIT " . (int)$limit);
             $stmt->execute();
             $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
         } catch (Throwable $e) {
