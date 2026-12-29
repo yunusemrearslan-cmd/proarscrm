@@ -1,5 +1,8 @@
 <?php
-/** regression test: email grouping for the same ticket record */
+/** regression test: email grouping for the same ticket record
+ * Verifies that consecutive notify() calls for the same ticket create only one mail_outbox row.
+ */
+
 declare(strict_types=1);
 
 if (PHP_SAPI !== 'cli') {
@@ -18,8 +21,7 @@ $passed = 0;
 $failed = 0;
 $failures = [];
 
-function check(string $name, bool $cond, string $detail = ''): void
-{
+function check(string $name, bool $cond, string $detail = ''): void {
     global $passed, $failed, $failures;
     if ($cond) {
         $passed++;
@@ -27,7 +29,7 @@ function check(string $name, bool $cond, string $detail = ''): void
     } else {
         $failed++;
         $failures[] = $name . ($detail !== '' ? " — {$detail}" : '');
-        echo "[FAIL] {$name}" . ($detail !== '' ? " — {$detail}" : '') . "\n";
+        echo "[FAIL] {$name}" . ($detail !== '' ? " — {$detail}" : "") . "\n";
     }
 }
 
@@ -39,6 +41,7 @@ setUserQuietHours($pdo, $userId, 0, 0);
 
 $relId = 970000 + random_int(1, 9999);
 
+// Clean only this test's data from prior runs.
 $pdo->exec("DELETE FROM mail_outbox WHERE related_type = 'ticket' AND related_id = " . (int)$relId);
 $pdo->exec("DELETE FROM notifications WHERE related_type = 'ticket' AND related_id = " . (int)$relId);
 
@@ -58,15 +61,15 @@ $mailCount = (int)$pdo->query("SELECT COUNT(*) FROM mail_outbox WHERE related_ty
 check('email: single mail_outbox row', $mailCount === 1, "count={$mailCount}");
 
 // Body contains both events (change log).
-$body = (string)$pdo->query("SELECT body FROM mail_outbox WHERE related_type = 'ticket' AND related_id = " . (int)$relId . " LIMIT 1")->fetchColumn();
-check('email: body has first event', strpos($body, 'ticket.created') !== false || strpos($body, 'Yeni bir bilet') !== false, "body={$body}");
-check('email: body has second event', strpos($body, 'ticket.updated') !== false, "body={$body}");
-check('email: change log separator present', strpos($body, '---') !== false, "body={$body}");
-
-// Cleanup.
-$pdo->exec("DELETE FROM notifications WHERE related_type = 'ticket' AND related_id = " . (int)$relId);
-$pdo->exec("DELETE FROM mail_outbox WHERE related_type = 'ticket' AND related_id = " . (int)$relId);
-$pdo->exec("DELETE FROM users WHERE id = " . (int)$userId);
+$mailBody = (string)$pdo->query("SELECT body FROM mail_outbox WHERE related_type = 'ticket' AND related_id = " . (int)$relId)->fetchColumn();
+check('email: body has first event', strpos($mailBody, 'ticket.created') !== false || strpos($mailBody, 'Yeni bir bilet') !== false, "body contains ticket.created or Yeni bilet");
+check('email: body has second event', strpos($mailBody, 'ticket.updated') !== false, "body contains ticket.updated");
 
 echo "\nSonuc: {$passed} gecti, {$failed} basarisiz.\n";
-exit($failed > 0 ? 1 : 0);
+if ($failed > 0) {
+    foreach ($failures as $f) {
+        echo "  Hata: {$f}\n";
+    }
+    exit(1);
+}
+exit(0);

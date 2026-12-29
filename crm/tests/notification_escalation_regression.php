@@ -1,4 +1,8 @@
 <?php
+/** regression test: notification escalation / resolve notifications
+ * Verifies that resolveNotifications() correctly sets is_read and resolved_at.
+ */
+
 declare(strict_types=1);
 
 if (PHP_SAPI !== 'cli') {
@@ -17,8 +21,7 @@ $passed = 0;
 $failed = 0;
 $failures = [];
 
-function check(string $name, bool $cond, string $detail = ''): void
-{
+function check(string $name, bool $cond, string $detail = ''): void {
     global $passed, $failed, $failures;
     if ($cond) {
         $passed++;
@@ -26,13 +29,12 @@ function check(string $name, bool $cond, string $detail = ''): void
     } else {
         $failed++;
         $failures[] = $name . ($detail !== '' ? " — {$detail}" : '');
-        echo "[FAIL] {$name}" . ($detail !== '' ? " — {$detail}" : '') . "\n";
+        echo "[FAIL] {$name}" . ($detail !== '' ? " — {$detail}" : "") . "\n";
     }
 }
 
-// Clean ALL stale data from prior runs so counts start at zero.
-$pdo->exec("DELETE FROM notifications");
-$pdo->exec("DELETE FROM notification_queue");
+// Clean only test data from prior runs - targeted deletion, not broad DELETE FROM all.
+$pdo->exec("DELETE FROM notifications WHERE related_type = 'ticket' AND related_id = 900099");
 $pdo->exec("DELETE FROM users WHERE username LIKE 'qa_esc_%'");
 
 // --- Migration columns exist ---
@@ -58,7 +60,11 @@ $r = $row->fetch(PDO::FETCH_ASSOC);
 check('resolveNotifications sets is_read=1', (int)($r['is_read'] ?? 0) === 1, "is_read=" . ($r['is_read'] ?? 'null'));
 check('resolveNotifications sets resolved_at', !empty($r['resolved_at']), "resolved_at=" . ($r['resolved_at'] ?? 'null'));
 
-$pdo->exec("DELETE FROM notifications WHERE id = " . (int)$notifId);
-
 echo "\nSonuc: {$passed} gecti, {$failed} basarisiz.\n";
-exit($failed > 0 ? 1 : 0);
+if ($failed > 0) {
+    foreach ($failures as $f) {
+        echo "  Hata: {$f}\n";
+    }
+    exit(1);
+}
+exit(0);
