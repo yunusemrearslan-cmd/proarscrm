@@ -297,16 +297,6 @@ foreach ($w in $watch) {
     }
 }
 
-# Offsite durumunu WARN olarak logla; $problems'a eklenmez.
-$offsiteTask = Get-WatchTask 'Proars CRM Ikinci Yedek Konum Kontrolu'
-if (-not $offsiteTask) {
-    Write-LogEntry $logFile 'WARN' 'offsite gorevi yok'
-} elseif ($null -eq $offsiteTask.LastRunTime -or $offsiteTask.LastRunTime.Year -lt 2000) {
-    Write-LogEntry $logFile 'WARN' 'offsite gorevi hic calismadi'
-} elseif ($offsiteTask.LastTaskResult -ne 0) {
-    Write-LogEntry $logFile 'WARN' "offsite gorevi sonucu $($offsiteTask.LastTaskResult)"
-}
-
 Write-LogEntry $logFile 'INFO' ('denetlendi: ' + (($watch | ForEach-Object { $_.name }) -join ', '))
 
 if ($problems.Count -eq 0) {

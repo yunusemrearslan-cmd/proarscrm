@@ -103,8 +103,8 @@ function mailOutboxLog(PDO $db, array $record): void
     try {
         $stmt = $db->prepare("INSERT INTO mail_outbox
                 (to_emails, cc_emails, subject, body, status, error_message,
-                 context, related_type, related_id, user_id, created_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())");
+                 context, related_type, related_id, dedup_key, user_id, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())");
 
         $stmt->execute([
             mb_substr($toList, 0, 1000),
@@ -116,6 +116,7 @@ function mailOutboxLog(PDO $db, array $record): void
             ($record['context'] ?? '') !== '' ? mb_substr((string)$record['context'], 0, 50) : null,
             ($record['related_type'] ?? '') !== '' ? mb_substr((string)$record['related_type'], 0, 50) : null,
             !empty($record['related_id']) ? (int)$record['related_id'] : null,
+            ($record['dedup_key'] ?? '') !== '' ? mb_substr((string)$record['dedup_key'], 0, 128) : null,
             !empty($record['user_id']) ? (int)$record['user_id'] : null,
         ]);
     } catch (Throwable $e) {
@@ -292,6 +293,7 @@ function sendMailWithSettings(PDO $db, array $opts): bool
         'context'      => (string)($opts['context'] ?? ''),
         'related_type' => (string)($opts['related_type'] ?? ''),
         'related_id'   => (int)($opts['related_id'] ?? 0),
+        'dedup_key'    => (string)($opts['dedup_key'] ?? ''),
         'user_id'      => (int)($opts['user_id'] ?? ($_SESSION['user_id'] ?? 0)),
     ];
 

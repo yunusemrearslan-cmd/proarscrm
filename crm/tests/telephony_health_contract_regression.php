@@ -224,19 +224,9 @@ try {
         && str_contains($watchdogScriptText, 'PROARS_PHP_EXE'),
         'Görev bekçisi sabit yol veya yapılandırma değişkeni kontrolü başarısız');
     hcc_check('E-posta kuyruk betiği bulunur', is_file($mailerScript));
-    $offsiteBlockStart = strpos($watchdogScriptText, '# Offsite durumunu WARN olarak logla');
-    $offsiteBlockEnd = $offsiteBlockStart === false ? false : strpos($watchdogScriptText, "Write-LogEntry \$logFile 'INFO'", $offsiteBlockStart);
-    $offsiteBlock = ($offsiteBlockStart !== false && $offsiteBlockEnd !== false)
-        ? substr($watchdogScriptText, $offsiteBlockStart, $offsiteBlockEnd - $offsiteBlockStart)
-        : '';
-    hcc_check('Görev bekçisi offsite WARN bloğu $problems listesine yazmaz',
-        $offsiteBlock !== ''
-        && str_contains($offsiteBlock, "Get-WatchTask 'Proars CRM Ikinci Yedek Konum Kontrolu'")
-        && str_contains($offsiteBlock, "'offsite gorevi yok'")
-        && str_contains($offsiteBlock, "'offsite gorevi hic calismadi'")
-        && str_contains($offsiteBlock, 'offsite gorevi sonucu')
-        && !preg_match('/\$problems\s*(\+=|=)/', $offsiteBlock),
-        'offsiteBlock=' . $offsiteBlock);
+    hcc_check('Görev bekçisi offsite konum kontrolu yapmaz (installer yok)',
+        !str_contains($watchdogScriptText, "Proars CRM Ikinci Yedek Konum Kontrolu"),
+        'watchdog still references offsite task');
     hcc_check('Görev bekçisi SMTP yedeği proje mail ayarlarını kullanır',
         is_file($watchMailSettingsScript)
         && str_contains($watchdogScriptText, 'task_watchdog_mail_settings.php')
@@ -639,7 +629,6 @@ try {
                 'Proars CRM Gunluk Yedek' => ['State' => 'Ready', 'LastRunTime' => $now, 'LastTaskResult' => 0],
                 'Proars CRM Saglik Kontrolu' => ['State' => 'Ready', 'LastRunTime' => $now, 'LastTaskResult' => 0],
                 'Proars CRM Haftalik Geri Yukleme Testi' => ['State' => 'Ready', 'LastRunTime' => $now, 'LastTaskResult' => 0],
-                'Proars CRM Ikinci Yedek Konum Kontrolu' => ['State' => 'Ready', 'LastRunTime' => $now, 'LastTaskResult' => 0],
                 'Proars CRM Santral Saglik Kontrolu' => [
                     'State' => 'Ready', 'LastRunTime' => $now, 'LastTaskResult' => 0,
                     'Actions' => [['Execute' => 'powershell.exe', 'Arguments' => '-NoProfile -ExecutionPolicy Bypass -File "' . $expectedHealthScript . '"']],
@@ -819,38 +808,6 @@ try {
             && !str_contains($watchLogOk, 'offsite gorevi'),
             'exit=' . var_export($watchOkExit, true) . ' log=' . $watchLogOk);
 
-        $offsiteName = 'Proars CRM Ikinci Yedek Konum Kontrolu';
-        $checkOffsiteWarn = static function (?array $overrides, string $expectedWarn, string $label) use ($makeTasks, $watchTasksFile, $watchCmd, $watchEnvBase, $watchOut, $watchLog, $watchAlert, $mailCapture, $offsiteName): void {
-            hcc_remove_files([$watchLog, $watchAlert, $watchOut, $mailCapture]);
-            file_put_contents($watchTasksFile, $makeTasks([$offsiteName => $overrides]));
-            [$exit] = hcc_run($watchCmd, $watchEnvBase, $watchOut);
-            $log = is_file($watchLog) ? (string)@file_get_contents($watchLog) : '';
-            hcc_check($label,
-                $exit === 0
-                && str_contains($log, '[WARN] ' . $expectedWarn)
-                && str_contains($log, '[OK]')
-                && !str_contains($log, '[FAIL]')
-                && !is_file($watchAlert)
-                && hcc_mail_count($mailCapture) === 0,
-                'exit=' . var_export($exit, true) . ' log=' . $log . ' mail=' . hcc_mail_count($mailCapture));
-        };
-        $checkOffsiteWarn(null, 'offsite gorevi yok', 'Görev bekçisi eksik offsite görevini yalnız WARN loglar');
-        $checkOffsiteWarn(['LastRunTime' => null], 'offsite gorevi hic calismadi', 'Görev bekçisi hiç çalışmamış offsite görevini yalnız WARN loglar');
-        $checkOffsiteWarn(['LastTaskResult' => 1], 'offsite gorevi sonucu 1', 'Görev bekçisi hatalı offsite görevini yalnız WARN loglar');
-
-        hcc_remove_files([$watchLog, $watchAlert, $watchOut, $mailCapture]);
-        file_put_contents($watchTasksFile, $makeTasks([$offsiteName => null]));
-        [$offsiteProblemsExit] = hcc_run($watchCmd, $watchEnvBase, $watchOut);
-        $offsiteProblemsLog = is_file($watchLog) ? (string)@file_get_contents($watchLog) : '';
-        hcc_check('Görev bekçisi offsite WARN durumunu $problems listesine eklemez',
-            $offsiteProblemsExit === 0
-            && str_contains($offsiteProblemsLog, '[WARN] offsite gorevi yok')
-            && str_contains($offsiteProblemsLog, '[OK]')
-            && !str_contains($offsiteProblemsLog, '[FAIL]')
-            && !is_file($watchAlert)
-            && hcc_mail_count($mailCapture) === 0,
-            'exit=' . var_export($offsiteProblemsExit, true) . ' log=' . $offsiteProblemsLog
-            . ' mail=' . hcc_mail_count($mailCapture));
 
         // 15) Kuyruk başarısız olunca proje SMTP ayarlarıyla doğrudan yedek e-posta gönderilir.
         $smtpSettingsBefore = [];

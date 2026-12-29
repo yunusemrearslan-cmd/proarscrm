@@ -222,16 +222,8 @@ try {
 }
 
 
-// Notification escalation: remind managers of stale critical alerts (inlined).
-try {
-    require_once INCLUDES_PATH . 'notifications.php';
-    $n = escalateStaleCriticalAlerts($pdo, 2);
-    logEntry("<- Escalation finished: {$n} reminded.");
-    echo "Escalation: {$n} reminded.\n";
-} catch (Throwable $e) {
-    logEntry("Escalation error: " . $e->getMessage());
-    echo "Escalation error: " . $e->getMessage() . "\n";
-}
+// Notification escalation: remind managers of stale critical alerts.
+runCron(ROOT_DIR . '/cron/notification_escalation.php', 'notification_escalation.php');
 
 // Helper: run a standalone cron file and log the result.
 function runCron(string $path, string $label): void {

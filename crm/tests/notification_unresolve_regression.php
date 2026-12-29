@@ -46,6 +46,36 @@ $r = $row->fetch(PDO::FETCH_ASSOC);
 check('Unresolve: is_read=0', (int)($r['is_read'] ?? 1) === 0, "is_read=" . ($r['is_read'] ?? 'null'));
 check('Unresolve: resolved_at null', empty($r['resolved_at']), "resolved_at=" . ($r['resolved_at'] ?? 'null'));
 
+// ---- Multiple notifications for same ticket all flipped ----
+$ids = [];
+for ($i = 0; $i < 3; $i++) {
+    $pdo->prepare("INSERT INTO notifications (user_id, event, title, body, related_type, related_id, is_read, resolved_at) VALUES (1, 'ticket.updated', 't', 'b', ?, ?, 1, NOW())")
+        ->execute([$relType, $relId]);
+    $ids[] = (int)$pdo->lastInsertId();
+}
+unresolveNotifications($pdo, $relType, $relId);
+$allUnread = true;
+foreach ($ids as $nid) {
+    $st = $pdo->prepare("SELECT is_read, resolved_at FROM notifications WHERE id = ?");
+    $st->execute([$nid]);
+    $r = $st->fetch(PDO::FETCH_ASSOC);
+    if ((int)($r['is_read'] ?? 1) !== 0 || !empty($r['resolved_at'])) {
+        $allUnread = false;
+        break;
+    }
+}
+check('Multiple notifications: all flipped to unread', $allUnread, "count=" . count($ids));
+
+// ---- Already unread stays unread (no-op) ----
+$pdo->prepare("INSERT INTO notifications (user_id, event, title, body, related_type, related_id, is_read, resolved_at) VALUES (1, 'ticket.created', 't', 'b', ?, ?, 0, NULL)")
+    ->execute([$relType, $relId]);
+$unreadId = (int)$pdo->lastInsertId();
+unresolveNotifications($pdo, $relType, $relId);
+$st = $pdo->prepare("SELECT is_read, resolved_at FROM notifications WHERE id = ?");
+$st->execute([$unreadId]);
+$ur = $st->fetch(PDO::FETCH_ASSOC);
+check('Already unread: stays unread, resolved_at null', (int)($ur['is_read'] ?? 1) === 0 && empty($ur['resolved_at']));
+
 // Idempotent: second call does nothing (already unresolved).
 unresolveNotifications($pdo, $relType, $relId);
 $row->execute([$notifId]);

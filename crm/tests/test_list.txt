@@ -95,4 +95,4 @@ notification_queue_health
 notification_unresolve
 notification_quiet_hours
 notification_queue_process
-notification_queue_process
+notification_dedup_key

@@ -1973,6 +1973,7 @@ CREATE TABLE `mail_outbox` (
   `context` varchar(50) DEFAULT NULL,
   `related_type` varchar(50) DEFAULT NULL,
   `related_id` int(10) unsigned DEFAULT NULL,
+  `dedup_key` varchar(128) DEFAULT NULL,
   `user_id` int(10) unsigned DEFAULT NULL,
   `created_at` datetime NOT NULL DEFAULT current_timestamp(),
   `resent_at` datetime DEFAULT NULL,
@@ -1990,7 +1991,7 @@ CREATE TABLE `mail_outbox` (
 LOCK TABLES `mail_outbox` WRITE;
 /*!40000 ALTER TABLE `mail_outbox` DISABLE KEYS */;
 INSERT INTO `mail_outbox` VALUES
-(71,'qa-alici-0@example.invalid',NULL,'QA retry test 3fce10','','skipped','SMTP yapılandırılmadı; gönderim simüle edildi.','email_module',NULL,NULL,103,'2026-12-25 01:29:55',NULL);
+(71,'qa-alici-0@example.invalid',NULL,'QA retry test 3fce10','','skipped','SMTP yapılandırılmadı; gönderim simüle edildi.','email_module',NULL,NULL,NULL,103,'2026-12-25 01:29:55',NULL);
 /*!40000 ALTER TABLE `mail_outbox` ENABLE KEYS */;
 UNLOCK TABLES;
 
@@ -4905,6 +4906,7 @@ CREATE TABLE `notifications` (
   `body` text DEFAULT NULL,
   `related_type` varchar(50) DEFAULT NULL,
   `related_id` int(10) unsigned DEFAULT NULL,
+  `dedup_key` varchar(128) DEFAULT NULL,
   `is_read` tinyint(1) NOT NULL DEFAULT 0,
   `digest_sent` tinyint(1) NOT NULL DEFAULT 0,
   `resolved_at` datetime DEFAULT NULL,
@@ -4923,6 +4925,7 @@ CREATE TABLE `notification_queue` (
   `data_json` mediumtext DEFAULT NULL,
   `recipients_json` mediumtext DEFAULT NULL,
   `related_id` bigint(20) unsigned DEFAULT NULL,
+  `dedup_key` varchar(128) DEFAULT NULL,
   `status` enum('queued','processing','sent','failed','dead') NOT NULL DEFAULT 'queued',
   `attempts` int(10) unsigned NOT NULL DEFAULT 0,
   `max_attempts` int(10) unsigned NOT NULL DEFAULT 5,
@@ -4946,5 +4949,14 @@ CREATE TABLE `notification_preferences` (
   `updated_at` datetime NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
   PRIMARY KEY (`id`),
   UNIQUE KEY `uq_np_user_event` (`user_id`,`event`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+DROP TABLE IF EXISTS `notification_user_channels`;
+CREATE TABLE `notification_user_channels` (
+  `user_id` int(10) unsigned NOT NULL,
+  `email_enabled` tinyint(1) NOT NULL DEFAULT 1,
+  `inapp_enabled` tinyint(1) NOT NULL DEFAULT 1,
+  `updated_at` datetime NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
+  PRIMARY KEY (`user_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
