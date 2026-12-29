@@ -37,9 +37,6 @@ try {
     exit(1);
 }
 
-if (!function_exists('deadLetterAlertThreshold')) {
-    require_once INCLUDES_PATH . 'notifications.php';
-}
 $threshold = deadLetterAlertThreshold();
 if ($deadCount < $threshold) {
     error_log("Dead-letter cron: ölü bildirim sayısı ({$deadCount}) eşik altında ({$threshold}).");

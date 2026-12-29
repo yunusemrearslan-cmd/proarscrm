@@ -24,7 +24,7 @@ $dbName   = getenv('CRM_DB_NAME') ?: '';
 $dbUser   = getenv('CRM_DB_USER') ?: (getenv('CRM_DB_ADMIN_USER') ?: 'root');
 $dbPass   = getenv('CRM_DB_PASS') ?: (getenv('CRM_DB_ADMIN_PASS') ?: '');
 $mysqlBin = getenv('CRM_MYSQL_BIN') ?: 'mysql';
-$dumpBin  = getenv('CRM_MYSQLDUMP_BIN') ?: str_replace('mysql', 'mysqldump', $mysqlBin);
+$dumpDir = dirname($mysqlBin); $dumpBin = getenv('CRM_MYSQLDUMP_BIN') ?: (($dumpDir === '.' || $dumpDir === '') ? 'mysqldump' : $dumpDir . '/mysqldump');
 
 if ($dbName === '') {
     fwrite(STDERR, "CRM_DB_NAME is required.\n");

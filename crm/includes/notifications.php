@@ -50,8 +50,6 @@ if (!function_exists('notify')) {
         try {
             if ($dedup && $relId > 0) {
                 $isDup = false;
-                // Email grouping: if a recent mail_outbox row exists for this record, append to it
-                // as a change log instead of sending a separate email.
                 $recentMailId = 0;
                 $recentMailBody = '';
                 $mStmt = $pdo->prepare("SELECT id, body FROM mail_outbox WHERE context = ? AND related_type = ? AND related_id = ? AND created_at > DATE_SUB(NOW(), INTERVAL 5 MINUTE) ORDER BY id DESC LIMIT 1");
