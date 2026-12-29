@@ -23,7 +23,13 @@ $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
 echo "DB connected\n";
 
 // Seed users using the existing qa_seed pattern
-$adminId = qa_seed_admin($pdo);
+$suffix = bin2hex(random_bytes(4));
+$adminUsername = "qa_nap_admin_{$suffix}";
+$adminPassword = 'QaAdmin123';
+$pdo->prepare("INSERT INTO users (username, email, password, full_name, role, is_active, created_at, updated_at) VALUES (?, ?, ?, ?, 'admin', 1, NOW(), NOW())")
+    ->execute([$adminUsername, "{$adminUsername}@example.test", password_hash($adminPassword, PASSWORD_DEFAULT), "QA Nap Admin {$suffix}"]);
+$adminId = (int)$pdo->lastInsertId();
+
 try {
     $pdo->query("INSERT INTO users (username, email, password, full_name, role, is_active, created_at, updated_at) VALUES ('qa_nap_reg', 'reg@example.test', '$2y$10$92IXUNpkjO0rOQ5byMi.Ye4oKoEa3Ro9llC/.og/at2.uheWG/igi', 'QA Regular', 'user', 1, NOW(), NOW())");
     $regularId = (int)$pdo->lastInsertId();
@@ -35,7 +41,7 @@ $pdo->query("INSERT INTO users (username, email, password, full_name, role, is_a
 $targetId = (int)$pdo->lastInsertId();
 
 $createdUserIds = [$adminId, $regularId, $targetId];
-$createdUsernames = ['qa_admin', 'qa_nap_reg', 'qa_nap_target'];
+$createdUsernames = [$adminUsername, 'qa_nap_reg', 'qa_nap_target'];
 $createdActivityIds = [];
 $cookieFiles = [];
 $cleanedUp = false;
@@ -51,7 +57,7 @@ echo "Setup done\n";
 // Login as admin using the QA HTTP client
 $adminClient = new QaHttpClient($baseUrl, true);
 try {
-    $adminClient->login('qa_admin', 'QaAdmin123');
+    $adminClient->login($adminUsername, $adminPassword);
     echo "Admin logged in\n";
 } catch (Throwable $e) {
     echo "Login failed: " . $e->getMessage() . "\n";
