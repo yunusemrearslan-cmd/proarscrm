@@ -124,7 +124,7 @@ try {
         if ($userId > 0) {
             $pdo->exec('DELETE FROM users WHERE id = ' . (int)$userId);
         }
-        $pdo->exec("DELETE FROM users WHERE username = 'qa_admin'");
+        $pdo->exec("DELETE FROM users WHERE username = 'qa_admin' OR email = 'qa_admin@example.invalid'");
         $pdo->exec('SET FOREIGN_KEY_CHECKS = 1');
         qa_cleanup_qa_rows($pdo);
     } catch (Throwable $e) {
