@@ -166,7 +166,7 @@ $appliedMigrations = [];
 $latestApplied = '';
 $latestAppliedAt = '';
 try {
-    $rows = $pdo->query('SELECT filename, applied_at FROM migrations ORDER BY applied_at DESC, filename DESC')->fetchAll(PDO::FETCH_ASSOC);
+    $rows = $pdo->query('SELECT filename, applied_at FROM schema_migrations ORDER BY applied_at DESC, filename DESC')->fetchAll(PDO::FETCH_ASSOC);
     foreach ($rows as $row) {
         $appliedMigrations[(string)$row['filename']] = (string)$row['applied_at'];
     }
