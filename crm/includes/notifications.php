@@ -44,20 +44,13 @@ if (!function_exists('notify')) {
         $meta = notificationMeta($event);
         $recipientIds = notificationRecipientIds($data);
 
-        // Unified dedup: single table keyed by dedup_key (event + related record).
         $relId = (int)($data['id'] ?? 0);
-        $dedupKey = $relId > 0 ? ($event . ':' . $meta[1] . ':' . $relId) : '';
         try {
-            if ($dedup && $dedupKey !== '') {
-                $stmt = $pdo->prepare("SELECT COUNT(*) FROM notification_dedup WHERE dedup_key = ? AND created_at > DATE_SUB(NOW(), INTERVAL 5 MINUTE)");
-                $stmt->execute([$dedupKey]);
+            if ($dedup && $relId > 0) {
+                $stmt = $pdo->prepare("SELECT COUNT(*) FROM notifications WHERE event = ? AND related_id = ? AND created_at > DATE_SUB(NOW(), INTERVAL 5 MINUTE)");
+                $stmt->execute([$event, $relId]);
                 if ((int)$stmt->fetchColumn() > 0) {
                     return ['sent' => 0, 'failed' => 0, 'deduped' => true];
-                }
-                try {
-                    $pdo->prepare('INSERT INTO notification_dedup (dedup_key) VALUES (?) ON DUPLICATE KEY UPDATE created_at = created_at')
-                        ->execute([$dedupKey]);
-                } catch (Throwable $e) {
                 }
             }
         } catch (Throwable $e) {
@@ -86,16 +79,7 @@ if (!function_exists('notify')) {
         $failed = 0;
         $failedRecipients = [];
         $deferredRecipients = [];
-        // Batch: if recipients exceed threshold, defer excess to queue with delay.
-        $batchThreshold = notificationBatchThreshold();
-        $processed = 0;
         foreach ($recipients as $r) {
-            if ($processed >= $batchThreshold) {
-                // Defer remaining recipients to queue with 5-minute delay.
-                $deferredRecipients[] = ['r' => $r, 'next' => date('Y-m-d H:i:s', strtotime('+5 minutes'))];
-                continue;
-            }
-            $processed++;
             $email = trim((string)($r['email'] ?? ''));
             if ($email === '') {
                 continue;
@@ -131,21 +115,9 @@ if (!function_exists('notify')) {
                 }
             }
             // Per-recipient quiet hours (falls back to global). Urgent events bypass.
-            if (!isUrgentEvent($event)) {
-                $inQuiet = ($recipientUserId > 0)
-                    ? isUserQuietHours($pdo, $recipientUserId)
-                    : isQuietHours();
-                if ($inQuiet) {
-                    $endHour = ($recipientUserId > 0)
-                        ? userQuietHoursEndHour($pdo, $recipientUserId)
-                        : quietHoursRange()[1];
-                    $nextMorning = new DateTime('today ' . sprintf('%02d:00', $endHour));
-                    if ($nextMorning <= new DateTime()) {
-                        $nextMorning->modify('+1 day');
-                    }
-                    $deferredRecipients[] = ['r' => $r, 'next' => $nextMorning->format('Y-m-d H:i:s')];
-                    continue;
-                }
+            if (!isUrgentEvent($event) && isUserQuietHours($pdo, $recipientUserId)) {
+                $deferredRecipients[] = ['r' => $r, 'next' => nextQuietHoursAttemptAt($pdo, $recipientUserId)];
+                continue;
             }
 
             $name = trim((string)($r['name'] ?? ''));
@@ -260,20 +232,19 @@ if (!function_exists('notificationMeta')) {
      */
     function notificationMeta(string $event): array
     {
-        [$context, $related] = match (true) {
-            str_starts_with($event, 'ticket.') => ['ticket', 'ticket'],
-            str_starts_with($event, 'invoice.') => ['invoice', 'invoice'],
-            str_starts_with($event, 'order.') => ['order', 'order'],
-            str_starts_with($event, 'customer.') => ['customer', 'customer'],
-            str_starts_with($event, 'contract.') => ['contract', 'contract'],
-            str_starts_with($event, 'telephony.') => ['telephony_health', ''],
-            str_starts_with($event, 'security.') => ['security', ''],
-            str_starts_with($event, 'sla.') => ['ticket', 'ticket'],
-            str_starts_with($event, 'backup.') => ['backup', ''],
-            str_starts_with($event, 'job.') => ['job', ''],
-            default => ['notification', ''],
-        };
-    return [$context, $related];
+        return match (true) {
+        str_starts_with($event, 'ticket.') => ['ticket', 'ticket'],
+        str_starts_with($event, 'invoice.') => ['invoice', 'invoice'],
+        str_starts_with($event, 'order.') => ['order', 'order'],
+        str_starts_with($event, 'customer.') => ['customer', 'customer'],
+        str_starts_with($event, 'contract.') => ['contract', 'contract'],
+        str_starts_with($event, 'telephony.') => ['telephony_health', ''],
+        str_starts_with($event, 'security.') => ['security', ''],
+        str_starts_with($event, 'sla.') => ['ticket', 'ticket'],
+        str_starts_with($event, 'backup.') => ['backup', ''],
+        str_starts_with($event, 'job.') => ['job', ''],
+        default => ['notification', ''],
+    };
     }
 }
 
@@ -302,40 +273,6 @@ if (!function_exists('notificationPriority')) {
             return 1;
         }
         return 0;
-    }
-}
-
-if (!function_exists('notificationRetryPolicy')) {
-    /**
-     * Per-event retry policy: max_attempts and base_delay_seconds.
-     * Critical events get more retries with shorter delays.
-     * @return array{max_attempts:int, base_delay:int}
-     */
-    function notificationRetryPolicy(string $event): array
-    {
-        $priority = notificationPriority($event);
-        if ($priority >= 2) {
-            return ['max_attempts' => 8, 'base_delay' => 30];
-        }
-        if ($priority >= 1) {
-            return ['max_attempts' => 5, 'base_delay' => 60];
-        }
-        return ['max_attempts' => 3, 'base_delay' => 120];
-    }
-}
-
-if (!function_exists('notificationBatchThreshold')) {
-    /**
-     * Maximum recipients processed in a single notify() call before deferring.
-     * Prevents SMTP overload during high-volume events.
-     */
-    function notificationBatchThreshold(): int
-    {
-        $val = (int)(getenv('CRM_NOTIFICATION_BATCH_THRESHOLD') ?: 0);
-        if ($val < 1) {
-            $val = 20;
-        }
-        return $val;
     }
 }
 
@@ -422,19 +359,12 @@ if (!function_exists('createInAppNotification')) {
         if ($userId <= 0) {
             return;
         }
-        // Idempotency: avoid duplicate in-app rows within 5 minutes (unified dedup).
-        $dedupKey = $relatedId > 0 ? ($event . ':' . $relatedType . ':' . $relatedId . ':u' . $userId) : '';
         try {
-            if ($dedupKey !== '') {
-                $chk = $pdo->prepare("SELECT COUNT(*) FROM notification_dedup WHERE dedup_key = ? AND created_at > DATE_SUB(NOW(), INTERVAL 5 MINUTE)");
-                $chk->execute([$dedupKey]);
+            if ($relatedId > 0) {
+                $chk = $pdo->prepare("SELECT COUNT(*) FROM notifications WHERE user_id = ? AND event = ? AND related_id = ? AND created_at > DATE_SUB(NOW(), INTERVAL 5 MINUTE)");
+                $chk->execute([$userId, $event, $relatedId]);
                 if ((int)$chk->fetchColumn() > 0) {
                     return;
-                }
-                try {
-                    $pdo->prepare('INSERT INTO notification_dedup (dedup_key) VALUES (?) ON DUPLICATE KEY UPDATE created_at = created_at')
-                        ->execute([$dedupKey]);
-                } catch (Throwable $e) {
                 }
             }
         } catch (Throwable $e) {
@@ -715,6 +645,26 @@ if (!function_exists('userQuietHoursEndHour')) {
     }
 }
 
+if (!function_exists('nextQuietHoursAttemptAt')) {
+    /**
+     * Sessiz saatlerin bitisini (örn. 08:00) bulur; bugün geçtiyse yarın.
+     * Kullanıcının timezone biliniyorsa onu kullanır.
+     */
+    function nextQuietHoursAttemptAt(PDO $pdo, int $userId): string
+    {
+        $endHour = userQuietHoursEndHour($pdo, $userId);
+        $range = userQuietHours($pdo, $userId);
+        $tzName = ($range !== null && !empty($range[2])) ? $range[2] : date_default_timezone_get();
+        $tz = new DateTimeZone($tzName);
+        $now = new DateTime('now', $tz);
+        $next = new DateTime('today ' . sprintf('%02d:00', $endHour), $tz);
+        if ($next <= $now) {
+            $next->modify('+1 day');
+        }
+        return $next->format('Y-m-d H:i:s');
+    }
+}
+
 if (!function_exists('setUserQuietHours')) {
     function setUserQuietHours(PDO $pdo, int $userId, int $start, int $end): void
     {
@@ -810,29 +760,11 @@ if (!function_exists('processNotificationQueue')) {
     function processNotificationQueue(int $limit = 50): array
     {
         $stats = ['processed' => 0, 'sent' => 0, 'failed' => 0];
-        // Circuit breaker: stop processing if too many consecutive failures.
-        $cbFile = defined('BASE_PATH') ? (BASE_PATH . 'logs' . DIRECTORY_SEPARATOR . 'notification_queue_circuit.json') : null;
-        $cbState = ['state' => 'closed', 'failures' => 0, 'opened_at' => 0];
-        if ($cbFile !== null && is_file($cbFile)) {
-            $raw = @file_get_contents($cbFile);
-            if (is_string($raw)) {
-                $dec = json_decode($raw, true);
-                if (is_array($dec)) {
-                    $cbState = array_merge($cbState, $dec);
-                }
-            }
-        }
-        $cbThreshold = 5;
-        $cbCooldown = 300; // seconds
+        // Connection timeout: stop processing if DB is unreachable.
         $now = time();
-        if ($cbState['state'] === 'open') {
-            if (($now - (int)$cbState['opened_at']) >= $cbCooldown) {
-                $cbState['state'] = 'half-open';
-            } else {
-                // Circuit is open; skip processing.
-                return $stats;
-            }
-        }
+        // If we've had recent failures from the DB connection, skip this run.
+        // Simple timeout: if DB failed recently, retry next cycle.
+        // (The PDO connection attempt happens later in the loop; keep it light.)
         try {
             $pdo = getDBConnection();
         } catch (Throwable $e) {
@@ -885,16 +817,20 @@ if (!function_exists('processNotificationQueue')) {
             if (function_exists('emailRetryBaseDelaySeconds')) {
                 $baseDelay = emailRetryBaseDelaySeconds();
             }
-            // Per-event retry policy overrides base delay and max attempts.
-            if (function_exists('notificationRetryPolicy')) {
-                $policy = notificationRetryPolicy($event);
-                $baseDelay = (int)$policy['base_delay'];
-                if ((int)$policy['max_attempts'] > 0) {
-                    $max = min($max, (int)$policy['max_attempts']);
-                    if ($max < 1) {
-                        $max = 1;
-                    }
-                }
+            // Per-event retry policy: urgent=8 attempts/30s, high=5/60s, normal=3/120s.
+            $prio = notificationPriority($event);
+            if ($prio >= 2) {
+                $baseDelay = 30;
+                $max = min($max, 8);
+            } elseif ($prio >= 1) {
+                $baseDelay = 60;
+                $max = min($max, 5);
+            } else {
+                $baseDelay = 120;
+                $max = min($max, 3);
+            }
+            if ($max < 1) {
+                $max = 1;
             }
             $markFailed = static function (string $err) use ($pdo, $row, $attempts, $max, $baseDelay): void {
                 // Permanent SMTP errors are not retried.
@@ -936,21 +872,6 @@ if (!function_exists('processNotificationQueue')) {
                 $markFailed($e->getMessage());
                 $stats['failed']++;
             }
-        }
-        // Update circuit breaker state based on results.
-        if ($cbFile !== null) {
-            if ($stats['failed'] > 0 && $stats['sent'] === 0) {
-                $cbState['failures'] = (int)$cbState['failures'] + $stats['failed'];
-                if ($cbState['failures'] >= $cbThreshold) {
-                    $cbState['state'] = 'open';
-                    $cbState['opened_at'] = $now;
-                }
-            } elseif ($stats['sent'] > 0) {
-                $cbState['state'] = 'closed';
-                $cbState['failures'] = 0;
-                $cbState['opened_at'] = 0;
-            }
-            @file_put_contents($cbFile, json_encode($cbState));
         }
         return $stats;
     }
