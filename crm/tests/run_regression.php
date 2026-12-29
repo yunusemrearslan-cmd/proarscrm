@@ -164,9 +164,6 @@ function qaRestoreSnapshot(string $mysqlBin, string $dbHost, string $dbPort, str
     $cmd = qaMysqlBase($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass) . ' ' . escapeshellarg($qaDb) . ' < ' . escapeshellarg($snapshotFile) . ' 2>&1';
     $rc = 0; $out = [];
     exec($cmd, $out, $rc);
-    if ($rc !== 0) {
-        fwrite(STDERR, "RESTORE FAILED (rc=$rc):\n" . implode("\n", array_slice($out, 0, 20)) . "\n");
-    }
     return $rc === 0;
 }
 
@@ -429,8 +426,7 @@ $qaMysqlDefaults = "[client]\n"
     . 'port=' . (int)$dbPort . "\n"
     . 'user=' . qaMysqlOptionValue($adminUser) . "\n"
     . 'password=' . qaMysqlOptionValue($adminPass) . "\n"
-    . "max_allowed_packet=64M\n"
-    . "connect-timeout=30\n";
+    . "max_allowed_packet=64M\n";
 if (file_put_contents($qaMysqlDefaultsFile, $qaMysqlDefaults) === false) {
     fwrite(STDERR, "QA MySQL option file could not be written: {$qaMysqlDefaultsFile}\n");
     exit(1);
