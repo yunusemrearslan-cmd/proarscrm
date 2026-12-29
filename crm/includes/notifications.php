@@ -49,19 +49,41 @@ if (!function_exists('notify')) {
         try {
             if ($dedup && $relId > 0) {
                 $isDup = false;
-                $stmt = $pdo->prepare("SELECT COUNT(*) FROM notifications WHERE event = ? AND related_id = ? AND created_at > DATE_SUB(NOW(), INTERVAL 5 MINUTE)");
-                $stmt->execute([$event, $relId]);
+                // In-app grouping: if an unread notification for this record exists recently, merge body.
+                $stmt = $pdo->prepare("SELECT COUNT(*) FROM notifications WHERE related_type = ? AND related_id = ? AND is_read = 0 AND created_at > DATE_SUB(NOW(), INTERVAL 5 MINUTE)");
+                $stmt->execute([$meta[1], $relId]);
                 if ((int)$stmt->fetchColumn() > 0) {
                     $isDup = true;
                 }
+                // Email grouping: if a recent mail_outbox row exists for this record, append to it
+                // as a change log instead of sending a separate email.
+                $recentMailId = 0;
+                $recentMailBody = '';
                 if (!$isDup) {
-                    $stmt = $pdo->prepare("SELECT COUNT(*) FROM mail_outbox WHERE context = ? AND related_type = ? AND related_id = ? AND created_at > DATE_SUB(NOW(), INTERVAL 5 MINUTE)");
-                    $stmt->execute([$meta[0], $meta[1], $relId]);
-                    if ((int)$stmt->fetchColumn() > 0) {
+                    $mStmt = $pdo->prepare("SELECT id, body FROM mail_outbox WHERE context = ? AND related_type = ? AND related_id = ? AND created_at > DATE_SUB(NOW(), INTERVAL 5 MINUTE) ORDER BY id DESC LIMIT 1");
+                    $mStmt->execute([$meta[0], $meta[1], $relId]);
+                    $mRow = $mStmt->fetch(PDO::FETCH_ASSOC);
+                    if (is_array($mRow) && !empty($mRow['id'])) {
                         $isDup = true;
+                        $recentMailId = (int)$mRow['id'];
+                        $recentMailBody = (string)($mRow['body'] ?? '');
                     }
                 }
                 if ($isDup) {
+                    // Append to the recent mail_outbox row as a change log (if still queued).
+                    if ($recentMailId > 0) {
+                        try {
+                            $newEntry = notificationBody($event, $data, '');
+                            if ($newEntry !== '' && strpos($recentMailBody, $newEntry) === false) {
+                                $merged = trim($recentMailBody);
+                                $merged = $merged === '' ? $newEntry : $merged . "\n\n--- " . date('Y-m-d H:i') . " ---\n" . $newEntry;
+                                $pdo->prepare('UPDATE mail_outbox SET body = ? WHERE id = ? AND status IN ("queued","sent")')
+                                    ->execute([$merged, $recentMailId]);
+                            }
+                        } catch (Throwable $e) {
+                            error_log('[notify] email group append failed: ' . $e->getMessage());
+                        }
+                    }
                     return ['sent' => 0, 'failed' => 0, 'deduped' => true];
                 }
             }
