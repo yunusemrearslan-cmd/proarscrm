@@ -46,6 +46,8 @@ $healthyAriOut = $tmpFile('ari.out');
 $healthyAriReady = $tmpFile('ari.ready');
 $authfailOut = $tmpFile('authfail.out');
 $authfailReady = $tmpFile('authfail.ready');
+$hangScript = $tmpFile('hang.php');
+$cleanupFiles = [$healthyAmiOut, $healthyAmiReady, $healthyAriOut, $healthyAriReady, $authfailOut, $authfailReady, $hangScript];
 
 $pickPort = static function (): int {
     $sock = @stream_socket_server('tcp://127.0.0.1:0', $errno, $errstr);
@@ -56,13 +58,18 @@ $pickPort = static function (): int {
     fclose($sock);
     return (int)substr($name, strrpos($name, ':') + 1);
 };
-$closedPort = $pickPort();
-$amiPort = $pickPort();
-while (in_array($amiPort, [$closedPort], true)) { $amiPort = $pickPort(); }
-$ariPort = $pickPort();
-while (in_array($ariPort, [$closedPort, $amiPort], true)) { $ariPort = $pickPort(); }
-$authfailPort = $pickPort();
-while (in_array($authfailPort, [$closedPort, $amiPort, $ariPort], true)) { $authfailPort = $pickPort(); }
+$usedPorts = [];
+$pickUniquePort = static function () use (&$usedPorts, $pickPort): int {
+    do {
+        $port = $pickPort();
+    } while (in_array($port, $usedPorts, true));
+    $usedPorts[] = $port;
+    return $port;
+};
+$closedPort = $pickUniquePort();
+$amiPort = $pickUniquePort();
+$ariPort = $pickUniquePort();
+$authfailPort = $pickUniquePort();
 
 $runPreflight = static function (array $args, ?string $scriptPath = null) use ($script): array {
     $runner = $scriptPath ?? $script;
@@ -152,13 +159,12 @@ $stopServers = static function () use (&$servers, &$serverPipes): void {
     $serverPipes = [];
 };
 
-$cleanup = static function () use ($stopServers, &$savedSettings, $pdo, $tmpFile): bool {
+$cleanup = static function () use ($stopServers, &$savedSettings, $pdo, $cleanupFiles): bool {
     static $done = false;
     if ($done) { return true; }
     $done = true;
     $stopServers();
-    foreach (['ami.out', 'ami.ready', 'ari.out', 'ari.ready', 'authfail.out', 'authfail.ready'] as $name) {
-        $file = $tmpFile($name);
+    foreach ($cleanupFiles as $file) {
         if (is_file($file)) { @unlink($file); }
     }
     try {
@@ -335,12 +341,10 @@ try {
         'exit=' . $timeoutTextRun['exit'] . ' out=' . substr($timeoutTextRun['output'], 0, 900));
 
     // 6) Dış zaman aşımı takılan komutu sonlandırır.
-    $hangScript = $tmpFile('hang.php');
     file_put_contents($hangScript, "<?php\nrequire_once " . var_export(dirname(__DIR__) . '/includes/cli_timeout.php', true) . ";\ncliRunWithOuterTimeout('Test kontolu', 1.0, 'test_timeout');\nsleep(30);\nexit(0);\n");
     $startedAt = microtime(true);
     $hangRun = $runPreflight(['--outer-timeout=1'], $hangScript);
     $hangElapsed = microtime(true) - $startedAt;
-    @unlink($hangScript);
     pf_check('Dış zaman aşımı takılan komutu sonlandırır ve 124 döner',
         $hangRun['exit'] === 124
         && $hangElapsed < 8.0

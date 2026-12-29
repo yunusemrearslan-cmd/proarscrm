@@ -116,17 +116,27 @@ $checkTcp = static function (string $host, int $port, bool $tls) use ($timeout):
     }
     $detail = trim(preg_replace('/\s+/', ' ', $errstr !== '' ? $errstr : 'Bağlantı kurulamadı.'));
     $lower = mb_strtolower($detail, 'UTF-8');
-    // ETIMEDOUT (110) ve WSAETIMEDOUT (10060); metin bazı sistemlerde yerelleşir.
-    $timedOut = in_array($errno, [110, 10060], true)
-        || str_contains($lower, 'timed out') || str_contains($lower, 'timeout')
-        || str_contains($lower, 'zaman aşımı') || str_contains($lower, 'süre içinde yanıt vermedi');
-    $unreachable = in_array($errno, [101, 113, 10051, 10065], true)
-        || str_contains($lower, 'unreachable') || str_contains($lower, 'ulaşılamıyor');
-    if ($timedOut) {
-        return ['ok' => false, 'kind' => 'timeout', 'error' => 'TCP zaman aşımı: sağlayıcı ağı bağlantıyı engelliyor olabilir. (' . $detail . ')'];
-    }
-    if ($unreachable) {
-        return ['ok' => false, 'kind' => 'unreachable', 'error' => 'Ağ erişilemiyor: sağlayıcı ağı bağlantıyı engelliyor olabilir. (' . $detail . ')'];
+    $networkErrors = [
+        // ETIMEDOUT (110) ve WSAETIMEDOUT (10060); metin bazı sistemlerde yerelleşir.
+        'timeout' => [
+            'codes' => [110, 10060],
+            'needles' => ['timed out', 'timeout', 'zaman aşımı', 'süre içinde yanıt vermedi'],
+            'error' => 'TCP zaman aşımı: sağlayıcı ağı bağlantıyı engelliyor olabilir. (' . $detail . ')',
+        ],
+        'unreachable' => [
+            'codes' => [101, 113, 10051, 10065],
+            'needles' => ['unreachable', 'ulaşılamıyor'],
+            'error' => 'Ağ erişilemiyor: sağlayıcı ağı bağlantıyı engelliyor olabilir. (' . $detail . ')',
+        ],
+    ];
+    foreach ($networkErrors as $kind => $rule) {
+        $matched = in_array($errno, $rule['codes'], true);
+        foreach ($rule['needles'] as $needle) {
+            if ($matched || str_contains($lower, $needle)) { $matched = true; break; }
+        }
+        if ($matched) {
+            return ['ok' => false, 'kind' => $kind, 'error' => $rule['error']];
+        }
     }
     return ['ok' => false, 'kind' => 'error', 'error' => $detail];
 };
