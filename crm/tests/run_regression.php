@@ -256,7 +256,7 @@ foreach ($args as $a) {
     } elseif ($a === '--changed') {
         $changedOnly = true;
     } elseif (preg_match('/^--timeout=(\d+)$/', $a, $m)) {
-        $testTimeout = max(1, (int)$m[1]);
+        $testTimeout = (int)$m[1] > 0 ? (int)$m[1] : 120;
     } elseif (preg_match('/^--junit=(.+)$/', $a, $m)) {
         putenv('CRM_JUNIT_FILE=' . $m[1]);
     } elseif (!str_starts_with($a, '-')) {
@@ -308,7 +308,8 @@ if ($changedOnly) {
 
     $selected = array_intersect_key($selected, $changedTests);
     if (empty($selected)) {
-        $selected = $changedTests;
+        echo "Degisen test betigi bulunamadi.\n";
+        exit(0);
     }
 }
 
@@ -709,132 +710,60 @@ foreach (array_keys($selected) as $name) {
     }
 
     $testStart = microtime(true);
-    $GLOBALS['runRegressionTestTimeout'] = $testTimeout;
     $outLog = $qaRunTmpDir . DIRECTORY_SEPARATOR . 'test_' . $name . '.log';
-    $descriptors = [0 => ['pipe', 'r'], 1 => ['file', $outLog, 'w'], 2 => ['file', $outLog, 'a']];
     $testEnv = getenv() ?: [];
     $testEnv['CRM_DB_NAME'] = $qaDb;
     $testEnv['CRM_TEST_BASE_URL'] = $baseUrl;
     $testEnv['CRM_TEST_TMP_DIR'] = $qaRunTmpDir;
-    $proc = proc_open($command, $descriptors, $pipes, $cwd, $testEnv);
-    if (!is_resource($proc)) {
+    [$exitCode, $childOut, $timedOut] = $runTestProcess($command, $testEnv, $outLog, $testTimeout);
+    if ($exitCode === null) {
         $recordFailure($name, "Test başlatılamadı: {$name}");
         continue;
     }
 
-    if (isset($pipes[0]) && is_resource($pipes[0])) {
-        fclose($pipes[0]);
-
-    }
-
-    // Wait for the child with a per-test timeout so one hang/crash cannot stall the suite.
-    $timeout = $testTimeout;
-    $start = time();
-    $exitCode = null;
-    $timedOut = false;
-    while (true) {
-        $status = proc_get_status($proc);
-        if (!$status['running']) {
-            $exitCode = $status['exitcode'];
-            break;
-        }
-        if (time() - $start >= $timeout) {
-            proc_terminate($proc);
-            usleep(200000);
-            $status = proc_get_status($proc);
-            if ($status['running']) {
-                proc_terminate($proc, 9);
-            }
-            $exitCode = 124;
-            $timedOut = true;
-            break;
-        }
-        usleep(200000);
-    }
-    if (is_resource($proc)) {
-        proc_close($proc);
-    }
-
     // Echo captured child output so failures are visible.
-    if (is_file($outLog)) {
-        $childOut = file_get_contents($outLog);
-        if (is_string($childOut) && trim($childOut) !== '') {
-            echo $childOut;
-            if (!str_ends_with($childOut, "
-")) { echo "
-"; }
-        }
-        @unlink($outLog);
+    if (trim($childOut) !== '') {
+        echo $childOut;
+        if (!str_ends_with($childOut, "\n")) { echo "\n"; }
     }
 
-    if ($exitCode === 0 && str_starts_with(trim((string)($childOut ?? '')), '[SKIP]')) {
-        echo "[SKIP] {$name} testi atlandi.
-
-";
+    if ($exitCode === 0 && str_starts_with(trim($childOut), '[SKIP]')) {
+        echo "[SKIP] {$name} testi atlandi.\n\n";
         $skipped++;
         $skippedNames[] = $name;
         continue;
     }
 
     if ($exitCode === 0) {
-        echo "[OK] {$name} testi gecti.
-
-";
+        echo "[OK] {$name} testi gecti.\n\n";
         $passed++;
         $junitResults[] = ['name' => $name, 'passed' => true, 'duration' => round((microtime(true) - $testStart) * 1000, 1)];
     } elseif (in_array($name, $flakyTests, true)) {
-        // Retry once for known flaky tests
-        echo "[RETRY] {$name} testi ilk calisma basarisiz, bir kez deneme yapiliyor...
-
-";
+        echo "[RETRY] {$name} testi ilk calisma basarisiz, bir kez deneme yapiliyor...\n\n";
         $retryOutLog = $qaRunTmpDir . DIRECTORY_SEPARATOR . 'retry_' . $name . '.log';
-        $retryDesc = [0 => ['pipe', 'r'], 1 => ['file', $retryOutLog, 'w'], 2 => ['file', $retryOutLog, 'a']];
-        $retryPipes = [];
-        $retryProc = proc_open($command, $retryDesc, $retryPipes, $cwd, $testEnv);
-        $retryExitCode = 1;
-        if (is_resource($retryProc)) {
-            if (isset($retryPipes[0]) && is_resource($retryPipes[0])) { fclose($retryPipes[0]); }
-            $retryStart = time();
-            $retryTimedOut = false;
-            while (true) {
-                $rs = proc_get_status($retryProc);
-                if (!$rs['running']) { $retryExitCode = $rs['exitcode']; break; }
-                if (time() - $retryStart >= $testTimeout) { proc_terminate($retryProc, 9); $retryExitCode = 124; $retryTimedOut = true; break; }
-                usleep(200000);
-            }
-            proc_close($retryProc);
-        }
-        if (is_file($retryOutLog)) {
-            $retryContent = (string)@file_get_contents($retryOutLog);
-            if (trim($retryContent) !== '') { echo $retryContent; }
-            @unlink($retryOutLog);
-        }
+        [$retryExitCode, $retryOut, $retryTimedOut] = $runTestProcess($command, $testEnv, $retryOutLog, $testTimeout);
+        $retryExitCode ??= 1;
+        if (trim($retryOut) !== '') { echo $retryOut; }
         if ($retryExitCode === 0) {
             echo "[WARN] {$name} testi denemede gecti ama flakili gosterilmek icin build durduruluyor.\n\n";
             $retryNeeded = true;
             $retriedTests[] = $name;
-
         } else {
-        $retryMsg = $retryTimedOut
-            ? "{$name} testi denemede zaman asimina ugradi (timeout: {$testTimeout}s)"
-            : "{$name} testi deneme sonunda basarisiz (cikis kodu: {$retryExitCode})";
-        $recordFailure($name, $retryMsg, microtime(true) - $testStart, $retryTimedOut);
-            echo "\n";
+            $retryMsg = $retryTimedOut
+                ? "{$name} testi denemede zaman asimina ugradi (timeout: {$testTimeout}s)"
+                : "{$name} testi deneme sonunda basarisiz (cikis kodu: {$retryExitCode})";
+            $recordFailure($name, $retryMsg, microtime(true) - $testStart, $retryTimedOut);
         }
     } else {
-    $failMsg = $timedOut
-        ? "{$name} testi zaman asimina ugradi (timeout: {$testTimeout}s)"
-        : "{$name} testi basarisiz (cikis kodu: {$exitCode})";
-    $recordFailure($name, $failMsg, microtime(true) - $testStart, $timedOut);
-        echo "\n";
+        $failMsg = $timedOut
+            ? "{$name} testi zaman asimina ugradi (timeout: {$testTimeout}s)"
+            : "{$name} testi basarisiz (cikis kodu: {$exitCode})";
+        $recordFailure($name, $failMsg, microtime(true) - $testStart, $timedOut);
     }
-
 }
-
 
 // JUnit XML is written by the shutdown function (see below) so it is
 // always emitted even on early exit or failure.
-
 
 echo "=== ÖZET ===\n";
 echo "Geçen test dosyası: {$passed}
