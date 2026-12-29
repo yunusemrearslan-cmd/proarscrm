@@ -635,7 +635,7 @@ if (!function_exists('userQuietHours')) {
             return null;
         }
         try {
-            $stmt = $pdo->prepare("SELECT quiet_hours_start, quiet_hours_end FROM notification_preferences WHERE user_id = ? AND event = '__quiet_hours__' LIMIT 1");
+            $stmt = $pdo->prepare('SELECT quiet_hours_start, quiet_hours_end, timezone FROM notification_user_settings WHERE user_id = ? LIMIT 1');
             $stmt->execute([$userId]);
             $row = $stmt->fetch(PDO::FETCH_ASSOC);
             if (!$row) {
@@ -646,7 +646,7 @@ if (!function_exists('userQuietHours')) {
             if ($s === null || $e === null) {
                 return null;
             }
-            return [(int)$s, (int)$e];
+            return [(int)$s, (int)$e, $row['timezone'] ?? null];
         } catch (Throwable $e) {
             return null;
         }
@@ -661,8 +661,13 @@ if (!function_exists('isUserQuietHours')) {
             // Fall back to global.
             return isQuietHours();
         }
-        [$start, $end] = $range;
-        $hour = (int)date('G');
+        [$start, $end, $tz] = $range + [null, null, null];
+        try {
+            $now = new DateTime('now', $tz ? new DateTimeZone((string)$tz) : null);
+        } catch (Throwable $e) {
+            $now = new DateTime();
+        }
+        $hour = (int)$now->format('G');
         if ($start > $end) {
             return $hour >= $start || $hour < $end;
         }
@@ -686,16 +691,14 @@ if (!function_exists('userQuietHoursEndHour')) {
 }
 
 if (!function_exists('setUserQuietHours')) {
-    function setUserQuietHours(PDO $pdo, int $userId, int $start, int $end): void
+    function setUserQuietHours(PDO $pdo, int $userId, int $start, int $end, ?string $tz = null): void
     {
         if ($userId <= 0) {
             return;
         }
         try {
-            $stmt = $pdo->prepare("INSERT INTO notification_preferences (user_id, event, enabled, quiet_hours_start, quiet_hours_end)
-                VALUES (?, '__quiet_hours__', 1, ?, ?)
-                ON DUPLICATE KEY UPDATE quiet_hours_start = VALUES(quiet_hours_start), quiet_hours_end = VALUES(quiet_hours_end)");
-            $stmt->execute([$userId, $start, $end]);
+            $stmt = $pdo->prepare('INSERT INTO notification_user_settings (user_id, quiet_hours_start, quiet_hours_end, timezone, updated_at) VALUES (?, ?, ?, ?, NOW()) ON DUPLICATE KEY UPDATE quiet_hours_start = VALUES(quiet_hours_start), quiet_hours_end = VALUES(quiet_hours_end), timezone = VALUES(timezone), updated_at = NOW()');
+            $stmt->execute([$userId, $start, $end, $tz]);
         } catch (Throwable $e) {
             error_log('[notify] setUserQuietHours failed: ' . $e->getMessage());
         }
