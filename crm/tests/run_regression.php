@@ -244,30 +244,26 @@ $tests = [
     'portal_profile_update_order' => ['label' => 'Portal profil güncellemede e-posta doğrulama sırası', 'script' => 'portal_profile_update_order_regression.php'],
     'definer_regex' => ['label' => 'Definer regex testi: trigger ve routine DEFINER yorumlari kaldirilir', 'script' => 'definer_regex_regression.php'],
 ];
+$projectRoot = dirname(__DIR__, 2);
 $args = array_slice($argv, 1);
-
-
-$listOnly = in_array('--list', $args, true) || in_array('-h', $args, true);
-$changedOnly = in_array('--changed', $args, true);
-
-// Per-test timeout in seconds (default 60). Override with --timeout=N.
+$listOnly = false;
+$changedOnly = false;
 $testTimeout = 120;
+$positional = [];
 foreach ($args as $a) {
-    if (preg_match('/^--timeout=(\d+)$/', $a, $tm)) {
-        $testTimeout = (int)$tm[1];
-        if ($testTimeout < 1) { $testTimeout = 120; }
+    if ($a === '--list' || $a === '-h') {
+        $listOnly = true;
+    } elseif ($a === '--changed') {
+        $changedOnly = true;
+    } elseif (preg_match('/^--timeout=(\d+)$/', $a, $m)) {
+        $testTimeout = max(1, (int)$m[1]);
+    } elseif (preg_match('/^--junit=(.+)$/', $a, $m)) {
+        putenv('CRM_JUNIT_FILE=' . $m[1]);
+    } elseif (!str_starts_with($a, '-')) {
+        $positional[] = $a;
     }
 }
-
-// Parse --junit flag: enables JUnit XML output with path.
-if (preg_match('/--junit=(\S+)/', implode(' ', $args), $m)) {
-    putenv('CRM_JUNIT_FILE=' . $m[1]);
-}
-
-// Filter out flags.
-$args = array_values(array_filter($args, function ($a) {
-    return strpos($a, '-') !== 0;
-}));
+$args = $positional;
 
 $selected = [];
 foreach ($args as $arg) {
@@ -284,7 +280,6 @@ if (!$selected) {
 
 // --changed: run only tests whose source files changed since the last commit.
 if ($changedOnly) {
-    $projectRoot = dirname(__DIR__, 2);
     $changedFiles = [];
     exec('git -C ' . escapeshellarg($projectRoot) . ' diff --name-only HEAD 2>&1', $changedFiles);
     // Also include untracked new test files.
@@ -337,8 +332,7 @@ if ($missingScripts) {
     exit(2);
 }
 // Use a dedicated per-run QA database so parallel runs cannot reset each other.
-$baseDb = $requestedBaseDb;
-$qaDb = $baseDb . '_' . getmypid();
+$qaDb = $requestedBaseDb . '_' . getmypid();
 crmRequireTestDatabaseName($qaDb, 'run_regression.php QA DB');
 putenv('CRM_DB_NAME=' . $qaDb);
 
@@ -362,20 +356,14 @@ $dbPass = getenv('CRM_DB_PASS') ?: null;
 $adminUser = getenv('CRM_DB_ADMIN_USER') ?: 'proars_app';
 $adminPass = getenv('CRM_DB_ADMIN_PASS') ?: null;
 if ($dbPass === null || $adminPass === null) {
-    $localFile = dirname(__DIR__, 2) . '/crm/config/local.php';
+    $localFile = $projectRoot . '/crm/config/local.php';
     if (is_file($localFile)) {
         require_once $localFile;
-        if ($dbPass === null && defined('DB_PASS')) { $dbPass = DB_PASS; }
-        if ($adminPass === null) {
-            if ($adminUser === 'root' && defined('MYSQL_ROOT_PASS')) {
-                $adminPass = MYSQL_ROOT_PASS;
-            } elseif (defined('DB_PASS')) {
-                $adminPass = DB_PASS;
-            } elseif (defined('MYSQL_ROOT_PASS')) {
-                $adminPass = MYSQL_ROOT_PASS;
-            }
-        }
     }
+    $localPass = defined('DB_PASS') ? DB_PASS : null;
+    $rootPass = defined('MYSQL_ROOT_PASS') ? MYSQL_ROOT_PASS : null;
+    $dbPass ??= $localPass;
+    $adminPass ??= $adminUser === 'root' ? ($rootPass ?? $localPass) : ($localPass ?? $rootPass);
 }
 if ($dbPass === null || $dbPass === '') {
     fwrite(STDERR, "CRM_DB_PASS not set and not found in local.php.
@@ -383,8 +371,6 @@ if ($dbPass === null || $dbPass === '') {
     exit(1);
 }
 $adminPass = $adminPass ?? '';
-
-
 if ($adminPass === '') {
     fwrite(STDERR, "CRM_DB_ADMIN_PASS is not set (no MYSQL_ROOT_PASS in local.php).
 ");
@@ -401,7 +387,6 @@ if (!is_dir($qaRunTmpDir) && !mkdir($qaRunTmpDir, 0700, true) && !is_dir($qaRunT
     fwrite(STDERR, "QA run temp folder could not be created: {$qaRunTmpDir}\n");
     exit(1);
 }
-$GLOBALS['qaRunTmpDir'] = $qaRunTmpDir;
 $qaMysqlDefaultsFile = $qaRunTmpDir . DIRECTORY_SEPARATOR . 'mysql.cnf';
 $qaMysqlDefaults = "[client]\n"
     . 'host=' . qaMysqlOptionValue($dbHost) . "\n"
@@ -419,7 +404,7 @@ $GLOBALS['qaMysqlDefaultsFile'] = $qaMysqlDefaultsFile;
 putenv('CRM_TEST_TMP_DIR=' . $qaRunTmpDir);
 
 // Register cleanup + history persistence on shutdown so they survive early exits.
-register_shutdown_function(static function () use ($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $dbUser, $dbPass, $qaDb, $runStartedAt, $qaRunTmpDir, $shardIndex, $shardTotal, &$fakeImapProc, &$serverProc): void {
+register_shutdown_function(static function () use ($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $dbUser, $dbPass, $qaDb, $runStartedAt, $qaRunTmpDir, &$fakeImapProc, &$serverProc): void {
     $testsRan = isset($GLOBALS['runRegressionPassed']);
     qaCleanupDatabase($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $qaDb);
     foreach ([$serverProc, $fakeImapProc] as $proc) {
@@ -449,9 +434,6 @@ register_shutdown_function(static function () use ($mysqlBin, $dbHost, $dbPort, 
             'passed' => (int)$GLOBALS['runRegressionPassed'],
             'failed' => (int)$GLOBALS['runRegressionFailed'],
             'timestamp' => date('c'),
-            'leak_count' => null,
-            'shard' => $shardIndex,
-            'shard_total' => $shardTotal,
         ];
         $written = @file_put_contents($historyFile, json_encode($history, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE), LOCK_EX);
         if ($written !== false) {
@@ -491,8 +473,6 @@ $baselineError = null;
 if (!qaBuildBaseline($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $qaDb, $baselineError)) {
     qaBaselineFailure('startup', (string)$baselineError);
 }
-// Clear any stale login attempts (e.g. from a crashed previous run).
-qaClearLoginAttempts($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $qaDb);
 echo "QA DB ready.\n\n";
 
 // Migration guard: portal tests need portal_role_capabilities table in the QA DB.
@@ -521,7 +501,6 @@ $serverHost = '127.0.0.1';
 $serverPort = (int)(getenv('CRM_TEST_PORT') ?: (8099 + (getmypid() % 500)));
 
 // Start our own built-in PHP server on the QA database.
-$projectRoot = dirname(__DIR__, 2);
 $serverLog = $qaRunTmpDir . DIRECTORY_SEPARATOR . 'server.log';
 $serverEnv = getenv() ?: [];
 $serverEnv['CRM_DB_NAME'] = $qaDb;
@@ -643,7 +622,6 @@ $failedNames = [];
 $skippedNames = [];
 $junitResults = [];
 $GLOBALS["runRegressionJunitResults"] = &$junitResults;
-$GLOBALS['runRegressionTestTimeout'] = 120;
 $retryNeeded = false;
 $retriedTests = [];
 // Expose to shutdown function for history persistence across early exits.
@@ -653,30 +631,69 @@ $GLOBALS['runRegressionFailed'] = &$failed;
 $GLOBALS['runRegressionFailedNames'] = &$failedNames;
 $GLOBALS['runRegressionSkippedNames'] = &$skippedNames;
 
-$recordFailure = static function (string $name, string $message, float $duration = 0.0, bool $timeout = false) use (&$failed, &$failedNames, &$junitResults): void {
+$recordFailure = static function (string $name, string $message, float $duration = 0.0, bool $timeout = false) use (&$failed, &$failedNames, &$junitResults, $testTimeout): void {
     if ($timeout) {
-        $message = "{$name} testi zaman asimina ugradi (timeout: " . $GLOBALS['runRegressionTestTimeout'] . "s)";
+        $message = "{$name} testi zaman asimina ugradi (timeout: {$testTimeout}s)";
     }
-    echo "[FAIL] {$message}\n";
+    echo "[FAIL] {$message}\n\n";
     $failed++;
     $failedNames[] = $name;
     $junitResults[] = ['name' => $name, 'passed' => false, 'message' => $message, 'duration' => round($duration * 1000, 1), 'timeout' => $timeout];
 };
-$cwd = dirname(__DIR__, 2);
+$runTestProcess = static function (array $command, array $env, string $logFile, int $timeout) use ($projectRoot): array {
+    $descriptors = [0 => ['pipe', 'r'], 1 => ['file', $logFile, 'w'], 2 => ['file', $logFile, 'a']];
+    $pipes = [];
+    $proc = proc_open($command, $descriptors, $pipes, $projectRoot, $env);
+    if (!is_resource($proc)) {
+        return [null, '', false];
+    }
+    if (isset($pipes[0]) && is_resource($pipes[0])) {
+        fclose($pipes[0]);
+    }
+    $start = time();
+    $exitCode = null;
+    $timedOut = false;
+    while (true) {
+        $status = proc_get_status($proc);
+        if (!$status['running']) {
+            $exitCode = $status['exitcode'];
+            break;
+        }
+        if (time() - $start >= $timeout) {
+            proc_terminate($proc);
+            usleep(200000);
+            if (proc_get_status($proc)['running']) {
+                proc_terminate($proc, 9);
+            }
+            $exitCode = 124;
+            $timedOut = true;
+            break;
+        }
+        usleep(200000);
+    }
+    proc_close($proc);
+    $output = is_file($logFile) ? (string)@file_get_contents($logFile) : '';
+    @unlink($logFile);
+    return [$exitCode, $output, $timedOut];
+};
 
 // Only these (documented in FLAKY_TESTS.md) are retried once on failure.
 $flakyTests = ['calendar_delete', 'calendar_permission'];
 
+$firstTest = true;
 foreach (array_keys($selected) as $name) {
     $test = $tests[$name];
-    $script = $cwd . '/crm/tests/' . $test['script'];
-    // Rebuild the clean baseline before each test so rows cannot leak forward.
-    $rebuildError = null;
-    if (!qaBuildBaseline($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $qaDb, $rebuildError)) {
-        qaBaselineFailure("before {$name}", (string)$rebuildError);
+    $script = $projectRoot . '/crm/tests/' . $test['script'];
+    // The startup build is already clean; rebuild before later tests so rows cannot leak forward.
+    if ($firstTest) {
+        $firstTest = false;
+    } else {
+        $rebuildError = null;
+        if (!qaBuildBaseline($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $qaDb, $rebuildError)) {
+            qaBaselineFailure("before {$name}", (string)$rebuildError);
+        }
     }
-    // Clear login attempts so the IP/username throttle does not carry
-    // over between tests (each test runs in its own process).
+    // Clear login attempts so the IP/username throttle does not carry over between tests.
     qaClearLoginAttempts($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $qaDb);
     echo "--- [{$name}] {$test['label']} ---\n";
     if (in_array($name, $fakeImapTests, true) && !$ensureFakeImap()) {
@@ -685,7 +702,6 @@ foreach (array_keys($selected) as $name) {
         $skippedNames[] = $name;
         continue;
     }
-
 
     $command = array_merge($php, [$script]);
     if (in_array($name, $fakeImapTests, true)) {

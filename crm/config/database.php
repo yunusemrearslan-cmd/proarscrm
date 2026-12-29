@@ -14,14 +14,25 @@ if ($guardScript !== false && $guardTestsDir !== false
     crmRequireTestDatabaseName(getenv('CRM_DB_NAME') ?: '', 'crm/tests/' . basename($guardScript));
 }
 
-// CRM_DB_NAME her zaman local.php üzerinde önceliklidir (testler ve QA sunucusu).
-$envDbName = getenv('CRM_DB_NAME');
-if ($envDbName !== false && $envDbName !== '' && !defined('DB_NAME')) {
-    define('DB_NAME', $envDbName);
+// Ortam değişkenleri local.php üzerinde önceliklidir (testler, QA sunucusu ve dağıtım).
+foreach ([
+    'DB_NAME' => 'CRM_DB_NAME',
+    'DB_HOST' => 'CRM_DB_HOST',
+    'DB_USER' => 'CRM_DB_USER',
+    'DB_PASS' => 'CRM_DB_PASS',
+] as $constant => $envKey) {
+    $value = getenv($envKey);
+    if ($value !== false && $value !== '' && !defined($constant)) {
+        define($constant, $value);
+    }
+}
+$envDbPort = getenv('CRM_DB_PORT');
+if ($envDbPort !== false && $envDbPort !== '' && !defined('DB_PORT')) {
+    define('DB_PORT', (int) $envDbPort);
 }
 
 // Lokal ayarlar (local.php .gitignore'dadır, prod bilgilerini içermemeli).
-// Canlı kurulumda local.php proars_crm veritabanını seçer; CRM_DB_NAME gerekmez.
+// local.php, ortam değişkeni verilmeyen alanlar için varsayılan değerleri sağlar.
 if (file_exists(__DIR__ . '/local.php')) {
     require_once __DIR__ . '/local.php';
 }
@@ -29,47 +40,21 @@ if (file_exists(__DIR__ . '/local.php')) {
 if (!defined('DB_NAME')) {
     die('Hata: Veritabanı adı (CRM_DB_NAME) ortam değişkeninde veya local.php içinde tanımlı değil.');
 }
-
-// Ortam değişkenleri (CRM_DB_* ) veya local.php'den alınan değerler kullanılır.
-// Production'da default değerler hiçbir zaman bırakılmaz; eksikse hata verilir.
-
 if (!defined('DB_HOST')) {
-    $host = getenv('CRM_DB_HOST');
-    if ($host === false) {
-        die('Hata: Veritabanı hostı (CRM_DB_HOST) ortam değişkeninde tanımlı değil ve local.php içinde yer almıyor.');
-    }
-    define('DB_HOST', $host);
+    die('Hata: Veritabanı hostı (CRM_DB_HOST) ortam değişkeninde veya local.php içinde tanımlı değil.');
 }
-
 if (!defined('DB_USER')) {
-    $user = getenv('CRM_DB_USER');
-    if ($user === false) {
-        die('Hata: Veritabanı kullanıcı (CRM_DB_USER) ortam değişkeninde tanımlı değil ve local.php içinde yer Almıyor.');
-    }
-    define('DB_USER', $user);
+    die('Hata: Veritabanı kullanıcı (CRM_DB_USER) ortam değişkeninde veya local.php içinde tanımlı değil.');
 }
-
-// CRM_DB_PASS zorunlu; hiçbir dosyada düz metin kalmamalı.
 if (!defined('DB_PASS')) {
-    $pass = getenv('CRM_DB_PASS');
-    if ($pass === false) {
-        die('Hata: Veritabanı şifresi (CRM_DB_PASS) ortam değişkeninde tanımlı değil.');
-    }
-    define('DB_PASS', $pass);
+    die('Hata: Veritabanı şifresi (CRM_DB_PASS) ortam değişkeninde veya local.php içinde tanımlı değil.');
 }
-
 if (!defined('DB_CHARSET')) {
     define('DB_CHARSET', 'utf8mb4');
 }
-
 if (!defined('DB_PORT')) {
-    $port = getenv('CRM_DB_PORT');
-    if ($port !== false) {
-        define('DB_PORT', (int) $port);
-    } else {
-        // Default port; production ortamında bu değeri ortam değişkeniyle yükleyin.
-        define('DB_PORT', 3307);
-    }
+    // Default port; production ortamında bu değeri ortam değişkeniyle yükleyin.
+    define('DB_PORT', 3307);
 }
 
 /** 

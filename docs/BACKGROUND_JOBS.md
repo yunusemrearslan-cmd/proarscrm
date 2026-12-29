@@ -294,6 +294,10 @@ The command prints one `Uyarı: ...` line and one `Kod: <error_code>` line per i
 
 The worker writes its heartbeat to `crm/logs/telephony_worker_health.json` (PID, interval, database/telephony status, issues, `updated_at`). Use `--health-file=PATH` and `--lock-file=PATH` for test isolation.
 
+**Database selection:** `--health-check` ignores an inherited `CRM_DB_NAME` and uses the live database name from `crm/config/local.php` (default `proars_crm`). `CRM_DB_HOST`, `CRM_DB_PORT`, `CRM_DB_USER`, and `CRM_DB_PASS` keep their normal environment-over-local.php precedence. QA tests override the health-check database name with `CRM_HEALTH_CHECK_DB_NAME` (for example `CRM_HEALTH_CHECK_DB_NAME=proars_crm_qa php crm/bin/telephony_worker.php --health-check`). This override applies only to the health-check database name.
+
+**Firewall requirement:** The live server firewall still blocks ports `5038` (AMI), `8088` (ARI HTTP), and `8089` (WebSocket/WSS). Until those ports are opened or ARI and WebSocket are published through an allowed HTTPS reverse proxy on port `443`, the health check reports AMI/ARI connection failures. Port `443` is reachable, but it does not currently expose ARI or WebSocket paths.
+
 ### Scheduled Health Check
 
 `tools/health/install_telephony_health_task.ps1` registers the `Proars CRM Santral Saglik Kontrolu` task. It runs `tools/health/telephony_health_check.ps1` every 15 minutes as SYSTEM.
