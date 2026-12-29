@@ -373,6 +373,11 @@ $roleLabels = ['admin' => 'Yönetici', 'manager' => 'İşletme Yöneticisi', 'us
                                 <i class="bi bi-file-text me-2"></i> Bildirim Şablonları
                             </a>
                         </li>
+                        <li>
+                            <a class="dropdown-item" href="<?= BASE_URL ?>modules/admin/notification_analytics.php">
+                                <i class="bi bi-bar-chart me-2"></i> Analitik
+                            </a>
+                        </li>
                     </ul>
                 </li>
                 <?php endif; ?>
