@@ -59,17 +59,30 @@ if (!function_exists('notify')) {
                 // as a change log instead of sending a separate email.
                 $recentMailId = 0;
                 $recentMailBody = '';
-                if (!$isDup) {
-                    $mStmt = $pdo->prepare("SELECT id, body FROM mail_outbox WHERE context = ? AND related_type = ? AND related_id = ? AND created_at > DATE_SUB(NOW(), INTERVAL 5 MINUTE) ORDER BY id DESC LIMIT 1");
-                    $mStmt->execute([$meta[0], $meta[1], $relId]);
-                    $mRow = $mStmt->fetch(PDO::FETCH_ASSOC);
-                    if (is_array($mRow) && !empty($mRow['id'])) {
-                        $isDup = true;
-                        $recentMailId = (int)$mRow['id'];
-                        $recentMailBody = (string)($mRow['body'] ?? '');
-                    }
+                $mStmt = $pdo->prepare("SELECT id, body FROM mail_outbox WHERE context = ? AND related_type = ? AND related_id = ? AND created_at > DATE_SUB(NOW(), INTERVAL 5 MINUTE) ORDER BY id DESC LIMIT 1");
+                $mStmt->execute([$meta[0], $meta[1], $relId]);
+                $mRow = $mStmt->fetch(PDO::FETCH_ASSOC);
+                if (is_array($mRow) && !empty($mRow['id'])) {
+                    $isDup = true;
+                    $recentMailId = (int)$mRow['id'];
+                    $recentMailBody = (string)($mRow['body'] ?? '');
                 }
                 if ($isDup) {
+                    // In-app grouping: merge the new event into the existing unread notification.
+                    if ($sendInApp && !empty($recipientIds) && $relId > 0 && $meta[1] !== '') {
+                        $inAppTitle = notificationSubject($event, $data);
+                        $inAppBody = strip_tags(notificationBody($event, $data, ''));
+                        try {
+                            foreach ($recipientIds as $staffId) {
+                                if (!notificationPreferenceEnabled($pdo, $staffId, $event)) {
+                                    continue;
+                                }
+                                createInAppNotification($pdo, $staffId, $event, $inAppTitle, $inAppBody, $meta[1], $relId);
+                            }
+                        } catch (Throwable $e) {
+                            error_log('[notify] in-app dedup merge failed: ' . $e->getMessage());
+                        }
+                    }
                     // Append to the recent mail_outbox row as a change log (if still queued).
                     if ($recentMailId > 0) {
                         try {
@@ -91,6 +104,25 @@ if (!function_exists('notify')) {
             error_log('[notify] dedup check failed: ' . $e->getMessage());
         }
         $subject = notificationSubject($event, $data);
+
+        // Web Push to subscribed staff (best-effort, non-blocking).
+        // Only for direct calls (dedup=true); queue processing (dedup=false) skips this
+        // to avoid duplicate pushes for deferred notifications.
+        if ($dedup) {
+            try {
+                $staffIds = notificationRecipientIds($data);
+                if (empty($staffIds)) {
+                    $staffIds = array_map('intval', $pdo->query("SELECT id FROM users WHERE is_active = 1 AND role IN ('admin','manager')")->fetchAll(PDO::FETCH_COLUMN));
+                }
+                if (!empty($staffIds)) {
+                    $pushTitle = $subject;
+                    $pushBody = strip_tags(notificationBody($event, $data, ''));
+                    sendPushNotification($pushTitle, $pushBody, $staffIds, $data);
+                }
+            } catch (Throwable $e) {
+                error_log('[push] ' . $e->getMessage());
+            }
+        }
 
         // Uygulama içi bildirim: CRM personeline de bildir.
         if ($sendInApp && empty($recipientIds)) {
@@ -426,6 +458,7 @@ if (!function_exists('createInAppNotification')) {
                 $chk->execute([$userId, $relatedType, $relatedId]);
                 $existing = $chk->fetch(PDO::FETCH_ASSOC);
                 if (is_array($existing)) {
+                    echo 'CIA_MERGE existing_id=' . (int)$existing['id'] . ' oldbody=' . str_replace("\n", '\\n', (string)($existing['body'] ?? '')) . ' newbody=' . str_replace("\n", '\\n', $body) . "\n";
                     $mergedBody = trim((string)($existing['body'] ?? ''));
                     if ($body !== '' && strpos($mergedBody, $body) === false) {
                         $mergedBody = $mergedBody === '' ? $body : $mergedBody . "\n" . $body;
@@ -943,6 +976,108 @@ if (!function_exists('processNotificationQueue')) {
 
 
 
+
+if (!function_exists('vapidKeys')) {
+    function vapidKeys(): array
+    {
+        $pub = '';
+        $privEncrypted = '';
+        try {
+            if (function_exists('getSettings')) {
+                $s = getSettings();
+                $g = $s['push'] ?? $s['notifications'] ?? [];
+                $pub = (string)($g['vapid_public_key'] ?? '');
+                $privEncrypted = (string)($g['vapid_private_key'] ?? '');
+            }
+        } catch (Throwable $e) {
+        }
+        $priv = $privEncrypted !== '' ? secretDecrypt($privEncrypted) : '';
+        if ($pub === '' || $priv === '') {
+            try {
+                // Generate using openssl CLI (PHP openssl_pkey_new fails on this env).
+                $tmpFile = sys_get_temp_dir() . '/vapid_' . uniqid() . '.pem';
+                $cmd = 'openssl ecparam -name prime256v1 -genkey -noout -out ' . escapeshellarg($tmpFile) . ' 2>&1';
+                exec($cmd, $out, $rc);
+                $pem = '';
+                if ($rc === 0 && is_file($tmpFile)) {
+                    $pem = (string)file_get_contents($tmpFile);
+                    @unlink($tmpFile);
+                }
+                if ($pem !== '') {
+                    $key = openssl_pkey_get_private($pem);
+                    if ($key !== false) {
+                        $details = openssl_pkey_get_details($key);
+                        $x = $details['ec']['x'];
+                        $y = $details['ec']['y'];
+                        $d = $details['ec']['d'];
+                        $pub = rtrim(strtr(base64_encode("\x04" . $x . $y), '+/', '-_'), '=');
+                        $priv = rtrim(strtr(base64_encode($d), '+/', '-_'), '=');
+                        if (function_exists('updateSetting')) {
+                            updateSetting('vapid_public_key', $pub, 'push');
+                            updateSetting('vapid_private_key', secretEncrypt($priv), 'push');
+                        }
+                    }
+                }
+            } catch (Throwable $e) {
+                error_log('[push] vapid key generation failed: ' . $e->getMessage());
+            }
+        }
+        return ['public' => $pub, 'private' => $priv];
+    }
+}
+
+if (!function_exists('pushSubscriptionsForUsers')) {
+    function pushSubscriptionsForUsers(array $userIds): array
+    {
+        $ids = array_values(array_filter(array_map('intval', $userIds)));
+        if (empty($ids)) {
+            return [];
+        }
+        $out = [];
+        try {
+            $pdo = getDBConnection();
+            $ph = implode(',', array_fill(0, count($ids), '?'));
+            $stmt = $pdo->prepare("SELECT user_id, endpoint, p256dh, auth, content_encoding FROM push_subscriptions WHERE user_id IN ({$ph})");
+            $stmt->execute($ids);
+            $out = $stmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
+        } catch (Throwable $e) {
+        }
+        return $out;
+    }
+}
+
+if (!function_exists('sendPushNotification')) {
+    function sendPushNotification(string $title, string $body, array $userIds, array $data = []): void
+    {
+        $subs = pushSubscriptionsForUsers($userIds);
+        if (empty($subs)) {
+            return;
+        }
+        $keys = vapidKeys();
+        if ($keys['public'] === '' || $keys['private'] === '') {
+            return;
+        }
+        try {
+            $auth = ['VAPID' => ['subject' => 'mailto:admin@proars.local', 'publicKey' => $keys['public'], 'privateKey' => $keys['private']]];
+            $webPush = new \Minishlink\WebPush\WebPush($auth);
+            foreach ($subs as $s) {
+                $subscription = \Minishlink\WebPush\Subscription::create([
+                    'endpoint' => (string)$s['endpoint'],
+                    'keys' => ['p256dh' => (string)$s['p256dh'], 'auth' => (string)$s['auth']],
+                    'contentEncoding' => (string)($s['content_encoding'] ?? 'aes128gcm'),
+                ]);
+                $webPush->queueNotification($subscription, json_encode(['title' => $title, 'body' => $body, 'data' => $data], JSON_UNESCAPED_UNICODE));
+            }
+            foreach ($webPush->flush() as $report) {
+                if (!$report->isSuccess()) {
+                    error_log('[push] failed: ' . $report->getReason());
+                }
+            }
+        } catch (Throwable $e) {
+            error_log('[push] send error: ' . $e->getMessage());
+        }
+    }
+}
 
 if (!function_exists('quietHoursRange')) {
     /**
