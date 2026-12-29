@@ -659,6 +659,91 @@ if (!function_exists('setUserQuietHours')) {
     }
 }
 
+if (!function_exists('notificationDigestEnabled')) {
+    function notificationDigestEnabled(PDO $pdo, int $userId): bool
+    {
+        if ($userId <= 0) {
+            return false;
+        }
+        try {
+            $stmt = $pdo->prepare("SELECT enabled FROM notification_preferences WHERE user_id = ? AND event = '__digest__'");
+            $stmt->execute([$userId]);
+            $v = $stmt->fetchColumn();
+            if ($v === false) {
+                return false;
+            }
+            return (bool)$v;
+        } catch (Throwable $e) {
+            return false;
+        }
+    }
+}
+
+if (!function_exists('setNotificationDigest')) {
+    function setNotificationDigest(PDO $pdo, int $userId, bool $enabled): void
+    {
+        if ($userId <= 0) {
+            return;
+        }
+        try {
+            $stmt = $pdo->prepare("INSERT INTO notification_preferences (user_id, event, enabled) VALUES (?, '__digest__', ?) ON DUPLICATE KEY UPDATE enabled = VALUES(enabled)");
+            $stmt->execute([$userId, $enabled ? 1 : 0]);
+        } catch (Throwable $e) {
+            error_log('[notify] digest pref save failed: ' . $e->getMessage());
+        }
+    }
+}
+
+if (!function_exists('sendNotificationDigest')) {
+    /**
+     * Send a daily digest email summarising unread in-app notifications for a user.
+     * @return bool true if sent
+     */
+    function sendNotificationDigest(PDO $pdo, int $userId): bool
+    {
+        if ($userId <= 0) {
+            return false;
+        }
+        if (!notificationDigestEnabled($pdo, $userId)) {
+            return false;
+        }
+        try {
+            $uStmt = $pdo->prepare('SELECT email, full_name FROM users WHERE id = ? AND is_active = 1');
+            $uStmt->execute([$userId]);
+            $user = $uStmt->fetch(PDO::FETCH_ASSOC);
+            if (!$user || empty($user['email'])) {
+                return false;
+            }
+            $nStmt = $pdo->prepare("SELECT title, body, created_at FROM notifications WHERE user_id = ? AND is_read = 0 ORDER BY created_at DESC LIMIT 20");
+            $nStmt->execute([$userId]);
+            $rows = $nStmt->fetchAll(PDO::FETCH_ASSOC);
+            if (empty($rows)) {
+                return false;
+            }
+            $items = '';
+            foreach ($rows as $r) {
+                $items .= '<li><strong>' . htmlspecialchars((string)$r['title']) . '</strong> <small>' . htmlspecialchars((string)$r['created_at']) . '</small></li>';
+            }
+            $body = '<p>Sayın ' . htmlspecialchars((string)$user['full_name']) . ',</p>'
+                . '<p>Okunmamış bildirimleriniz:</p><ul>' . $items . '</ul>';
+            if (!function_exists('sendMailWithSettings')) {
+                require_once INCLUDES_PATH . 'mailer.php';
+            }
+            return sendMailWithSettings($pdo, [
+                'to' => $user['email'],
+                'subject' => 'Günlük bildirim özeti',
+                'body' => $body,
+                'context' => 'notification_digest',
+                'related_type' => 'user',
+                'related_id' => $userId,
+            ]);
+        } catch (Throwable $e) {
+            error_log('[notify] digest failed: ' . $e->getMessage());
+            return false;
+        }
+    }
+}
+
 if (!function_exists('notificationPreferenceEnabled')) {
     function notificationPreferenceEnabled(PDO $pdo, int $userId, string $event): bool
     {
@@ -773,6 +858,8 @@ if (!function_exists('processNotificationQueue')) {
                     $pdo->prepare("UPDATE notification_queue SET status='dead', processed_at=NOW(), last_error=? WHERE id=?")->execute([$err, (int)$row['id']]);
                 } else {
                     $delay = min(3600, (int)pow(2, $attempts - 1) * $baseDelay);
+        // Add small jitter to avoid thundering herd on retry.
+        $delay = max(1, $delay + random_int(0, (int)ceil($delay * 0.1)));
                     $pdo->prepare("UPDATE notification_queue SET status='failed', next_attempt_at=DATE_ADD(NOW(), INTERVAL ? SECOND), last_error=? WHERE id=?")->execute([$delay, $err, (int)$row['id']]);
                 }
             };
