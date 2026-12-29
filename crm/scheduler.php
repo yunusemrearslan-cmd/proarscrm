@@ -121,5 +121,22 @@ try {
     schedulerLog('SLA ihlali bildirimi hatası: ' . $e->getMessage());
 }
 
+// 4. Bildirim temizliği (gece çalışır): okunmuş/çözülmüş bildirimler + ölü kuyruk satırları
+try {
+    $notifDays = (int)(getenv('CRM_NOTIFICATION_CLEANUP_DAYS') ?: 30);
+    $queueDays = (int)(getenv('CRM_QUEUE_CLEANUP_DAYS') ?: 7);
+    $notifDeleted = 0;
+    $queueDeleted = 0;
+    $stmt = $pdo->prepare("DELETE FROM notifications WHERE (is_read = 1 OR resolved_at IS NOT NULL) AND created_at < DATE_SUB(NOW(), INTERVAL ? DAY)");
+    $stmt->execute([$notifDays]);
+    $notifDeleted = $stmt->rowCount();
+    $stmt = $pdo->prepare("DELETE FROM notification_queue WHERE status = 'dead' AND created_at < DATE_SUB(NOW(), INTERVAL ? DAY)");
+    $stmt->execute([$queueDays]);
+    $queueDeleted = $stmt->rowCount();
+    schedulerLog("Bildirim temizliği: {$notifDeleted} bildirim, {$queueDeleted} ölü kuyruk satırı silindi.");
+} catch (Throwable $e) {
+    schedulerLog('Bildirim temizliği hatası: ' . $e->getMessage());
+}
+
 schedulerLog('=== Bitti (' . round(microtime(true) - $startedAt, 1) . ' sn) ===');
 exit(0);

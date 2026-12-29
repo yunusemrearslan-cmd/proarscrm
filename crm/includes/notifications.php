@@ -113,21 +113,9 @@ if (!function_exists('notify')) {
                 }
             }
             // Per-recipient quiet hours (falls back to global). Urgent events bypass.
-            if (!isUrgentEvent($event)) {
-                $inQuiet = ($recipientUserId > 0)
-                    ? isUserQuietHours($pdo, $recipientUserId)
-                    : isQuietHours();
-                if ($inQuiet) {
-                    $endHour = ($recipientUserId > 0)
-                        ? userQuietHoursEndHour($pdo, $recipientUserId)
-                        : quietHoursRange()[1];
-                    $nextMorning = new DateTime('today ' . sprintf('%02d:00', $endHour));
-                    if ($nextMorning <= new DateTime()) {
-                        $nextMorning->modify('+1 day');
-                    }
-                    $deferredRecipients[] = ['r' => $r, 'next' => $nextMorning->format('Y-m-d H:i:s')];
-                    continue;
-                }
+            if (!isUrgentEvent($event) && isUserQuietHours($pdo, $recipientUserId)) {
+                $deferredRecipients[] = ['r' => $r, 'next' => nextQuietHoursAttemptAt($pdo, $recipientUserId)];
+                continue;
             }
 
             $name = trim((string)($r['name'] ?? ''));
@@ -687,6 +675,26 @@ if (!function_exists('userQuietHoursEndHour')) {
             return $end;
         }
         return $range[1];
+    }
+}
+
+if (!function_exists('nextQuietHoursAttemptAt')) {
+    /**
+     * Sessiz saatlerin bitisini (örn. 08:00) bulur; bugün geçtiyse yarın.
+     * Kullanıcının timezone biliniyorsa onu kullanır.
+     */
+    function nextQuietHoursAttemptAt(PDO $pdo, int $userId): string
+    {
+        $range = userQuietHours($pdo, $userId);
+        $endHour = $range !== null ? $range[1] : quietHoursRange()[1];
+        $tzName = ($range !== null && !empty($range[2])) ? $range[2] : date_default_timezone_get();
+        $tz = new DateTimeZone($tzName);
+        $now = new DateTime('now', $tz);
+        $next = new DateTime('today ' . sprintf('%02d:00', $endHour), $tz);
+        if ($next <= $now) {
+            $next->modify('+1 day');
+        }
+        return $next->format('Y-m-d H:i:s');
     }
 }
 
