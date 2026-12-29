@@ -4912,6 +4912,15 @@ CREATE TABLE `notifications` (
   KEY `idx_notifications_created` (`created_at`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+DROP TABLE IF EXISTS `notification_user_settings`;
+CREATE TABLE `notification_user_settings` (
+  `user_id` int(10) unsigned NOT NULL,
+  `quiet_hours_start` tinyint(4) DEFAULT NULL,
+  `quiet_hours_end` tinyint(4) DEFAULT NULL,
+  `updated_at` datetime NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
+  PRIMARY KEY (`user_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 
 DROP TABLE IF EXISTS `notification_queue`;
 CREATE TABLE `notification_queue` (
