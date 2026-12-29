@@ -797,7 +797,7 @@ if (!function_exists('enqueueNotification')) {
             return (int)$pdo->lastInsertId();
         } catch (Throwable $e) {
             error_log('[notify] enqueue failed: ' . $e->getMessage());
-            fwrite(STDERR, '[notify] enqueue failed: ' . $e->getMessage() . "\n");
+            echo '[notify] enqueue failed: ' . $e->getMessage() . "\n";
             return 0;
         }
     }
