@@ -53,15 +53,6 @@ if (!function_exists('notify')) {
                 if ((int)$stmt->fetchColumn() > 0) {
                     return ['sent' => 0, 'failed' => 0, 'deduped' => true];
                 }
-                // In-app dedup: aynı olay + kayıt için son 5 dakikada bildirim varsa atla.
-                try {
-                    $nstmt = $pdo->prepare("SELECT COUNT(*) FROM notifications WHERE event = ? AND COALESCE(related_type,'') = ? AND related_id = ? AND created_at > DATE_SUB(NOW(), INTERVAL 5 MINUTE)");
-                    $nstmt->execute([$event, $meta[1], $relId]);
-                    if ((int)$nstmt->fetchColumn() > 0) {
-                        return ['sent' => 0, 'failed' => 0, 'deduped' => true];
-                    }
-                } catch (Throwable $e) {
-                }
                 // Also dedup against recently queued rows (async / deferred path).
                 try {
                     $qstmt = $pdo->prepare('SELECT COUNT(*) FROM notification_queue WHERE event = ? AND related_id = ? AND created_at >= (NOW() - INTERVAL 5 MINUTE)');
@@ -111,7 +102,7 @@ if (!function_exists('notify')) {
             // Per-user rate limit: skip if user received more than 30 notifications in the last hour.
             if ($recipientUserId > 0) {
                 try {
-                    $rlStmt = $pdo->prepare("SELECT COUNT(*) FROM mail_outbox WHERE created_at >= DATE_SUB(NOW(), INTERVAL 1 HOUR) AND to_email = ? LIMIT 1");
+                    $rlStmt = $pdo->prepare("SELECT COUNT(*) FROM mail_outbox WHERE created_at >= DATE_SUB(NOW(), INTERVAL 1 HOUR) AND to_email = ?");
                     $rlStmt->execute([$email]);
                     $recentCount = (int)$rlStmt->fetchColumn();
                     if ($recentCount >= 30) {
