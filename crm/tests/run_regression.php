@@ -315,24 +315,24 @@ if ($changedOnly) {
     }
 }
 
-if ($listOnly) {
-    foreach (array_keys($selected) as $name) {
-        echo "{$name}: {$tests[$name]['label']}\n";
-    }
-    exit(0);
-}
-
-// Verify selected test scripts exist before any setup or test runs.
+// Verify every registered test script exists before listing or running tests.
 $missingScripts = [];
-foreach (array_keys($selected) as $name) {
-    $scriptRel = 'crm/tests/' . $tests[$name]['script'];
-    if (!is_file(dirname(__DIR__, 2) . '/' . $scriptRel)) {
+foreach ($tests as $name => $test) {
+    $scriptRel = 'crm/tests/' . $test['script'];
+    if (!is_file($projectRoot . '/' . $scriptRel)) {
         $missingScripts[] = "{$name}: {$scriptRel}";
     }
 }
 if ($missingScripts) {
     fwrite(STDERR, "Test betiği bulunamadı; suite başlatılmadı:\n  - " . implode("\n  - ", $missingScripts) . "\n");
     exit(2);
+}
+
+if ($listOnly) {
+    foreach (array_keys($selected) as $name) {
+        echo "{$name}: {$tests[$name]['label']}\n";
+    }
+    exit(0);
 }
 // Use a dedicated per-run QA database so parallel runs cannot reset each other.
 $qaDb = $requestedBaseDb . '_' . getmypid();
