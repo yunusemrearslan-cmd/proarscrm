@@ -106,8 +106,13 @@ if (!function_exists('notify')) {
             // Per-user rate limit: skip if user received more than 30 notifications in the last hour.
             if ($recipientUserId > 0) {
                 try {
-                    $rlStmt = $pdo->prepare("SELECT COUNT(*) FROM mail_outbox WHERE created_at >= DATE_SUB(NOW(), INTERVAL 1 HOUR) AND to_emails = ?");
-                    $rlStmt->execute([$email]);
+                    if ($recipientUserId > 0) {
+                        $rlStmt = $pdo->prepare("SELECT COUNT(*) FROM mail_outbox WHERE created_at >= DATE_SUB(NOW(), INTERVAL 1 HOUR) AND user_id = ?");
+                        $rlStmt->execute([$recipientUserId]);
+                    } else {
+                        $rlStmt = $pdo->prepare("SELECT COUNT(*) FROM mail_outbox WHERE created_at >= DATE_SUB(NOW(), INTERVAL 1 HOUR) AND to_emails = ?");
+                        $rlStmt->execute([$email]);
+                    }
                     $recentCount = (int)$rlStmt->fetchColumn();
                     if ($recentCount >= 30) {
                         $deferredRecipients[] = ['r' => $r, 'next' => date('Y-m-d H:i:s', strtotime('+1 hour'))];
@@ -456,7 +461,7 @@ if (!function_exists('retryDeadLetter')) {
             $data = json_decode((string)$row['data_json'], true) ?: [];
             $recipients = json_decode((string)$row['recipients_json'], true) ?: [];
             // Tekrar deneme sayacını artır.
-            $pdo->prepare("UPDATE notification_queue SET attempts=attempts+1, status='queued', last_error=NULL, next_attempt_at=CURRENT_TIMESTAMP WHERE id=?")->execute([$queueId]);
+            $pdo->prepare("UPDATE notification_queue SET status='queued', last_error=NULL, next_attempt_at=CURRENT_TIMESTAMP WHERE id=?")->execute([$queueId]);
             // Bildirimi normalize et ve gönder.
             notify($event, $data, $recipients, false, false);
             return true;
