@@ -238,9 +238,7 @@ require_once __DIR__ . '/../../includes/header.php';
                 <small class="text-muted">Acil olmayan bildirimler bu saatlerde ertelenir.</small>
             </div>
             <div class="card-footer d-flex justify-content-between align-items-center">
-                <script>
-                    $(function(){ if ($.fn.select2) { $('#quietTz').select2({ theme: 'bootstrap-5', width: '100%', placeholder: 'Saat dilimi seçin', allowClear: true }); $('#quietTz').val('<?= e($quietTz) ?>').trigger('change'); } });
-                </script>
+                <!-- Saat dilimi Select2, app.js'te başlatıldı -->
                 <button type="submit" class="btn btn-sm btn-app" id="saveBtn">
                     <i class="bi bi-check-lg me-1"></i>Kaydet
                 </button>
