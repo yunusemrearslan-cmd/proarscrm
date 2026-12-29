@@ -6,7 +6,7 @@ Follow the steps in order.
 The database users and their grants are in
 [docs/backup-db-user-setup.md](backup-db-user-setup.md). This guide does not
 repeat the grant statements. Read that document before step 3. Its
-`proars_backup` part is needed: only `tools/backup/crm_backup.ps1` uses that user.
+`proars_backup` part is needed because only `tools/backup/crm_backup.ps1` uses that user.
 The single daily backup job is `bin/daily_backup.php`.
 
 ## 1. What runs

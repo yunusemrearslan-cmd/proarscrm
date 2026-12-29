@@ -3,8 +3,7 @@
 Günlük yedek `bin/daily_backup.php` uygulama kullanıcısıyla (`DB_USER`,
 `crm/config/local.php`) çalışır. Root ile bağlanmaz.
 
-`proars_backup`
-kullanıcısı ve `db-backup.cnf` artık gerekli. Bu not,
+`proars_backup` kullanıcısı ve `db-backup.cnf` yeniden gerekli. Bu not,
 `tools/backup/crm_backup.ps1` için adımları korur.
 
 ## 1. Kullanıcıyı oluştur
