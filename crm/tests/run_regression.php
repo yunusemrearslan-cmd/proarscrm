@@ -20,7 +20,6 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/fake_imap_helper.php';
-require_once __DIR__ . '/qa_shard.php';
 require_once __DIR__ . '/../config/test_db_guard.php';
 
 if (PHP_SAPI !== 'cli') {
@@ -312,21 +311,6 @@ if ($changedOnly) {
     if (empty($selected)) {
         $selected = $changedTests;
     }
-}
-
-// Split selected tests into the configured CI shard.
-$shardIndexEnv = getenv('CRM_SHARD_INDEX');
-$shardTotalEnv = getenv('CRM_SHARD_TOTAL');
-$shardIndex = ($shardIndexEnv === false || trim((string)$shardIndexEnv) === '') ? 0 : (int)$shardIndexEnv;
-$shardTotal = ($shardTotalEnv === false || trim((string)$shardTotalEnv) === '') ? 1 : (int)$shardTotalEnv;
-if ($shardTotal < 1 || $shardIndex < 0 || $shardIndex >= $shardTotal) {
-    fwrite(STDERR, "Gecersiz shard: {$shardIndex}/{$shardTotal}\n");
-    exit(2);
-}
-$selected = array_fill_keys(qaShardNames(array_keys($selected), $shardIndex, $shardTotal), true);
-if ($selected === []) {
-    fwrite(STDERR, "Shard {$shardIndex}/{$shardTotal} bos.\n");
-    exit(2);
 }
 
 if ($listOnly) {
@@ -673,6 +657,11 @@ $flakyTests = ['calendar_delete', 'calendar_permission'];
 foreach (array_keys($selected) as $name) {
     $test = $tests[$name];
     $script = $cwd . '/crm/tests/' . $test['script'];
+    // Rebuild the clean baseline before each test so rows cannot leak forward.
+    $rebuildError = null;
+    if (!qaBuildBaseline($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $qaDb, $rebuildError)) {
+        qaBaselineFailure("before {$name}", (string)$rebuildError);
+    }
     // Clear login attempts so the IP/username throttle does not carry
     // over between tests (each test runs in its own process).
     qaClearLoginAttempts($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $qaDb);
