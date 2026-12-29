@@ -91,7 +91,9 @@ function qaProvisionDatabase(string $mysqlBin, string $dbHost, string $dbPort, s
         . " CREATE USER IF NOT EXISTS '{$dbUser}'@'{$dbHost}' IDENTIFIED BY '{$safePass}';"
         . " GRANT ALL PRIVILEGES ON `{$qaDb}`.* TO '{$dbUser}'@'{$dbHost}';"
         . " CREATE USER IF NOT EXISTS '{$dbUser}'@'localhost' IDENTIFIED BY '{$safePass}';"
-        . " GRANT ALL PRIVILEGES ON `{$qaDb}`.* TO '{$dbUser}'@'localhost';";
+        . " GRANT ALL PRIVILEGES ON `{$qaDb}`.* TO '{$dbUser}'@'localhost';"
+        . " CREATE USER IF NOT EXISTS '{$dbUser}'@'%' IDENTIFIED BY '{$safePass}';"
+        . " GRANT ALL PRIVILEGES ON `{$qaDb}`.* TO '{$dbUser}'@'%';";
     [$rc, $out] = qaMysqlRun($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, '-e ' . escapeshellarg($sql));
     if ($rc !== 0) {
         fwrite(STDERR, "QA DB provision failed:\n" . implode("\n", $out) . "\n");
@@ -191,10 +193,13 @@ $tests = [
     'supplier_invoice_null_handling' => ['label' => 'Tedarikçi faturası null değer işleme regresyon testi', 'script' => 'supplier_invoice_null_handling_regression.php'],
     'calendar_delete' => ['label' => 'Takvimden aktivite silme: manage/view yetkisi, CSRF ve takvimden kalkma', 'script' => 'calendar_activity_delete_regression.php'],
     'activities_bulk_cancel' => ['label' => 'Aktivite toplu iptal: etkilenen kayıtlar için audit_log satırları', 'script' => 'activities_bulk_cancel_regression.php'],
+    'activities_bulk_audit' => ['label' => 'Aktivite toplu durum audit ve rollback: completed/pending/cancelled audit satırları ve hata halinde geri alma', 'script' => 'activities_bulk_audit_regression.php'],
     'activities_bulk_ui' => ['label' => 'Aktivite toplu işlem arayüzü: manage için form, tümünü seç ve satır seçim kutuları; view kullanıcı bunları görmez', 'script' => 'activities_bulk_ui_regression.php'],
+    'activities_bulk_js' => ['label' => 'Aktivite toplu JavaScript: tümünü seç, kısmi seçim, indeterminate, seçim sayısı, boş gönderim engeli ve iptal onayı', 'script' => 'activities_bulk_js_regression.php'],
     'audit_cli_user_agent' => ['label' => 'CLI/Sistem auditLog kaydı user_agent işaretleyicileri', 'script' => 'audit_cli_user_agent_regression.php'],
     'activities_bulk_ids' => ['label' => 'Aktivite toplu işlem kimlikleri: geçerli, tekrar, boş ve geçersiz değerler', 'script' => 'activities_bulk_ids_regression.php'],
     'activities_bulk_post' => ['label' => 'Aktivite toplu POST doğrulama: view 403, eksik/geçersiz CSRF, geçersiz durum ve 405', 'script' => 'activities_bulk_post_regression.php'],
+    'activities_bulk_actions' => ['label' => 'Aktivite toplu sorumlu atama ve teslim tarihi erteleme: yetki, doğrulama ve audit', 'script' => 'activities_bulk_actions_regression.php'],
     'calendar_permission' => ['label' => 'Takvim ve aktivite none/view/manage HTTP yetki: buton görünürlüğü, 403/405, CSRF', 'script' => 'calendar_activity_permission_http_regression.php'],
     'calendar_token_page' => ['label' => 'Takvim token sayfası: yalnız token sahibinin aktiviteleri, geçersiz token oturuma düşmez', 'script' => 'calendar_token_page_regression.php'],
     'calendar_token' => ['label' => 'Takvim abonelik tokenları: hash saklama, eski kayıt dönüşümü ve aktif bağlantılar', 'script' => 'calendar_token_regression.php'],
