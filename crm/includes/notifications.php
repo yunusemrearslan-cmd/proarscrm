@@ -94,32 +94,10 @@ if (!function_exists('notify')) {
             if ($email === '') {
                 continue;
             }
-            // Per-recipient channel toggle (email).
-            if ($recipientUserId > 0 && !userChannelEnabled($pdo, $recipientUserId, $event, 'email')) {
-                continue;
-            }
             // Resolve recipient user id once (used for quiet hours + unsubscribe).
             $recipientUserId = 0;
             if (isset($r['user_id'])) {
                 $recipientUserId = (int)$r['user_id'];
-            }
-            // Per-user rate limit: skip if user received more than 30 notifications in the last hour.
-            if ($recipientUserId > 0) {
-                try {
-                    if ($recipientUserId > 0) {
-                        $rlStmt = $pdo->prepare("SELECT COUNT(*) FROM mail_outbox WHERE created_at >= DATE_SUB(NOW(), INTERVAL 1 HOUR) AND user_id = ?");
-                        $rlStmt->execute([$recipientUserId]);
-                    } else {
-                        $rlStmt = $pdo->prepare("SELECT COUNT(*) FROM mail_outbox WHERE created_at >= DATE_SUB(NOW(), INTERVAL 1 HOUR) AND to_emails = ?");
-                        $rlStmt->execute([$email]);
-                    }
-                    $recentCount = (int)$rlStmt->fetchColumn();
-                    if ($recentCount >= 30) {
-                        $deferredRecipients[] = ['r' => $r, 'next' => date('Y-m-d H:i:s', strtotime('+1 hour'))];
-                        continue;
-                    }
-                } catch (Throwable $e) {
-                }
             }
             // Resolve recipient user id from email if not provided via user_id.
             if ($recipientUserId <= 0 && $email !== '') {
@@ -127,6 +105,23 @@ if (!function_exists('notify')) {
                     $uStmt = $pdo->prepare('SELECT id FROM users WHERE email = ? LIMIT 1');
                     $uStmt->execute([$email]);
                     $recipientUserId = (int)$uStmt->fetchColumn();
+                } catch (Throwable $e) {
+                }
+            }
+            // Per-recipient channel toggle (email).
+            if ($recipientUserId > 0 && !userChannelEnabled($pdo, $recipientUserId, $event, 'email')) {
+                continue;
+            }
+            // Per-user rate limit: skip if user received more than 30 notifications in the last hour.
+            if ($recipientUserId > 0) {
+                try {
+                    $rlStmt = $pdo->prepare("SELECT COUNT(*) FROM mail_outbox WHERE created_at >= DATE_SUB(NOW(), INTERVAL 1 HOUR) AND user_id = ?");
+                    $rlStmt->execute([$recipientUserId]);
+                    $recentCount = (int)$rlStmt->fetchColumn();
+                    if ($recentCount >= 30) {
+                        $deferredRecipients[] = ['r' => $r, 'next' => date('Y-m-d H:i:s', strtotime('+1 hour'))];
+                        continue;
+                    }
                 } catch (Throwable $e) {
                 }
             }
@@ -674,91 +669,6 @@ if (!function_exists('setUserQuietHours')) {
             $stmt->execute([$userId, $start, $end]);
         } catch (Throwable $e) {
             error_log('[notify] setUserQuietHours failed: ' . $e->getMessage());
-        }
-    }
-}
-
-if (!function_exists('notificationDigestEnabled')) {
-    function notificationDigestEnabled(PDO $pdo, int $userId): bool
-    {
-        if ($userId <= 0) {
-            return false;
-        }
-        try {
-            $stmt = $pdo->prepare("SELECT enabled FROM notification_preferences WHERE user_id = ? AND event = '__digest__'");
-            $stmt->execute([$userId]);
-            $v = $stmt->fetchColumn();
-            if ($v === false) {
-                return false;
-            }
-            return (bool)$v;
-        } catch (Throwable $e) {
-            return false;
-        }
-    }
-}
-
-if (!function_exists('setNotificationDigest')) {
-    function setNotificationDigest(PDO $pdo, int $userId, bool $enabled): void
-    {
-        if ($userId <= 0) {
-            return;
-        }
-        try {
-            $stmt = $pdo->prepare("INSERT INTO notification_preferences (user_id, event, enabled) VALUES (?, '__digest__', ?) ON DUPLICATE KEY UPDATE enabled = VALUES(enabled)");
-            $stmt->execute([$userId, $enabled ? 1 : 0]);
-        } catch (Throwable $e) {
-            error_log('[notify] digest pref save failed: ' . $e->getMessage());
-        }
-    }
-}
-
-if (!function_exists('sendNotificationDigest')) {
-    /**
-     * Send a daily digest email summarising unread in-app notifications for a user.
-     * @return bool true if sent
-     */
-    function sendNotificationDigest(PDO $pdo, int $userId): bool
-    {
-        if ($userId <= 0) {
-            return false;
-        }
-        if (!notificationDigestEnabled($pdo, $userId)) {
-            return false;
-        }
-        try {
-            $uStmt = $pdo->prepare('SELECT email, full_name FROM users WHERE id = ? AND is_active = 1');
-            $uStmt->execute([$userId]);
-            $user = $uStmt->fetch(PDO::FETCH_ASSOC);
-            if (!$user || empty($user['email'])) {
-                return false;
-            }
-            $nStmt = $pdo->prepare("SELECT title, body, created_at FROM notifications WHERE user_id = ? AND is_read = 0 ORDER BY created_at DESC LIMIT 20");
-            $nStmt->execute([$userId]);
-            $rows = $nStmt->fetchAll(PDO::FETCH_ASSOC);
-            if (empty($rows)) {
-                return false;
-            }
-            $items = '';
-            foreach ($rows as $r) {
-                $items .= '<li><strong>' . htmlspecialchars((string)$r['title']) . '</strong> <small>' . htmlspecialchars((string)$r['created_at']) . '</small></li>';
-            }
-            $body = '<p>Sayın ' . htmlspecialchars((string)$user['full_name']) . ',</p>'
-                . '<p>Okunmamış bildirimleriniz:</p><ul>' . $items . '</ul>';
-            if (!function_exists('sendMailWithSettings')) {
-                require_once INCLUDES_PATH . 'mailer.php';
-            }
-            return sendMailWithSettings($pdo, [
-                'to' => $user['email'],
-                'subject' => 'Günlük bildirim özeti',
-                'body' => $body,
-                'context' => 'notification_digest',
-                'related_type' => 'user',
-                'related_id' => $userId,
-            ]);
-        } catch (Throwable $e) {
-            error_log('[notify] digest failed: ' . $e->getMessage());
-            return false;
         }
     }
 }
