@@ -710,24 +710,72 @@ if (!function_exists('setNotificationPreference')) {
     }
 }
 
+if (!function_exists('encodeQueueAttachments')) {
+    /**
+     * Prepare attachment entries for storage in notification_queue.data_json.
+     * File references are stored as paths; raw bytes are base64-encoded.
+     * @return array<int,array<string,mixed>>
+     */
+    function encodeQueueAttachments(array $attachments): array
+    {
+        $out = [];
+        foreach ($attachments as $att) {
+            if (!is_array($att)) {
+                continue;
+            }
+            if (!empty($att['path']) && is_string($att['path'])) {
+                // File reference: store path so the worker can re-read the file on retry.
+                $att['_path'] = $att['path'];
+                unset($att['path']);
+            }
+            if (isset($att['data']) && is_string($att['data'])) {
+                $att['_data_b64'] = base64_encode($att['data']);
+                unset($att['data']);
+            }
+            $out[] = $att;
+        }
+        return $out;
+    }
+}
+
+if (!function_exists('decodeQueueAttachments')) {
+    /**
+     * Restore attachment entries from notification_queue.data_json.
+     * @return array<int,array<string,mixed>>
+     */
+    function decodeQueueAttachments(array $attachments): array
+    {
+        $out = [];
+        foreach ($attachments as $att) {
+            if (!is_array($att)) {
+                continue;
+            }
+            if (isset($att['_path']) && is_string($att['_path']) && is_file($att['_path'])) {
+                $att['path'] = $att['_path'];
+            }
+            unset($att['_path']);
+            if (isset($att['_data_b64'])) {
+                $decoded = base64_decode((string)$att['_data_b64'], true);
+                if ($decoded !== false) {
+                    $att['data'] = $decoded;
+                }
+                unset($att['_data_b64']);
+            }
+            $out[] = $att;
+        }
+        return $out;
+    }
+}
+
 if (!function_exists('enqueueNotification')) {
     function enqueueNotification(string $event, array $data, array $recipients, ?string $nextAttemptAt = null, ?int $relatedId = null): int
     {
         try {
             $pdo = getDBConnection();
             $stmt = $pdo->prepare('INSERT INTO notification_queue (event, data_json, recipients_json, related_id, next_attempt_at) VALUES (?, ?, ?, ?, COALESCE(?, CURRENT_TIMESTAMP))');
-            // Preserve binary attachment data through JSON round-trip by base64-encoding.
             $encData = $data;
             if (!empty($encData['attachments']) && is_array($encData['attachments'])) {
-                $encAtts = [];
-                foreach ($encData['attachments'] as $att) {
-                    if (is_array($att) && isset($att['data']) && is_string($att['data'])) {
-                        $att['_data_b64'] = base64_encode($att['data']);
-                        unset($att['data']);
-                    }
-                    $encAtts[] = $att;
-                }
-                $encData['attachments'] = $encAtts;
+                $encData['attachments'] = encodeQueueAttachments($encData['attachments']);
             }
             $stmt->execute([
                 $event,
@@ -779,17 +827,8 @@ if (!function_exists('processNotificationQueue')) {
             $event = (string)$row['event'];
             $data = json_decode((string)$row['data_json'], true) ?: [];
             $recipients = json_decode((string)$row['recipients_json'], true) ?: [];
-            // Restore binary attachment data from base64.
             if (!empty($data['attachments']) && is_array($data['attachments'])) {
-                $decAtts = [];
-                foreach ($data['attachments'] as $att) {
-                    if (is_array($att) && isset($att['_data_b64'])) {
-                        $att['data'] = base64_decode($att['_data_b64'], true);
-                        unset($att['_data_b64']);
-                    }
-                    $decAtts[] = $att;
-                }
-                $data['attachments'] = $decAtts;
+                $data['attachments'] = decodeQueueAttachments($data['attachments']);
             }
             $attempts = (int)$row['attempts'] + 1;
             // Per-event retry policy: urgent=8 attempts/30s, high=5/60s, normal=3/120s.
