@@ -14,17 +14,16 @@ if ($guardScript !== false && $guardTestsDir !== false
     crmRequireTestDatabaseName(getenv('CRM_DB_NAME') ?: '', 'crm/tests/' . basename($guardScript));
 }
 
-// Lokal ayarlar önce yüklenir (local.php .gitignore'dadır, prod bilgilerini içermemeli).
+// CRM_DB_NAME her zaman local.php üzerinde önceliklidir (testler ve QA sunucusu).
+$envDbName = getenv('CRM_DB_NAME');
+if ($envDbName !== false && $envDbName !== '' && !defined('DB_NAME')) {
+    define('DB_NAME', $envDbName);
+}
+
+// Lokal ayarlar (local.php .gitignore'dadır, prod bilgilerini içermemeli).
 // Canlı kurulumda local.php proars_crm veritabanını seçer; CRM_DB_NAME gerekmez.
 if (file_exists(__DIR__ . '/local.php')) {
     require_once __DIR__ . '/local.php';
-}
-
-// Veritabanı adı local.php'de tanımlı değilse ortam değişkeninden gelir.
-// Varsayılan QA veritabanı yoktur; eksikse bağlantı kurulmaz.
-$envDbName = getenv('CRM_DB_NAME');
-if (!defined('DB_NAME') && $envDbName !== false && $envDbName !== '') {
-    define('DB_NAME', $envDbName);
 }
 
 if (!defined('DB_NAME')) {

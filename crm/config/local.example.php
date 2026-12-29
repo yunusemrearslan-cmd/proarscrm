@@ -11,6 +11,8 @@
 
 define('DB_HOST', '127.0.0.1');
 define('DB_PORT', 3307);
-define('DB_NAME', 'proars_crm');
+if (!defined('DB_NAME')) {
+    define('DB_NAME', 'proars_crm');
+}
 define('DB_USER', 'proars_app');
 define('DB_PASS', 'change-me');

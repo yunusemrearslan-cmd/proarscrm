@@ -13,7 +13,11 @@
 $repoRoot  = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 $crmDir    = Join-Path $repoRoot 'crm'
 $profileCandidate = Split-Path -Parent (Split-Path -Parent $repoRoot)
-$userHome  = if ($env:PROARS_USER_HOME) { $env:PROARS_USER_HOME } elseif ($profileCandidate -and (Test-Path -LiteralPath (Join-Path $profileCandidate '.proars'))) { $profileCandidate } elseif ($HOME) { $HOME } else { [Environment]::GetFolderPath('UserProfile') }
+$visibleUserProfile = (Test-Path -LiteralPath $profileCandidate -PathType Container) -and (
+    (Test-Path -LiteralPath (Join-Path $profileCandidate '.proars')) -or
+    ((Split-Path -Leaf (Split-Path -Parent $profileCandidate)) -ieq 'Users')
+)
+$userHome  = if ($env:PROARS_USER_HOME) { $env:PROARS_USER_HOME } elseif ($visibleUserProfile) { $profileCandidate } elseif ($HOME) { $HOME } else { [Environment]::GetFolderPath('UserProfile') }
 $logDir    = if ($env:PROARS_LOG_DIR) { $env:PROARS_LOG_DIR } else { Join-Path $userHome 'logs' }
 $logFile   = if ($env:PROARS_TELEPHONY_HEALTH_LOG) { $env:PROARS_TELEPHONY_HEALTH_LOG } else { Join-Path $logDir 'telephony_health.log' }
 $alertFile = if ($env:PROARS_TELEPHONY_HEALTH_ALERT) { $env:PROARS_TELEPHONY_HEALTH_ALERT } else { Join-Path $logDir 'telephony_health_alert.txt' }
@@ -115,7 +119,6 @@ foreach ($file in @($logFile, $alertFile, $stateFile, $heartbeatFile)) {
 }
 
 $state = Read-HealthState
-Save-HealthHeartbeat 'running' -1
 Write-Health 'INFO' 'Santral saglik kontrolu basladi'
 try { [Console]::OutputEncoding = [System.Text.Encoding]::UTF8 } catch { }
 

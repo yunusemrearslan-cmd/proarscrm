@@ -8,7 +8,11 @@
 $repoRoot  = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 $crmDir    = Join-Path $repoRoot 'crm'
 $profileCandidate = Split-Path -Parent (Split-Path -Parent $repoRoot)
-$userHome  = if ($env:PROARS_USER_HOME) { $env:PROARS_USER_HOME } elseif ($profileCandidate -and (Test-Path -LiteralPath (Join-Path $profileCandidate '.proars'))) { $profileCandidate } elseif ($HOME) { $HOME } else { [Environment]::GetFolderPath('UserProfile') }
+$visibleUserProfile = (Test-Path -LiteralPath $profileCandidate -PathType Container) -and (
+    (Test-Path -LiteralPath (Join-Path $profileCandidate '.proars')) -or
+    ((Split-Path -Leaf (Split-Path -Parent $profileCandidate)) -ieq 'Users')
+)
+$userHome  = if ($env:PROARS_USER_HOME) { $env:PROARS_USER_HOME } elseif ($visibleUserProfile) { $profileCandidate } elseif ($HOME) { $HOME } else { [Environment]::GetFolderPath('UserProfile') }
 $logDir    = if ($env:PROARS_LOG_DIR) { $env:PROARS_LOG_DIR } else { Join-Path $userHome 'logs' }
 $logFile   = if ($env:PROARS_TELEPHONY_CONNECTION_LOG) { $env:PROARS_TELEPHONY_CONNECTION_LOG } else { Join-Path $logDir 'telephony_connection.log' }
 $alertFile = if ($env:PROARS_TELEPHONY_CONNECTION_ALERT) { $env:PROARS_TELEPHONY_CONNECTION_ALERT } else { Join-Path $logDir 'telephony_connection_alert.txt' }

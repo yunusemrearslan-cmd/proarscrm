@@ -5,34 +5,13 @@
 
 param([switch]$RunOnce, [ValidateRange(1, 60)][int]$IntervalMinutes = 1)
 
-$task   = 'Proars CRM Santral Baglanti Izleme'
-$script = Join-Path $PSScriptRoot 'telephony_connection_watch.ps1'
-if (-not (Test-Path -LiteralPath $script)) { Write-Error "Betik bulunamadi: $script"; exit 1 }
+. (Join-Path $PSScriptRoot 'install_proars_task.ps1')
 
-$action = New-ScheduledTaskAction -Execute 'powershell.exe' `
-          -Argument "-NoProfile -ExecutionPolicy Bypass -File `"$script`""
-$trigger   = New-ScheduledTaskTrigger -Once -At ((Get-Date).AddMinutes(1)) `
-             -RepetitionInterval (New-TimeSpan -Minutes $IntervalMinutes)
-$principal = New-ScheduledTaskPrincipal -UserId 'SYSTEM' -LogonType ServiceAccount -RunLevel Highest
-$settings  = New-ScheduledTaskSettingsSet -StartWhenAvailable `
-             -ExecutionTimeLimit (New-TimeSpan -Minutes 2) -MultipleInstances IgnoreNew
-
-Register-ScheduledTask -TaskName $task -Action $action -Trigger $trigger `
-    -Principal $principal -Settings $settings `
-    -Description 'Proars CRM santral worker baglanti hatasi izleme (60 sn esik)' -Force | Out-Null
-
-Write-Output "Gorev kuruldu: $task"
-$t = Get-ScheduledTask -TaskName $task
-Write-Output ('  kullanici: ' + $t.Principal.UserId)
-Write-Output ('  komut: ' + $t.Actions[0].Execute + ' ' + $t.Actions[0].Arguments)
-Write-Output ('  zaman: ' + $t.Triggers[0].StartBoundary + ' / her ' + $IntervalMinutes + ' dakika')
-
-if ($RunOnce) {
-    Start-ScheduledTask -TaskName $task
-    for ($i = 0; $i -lt 30; $i++) {
-        Start-Sleep -Seconds 2
-        if ((Get-ScheduledTask -TaskName $task).State -ne 'Running') { break }
-    }
-    $info = Get-ScheduledTaskInfo -TaskName $task
-    Write-Output ('  son calisma: ' + $info.LastRunTime + ' / kod: ' + $info.LastTaskResult)
-}
+$ok = Install-ProarsScheduledTask `
+    -TaskName 'Proars CRM Santral Baglanti Izleme' `
+    -ScriptPath (Join-Path $PSScriptRoot 'telephony_connection_watch.ps1') `
+    -IntervalMinutes $IntervalMinutes `
+    -ExecutionMinutes 2 `
+    -Description 'Proars CRM santral worker baglanti hatasi izleme (60 sn esik)' `
+    -RunOnce:$RunOnce
+if (-not $ok) { exit 1 }
