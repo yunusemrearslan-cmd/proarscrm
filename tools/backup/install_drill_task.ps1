@@ -21,7 +21,7 @@ $settings  = New-ScheduledTaskSettingsSet -StartWhenAvailable `
 
 Register-ScheduledTask -TaskName $task -Action $action -Trigger $trigger `
     -Principal $principal -Settings $settings `
-    -Description 'Proars CRM haftalik yedek geri yukleme tatbikati' -Force | Out-Null
+    -Description 'Proars CRM haftalik yedek geri yukleme tatbikati' -Force -ErrorAction Stop | Out-Null
 
 Write-Output "Gorev kuruldu: $task"
 

@@ -22,7 +22,7 @@ function Write-Drill($status, $message) { Write-LogEntry $logFile $status $messa
 function Stop-Drill($message) {
     Write-Drill 'FAIL' $message
     & msg.exe * /TIME:300 "Proars CRM yedek geri yukleme testi BASARISIZ: $message" 2>$null | Out-Null
-    exit 1
+    $script:drillFailed = $true
 }
 
 # Sorgu calistirir.
@@ -34,18 +34,22 @@ function Invoke-Sql([string]$sql) {
 }
 
 $problems = @()
+$script:drillFailed = $false
 try {
     $dump = Get-ChildItem -LiteralPath $backupDir -Filter 'proars_crm_*.sql' -File |
         Sort-Object LastWriteTime -Descending | Select-Object -First 1
     if (-not $dump) { Stop-Drill "yedek dokumu bulunamadi: $backupDir" }
+    if ($script:drillFailed) { return }
     Write-Drill 'INFO' "tatbikat basladi: $($dump.Name)"
 
     & $mysqlExe "--defaults-extra-file=$credFile" -e "DROP DATABASE IF EXISTS $dumpDb; CREATE DATABASE $dumpDb CHARACTER SET utf8mb4 COLLATE utf8mb4_turkish_ci" 2>&1 | Out-Null
     if ($LASTEXITCODE -ne 0) { Stop-Drill "gecici veritabani acilamadi: $dumpDb" }
+    if ($script:drillFailed) { return }
 
     $sw = [Diagnostics.Stopwatch]::StartNew()
     & $mysqlExe "--defaults-extra-file=$credFile" $dumpDb -e "source $($dump.FullName)" 2>&1 | Out-Null
     if ($LASTEXITCODE -ne 0) { Stop-Drill "dokum yuklenemedi: $($dump.Name)" }
+    if ($script:drillFailed) { return }
     $sw.Stop()
 
     # Tablo seti ve satir saylari canli ile karsilastirilir.
@@ -76,11 +80,15 @@ try {
     } else {
         Stop-Drill ("$detail | " + ($problems -join '; '))
     }
+    if ($script:drillFailed) { return }
 } catch {
     Write-Drill 'FAIL' "beklenmeyen hata: $($_.Exception.Message)"
-    exit 1
+    $script:drillFailed = $true
 } finally {
     # Gecici veritabani her durumda silinir.
     & $mysqlExe "--defaults-extra-file=$credFile" -e "DROP DATABASE IF EXISTS $dumpDb" 2>&1 | Out-Null
     Trim-LogFile $logFile
 }
+
+if ($script:drillFailed) { exit 1 }
+exit 0
