@@ -823,6 +823,8 @@ if (!function_exists('processNotificationQueue')) {
                     $pdo->prepare("UPDATE notification_queue SET status='dead', processed_at=NOW(), last_error=? WHERE id=?")->execute([$err, (int)$row['id']]);
                 } else {
                     $delay = min(3600, (int)pow(2, $attempts - 1) * $baseDelay);
+        // Add small jitter to avoid thundering herd on retry.
+        $delay = max(1, $delay + random_int(0, (int)ceil($delay * 0.1)));
                     $pdo->prepare("UPDATE notification_queue SET status='failed', next_attempt_at=DATE_ADD(NOW(), INTERVAL ? SECOND), last_error=? WHERE id=?")->execute([$delay, $err, (int)$row['id']]);
                 }
             };
