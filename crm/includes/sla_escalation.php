@@ -654,13 +654,13 @@ function itsmEscalationRun(PDO $pdo, bool $force = false): array
             } else {
                 $errors = [];
                 foreach ($recipients as $recipient) {
+                    if (!empty($recipient['user_id'])) {
+                        $recipientUserIds[] = (int)$recipient['user_id'];
+                    }
                     $error = itsmEscalationSendMail($pdo, $ticket, $level, $recipient);
                     if ($error === null) {
                         $emails[] = $recipient['email'];
                         $recipientUserId = $recipient['user_id'];
-                        if (!empty($recipient['user_id'])) {
-                            $recipientUserIds[] = (int)$recipient['user_id'];
-                        }
                     } else {
                         $errors[] = $recipient['email'] . ': ' . $error;
                     }
@@ -673,7 +673,7 @@ function itsmEscalationRun(PDO $pdo, bool $force = false): array
                 }
             }
 
-            if ($status === 'sent' && !empty($recipientUserIds)) {
+            if (!empty($recipientUserIds)) {
                 try {
                     $inAppTitle = 'SLA ihlali: #' . (int)($ticket['id'] ?? 0);
                     $inAppBody = 'SLA eşiği aşıldı: ' . ($level['label'] ?? '') . ' seviyesi.';
