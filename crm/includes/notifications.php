@@ -112,7 +112,8 @@ if (!function_exists('notify')) {
                 continue;
             }
             // Per-user rate limit: skip if user received more than 30 notifications in the last hour.
-            if ($recipientUserId > 0) {
+            // Urgent events (telephony, SLA, security) bypass the rate limit.
+            if ($recipientUserId > 0 && !isUrgentEvent($event)) {
                 try {
                     $rlStmt = $pdo->prepare("SELECT COUNT(*) FROM mail_outbox WHERE created_at >= DATE_SUB(NOW(), INTERVAL 1 HOUR) AND user_id = ?");
                     $rlStmt->execute([$recipientUserId]);
@@ -274,7 +275,9 @@ if (!function_exists('isUrgentEvent')) {
      */
     function isUrgentEvent(string $event): bool
     {
-        return str_starts_with($event, 'telephony.');
+        return str_starts_with($event, 'telephony.')
+            || str_starts_with($event, 'sla.')
+            || str_starts_with($event, 'security.');
     }
 }
 
