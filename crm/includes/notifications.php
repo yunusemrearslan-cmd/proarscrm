@@ -180,12 +180,14 @@ if (!function_exists('notify')) {
                 $failedRecipients[] = $r;
                 }
             }
-        // Enqueue recipients deferred by their quiet hours.
+        // Deferred recipients (quiet hours / rate limit) are enqueued so processNotificationQueue()
+        // (cron/notification_queue_process.php) sends them later. These rows are not dead markers.
         foreach ($deferredRecipients as $dr) {
             enqueueNotification($event, $data, [$dr['r']], $dr['next'], $relId > 0 ? $relId : null);
         }
 
-        // Re-queue failed recipients for retry (only when called directly, not by the queue processor).
+        // Failed recipients are re-queued so processNotificationQueue() retries them with backoff.
+        // These rows feed the retry pipeline; they are not dead markers.
         if ($dedup && !empty($failedRecipients)) {
             $relId = (int)($data['id'] ?? 0);
             enqueueNotification($event, $data, $failedRecipients, null, $relId > 0 ? $relId : null);
