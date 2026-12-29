@@ -136,7 +136,7 @@ function qaProvisionDatabase(string $mysqlBin, string $dbHost, string $dbPort, s
         return false;
     }
     try {
-        [$rc, $out] = qaMysqlRun($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, '-e ' . escapeshellarg('source ' . str_replace(chr(92), '/', $sqlFile)));
+        [$rc, $out] = qaMysqlRun($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, '< ' . escapeshellarg(str_replace(chr(92), '/', $sqlFile)));
     } finally {
         @unlink($sqlFile);
     }
@@ -217,6 +217,7 @@ $tests = [
     'email_task' => ['label' => 'E-posta görevi oluşturma yetkisi: manage oluşturur, view kart/form görmez ve POST 403', 'script' => 'email_task_permission_regression.php'],
     'email_sync' => ['label' => 'E-posta senkronizasyon regresyon testi (manuel, otomatik, tekrar kayıt, hata UI)', 'script' => 'email_sync_regression.php'],
     'email_sync_save_failure_repeat' => ['label' => 'E-posta senkron kaydetme hatası (tekrar): uid 4 üç denemeden sonra atlanır, imleç onun ötesine ilerler ve sonraki koşu onu yeniden indirmez (fake IMAP sunucusu gerekir)', 'script' => 'email_sync_save_failure_repeat_regression.php'],
+    'email_sync_save_failure' => ['label' => 'E-posta senkron kaydetme hatası: kaydedilemeyen mail düşürülmez, imleç geride kalır, sonraki koşuda yeniden indirilir (fake IMAP sunucusu gerekir)', 'script' => 'email_sync_save_failure_regression.php'],
     'email_sync_concurrency' => ['label' => 'E-posta senkron eşzamanlılığı: aynı hesap için ikinci koşu kilitlenir, mail iki kez indirilmez, UID durumu korunur (fake IMAP sunucusu gerekir)', 'script' => 'email_sync_concurrency_regression.php'],
     'email_sync_kill_resume' => ['label' => 'E-posta senkron yarıda kesilme: öldürülen koşudan sonra ikinci koşu yalnızca eksik mailleri içe aktarır, UID durumu korunur (fake IMAP sunucusu gerekir)', 'script' => 'email_sync_kill_resume_regression.php'],
     'email_mime_charset' => ['label' => 'E-posta gövde okuma: eksik/geçersiz charset, UTF-8 ve JSON güvenliği', 'script' => 'email_mime_charset_regression.php'],
@@ -668,7 +669,7 @@ echo "=== Proars CRM Regresyon Testleri ===\n";
 echo "PHP: " . PHP_BINARY . "\nHTTP tabanı: {$baseUrl}\n";
 
 // Start the fake IMAP server for the sync-save-failure tests on demand.
-$fakeImapTests = ['email_sync_save_failure_repeat', 'email_imap_folder'];
+$fakeImapTests = ['email_sync_save_failure', 'email_sync_save_failure_repeat', 'email_imap_folder'];
 $fakeImapPort = (int)(getenv('CRM_FAKE_IMAP_PORT') ?: qaFreeTcpPort());
 $fakeImapProc = null;
 $fakeImapReady = false;

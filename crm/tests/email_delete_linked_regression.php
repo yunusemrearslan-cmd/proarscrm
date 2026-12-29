@@ -119,6 +119,11 @@ try {
     } catch (Throwable $e) {
         echo "[WARN] Temizlik: " . $e->getMessage() . "\n";
     }
+    try {
+        qa_cleanup_qa_rows($pdo);
+    } catch (Throwable $e) {
+        echo "[WARN] QA temizlik: " . $e->getMessage() . "\n";
+    }
     $sessionFile = rtrim((string)session_save_path(), ';') ?: sys_get_temp_dir();
     @unlink(rtrim($sessionFile, '/\\') . DIRECTORY_SEPARATOR . 'sess_' . $sid);
 }
