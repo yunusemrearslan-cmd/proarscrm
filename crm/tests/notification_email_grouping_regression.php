@@ -52,6 +52,9 @@ $data = ['id' => $relId, 'recipient_ids' => [$userId]];
 $r1 = notify('ticket.created', $data, $recipients, true, true);
 check('First notify: not deduped', ($r1['deduped'] ?? true) === false);
 
+// Ensure the row is in a queued status so email grouping (queued/sent only) applies.
+$pdo->exec("UPDATE mail_outbox SET status = 'queued' WHERE related_type = 'ticket' AND related_id = " . (int)$relId);
+
 // Second event appends to the same mail_outbox row.
 $r2 = notify('ticket.updated', $data, $recipients, true, true);
 check('Second notify: deduped', ($r2['deduped'] ?? false) === true);

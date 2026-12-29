@@ -85,7 +85,7 @@ if (!function_exists('notify')) {
                             if ($newEntry !== '' && strpos($recentMailBody, $newEntry) === false) {
                                 $merged = trim($recentMailBody);
                                 $merged = $merged === '' ? $newEntry : $merged . "\n\n--- " . date('Y-m-d H:i') . " ---\n" . $newEntry;
-                                $pdo->prepare('UPDATE mail_outbox SET body = ? WHERE id = ? AND status IN ("queued","sent","skipped","failed")')
+                                $pdo->prepare('UPDATE mail_outbox SET body = ? WHERE id = ? AND status IN ("queued","sent")')
                                     ->execute([$merged, $recentMailId]);
                             }
                         } catch (Throwable $e) {
