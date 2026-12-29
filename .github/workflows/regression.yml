@@ -38,27 +38,15 @@ jobs:
           extensions: pdo_mysql, mbstring, gd, zip, intl
 
       - name: Install Composer dependencies
-        run: composer install --no-interaction --prefer-dist
+        run: composer install --no-interaction --prefer-dist --no-progress
 
       - name: Install MySQL client
         run: sudo apt-get update && sudo apt-get install -y mysql-client
 
-      - name: Wait for MySQL
-        run: |
-          for i in $(seq 1 30); do
-            if mysqladmin ping -h 127.0.0.1 -P 3307 -u root -proot 2>/dev/null; then
-              echo "MySQL ready"
-              break
-            fi
-            sleep 2
-          done
-
       - name: Import baseline schema
         run: |
           mkdir -p crm/logs
-          if [ -f crm/sql/proars_crm_baseline.sql ]; then
-            mysql -h 127.0.0.1 -P 3307 -u root -proot proars_crm_qa < crm/sql/proars_crm_baseline.sql
-          fi
+          mysql -h 127.0.0.1 -P 3307 -u root -proot proars_crm_qa < crm/sql/proars_crm_baseline.sql
 
       - name: Run regression suite
         env:
