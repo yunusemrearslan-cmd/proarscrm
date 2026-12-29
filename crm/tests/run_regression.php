@@ -283,7 +283,6 @@ $tests = [
     'notification_queue_health' => ['label' => 'Bildirim kuyruğu sağlık kontrolü: sıkışmış kuyruk yöneticilere bildirilir', 'script' => 'notification_queue_health_regression.php'],
     'notification_queue_process' => ['label' => 'Bildirim kuyruğu işleme: kuyruktaki satırları işler, processed/sent/failed sayılarını döndürür', 'script' => 'notification_queue_process_regression.php'],
     'notification_escalation' => ['label' => 'Bildirim escalasyon: test resolves notifications and checks resolved_at column', 'script' => 'notification_escalation_regression.php'],
-    'notification_email_grouping' => ['label' => 'Bildirim e-posta gruplama: aynı ticket kaydı için tek bildirim satırı', 'script' => 'notification_email_grouping_regression.php'],
     'notification_idempotency' => ['label' => 'Bildirim dedup: aynı event+related_id ikinci çağrıda dedup edilir', 'script' => 'notification_idempotency_regression.php'],
     'notification_record_grouping' => ['label' => 'Bildirim kayıt düzeyinde gruplama: aynı kayıt için farklı olaylar tek bildirimde birleşir', 'script' => 'notification_record_grouping_regression.php'],
     'notification_email_grouping' => ['label' => 'Bildirim e-posta gruplama: aynı kayıt için tek mail_outbox satırı', 'script' => 'notification_email_grouping_regression.php'],
