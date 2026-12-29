@@ -270,6 +270,7 @@ $tests = [
     'customer_360_timeline' => ['label' => 'Müşteri 360 zaman çizelgesi - tüm entity tipleri', 'script' => 'customer_360_timeline_regression.php'],
     'global_search_entity' => ['label' => 'Global arama - calls, emails, orders entity sonuçları', 'script' => 'global_search_entity_regression.php'],
     'sla_breach_email' => ['label' => 'SLA ihlal e-posta bildirimleri - assignee ve yönetici', 'script' => 'sla_breach_email_regression.php'],
+    'sla_escalation_inapp' => ['label' => 'SLA eskalasyon in-app: ihlal edilen cagri icin aliciya uygulama ici bildirim olusur', 'script' => 'sla_escalation_inapp_regression.php'],
     'itsm_sla' => ['label' => 'ITSM SLA motoru: süre hesabı ve ihlal kontrolleri', 'script' => 'itsm_sla_regression.php'],
     'notification_deep_links' => ['label' => 'Bildirim derin baglantilari: ticket, invoice, order, customer, contract', 'script' => 'notification_deep_links_regression.php'],
     'notification_preferences' => ['label' => 'Bildirim tercihleri sayfasi: toggle ve sessiz saatler', 'script' => 'notification_preferences_regression.php'],

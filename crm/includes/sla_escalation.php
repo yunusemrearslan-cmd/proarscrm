@@ -467,9 +467,10 @@ function itsmEscalationMailReady(): bool
     }
 
     $settings = getSettings();
-    return (string)($settings['smtp_host'] ?? '') !== ''
-        && (string)($settings['smtp_username'] ?? '') !== ''
-        && mailSmtpPassword((string)($settings['smtp_password'] ?? '')) !== '';
+    $mail = $settings['mail'] ?? $settings['general'] ?? $settings;
+    return (string)($mail['smtp_host'] ?? $settings['smtp_host'] ?? '') !== ''
+        && (string)($mail['smtp_username'] ?? $settings['smtp_username'] ?? '') !== ''
+        && mailSmtpPassword((string)($mail['smtp_password'] ?? $settings['smtp_password'] ?? '')) !== '';
 }
 
 /**
@@ -482,15 +483,16 @@ function itsmEscalationSendMail(PDO $pdo, array $ticket, array $level, array $re
     }
 
     $settings = getSettings();
-    $host = (string)($settings['smtp_host'] ?? '');
-    $username = (string)($settings['smtp_username'] ?? '');
-    $password = mailSmtpPassword((string)($settings['smtp_password'] ?? ''));
+    $mail = $settings['mail'] ?? $settings['general'] ?? $settings;
+    $host = (string)($mail['smtp_host'] ?? $settings['smtp_host'] ?? '');
+    $username = (string)($mail['smtp_username'] ?? $settings['smtp_username'] ?? '');
+    $password = mailSmtpPassword((string)($mail['smtp_password'] ?? $settings['smtp_password'] ?? ''));
     if ($host === '' || $username === '' || $password === '') {
         return 'SMTP yapılandırılmadı.';
     }
 
-    $fromEmail = (string)($settings['mail_from_email'] ?? $username);
-    $fromName = (string)($settings['mail_from_name'] ?? ($settings['company_name'] ?? APP_NAME));
+    $fromEmail = (string)($mail['mail_from_email'] ?? $settings['mail_from_email'] ?? $username);
+    $fromName = (string)($mail['mail_from_name'] ?? $settings['mail_from_name'] ?? ($settings['company_name'] ?? APP_NAME));
 
     $statusLabels = itsmStatusLabels();
     $priorityLabels = itsmPriorityLabels();
