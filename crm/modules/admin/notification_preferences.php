@@ -74,6 +74,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         foreach (array_keys($events) as $ev) {
             $enabled = isset($_POST['pref'][$ev]) ? 1 : 0;
             setNotificationPreference($pdo, $uid, $ev, (bool)$enabled);
+            // Per-channel preferences (email / in-app)
+            setUserChannelEnabled($pdo, $uid, $ev, 'email', isset($_POST['chan_email'][$ev]));
+            setUserChannelEnabled($pdo, $uid, $ev, 'inapp', isset($_POST['chan_inapp'][$ev]));
         }
     }
     header('Location: ' . BASE_URL . 'modules/admin/notification_preferences.php?user_id=' . $uid . '&saved=1');
@@ -174,6 +177,10 @@ require_once __DIR__ . '/../../includes/header.php';
                             <?php endif; ?>
                         </label>
                         <small class="d-block text-muted ms-4"><?= e($eventDescriptions[$ev] ?? '') ?></small>
+                        <div class="ms-4 mt-1 small">
+                            <label class="me-3"><input type="checkbox" name="chan_email[<?= e($ev) ?>]" <?= userChannelEnabled($pdo, $editUserId, $ev, 'email') ? 'checked' : '' ?>> E-posta</label>
+                            <label><input type="checkbox" name="chan_inapp[<?= e($ev) ?>]" <?= userChannelEnabled($pdo, $editUserId, $ev, 'inapp') ? 'checked' : '' ?>> Uygulama içi</label>
+                        </div>
                     </div>
                 <?php endforeach; ?>
 
