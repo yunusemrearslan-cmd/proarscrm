@@ -129,7 +129,17 @@ function qaProvisionDatabase(string $mysqlBin, string $dbHost, string $dbPort, s
         . " GRANT ALL PRIVILEGES ON `{$qaDb}`.* TO '{$dbUser}'@'localhost';"
         . " CREATE USER IF NOT EXISTS '{$dbUser}'@'%' IDENTIFIED BY '{$safePass}';"
         . " GRANT ALL PRIVILEGES ON `{$qaDb}`.* TO '{$dbUser}'@'%';";
-    [$rc, $out] = qaMysqlRun($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, '-e ' . escapeshellarg($sql));
+    $sqlFile = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'proars_qa_provision_' . getmypid() . '_' . bin2hex(random_bytes(4)) . '.sql';
+    if (file_put_contents($sqlFile, $sql) === false) {
+        fwrite(STDERR, "QA DB provision SQL file could not be written.
+");
+        return false;
+    }
+    try {
+        [$rc, $out] = qaMysqlRun($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, '-e ' . escapeshellarg('source ' . str_replace(chr(92), '/', $sqlFile)));
+    } finally {
+        @unlink($sqlFile);
+    }
     if ($rc !== 0) {
         fwrite(STDERR, "QA DB provision failed:\n" . implode("\n", $out) . "\n");
     }
@@ -206,7 +216,7 @@ $tests = [
     'email_attachment_cleanup' => ['label' => 'E-posta ek temizliği: kalıcı silmede ek dosyaları temizlenir', 'script' => 'email_attachment_cleanup_regression.php'],
     'email_task' => ['label' => 'E-posta görevi oluşturma yetkisi: manage oluşturur, view kart/form görmez ve POST 403', 'script' => 'email_task_permission_regression.php'],
     'email_sync' => ['label' => 'E-posta senkronizasyon regresyon testi (manuel, otomatik, tekrar kayıt, hata UI)', 'script' => 'email_sync_regression.php'],
-    'email_sync_save_failure_repeat' => ['label' => 'E-posta senkron kaydetme hatası (tekrar): uid 4 üç denemeden sonra atlanır, imleç geride kalır ve sonraki koşu yeniden dener (fake IMAP sunucusu gerekir)', 'script' => 'email_sync_save_failure_repeat_regression.php'],
+    'email_sync_save_failure_repeat' => ['label' => 'E-posta senkron kaydetme hatası (tekrar): uid 4 üç denemeden sonra atlanır, imleç onun ötesine ilerler ve sonraki koşu onu yeniden indirmez (fake IMAP sunucusu gerekir)', 'script' => 'email_sync_save_failure_repeat_regression.php'],
     'email_sync_concurrency' => ['label' => 'E-posta senkron eşzamanlılığı: aynı hesap için ikinci koşu kilitlenir, mail iki kez indirilmez, UID durumu korunur (fake IMAP sunucusu gerekir)', 'script' => 'email_sync_concurrency_regression.php'],
     'email_sync_kill_resume' => ['label' => 'E-posta senkron yarıda kesilme: öldürülen koşudan sonra ikinci koşu yalnızca eksik mailleri içe aktarır, UID durumu korunur (fake IMAP sunucusu gerekir)', 'script' => 'email_sync_kill_resume_regression.php'],
     'email_mime_charset' => ['label' => 'E-posta gövde okuma: eksik/geçersiz charset, UTF-8 ve JSON güvenliği', 'script' => 'email_mime_charset_regression.php'],
@@ -274,6 +284,7 @@ $tests = [
     'notification_escalation' => ['label' => 'Bildirim escalasyon: test resolves notifications and checks resolved_at column', 'script' => 'notification_escalation_regression.php'],
     'notification_idempotency' => ['label' => 'Bildirim dedup: aynı event+related_id ikinci çağrıda dedup edilir', 'script' => 'notification_idempotency_regression.php'],
     'notification_record_grouping' => ['label' => 'Bildirim kayıt düzeyinde gruplama: aynı kayıt için farklı olaylar tek bildirimde birleşir', 'script' => 'notification_record_grouping_regression.php'],
+    'notification_inapp_grouping' => ['label' => 'Bildirim in-app gruplama: aynı kayıt için birden fazla uyarı tek okunmamış bildirime çöker', 'script' => 'notification_inapp_grouping_regression.php'],
     'notification_quiet_hours' => ['label' => 'Kullanıcı sessiz saatleri: okunma/yazma aralığı kaydedilir', 'script' => 'notification_quiet_hours_regression.php'],
     'notification_quiet_deferred' => ['label' => 'Sessiz saatte gecikmeli bildirim: kuyruga yazılır', 'script' => 'notification_quiet_deferred_regression.php'],
     'notification_dead_letter_retry' => ['label' => 'Dead-letter yeniden deneme: geçici hata yeniden denenir, kalıcı hata reddedilir', 'script' => 'notification_dead_letter_retry_regression.php'],
