@@ -101,3 +101,4 @@ notification_resolve_e2e_http
 notification_channel_preferences
 notification_dead_letter_retry
 notification_rate_limit
+notification_acknowledge
