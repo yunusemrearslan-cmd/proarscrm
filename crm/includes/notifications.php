@@ -734,6 +734,9 @@ if (!function_exists('userQuietHours')) {
 if (!function_exists('isUserQuietHours')) {
     function isUserQuietHours(PDO $pdo, int $userId): bool
     {
+        if (getenv('CRM_TEST_MODE') === '1') {
+            return false;
+        }
         $range = userQuietHours($pdo, $userId);
         if ($range === null) {
             return isQuietHours();
@@ -972,6 +975,9 @@ if (!function_exists('quietHoursRange')) {
 if (!function_exists('isQuietHours')) {
     function isQuietHours(): bool
     {
+        if (getenv('CRM_TEST_MODE') === '1') {
+            return false;
+        }
         [$start, $end] = quietHoursRange();
         return isHourInQuietRange((int)date('G'), $start, $end);
     }

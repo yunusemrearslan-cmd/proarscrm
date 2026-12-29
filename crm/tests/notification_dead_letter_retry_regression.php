@@ -45,12 +45,13 @@ try {
     // --- Test 1: Transient error (timeout) should be retried ---
     $pdo->exec("INSERT INTO notification_queue (event, data_json, recipients_json, status, last_error, attempts, max_attempts)
         VALUES ('qa_dlr_test', '{\"id\":1}', '[{\"email\":\"qa-dlr-test@example.invalid\",\"name\":\"QA\"}]', 'dead', 'SMTP timeout exceeded', 0, 3)");
+    $id1 = (int)$pdo->lastInsertId();
 
-    $result = retryDeadLetter($pdo, 1);
+    $result = retryDeadLetter($pdo, $id1);
     check('retryDeadLetter: transient error returns true', $result === true, "result={$result}");
 
     // Verify the row status changed to 'queued' and attempts incremented
-    $row = $pdo->query("SELECT status, attempts, last_error FROM notification_queue WHERE id = 1")->fetch();
+    $row = $pdo->query("SELECT status, attempts, last_error FROM notification_queue WHERE id = {$id1}")->fetch();
     check('transient: status changed to queued', $row['status'] === 'queued', "status={$row['status']}");
     check('transient: attempts not incremented (processNotificationQueue handles that)', $row['attempts'] === 0, "attempts={$row['attempts']}");
     check('transient: last_error cleared', $row['last_error'] === null, "last_error={$row['last_error']}");
@@ -58,28 +59,30 @@ try {
     // --- Test 2: Permanent error (550 user unknown) should NOT be retried ---
     $pdo->exec("INSERT INTO notification_queue (event, data_json, recipients_json, status, last_error, attempts, max_attempts)
         VALUES ('qa_dlr_test', '{\"id\":2}', '[{\"email\":\"qa-dlr-perm@example.invalid\",\"name\":\"QA\"}]', 'dead', '550 user unknown', 0, 3)");
+    $id2 = (int)$pdo->lastInsertId();
 
-    $result = retryDeadLetter($pdo, 2);
+    $result = retryDeadLetter($pdo, $id2);
     check('retryDeadLetter: permanent error returns false', $result === false, "result={$result}");
 
     // Row should remain in 'dead' status with attempts unchanged
-    $row = $pdo->query("SELECT status, attempts, last_error FROM notification_queue WHERE id = 2")->fetch();
+    $row = $pdo->query("SELECT status, attempts, last_error FROM notification_queue WHERE id = {$id2}")->fetch();
     check('permanent: status remains dead', $row['status'] === 'dead', "status={$row['status']}");
     check('permanent: attempts unchanged', $row['attempts'] === 0, "attempts={$row['attempts']}");
 
     // --- Test 3: Max attempts exceeded should prevent retry ---
     $pdo->exec("INSERT INTO notification_queue (event, data_json, recipients_json, status, last_error, attempts, max_attempts)
         VALUES ('qa_dlr_test', '{\"id\":3}', '[{\"email\":\"qa-dlr-max@example.invalid\",\"name\":\"QA\"}]', 'dead', 'timeout', 3, 3)");
+    $id3 = (int)$pdo->lastInsertId();
 
-    $result = retryDeadLetter($pdo, 3);
+    $result = retryDeadLetter($pdo, $id3);
     check('retryDeadLetter: max attempts exceeded returns false', $result === false, "result={$result}");
 
-    $row = $pdo->query("SELECT status, attempts FROM notification_queue WHERE id = 3")->fetch();
+    $row = $pdo->query("SELECT status, attempts FROM notification_queue WHERE id = {$id3}")->fetch();
     check('max attempts: status remains dead', $row['status'] === 'dead', "status={$row['status']}");
     check('max attempts: attempts unchanged', $row['attempts'] === 3, "attempts={$row['attempts']}");
 
     // --- Test 4: retryDeadLetter returns false for non-existent queue ID ---
-    $result = retryDeadLetter($pdo, 9999);
+    $result = retryDeadLetter($pdo, 999999);
     check('retryDeadLetter: non-existent ID returns false', $result === false, "result={$result}");
 
 } catch (Throwable $e) {
