@@ -1,9 +1,9 @@
 <?php
 /**
- * run_regression.php shard regression test.
+ * run_regression.php legacy shard environment regression test.
  *
- * Runs --list with CRM_SHARD_INDEX and CRM_SHARD_TOTAL for four shards and
- * checks that the shards cover every test exactly once.
+ * Shard support was removed; --list must return the full unique suite even
+ * when legacy CRM_SHARD_INDEX / CRM_SHARD_TOTAL variables are present.
  *
  * Calistirma: php crm/tests/runner_sharding_regression.php
  */
@@ -65,28 +65,17 @@ unset($baseEnv['CRM_SHARD_INDEX'], $baseEnv['CRM_SHARD_TOTAL']);
 rs_check('Tam test listesi okunur', $exit === 0 && count($all) >= 4, "exit={$exit} err={$err}");
 rs_check('Tam test listesinde tekrar yok', count($all) === count(array_unique($all)));
 
-$shards = [];
-$counts = [];
 for ($shard = 0; $shard < 4; $shard++) {
     $env = $baseEnv;
     $env['CRM_SHARD_INDEX'] = (string)$shard;
     $env['CRM_SHARD_TOTAL'] = '4';
     [$shardExit, $names, $shardErr] = rs_list($runner, $env);
-    $shards[$shard] = $names;
-    $counts[] = count($names);
     rs_check(
-        "Shard {$shard} listelenir",
-        $shardExit === 0 && count($names) > 0,
-        'exit=' . $shardExit . ' err=' . $shardErr
+        "Eski shard ortami yok sayilir (index {$shard})",
+        $shardExit === 0 && $names === $all,
+        'exit=' . $shardExit . ' count=' . count($names) . ' err=' . $shardErr
     );
 }
-
-$shardErrors = qaShardCoverageErrors($all, $shards);
-rs_check(
-    'Tum testler shardlara tam bir kez dagitilir',
-    $shardErrors === [],
-    'shardlar=' . implode('/', $counts) . ' hatalar=' . implode(', ', array_slice($shardErrors, 0, 5))
-);
 
 $synthetic = ['a', 'b', 'c', 'd'];
 rs_check('Dogrulama: eksik test reddedilir', qaShardCoverageErrors($synthetic, [['a', 'b'], ['c']]) !== []);

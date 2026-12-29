@@ -174,7 +174,7 @@ $tests = [
     'telephony_worker_health_check' => ['label' => 'Santral işçisi --health-check: kilit yok, bayat/ileri tarihli kayıt, veritabanı yok ve sağlıklı durum (salt okunur QA)', 'script' => 'telephony_worker_health_check_regression.php'],
     'telephony_worker_stale_closes' => ['label' => 'Santral işçisi eski mock çağrı kurtarma: yalnız eski ringing mock çağrı kapatılır', 'script' => 'telephony_worker_stale_closes_regression.php'],
     'runner_baseline_failure' => ['label' => 'Regresyon koşucusu baseline içe aktarma hatası: hemen sıfır dışı çıkış, sıfır hata raporu yok', 'script' => 'runner_baseline_failure_regression.php'],
-    'runner_sharding' => ['label' => 'Regresyon koşucusu shard bölme: tüm shardlar eksiksiz ve kesişimsiz', 'script' => 'runner_sharding_regression.php'],
+    'runner_sharding' => ['label' => 'Regresyon koşucusu eski shard ortamını yok sayar: tam liste tek kez döner', 'script' => 'runner_sharding_regression.php'],
     'migration_rollback_exclusion' => ['label' => 'Migration koşucusu: rollback dosyaları durum ve --all listesinden hariç', 'script' => 'migration_rollback_exclusion_regression.php'],
     'run_migration_ledger' => ['label' => 'Migration koşucusu kayıt defteri: dosya adı ve checksum doğru saklanır', 'script' => 'run_migration_ledger_regression.php'],
     'ci_shard_check' => ['label' => 'CI shard kapsam kontrolü: eksik, tekrar eden ve boş shard reddedilir', 'script' => 'ci_shard_check_regression.php'],
