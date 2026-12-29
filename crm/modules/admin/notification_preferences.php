@@ -55,6 +55,11 @@ $editUserId = (int)($_GET['user_id'] ?? 0);
 
 // Handle POST: save preferences for a user
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    if (!validateCSRFToken()) {
+        setFlashMessage('Güvenlik doğrulaması başarısız.', 'danger');
+        $uid = (int)($_POST['user_id'] ?? 0);
+        redirect(BASE_URL . 'modules/admin/notification_preferences.php' . ($uid > 0 ? '?user_id=' . $uid : ''));
+    }
     $uid = (int)($_POST['user_id'] ?? 0);
     if ($uid > 0) {
         // Quiet hours validation
@@ -144,6 +149,7 @@ require_once __DIR__ . '/../../includes/header.php';
 
         <form method="post" class="card" id="prefForm">
             <input type="hidden" name="user_id" value="<?= (int)$selectedUser['id'] ?>">
+            <?= csrfField() ?>
             <div class="card-body">
                 <div class="d-flex justify-content-between align-items-center mb-2">
                     <h6 class="mb-0">Olay bazlı bildirimler</h6>
