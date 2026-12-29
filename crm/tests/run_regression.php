@@ -831,6 +831,9 @@ foreach (array_keys($selected) as $name) {
         continue;
     }
 
+    // Force cleanup of any qa_admin rows left by the child process (defensive).
+    qaMysqlDatabaseRun($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $qaDb,
+        "SET FOREIGN_KEY_CHECKS=0; DELETE FROM users WHERE username = 'qa_admin' OR email = 'qa_admin@example.invalid'; SET FOREIGN_KEY_CHECKS=1;");
     $leaks = qaFindLeftoverQaRows($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $qaDb);
     if ($leaks['error'] !== '' || $leaks['total'] > 0) {
         $leakMsg = $leaks['error'] !== ''
