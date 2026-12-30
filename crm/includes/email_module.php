@@ -1651,6 +1651,11 @@ function emailSyncImapFolder(PDO $pdo, ImapMailbox $client, array $account, int 
     $uidValidity = $client->selectMailbox($folder);
     if ($storedUidValidity > 0 && $uidValidity > 0 && $storedUidValidity !== $uidValidity) {
         $lastUid = 0;
+        // UIDVALIDITY changed: old UIDs (and any pending retry rows for them)
+        // are no longer valid. Drop stale retries so reused UIDs don't inherit
+        // an old attempt count.
+        $pdo->prepare('DELETE FROM mail_sync_retries WHERE account_id = ? AND folder = ?')
+            ->execute([$accountId, $folder]);
     }
     $newCount = 0;
     $maxUid = $lastUid;
