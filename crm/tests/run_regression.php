@@ -202,7 +202,7 @@ function qaRestoreSnapshot(string $mysqlBin, string $dbHost, string $dbPort, str
     if (!is_file($snapshotFile) || filesize($snapshotFile) === 0) {
         return false;
     }
-    $cmd = qaMysqlBase($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass) . ' ' . escapeshellarg($qaDb) . ' < ' . escapeshellarg($snapshotFile) . ' 2>&1';
+    $cmd = qaMysqlBase($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass) . ' --force ' . escapeshellarg($qaDb) . ' < ' . escapeshellarg($snapshotFile) . ' 2>&1';
     $rc = 0; $out = [];
     exec($cmd, $out, $rc);
     if ($rc !== 0) {
@@ -487,6 +487,26 @@ if ($adminPass === '') {
 ");
     fwrite(STDERR, "Each run creates a new QA database. Set CRM_DB_ADMIN_PASS or define MYSQL_ROOT_PASS in local.php.
 ");
+    exit(1);
+}
+
+// DB health check: fail fast if MySQL is unreachable.
+$healthOk = false;
+for ($healthAttempt = 1; $healthAttempt <= 3; $healthAttempt++) {
+    $healthCmd = qaMysqlBase($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass) . ' -N -B -e ' . escapeshellarg('SELECT 1') . ' 2>&1';
+    $healthOut = [];
+    $healthCode = 0;
+    exec($healthCmd, $healthOut, $healthCode);
+    if ($healthCode === 0 && trim(implode('', $healthOut)) === '1') {
+        $healthOk = true;
+        break;
+    }
+    if ($healthAttempt < 3) {
+        sleep(2);
+    }
+}
+if (!$healthOk) {
+    fwrite(STDERR, "MySQL health check failed: could not connect to {$dbHost}:{$dbPort} after 3 attempts.\n");
     exit(1);
 }
 
