@@ -83,8 +83,7 @@ if (!function_exists('backupRestoreDrillBinary')) {
         fclose($fh);
 
         if (!$found) {
-            return 'Backup file is not a valid SQL dump'
-                . ($firstLine !== '' ? ': ' . substr($firstLine, 0, 160) : '.');
+            return 'Backup file is not a valid SQL dump.';
         }
 
         return '';
@@ -210,7 +209,7 @@ if (!function_exists('backupRestoreDrillBinary')) {
                 $code = 0;
                 exec($createCmd, $out, $code);
                 if ($code !== 0) {
-                    $result['message'] = 'Could not create temporary database: ' . backupRestoreDrillTail($out, $code);
+                    $result['message'] = 'Could not create temporary database.';
                     return backupRestoreDrillFinish($pdo, $result, $started);
                 }
                 $tempCreated = true;
@@ -222,7 +221,7 @@ if (!function_exists('backupRestoreDrillBinary')) {
                 $code = 0;
                 exec($restoreCmd, $out, $code);
                 if ($code !== 0) {
-                    $result['message'] = 'Restore failed: ' . backupRestoreDrillTail($out, $code);
+                    $result['message'] = 'Restore failed.';
                     return backupRestoreDrillFinish($pdo, $result, $started);
                 }
 

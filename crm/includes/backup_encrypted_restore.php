@@ -341,17 +341,17 @@ if (!function_exists('backupEncryptedRestoreOffsiteDir')) {
         try {
             if (!is_dir($workParent) && !mkdir($workParent, 0700, true) && !is_dir($workParent)) {
                 $result['error_stage'] = 'restore_files';
-                $result['message'] = 'Geçici çalışma klasörü oluşturulamadı: ' . $workParent;
+                $result['message'] = 'Geçici çalışma klasörü oluşturulamadı.';
                 return backupEncryptedRestoreFinish($result, $started);
             }
             if (!mkdir($scratchRoot, 0700, true) && !is_dir($scratchRoot)) {
                 $result['error_stage'] = 'restore_files';
-                $result['message'] = 'Geçici geri yükleme klasörü oluşturulamadı: ' . $scratchRoot;
+                $result['message'] = 'Geçici geri yükleme klasörü oluşturulamadı.';
                 return backupEncryptedRestoreFinish($result, $started);
             }
             if ($offsiteDir === '' || !is_dir($offsiteDir)) {
                 $result['error_stage'] = 'find_backup';
-                $result['message'] = 'Off-PC yedek klasörü bulunamadı: ' . ($offsiteDir !== '' ? $offsiteDir : '(tanımlı değil)');
+                $result['message'] = 'Off-PC yedek klasörü bulunamadı.';
                 return backupEncryptedRestoreFinish($result, $started);
             }
 
@@ -363,12 +363,12 @@ if (!function_exists('backupEncryptedRestoreOffsiteDir')) {
                 : (string)(backupEncryptedRestoreLatest($offsiteDir, 'proars_crm_files_*.zip.enc') ?? '');
             if ($dumpEnc === '' || !is_file($dumpEnc)) {
                 $result['error_stage'] = 'find_backup';
-                $result['message'] = 'Off-PC şifreli veritabanı yedeği bulunamadı: ' . $offsiteDir;
+                $result['message'] = 'Off-PC şifreli veritabanı yedeği bulunamadı.';
                 return backupEncryptedRestoreFinish($result, $started);
             }
             if ($archiveEnc === '' || !is_file($archiveEnc)) {
                 $result['error_stage'] = 'find_backup';
-                $result['message'] = 'Off-PC şifreli dosya arşivi bulunamadı: ' . $offsiteDir;
+                $result['message'] = 'Off-PC şifreli dosya arşivi bulunamadı.';
                 return backupEncryptedRestoreFinish($result, $started);
             }
             $result['dump_file'] = basename($dumpEnc);
@@ -380,7 +380,7 @@ if (!function_exists('backupEncryptedRestoreOffsiteDir')) {
                 backupEncryptedRestoreDecryptDump($dumpEnc, $dumpPlain, $encKey);
             } catch (Throwable $e) {
                 $result['error_stage'] = 'decrypt_dump';
-                $result['message'] = 'Veritabanı yedeği şifresi çözülemedi: ' . $e->getMessage();
+                $result['message'] = 'Veritabanı yedeği şifresi çözülemedi.';
                 return backupEncryptedRestoreFinish($result, $started);
             }
 
@@ -396,7 +396,7 @@ if (!function_exists('backupEncryptedRestoreOffsiteDir')) {
                 backupEncryptedRestoreDecryptArchive($archiveEnc, $zipPlain, $encKey);
             } catch (Throwable $e) {
                 $result['error_stage'] = 'decrypt_archive';
-                $result['message'] = 'Dosya arşivi şifresi çözülemedi: ' . $e->getMessage();
+                $result['message'] = 'Dosya arşivi şifresi çözülemedi.';
                 return backupEncryptedRestoreFinish($result, $started);
             }
 
@@ -405,7 +405,7 @@ if (!function_exists('backupEncryptedRestoreOffsiteDir')) {
                 $extracted = backupEncryptedRestoreExtractZip($zipPlain, $filesDir);
             } catch (Throwable $e) {
                 $result['error_stage'] = 'restore_files';
-                $result['message'] = 'Dosya arşivi geri yüklenemedi: ' . $e->getMessage();
+                $result['message'] = 'Dosya arşivi geri yüklenemedi.';
                 return backupEncryptedRestoreFinish($result, $started);
             }
             $result['files'] = (int)$extracted['files'];
@@ -454,7 +454,8 @@ if (!function_exists('backupEncryptedRestoreOffsiteDir')) {
             // Strip view definitions: mysqldump emits views with their original
             // definer, which may not exist in the scratch database. Views are
             // not needed for the restore drill (only base tables are checked).
-            $dumpSql = preg_replace('/^DROP TABLE IF EXISTS `[^`]+`;(?:?
+            $dumpSql = preg_replace('/^DROP TABLE IF EXISTS `[^`]+`;(?:
+?
 )+CREATE (?:ALGORITHM|VIEW)[^;]*;/mi', '', $dumpSql);
             $dumpSql = preg_replace('/^CREATE (?:ALGORITHM|VIEW)[^;]*;/mi', '', $dumpSql);
             // Write the decrypted dump to a temp file and execute it via the MySQL
@@ -546,7 +547,7 @@ if (!function_exists('backupEncryptedRestoreOffsiteDir')) {
         } catch (Throwable $e) {
             $result['ok'] = false;
             $result['error_stage'] = $result['error_stage'] !== '' ? $result['error_stage'] : 'unexpected';
-            $result['message'] = 'Geri yükleme tatbikatı hatası: ' . $e->getMessage();
+            $result['message'] = 'Geri yükleme tatbikatı hatası.';
             return backupEncryptedRestoreFinish($result, $started);
         } finally {
             if ($tempCreated && $mysql !== null && trim($mysql) !== '' && is_file($mysql)) {
