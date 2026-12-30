@@ -81,6 +81,17 @@ function qa_http_cleanup(PDO $pdo): void
             qa_http_execute($pdo, "DELETE FROM users WHERE id IN ($in)", $userIds);
         }
 
+        // Clean notification_preferences for deleted QA users
+        try {
+            $pdo->query('SELECT 1 FROM notification_preferences LIMIT 1');
+            if ($userIds) {
+                $in = qa_http_in_list($userIds);
+                qa_http_execute($pdo, "DELETE FROM notification_preferences WHERE user_id IN ($in)", $userIds);
+            }
+        } catch (Throwable $e) {
+            // Table may not exist - ignore gracefully
+        }
+
         // Clean login_attempts - safely handle missing table
         try {
             $pdo->query('SELECT 1 FROM login_attempts LIMIT 1');
@@ -242,11 +253,11 @@ function qa_seed_admin(PDO $pdo): int
     $userId = (int)$pdo->query("SELECT id FROM users WHERE username = 'qa_admin' LIMIT 1")->fetchColumn();
     if ($userId === 0) {
         $stmt = $pdo->prepare("INSERT INTO users (username, email, password, full_name, role, is_active, created_at, updated_at) VALUES ('qa_admin', 'qa_admin@example.invalid', ?, 'QA Admin', 'admin', 1, NOW(), NOW())");
-        $stmt->execute(['$2y$10$jGxCnLIFmMfeEkwc31oeWONT7ooCwpU3VX0Ml0aB7MM0Yd7QCX2.q']);
+        $stmt->execute(['$2y$10$0ONIIQgoKL5FiliH6qjKAOnk0WYrzk7YeEzzWUoDmtplrlKcs7gfW']);
         $userId = (int)$pdo->lastInsertId();
     } else {
         $pdo->prepare("UPDATE users SET password = ? WHERE id = ?")
-            ->execute(['$2y$10$jGxCnLIFmMfeEkwc31oeWONT7ooCwpU3VX0Ml0aB7MM0Yd7QCX2.q', $userId]);
+            ->execute(['$2y$10$0ONIIQgoKL5FiliH6qjKAOnk0WYrzk7YeEzzWUoDmtplrlKcs7gfW', $userId]);
     }
     return $userId;
 }
