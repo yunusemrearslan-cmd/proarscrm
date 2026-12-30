@@ -243,7 +243,6 @@ $drillStatus = empty($drillInfo) ? 'warn' : (!empty($drillInfo['ok']) ? 'ok' : '
 $mark($drillStatus);
 
 // Drill trigger form and result
-$backupDir = BASE_PATH . 'backup';
 $drillFormHtml = '';
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['run_drill'])) {
     if (!validateCSRFToken()) {
@@ -263,7 +262,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['run_drill'])) {
         $drillStatus = 'fail';
     }
 }
-$drillFormHtml = '';
 if (!empty($drillInfo)) {
     $drillResultHtml = '     <div class="small ' . (!empty($drillInfo['ok']) ? 'text-success' : 'text-danger') . ' text-break">' . e((string)($drillInfo['message'] ?? '')) . '</div>' . '     <div class="small text-muted mt-1">' . e((string)($drillInfo['file'] ?? '')) . ' · ' . e((string)($drillInfo['ran_at'] ?? '')) . '</div>';
 } else {
