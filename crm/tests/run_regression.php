@@ -380,6 +380,7 @@ foreach ($args as $arg) {
 if (!$selected) {
     $selected = array_fill_keys(array_keys($tests), true);
 }
+$fullSuite = (count($selected) === count($tests));
 
 // --changed: run only tests whose source files changed since the last commit.
 if ($changedOnly) {
@@ -545,7 +546,7 @@ $GLOBALS['qaMysqlDefaultsFile'] = $qaMysqlDefaultsFile;
 putenv('CRM_TEST_TMP_DIR=' . $qaRunTmpDir);
 
 // Register cleanup + history persistence on shutdown so they survive early exits.
-register_shutdown_function(static function () use ($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $dbUser, $dbPass, $qaDb, $runStartedAt, $qaRunTmpDir, &$fakeImapProc, &$serverProc): void {
+register_shutdown_function(static function () use ($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $dbUser, $dbPass, $qaDb, $runStartedAt, $qaRunTmpDir, $fullSuite, &$fakeImapProc, &$serverProc): void {
     $testsRan = isset($GLOBALS['runRegressionPassed']);
     qaCleanupDatabase($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $qaDb);
     foreach ([$serverProc, $fakeImapProc] as $proc) {
@@ -558,6 +559,39 @@ register_shutdown_function(static function () use ($mysqlBin, $dbHost, $dbPort, 
         if (is_file($tmpFile)) { @unlink($tmpFile); }
     }
     @rmdir($qaRunTmpDir);
+
+    // Append this run to qa_test_history.json with a full_suite flag.
+    if ($testsRan) {
+        $finalLeakCount = -1;
+        try {
+            $finalLeakResult = qaFindLeftoverQaRows($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $qaDb);
+            if ($finalLeakResult['error'] === '') {
+                $finalLeakCount = (int)$finalLeakResult['total'];
+            }
+        } catch (Throwable $ignored) {}
+        $historyFile = getenv('CRM_TEST_HISTORY_FILE') ?: (sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'qa_test_history.json');
+        $history = [];
+        if (is_file($historyFile)) {
+            $decoded = json_decode((string)@file_get_contents($historyFile), true);
+            if (is_array($decoded)) { $history = $decoded; }
+        }
+        $history[] = [
+            'full_suite' => $fullSuite,
+            'ran_tests' => array_values(array_keys($selected)),
+            'failed_tests' => array_values((array)$GLOBALS['runRegressionFailedNames']),
+            'skipped_tests' => array_values((array)($GLOBALS['runRegressionSkippedNames'] ?? [])),
+            'retried_tests' => array_values((array)($GLOBALS['runRegressionRetried'] ?? [])),
+            'duration_ms' => (int)round((microtime(true) - $runStartedAt) * 1000),
+            'passed' => (int)$GLOBALS['runRegressionPassed'],
+            'failed' => (int)$GLOBALS['runRegressionFailed'],
+            'leak_count' => $finalLeakCount,
+            'timestamp' => date('c'),
+        ];
+        $written = @file_put_contents($historyFile, json_encode($history, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE), LOCK_EX);
+        if ($written !== false) {
+            echo "Kosu gecmisi: {$historyFile}\n";
+        }
+    }
 
     // Always write JUnit XML on exit when CRM_JUNIT_FILE is set or --junit was used.
     $junitFile = getenv('CRM_JUNIT_FILE');
