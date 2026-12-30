@@ -7,13 +7,8 @@
 
 $repoRoot  = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 $crmDir    = Join-Path $repoRoot 'crm'
-$profileCandidate = Split-Path -Parent (Split-Path -Parent $repoRoot)
-$visibleUserProfile = (Test-Path -LiteralPath $profileCandidate -PathType Container) -and (
-    (Test-Path -LiteralPath (Join-Path $profileCandidate '.proars')) -or
-    ((Split-Path -Leaf (Split-Path -Parent $profileCandidate)) -ieq 'Users')
-)
-$userHome  = if ($env:PROARS_USER_HOME) { $env:PROARS_USER_HOME } elseif ($visibleUserProfile) { $profileCandidate } elseif ($HOME) { $HOME } else { [Environment]::GetFolderPath('UserProfile') }
-$logDir    = if ($env:PROARS_LOG_DIR) { $env:PROARS_LOG_DIR } else { Join-Path $userHome 'logs' }
+. "$PSScriptRoot\..\common\log.ps1"
+$logDir    = Get-ProarsLogDir -RepoRoot $repoRoot
 $logFile   = if ($env:PROARS_TELEPHONY_CONNECTION_LOG) { $env:PROARS_TELEPHONY_CONNECTION_LOG } else { Join-Path $logDir 'telephony_connection.log' }
 $alertFile = if ($env:PROARS_TELEPHONY_CONNECTION_ALERT) { $env:PROARS_TELEPHONY_CONNECTION_ALERT } else { Join-Path $logDir 'telephony_connection_alert.txt' }
 $stateFile = if ($env:PROARS_TELEPHONY_CONNECTION_STATE) { $env:PROARS_TELEPHONY_CONNECTION_STATE } else { Join-Path $logDir 'telephony_connection_state.json' }
@@ -30,8 +25,6 @@ $phpCommand = Get-Command php -ErrorAction SilentlyContinue
 $phpExe    = if ($env:PROARS_PHP_EXE) { $env:PROARS_PHP_EXE } elseif ($phpCommand -and $phpCommand.Source) { $phpCommand.Source } else { 'php' }
 $alertMailer = if ($env:PROARS_TELEPHONY_ALERT_MAILER) { $env:PROARS_TELEPHONY_ALERT_MAILER } else { Join-Path $crmDir 'bin\telephony_health_alert_mail.php' }
 $msgExe    = if ($env:PROARS_TELEPHONY_CONNECTION_MSG_EXE) { $env:PROARS_TELEPHONY_CONNECTION_MSG_EXE } elseif ($env:PROARS_TELEPHONY_HEALTH_MSG_EXE) { $env:PROARS_TELEPHONY_HEALTH_MSG_EXE } else { 'msg.exe' }
-
-. "$PSScriptRoot\..\common\log.ps1"
 
 foreach ($dir in @((Split-Path -Parent $logFile), (Split-Path -Parent $alertFile), (Split-Path -Parent $stateFile))) {
     if ($dir -and -not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }

@@ -5,13 +5,8 @@
 
 $repoRoot  = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 $crmDir    = Join-Path $repoRoot 'crm'
-$profileCandidate = Split-Path -Parent (Split-Path -Parent $repoRoot)
-$visibleUserProfile = (Test-Path -LiteralPath $profileCandidate -PathType Container) -and (
-    (Test-Path -LiteralPath (Join-Path $profileCandidate '.proars')) -or
-    ((Split-Path -Leaf (Split-Path -Parent $profileCandidate)) -ieq 'Users')
-)
-$userHome  = if ($env:PROARS_USER_HOME) { $env:PROARS_USER_HOME } elseif ($visibleUserProfile) { $profileCandidate } elseif ($HOME) { $HOME } else { [Environment]::GetFolderPath('UserProfile') }
-$logDir    = if ($env:PROARS_LOG_DIR) { $env:PROARS_LOG_DIR } else { Join-Path $userHome 'logs' }
+. "$PSScriptRoot\..\common\log.ps1"
+$logDir    = Get-ProarsLogDir -RepoRoot $repoRoot
 $logFile   = if ($env:PROARS_WATCHDOG_LOG) { $env:PROARS_WATCHDOG_LOG } else { Join-Path $logDir 'task_watchdog.log' }
 $alertFile = if ($env:PROARS_WATCHDOG_ALERT) { $env:PROARS_WATCHDOG_ALERT } else { Join-Path $logDir 'task_watchdog_alert.txt' }
 $noDesktop = ($env:PROARS_WATCHDOG_NO_MSG -eq '1') -or ($env:OS -ne 'Windows_NT')
@@ -40,8 +35,6 @@ $watch = @(
     @{ name = 'Proars CRM Santral Baglanti Izleme';         maxMinutes = 5; checkStopped = $true; ignoreResult = $true; script = 'tools\health\telephony_connection_watch.ps1' },
     @{ name = 'Proars CRM Telephony Worker';                maxHours = 0; requireRunning = $true; ignoreResult = $true; script = 'crm\bin\telephony_worker.php' }
 )
-
-. "$PSScriptRoot\..\common\log.ps1"
 
 $script:watchTasksOverride = $null
 if ($tasksFile -and (Test-Path -LiteralPath $tasksFile -PathType Leaf)) {
