@@ -97,8 +97,13 @@ permissions to your user and SYSTEM only.
 
 ### `db-backup.cnf`
 
-Only `bin/daily_backup.php` reads this file. Write it because that
-script needs the read-only user.
+Only the scheduled backup job reads this file. The job runs from an administrator PowerShell task with the full path:
+
+```powershell
+C:\tools\php83\php.exe "C:\Users\yunemar\Documents\Proars CRM\tools\backup\crm_backup.ps1"
+```
+
+Write the file because that job needs the read-only user.
 
 Write this file by hand at `C:\Users\yunemar\.proars\db-backup.cnf`:
 
