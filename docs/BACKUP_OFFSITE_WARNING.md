@@ -14,6 +14,8 @@
 
 `bin/daily_backup.php` günlük görev olarak veritabanı dökümü (`proars_crm_<stamp>.sql.gz.enc`) ve uygulama dosyaları arşivi (`proars_crm_files_<stamp>.zip.enc`) şifreli kopyalarını off-PC klasörüne yazar. `.proars\offsite.txt` dosyasının ilk satırı C: dışında bir klasör veya ağ paylaşımı gösteriyorsa o klasöre yazar. SHA-256 ile doğrulanır. A C: offsite path ise `tools/health/check_offsite_path.ps1` FAIL loglar ve exit 1 yapar.
 
+`PROARS_OFFSITE_DIR` ve `.proars\offsite.txt` boşsa günlük görev `WARN: Offsite path is not set ... off-PC copy skipped.` yazar ve off-PC kopyayı atlar. Yerel yedek ve geri yükleme testi yine tamamlanır. Bu durumda disk dışında şifreli kopya oluşmaz.
+
 Saklama kuralı: yerel konumda son 14 günlük arşiv saklanır; off-PC konumda son 30 günlük arşiv saklanır.
 
 ## Kapatmak için gereken tek adım

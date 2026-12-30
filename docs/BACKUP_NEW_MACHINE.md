@@ -137,6 +137,11 @@ One variable changes the default path:
 The folder is the first line of `C:\Users\yunemar\.proars\offsite.txt`,
 or the value of `PROARS_OFFSITE_DIR`. A path on drive C: is rejected.
 
+If neither value is set, the daily job logs
+`WARN: Offsite path is not set ... off-PC copy skipped.` and continues without
+the off-PC copy. The local backup and restore test still complete. No encrypted
+copy is written outside `crm/backup`.
+
 ## 7. Check the connections
 
 ```powershell
@@ -159,7 +164,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\backup\restore_drill_w
 A good run writes these lines:
 
 - `[OK] geri yukleme testi gecti` in `C:\Users\yunemar\logs\restore_drill.log`
-- `Off-PC copy verified` and `Off-PC file archive verified` in `crm/backup/backup.log`
+- `Off-PC copy verified` and `Off-PC file archive verified` in `crm/backup/backup.log` when an off-PC path is set
+- `WARN: Offsite path is not set ... off-PC copy skipped.` in `crm/backup/backup.log` when no off-PC path is set
 - `File archive written` in `crm/backup/backup.log`
 - a status message with no error in the output of `bin/daily_backup.php`
 

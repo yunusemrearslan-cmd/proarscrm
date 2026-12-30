@@ -451,31 +451,40 @@ if (!function_exists('backupEncryptedRestoreOffsiteDir')) {
                 $result['message'] = 'Çözülen döküm okunamadı.';
                 return backupEncryptedRestoreFinish($result, $started);
             }
-            $scratchPdo = null;
+            // Write the decrypted dump to a temp file and execute it via the MySQL
+            // client binary.  PDO::exec() with multi-statements is unreliable on
+            // MySQL 8.0, so the CLI client is the safer transport.
+            $dumpTemp = $scratchRoot . DIRECTORY_SEPARATOR . 'restore.sql';
+            if (@file_put_contents($dumpTemp, $dumpSql, LOCK_EX) === false) {
+                $result['error_stage'] = 'restore_db';
+                $result['message'] = 'Çözülen döküm geçici dosyaya yazılamadı.';
+                return backupEncryptedRestoreFinish($result, $started);
+            }
             $code = 0;
             $out = [];
-            try {
-                $dsn = 'mysql:host=' . $host . ';port=' . $port . ';dbname=' . $scratchDb . ';charset=utf8mb4';
-                $scratchPdo = new PDO($dsn, $user, $pass, [
-                    PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
-                    PDO::ATTR_TIMEOUT => 30,
-                    PDO::MYSQL_ATTR_MULTI_STATEMENTS => true,
-                ]);
-                $scratchPdo->exec($dumpSql);
-            } catch (Throwable $e) {
-                $code = 1;
-                $out = [$e->getMessage()];
-            }
+            exec(
+                escapeshellarg($mysql) . $mysqlArgs . ' ' . escapeshellarg($scratchDb)
+                . ' < ' . escapeshellarg($dumpTemp) . ' 2>&1',
+                $out,
+                $code
+            );
             if ($code !== 0) {
                 $result['error_stage'] = 'restore_db';
                 $result['message'] = 'Veritabanı geri yüklenemedi: ' . backupRestoreDrillTail($out, $code);
                 return backupEncryptedRestoreFinish($result, $started);
             }
-            if ($scratchPdo instanceof PDO) {
+            // Count restored tables via PDO.
+            $scratchPdo = null;
+            try {
+                $dsn = 'mysql:host=' . $host . ';port=' . $port . ';dbname=' . $scratchDb . ';charset=utf8mb4';
+                $scratchPdo = new PDO($dsn, $user, $pass, [
+                    PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
+                    PDO::ATTR_TIMEOUT => 30,
+                ]);
                 $result['tables'] = (int)$scratchPdo->query('SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE()')->fetchColumn();
                 $coreStmt = $scratchPdo->query("SELECT table_name FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name IN ('users','quotes','customers')");
                 $presentCore = array_map('strval', $coreStmt->fetchAll(PDO::FETCH_COLUMN));
-            } else {
+            } catch (Throwable $e) {
                 $result['tables'] = 0;
                 $presentCore = [];
             }

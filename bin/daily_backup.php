@@ -185,7 +185,8 @@ $sanitized = preg_replace('/\/\*!5001[37] DEFINER=`[^`]*`@`[^`]*`(?: SQL SECURIT
 if ($sanitized === null || file_put_contents($dumpFile, $sanitized, LOCK_EX) === false) {
     dailyBackupFail('Could not sanitize DEFINER clauses in the dump.');
 }
-dailyBackupLog('Dump sanitized: definer=' . (int)$definers);
+$dumpSize = (int)filesize($dumpFile);
+dailyBackupLog('Dump sanitized: definer=' . (int)$definers . " ($dumpSize bytes)");
 
 // Restore test into a temporary database, then remove the temporary database.
 $drill = backupRestoreDrill($pdo, [
