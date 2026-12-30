@@ -389,6 +389,60 @@ if (is_file($routeFile)) {
 }
 check('no duplicate API route cases', $routeDupes === [], $routeDupes ? implode(', ', $routeDupes) : count($seenRoutes) . ' route(s)');
 
+// 5b) Regression runner list: non-empty and no duplicate tests.
+$runner = $root . '/crm/tests/run_regression.php';
+$listRunner = static function () use ($runner, $root): array {
+    $env = getenv() ?: [];
+    $env['CRM_DB_NAME'] = 'proars_crm_qa';
+    unset($env['CRM_SHARD_INDEX'], $env['CRM_SHARD_TOTAL']);
+    $proc = proc_open(
+        [PHP_BINARY, $runner, '--list'],
+        [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
+        $pipes,
+        $root,
+        $env
+    );
+    if (!is_resource($proc)) {
+        return [1, [], 'proc_open failed'];
+    }
+    fclose($pipes[0]);
+    $stdout = stream_get_contents($pipes[1]);
+    $stderr = stream_get_contents($pipes[2]);
+    fclose($pipes[1]);
+    fclose($pipes[2]);
+    $exit = proc_close($proc);
+    $names = [];
+    foreach (preg_split('/\r?\n/', trim((string)$stdout)) as $line) {
+        $line = trim($line);
+        if ($line !== '') {
+            $names[] = $line;
+        }
+    }
+    return [$exit, $names, trim((string)$stderr)];
+};
+
+[$listExit, $allTests, $listErr] = $listRunner();
+$listErrors = [];
+if ($listExit !== 0) {
+    $listErrors[] = "runner --list failed (exit {$listExit}): {$listErr}";
+}
+if ($allTests === []) {
+    $listErrors[] = 'empty test list';
+}
+$duplicateTests = [];
+foreach (array_count_values($allTests) as $name => $count) {
+    if ($count > 1) {
+        $duplicateTests[] = $name;
+    }
+}
+if ($duplicateTests !== []) {
+    $listErrors[] = 'duplicate ' . implode(', ', $duplicateTests);
+}
+check(
+    'regression runner lists every test once',
+    $listErrors === [],
+    $listErrors ? implode('; ', $listErrors) : count($allTests) . ' test(s)'
+);
 
 // 5c) Baseline dump exists and is non-empty
 $baselineDumpPath = 'crm/sql/proars_crm_baseline.sql';
