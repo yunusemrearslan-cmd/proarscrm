@@ -52,6 +52,12 @@ try {
     error_log('Dead-letter cron: admin lookup failed: ' . $e->getMessage());
 }
 
+// Cap the number of admin recipients per run to avoid alert spam.
+$maxRecipients = deadLetterAlertMaxRecipients();
+if (count($admins) > $maxRecipients) {
+    $admins = array_slice($admins, 0, $maxRecipients);
+}
+
 if (empty($admins)) {
     error_log("Dead-letter cron: {$deadCount} ölü bildirim var ama yönetici e-postası yok.");
     exit(0);
