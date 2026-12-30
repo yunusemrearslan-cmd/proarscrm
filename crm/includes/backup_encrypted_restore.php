@@ -440,7 +440,7 @@ if (!function_exists('backupEncryptedRestoreOffsiteDir')) {
             );
             if ($code !== 0) {
                 $result['error_stage'] = 'restore_db';
-                $result['message'] = 'Geçici veritabanı oluşturulamadı: ' . backupRestoreDrillTail($out, $code);
+                $result['message'] = 'Geçici veritabanı oluşturulamadı.';
                 return backupEncryptedRestoreFinish($result, $started);
             }
             $tempCreated = true;
@@ -476,7 +476,7 @@ if (!function_exists('backupEncryptedRestoreOffsiteDir')) {
             );
             if ($code !== 0) {
                 $result['error_stage'] = 'restore_db';
-                $result['message'] = 'Veritabanı geri yüklenemedi: ' . backupRestoreDrillTail($out, $code);
+                $result['message'] = 'Veritabanı geri yüklenemedi.';
                 return backupEncryptedRestoreFinish($result, $started);
             }
             // Count restored tables via PDO.
@@ -505,7 +505,7 @@ if (!function_exists('backupEncryptedRestoreOffsiteDir')) {
             }
             if ($result['tables'] <= 0) {
                 $result['error_stage'] = 'restore_db';
-                $result['message'] = 'Geri yükleme bitti ancak geçici veritabanında tablo yok.' . ($out !== [] ? ' ' . implode(' | ', array_slice($out, -3)) : '');
+                $result['message'] = 'Geri yükleme bitti ancak geçici veritabanında tablo yok.';
                 return backupEncryptedRestoreFinish($result, $started);
             }
             if ($missingCore !== []) {
