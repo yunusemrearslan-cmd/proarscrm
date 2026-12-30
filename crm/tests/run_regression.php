@@ -123,7 +123,7 @@ function qaProvisionDatabase(string $mysqlBin, string $dbHost, string $dbPort, s
     crmRequireTestDatabaseName($qaDb, 'provision');
     $safePass = str_replace(['\\', "'"], ['\\\\', "''"], $dbPass);
     $sql = "CREATE DATABASE IF NOT EXISTS `{$qaDb}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;";
-    foreach (array_values(array_unique(['localhost', $dbHost, '%'])) as $host) {
+    foreach (array_values(array_unique(['localhost', $dbHost])) as $host) {
         // CREATE USER IF NOT EXISTS works on MySQL 8 and MariaDB; ALTER USER
         // ensures password changes take effect for existing users.
         $sql .= " CREATE USER IF NOT EXISTS '{$dbUser}'@'{$host}' IDENTIFIED BY '{$safePass}';"
