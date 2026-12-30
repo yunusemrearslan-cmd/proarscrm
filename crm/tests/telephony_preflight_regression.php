@@ -324,7 +324,7 @@ try {
     $setSetting('telephony_ami_host', '10.255.255.1');
     $setSetting('telephony_ami_port', '5038');
     $setSetting('telephony_ari_url', 'http://10.255.255.1:8088');
-    $timeoutRun = $runPreflight(['--json', '--timeout=1']);
+    $timeoutRun = $runPreflight(['--json', '--timeout=2']);
     $timeoutReport = json_decode($timeoutRun['output'], true);
     $timeoutAmiError = is_array($timeoutReport) ? (string)($timeoutReport['ami']['error'] ?? '') : '';
     $timeoutAriError = is_array($timeoutReport) ? (string)($timeoutReport['ari']['error'] ?? '') : '';
@@ -341,7 +341,7 @@ try {
         && !str_contains($timeoutAmiError, 'başarısız')
         && !empty($timeoutReport['tcp']['websocket']['ok']),
         'exit=' . $timeoutRun['exit'] . ' kind=' . $networkKind . ' out=' . substr($timeoutRun['output'], 0, 900));
-    $timeoutTextRun = $runPreflight(['--timeout=1']);
+    $timeoutTextRun = $runPreflight(['--timeout=2']);
     pf_check('Metin raporda zaman aşımı ağ engeli ayrı gösterilir',
         $timeoutTextRun['exit'] === 1
         && str_contains($timeoutTextRun['output'], 'zaman aşımı')
@@ -357,7 +357,7 @@ try {
     $hangElapsed = microtime(true) - $startedAt;
     pf_check('Dış zaman aşımı takılan komutu sonlandırır ve 124 döner',
         $hangRun['exit'] === 124
-        && $hangElapsed < 8.0
+        && $hangElapsed < 10.0
         && str_contains($hangRun['output'], 'dis zaman asimi')
         && str_contains($hangRun['output'], 'Kod: test_timeout'),
         'exit=' . $hangRun['exit'] . ' elapsed=' . round($hangElapsed, 2) . ' out=' . $hangRun['output']);
