@@ -890,13 +890,7 @@ foreach (array_keys($selected) as $name) {
     }
 
     if ($exitCode === 0 && str_starts_with(trim($childOut), '[SKIP]')) {
-        if (stripos($childOut, 'imap') !== false) {
-            $recordFailure($name, "{$name}: sahte IMAP sunucusu başlatılamadı: " . trim($childOut));
-            continue;
-        }
-        echo "[SKIP] {$name} testi atlandi.\n\n";
-        $skipped++;
-        $skippedNames[] = $name;
+        $recordFailure($name, "{$name}: test atlandı (SKIP): " . trim($childOut));
         continue;
     }
 
