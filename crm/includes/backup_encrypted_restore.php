@@ -454,25 +454,15 @@ if (!function_exists('backupEncryptedRestoreOffsiteDir')) {
             // Strip view definitions: mysqldump emits views with their original
             // definer, which may not exist in the scratch database. Views are
             // not needed for the restore drill (only base tables are checked).
-            $dumpSql = preg_replace('/^DROP TABLE IF EXISTS `[^`]+`;(?:
-?
-)+CREATE (?:ALGORITHM|VIEW)[^;]*;/mi', '', $dumpSql);
-            $dumpSql = preg_replace('/^CREATE (?:ALGORITHM|VIEW)[^;]*;/mi', '', $dumpSql);
-            // Write the decrypted dump to a temp file and execute it via the MySQL
-            // client binary.  PDO::exec() with multi-statements is unreliable on
-            // MySQL 8.0, so the CLI client is the safer transport.
-            $dumpTemp = $scratchRoot . DIRECTORY_SEPARATOR . 'restore.sql';
-            if (@file_put_contents($dumpTemp, $dumpSql, LOCK_EX) === false) {
-                $result['error_stage'] = 'restore_db';
-                $result['message'] = 'Çözülen döküm geçici dosyaya yazılamadı.';
-                return backupEncryptedRestoreFinish($result, $started);
-            }
-            $code = 0;
-            $out = [];
+            $dumpSql = preg_replace('/^(?:DROP TABLE IF EXISTS `[^`]+`;\R+)?CREATE (?:ALGORITHM|VIEW)[^;]*;\R*/mi', '', $dumpSql);
+            // Import with the MySQL CLI client. PDO::exec() with multi-statements
+            // is unreliable on MySQL 8.0. stdout/stderr go to a scratch log file
+            // so a full stdin pipe can never block the child process.
+            $mysqlLog = $scratchRoot . DIRECTORY_SEPARATOR . 'mysql.log';
             $descriptors = [
-                0 => ['pipe', 'r'],  // stdin
-                1 => ['pipe', 'w'],  // stdout
-                2 => ['pipe', 'w'],  // stderr
+                0 => ['pipe', 'r'],
+                1 => ['file', $mysqlLog, 'w'],
+                2 => ['file', $mysqlLog, 'a'],
             ];
             $proc = proc_open(
                 escapeshellarg($mysql) . $mysqlArgs . ' --force ' . escapeshellarg($scratchDb),

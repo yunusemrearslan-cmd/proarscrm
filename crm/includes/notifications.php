@@ -1137,6 +1137,21 @@ if (!function_exists('deadLetterAlertThreshold')) {
     }
 }
 
+if (!function_exists('deadLetterAlertMaxRecipients')) {
+    /**
+     * Max number of admin recipients per dead-letter alert run.
+     * Configurable via env CRM_DEAD_LETTER_ALERT_MAX or settings key.
+     */
+    function deadLetterAlertMaxRecipients(): int
+    {
+        $env = getenv('CRM_DEAD_LETTER_ALERT_MAX');
+        if (is_string($env) && trim($env) !== '' && ctype_digit(trim($env))) {
+            return max(1, (int)trim($env));
+        }
+        return 1;
+    }
+}
+
 
 if (!function_exists('vapidKeys')) {
     function vapidKeys(): array
