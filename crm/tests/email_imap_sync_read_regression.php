@@ -34,11 +34,13 @@ if ($port <= 0 || !@fsockopen('127.0.0.1', $port, $errno, $errstr, 0.5)) {
             exit(1);
         }
     }
-    $imapProc = qaStartFakeImapServer($port);
-    if (!$imapProc) {
-        fwrite(STDERR, "Sahte IMAP sunucusu başlatılamadı (port {$port})\n");
+    $imapResult = qaStartFakeImapServer();
+    if ($imapResult === null) {
+        fwrite(STDERR, "Sahte IMAP sunucusu baslatilamadi (port {$port})
+");
         exit(1);
     }
+    [$imapProc, $port] = $imapResult;
 }
 $pdo = getDBConnection();
 $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);

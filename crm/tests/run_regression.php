@@ -715,7 +715,7 @@ $fakeImapTests = ['email_sync_save_failure_repeat', 'email_imap_folder'];
 $fakeImapPort = (int)(getenv('CRM_FAKE_IMAP_PORT') ?: qaFreeTcpPort());
 $fakeImapProc = null;
 $fakeImapReady = false;
-$ensureFakeImap = static function () use (&$fakeImapProc, &$fakeImapReady, $fakeImapPort): bool {
+$ensureFakeImap = static function () use (&$fakeImapProc, &$fakeImapReady, &$fakeImapPort): bool {
     $probe = @fsockopen('127.0.0.1', $fakeImapPort, $errno, $errstr, 0.3);
     if ($probe) {
         fclose($probe);
@@ -731,11 +731,12 @@ $ensureFakeImap = static function () use (&$fakeImapProc, &$fakeImapReady, $fake
         }
         $fakeImapProc = null;
     }
-    $result = qaStartFakeImapServer($fakeImapPort);
+    $result = qaStartFakeImapServer();
     if ($result === null) {
         return false;
     }
     $fakeImapProc = $result[0];
+    $fakeImapPort = $result[1];
     $fakeImapReady = true;
     return true;
 };

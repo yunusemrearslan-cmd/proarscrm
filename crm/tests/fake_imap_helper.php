@@ -2,7 +2,7 @@
 /**
  * Shared helper for starting the fake IMAP server used by QA tests.
  *
- * Provides qaStartFakeImapServer(int $port): ?array which returns
+ * Provides qaStartFakeImapServer(?int $port = null): ?array which returns
  * [$proc, $port] on success or null on failure.
  */
 if (!function_exists('qaTestTempDir')) {

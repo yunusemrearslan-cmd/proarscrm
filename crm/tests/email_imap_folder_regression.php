@@ -29,15 +29,18 @@ if ($port <= 0 || !@fsockopen('127.0.0.1', $port, $errno, $errstr, 0.5)) {
     if ($port <= 0) {
         $port = qaFreeTcpPort();
         if ($port <= 0) {
-            fwrite(STDERR, "Free port bulunamadi\n");
+            fwrite(STDERR, "Free port bulunamadi
+");
             exit(1);
         }
     }
-    $imapProc = qaStartFakeImapServer($port);
-    if (!$imapProc) {
-        fwrite(STDERR, "Sahte IMAP sunucusu baslatilamadi (port {$port})\n");
+    $imapResult = qaStartFakeImapServer($port);
+    if ($imapResult === null) {
+        fwrite(STDERR, "Sahte IMAP sunucusu baslatilamadi (port {$port})
+");
         exit(1);
     }
+    [$imapProc, $port] = $imapResult;
 }
 
 $pdo = getDBConnection();
