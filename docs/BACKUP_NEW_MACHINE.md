@@ -134,8 +134,9 @@ One variable changes the default path:
 | `PROARS_BACKUP_FILES` | Folder to archive (default `C:\Users\yunemar\Documents\Proars CRM`) |
 | `PROARS_OFFSITE_DIR` | Off-PC folder; overrides `offsite.txt` |
 
-The folder is the first line of `C:\Users\yunemar\.proars\offsite.txt`,
-or the value of `PROARS_OFFSITE_DIR`. A path on drive C: is rejected.
+The folder is chosen in this order: `PROARS_OFFSITE_DIR` when it is set, then the first line of `~/.proars/offsite.txt`. A path on drive C: is not accepted.
+
+This machine does not currently have an external drive or a network share, so on this machine the task does not write an off-PC copy. When a real target is available, set either `PROARS_OFFSITE_DIR=D:\Proars Backups` or `\\server\share\proars` in `C:\Users\yunemar\.proars\offsite.txt`.
 
 If neither value is set, the daily job logs
 `WARN: Offsite path is not set ... off-PC copy skipped.` and continues without
@@ -202,8 +203,7 @@ Register-ScheduledTask -TaskName 'Proars CRM Daily Backup' -Action $action -Trig
 | `crm/backup/backup.log` | Log of the daily job |
 | `crm/backup/` | Local dumps and file archives from the daily job, last 14 |
 | `C:\Users\yunemar\logs\` | Logs for the drill, health check and watchdog |
-| `OneDrive\Proars CRM Backups` | Encrypted daily copies (dump and file archive), last 30 |
-| Folder in `offsite.txt` | The same encrypted copies, when the path is not on drive C: |
+| Folder in `offsite.txt` or `PROARS_OFFSITE_DIR` | Encrypted daily copies (dump and file archive), last 30, when the path is not on drive C: |
 
 ## 11. If a job fails
 
@@ -213,11 +213,12 @@ Register-ScheduledTask -TaskName 'Proars CRM Daily Backup' -Action $action -Trig
 | `Restore test failed: ...` | The dump cannot be restored | Read the message and check the tables |
 | `File archive failed: ...` | The source folder is missing or locked | Check `PROARS_BACKUP_FILES` and rerun |
 | `encryption_key is missing` | `crm/config/secrets.php` has no key | Create the file from the example |
-| `Cannot create off-PC backup folder` | OneDrive is not set up | Start OneDrive, or set `OneDrive` |
+| `Cannot create off-PC backup folder` | The off-PC folder cannot be created | Check `PROARS_OFFSITE_DIR` or the first line of `offsite.txt` |
 
 ## 12. Related documents
 
 - [docs/DATABASE_RESTORE.md](DATABASE_RESTORE.md) — core rows, admin account, login and page checks after a restore
 - [docs/backup-db-user-setup.md](backup-db-user-setup.md) — database users and grants
 - [docs/BACKUP_OFFSITE_WARNING.md](BACKUP_OFFSITE_WARNING.md) — off-PC folder behaviour
+- [docs/OFFPC_RESTORE.md](OFFPC_RESTORE.md) — decrypt off-PC copies to plain files
 - [docs/BACKGROUND_JOBS.md](BACKGROUND_JOBS.md) — scheduled jobs and their status
