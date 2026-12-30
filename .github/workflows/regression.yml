@@ -69,7 +69,6 @@ jobs:
           CRM_DB_ADMIN_USER: root
           CRM_DB_ADMIN_PASS: root
           CRM_MYSQL_BIN: mysql
-          CRM_MYSQLDUMP_BIN: mysqldump
           CRM_TEST_MODE: "1"
           CRM_TEST_COVERAGE_MIN: "100"
           CRM_WORKER_INDEX: ${{ matrix.worker.index }}

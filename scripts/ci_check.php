@@ -394,7 +394,6 @@ $runner = $root . '/crm/tests/run_regression.php';
 $listRunner = static function () use ($runner, $root): array {
     $env = getenv() ?: [];
     $env['CRM_DB_NAME'] = 'proars_crm_qa';
-    unset($env['CRM_SHARD_INDEX'], $env['CRM_SHARD_TOTAL']);
     $proc = proc_open(
         [PHP_BINARY, $runner, '--list'],
         [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']],

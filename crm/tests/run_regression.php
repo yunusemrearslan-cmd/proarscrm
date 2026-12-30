@@ -193,35 +193,6 @@ function qaBaselineFailure(string $stage, string $detail): never
     exit(1);
 }
 
-function qaSnapshotDatabase(string $mysqldumpBin, string $dbHost, string $dbPort, string $adminUser, string $adminPass, string $qaDb, string $snapshotFile): bool
-{
-    $cmd = qaMysqlBase($mysqldumpBin, $dbHost, $dbPort, $adminUser, $adminPass) . ' --single-transaction --routines --triggers ' . escapeshellarg($qaDb) . ' > ' . escapeshellarg($snapshotFile) . ' 2>&1';
-    $rc = 0; $out = [];
-    exec($cmd, $out, $rc);
-    return $rc === 0 && is_file($snapshotFile) && filesize($snapshotFile) > 0;
-}
-
-function qaRestoreSnapshot(string $mysqlBin, string $dbHost, string $dbPort, string $adminUser, string $adminPass, string $qaDb, string $snapshotFile): bool
-{
-    if (!is_file($snapshotFile) || filesize($snapshotFile) === 0) {
-        return false;
-    }
-    $cmd = qaMysqlBase($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass) . ' --force ' . escapeshellarg($qaDb) . ' < ' . escapeshellarg($snapshotFile) . ' 2>&1';
-    $rc = 0; $out = [];
-    exec($cmd, $out, $rc);
-    if ($rc !== 0) {
-        return false;
-    }
-    // Verify the restore actually populated tables (guards against silent no-op).
-    $sql = "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = '" . str_replace(chr(39), chr(39).chr(39), $qaDb) . "'";
-    $countCmd = qaMysqlBase($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass)
-        . ' -N -B ' . escapeshellarg($qaDb) . ' -e ' . escapeshellarg($sql);
-    $countOut = []; $countRc = 0;
-    exec($countCmd, $countOut, $countRc);
-    $tableCount = (int)trim(implode('', $countOut));
-    return $countRc === 0 && $tableCount > 0;
-}
-
 function qaCleanupDatabase(string $mysqlBin, string $dbHost, string $dbPort, string $adminUser, string $adminPass, string $qaDb): void
 {
     crmRequireTestDatabaseName($qaDb, 'cleanup');
@@ -457,16 +428,6 @@ $dbUser = getenv('CRM_DB_USER') ?: 'proars_app';
 $mysqlBin = getenv('CRM_MYSQL_BIN') ?: ((PHP_OS_FAMILY === 'Windows')
     ? 'C:/Program Files/MySQL/MySQL Server 8.0/bin/mysql.exe'
     : 'mysql');
-$mysqldumpBin = getenv('CRM_MYSQLDUMP_BIN') ?: null;
-if ($mysqldumpBin === null) {
-    $derived = dirname($mysqlBin) . DIRECTORY_SEPARATOR . 'mysqldump' . (str_ends_with(strtolower($mysqlBin), '.exe') ? '.exe' : '');
-    if (is_file($derived)) {
-        $mysqldumpBin = $derived;
-    } else {
-        $resolved = trim((string)@shell_exec('command -v mysqldump 2>/dev/null'));
-        $mysqldumpBin = ($resolved !== '' && is_file($resolved)) ? $resolved : 'mysqldump';
-    }
-}
 // Resolve DB passwords from env, or fall back to local.php.
 // Default admin credentials use the app account (proars_app), matching port 3307.
 $dbPass = getenv('CRM_DB_PASS') ?: null;
@@ -628,10 +589,6 @@ if (!qaBuildBaseline($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $qaDb,
     qaBaselineFailure('startup', (string)$baselineError);
 }
 echo "QA DB ready.\n\n";
-
-// Take a snapshot of the clean baseline for fast restore between tests.
-$qaSnapshotFile = $qaRunTmpDir . DIRECTORY_SEPARATOR . 'first_snapshot.sql';
-qaSnapshotDatabase($mysqldumpBin, $dbHost, $dbPort, $adminUser, $adminPass, $qaDb, $qaSnapshotFile);
 
 // Migration guard: portal tests need portal_role_capabilities table in the QA DB.
 $portalTests = array_filter(array_keys($selected), static fn($k) => str_starts_with($k, 'portal'));
@@ -861,14 +818,10 @@ foreach (array_keys($selected) as $name) {
     if ($firstTest) {
         $firstTest = false;
     } else {
-        // Restore from snapshot instead of re-importing SQL for speed and reliability.
-        $snapshotFile = $qaSnapshotFile;
+        // Rebuild the baseline from scratch before each test so rows cannot leak forward.
         $restoreError = null;
-        if (!qaRestoreSnapshot($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $qaDb, $snapshotFile)) {
-            // Fallback to full baseline rebuild if snapshot restore fails.
-            if (!qaBuildBaseline($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $qaDb, $restoreError)) {
-                qaBaselineFailure("restore before {$name}", 'snapshot restore failed: ' . (string)$restoreError);
-            }
+        if (!qaBuildBaseline($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $qaDb, $restoreError)) {
+            qaBaselineFailure("restore before {$name}", 'baseline rebuild failed: ' . (string)$restoreError);
         }
     }
     // Clear login attempts so the IP/username throttle does not carry over between tests.
