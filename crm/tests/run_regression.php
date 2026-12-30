@@ -539,7 +539,9 @@ register_shutdown_function(static function () use ($mysqlBin, $dbHost, $dbPort, 
         $xml = '<?xml version="1.0" encoding="UTF-8"?><testsuites><testsuite name="proars_regression" tests="' . count($jr) . '" failures="' . $failCount . '">';
         foreach ($jr as $r) {
             $xml .= '<testcase name="' . htmlspecialchars($r['name'], ENT_XML1) . '">';
-            if (!$r['passed']) {
+            if (!empty($r['warning'])) {
+                $xml .= '<warning message="' . htmlspecialchars((string)$r['warning'], ENT_XML1) . '"/>';
+            } elseif (!$r['passed']) {
                 $msg = (string)($r['message'] ?? 'exit code non-zero');
                 if (!empty($r['timeout'])) {
                     $msg = '[TIMEOUT] ' . $msg;
@@ -864,6 +866,7 @@ foreach (array_keys($selected) as $name) {
             echo "[WARN] {$name} testi denemede gecti ama flakili gosterilmek icin build durduruluyor.\n\n";
             $retryNeeded = true;
             $retriedTests[] = $name;
+            $junitResults[] = ['name' => $name, 'passed' => false, 'warning' => 'passed on retry', 'duration' => round((microtime(true) - $testStart) * 1000, 1)];
         } else {
             $retryMsg = $retryTimedOut
                 ? "{$name} testi denemede zaman asimina ugradi (timeout: {$testTimeout}s)"
@@ -891,6 +894,8 @@ echo "Atlanan test dosyası: {$skipped}
 if ($failedNames) { echo "Başarısız: " . implode(", ", $failedNames) . "
 "; }
 if ($skippedNames) { echo "Atlanan: " . implode(", ", $skippedNames) . "
+"; }
+if ($retriedTests) { echo "Uyarı (denemede geçen): " . implode(", ", $retriedTests) . "
 "; }
 
 // Özet
