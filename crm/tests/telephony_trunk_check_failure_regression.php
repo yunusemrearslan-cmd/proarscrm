@@ -76,16 +76,16 @@ $stopFakes = static function () use (&$procs): void {
     $procs = [];
 };
 
-$startFake = static function (string $kind, string $mode, int $port, string $amiSecretForFake, string $tag) use (&$procs, $fakeServer, $tmpDir, $suffix, $trunk): bool {
+$startFake = static function (string $kind, string $mode, int $port, string $amiSecretForFake, string $tag) use (&$procs, $fakeServer, $tmpDir, $suffix, $trunk): int {
     $out = $tmpDir . DIRECTORY_SEPARATOR . 'qa_tf_' . $tag . '_' . $suffix . '.out';
     $ready = $tmpDir . DIRECTORY_SEPARATOR . 'qa_tf_' . $tag . '_' . $suffix . '.ready';
     @unlink($out);
     @unlink($ready);
     $args = $kind === 'ami'
-        ? [PHP_BINARY, $fakeServer, 'ami', (string)$port, $out, $ready, $trunk, $amiSecretForFake, $mode]
-        : [PHP_BINARY, $fakeServer, 'ari', (string)$port, $out, $ready, $trunk, $mode];
+        ? [PHP_BINARY, $fakeServer, 'ami', '0', $out, $ready, $trunk, $amiSecretForFake, $mode]
+        : [PHP_BINARY, $fakeServer, 'ari', '0', $out, $ready, $trunk, $mode];
     $proc = proc_open($args, [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes, dirname(__DIR__, 2));
-    $ok = false;
+    $port = 0;
     if (is_resource($proc)) {
         fclose($pipes[0]);
         $pipes[0] = null;
@@ -93,14 +93,25 @@ $startFake = static function (string $kind, string $mode, int $port, string $ami
         while (microtime(true) < $deadline) {
             clearstatcache(true, $ready);
             if (is_file($ready)) {
-                $ok = trim((string)@file_get_contents($ready)) === 'ready';
-                break;
+                $val = trim((string)@file_get_contents($ready));
+                if ($val !== '' && ctype_digit($val)) { $port = (int)$val; break; }
             }
             usleep(50000);
         }
     }
-    $procs[] = ['proc' => $proc, 'pipes' => $pipes, 'files' => [$out, $ready]];
-    return $ok;
+    if ($port > 0) {
+        $procs[] = ['proc' => $proc, 'pipes' => $pipes, 'files' => [$out, $ready]];
+    } else {
+        if (is_resource($proc)) {
+            foreach ($pipes as $p) { if (is_resource($p)) { @fclose($p); } }
+            $st = proc_get_status($proc);
+            if ($st['running']) { proc_terminate($proc); }
+            proc_close($proc);
+        }
+        @unlink($out);
+        @unlink($ready);
+    }
+    return $port;
 };
 
 $runCheck = static function (array $args) use ($script): array {
@@ -151,13 +162,13 @@ $applySettings = static function (array $values) use ($upsert): void {
     foreach ($values as $key => $value) { $upsert->execute([$key, $value]); }
 };
 
-$setup = static function (string $amiMode, string $ariMode, callable $overrides) use (&$baseSettings, $pickPort, $stopFakes, $startFake, $applySettings, $trunk, $amiSecret): bool {
+$setup = static function (string $amiMode, string $ariMode, callable $overrides) use (&$baseSettings, $stopFakes, $startFake, $applySettings, $trunk, $amiSecret): bool {
     $stopFakes();
     usleep(100000);
-    $amiPort = $pickPort();
-    do { $ariPort = $pickPort(); } while ($ariPort === $amiPort);
-    $okAmi = $startFake('ami', $amiMode, $amiPort, $amiSecret, 'ami_' . $amiMode . '_' . $ariMode);
-    $okAri = $startFake('ari', $ariMode, $ariPort, '', 'ari_' . $ariMode . '_' . $amiMode);
+    $amiPort = $startFake('ami', $amiMode, 0, $amiSecret, 'ami_' . $amiMode . '_' . $ariMode);
+    $ariPort = $startFake('ari', $ariMode, 0, '', 'ari_' . $ariMode . '_' . $amiMode);
+    $okAmi = $amiPort > 0;
+    $okAri = $ariPort > 0;
     $settings = array_merge($baseSettings($amiPort, $ariPort), $overrides($amiPort, $ariPort));
     $applySettings($settings);
     return $okAmi && $okAri;

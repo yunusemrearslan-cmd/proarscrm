@@ -220,6 +220,8 @@ if ($amiHost === '') {
     $report['ami']['error'] = $amiTcp['kind'] === 'timeout'
         ? 'Ağ engeli: sağlayıcı ağı AMI TCP bağlantısını zaman aşımına uğrattı; kimlik bilgileri denenmedi.'
         : 'AMI TCP bağlantısı kurulamadı; kimlik bilgileri denenmedi: ' . $amiTcp['error'];
+} elseif ($providerName !== 'asterisk') {
+    $report['ami']['error'] = 'Sağlayıcı mock modda; AMI kontrolü atlandı.';
 } elseif ($amiUser === '' || $amiSecret === '') {
     $report['ami']['error'] = 'AMI kullanıcı veya şifresi tanımlı değil.';
 } else {
@@ -282,6 +284,8 @@ if ($ariUrl === '') {
     $report['ari']['error'] = $ariTcp['kind'] === 'timeout'
         ? 'Ağ engeli: sağlayıcı ağı ARI TCP bağlantısını zaman aşımına uğrattı; HTTP isteği gönderilmedi, kimlik bilgileri denenmedi.'
         : 'ARI TCP bağlantısı kurulamadı; HTTP isteği gönderilmedi: ' . $ariTcp['error'];
+} elseif ($providerName !== 'asterisk') {
+    $report['ari']['error'] = 'Sağlayıcı mock modda; ARI kontrolü atlandı.';
 } elseif ($ariUser === '' || $ariSecret === '') {
     $report['ari']['error'] = 'ARI kullanıcı veya şifresi tanımlı değil.';
 } else {

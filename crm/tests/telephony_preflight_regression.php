@@ -67,9 +67,10 @@ $pickUniquePort = static function () use (&$usedPorts, $pickPort): int {
     return $port;
 };
 $closedPort = $pickUniquePort();
-$amiPort = $pickUniquePort();
-$ariPort = $pickUniquePort();
-$authfailPort = $pickUniquePort();
+// Fake servers bind port 0 and report the chosen port via ready file.
+$amiPort = 0;
+$ariPort = 0;
+$authfailPort = 0;
 
 $runPreflight = static function (array $args, ?string $scriptPath = null) use ($script): array {
     $runner = $scriptPath ?? $script;
@@ -104,23 +105,6 @@ $runPreflight = static function (array $args, ?string $scriptPath = null) use ($
     return ['exit' => $exit, 'output' => $output];
 };
 
-$settingValues = [
-    'telephony_provider' => 'asterisk',
-    'telephony_enabled' => '1',
-    'telephony_ami_host' => '127.0.0.1',
-    'telephony_ami_port' => (string)$amiPort,
-    'telephony_ami_user' => $amiUser,
-    'telephony_ami_secret' => secretEncrypt($amiSecret),
-    'telephony_ari_url' => 'http://127.0.0.1:' . $ariPort,
-    'telephony_ari_user' => $ariUser,
-    'telephony_ari_secret' => secretEncrypt($ariSecret),
-    'telephony_ws_url' => 'ws://127.0.0.1:' . $amiPort . '/ws',
-    'telephony_trunk_name' => $trunk,
-    'telephony_trunk_host' => '127.0.0.1',
-    'telephony_trunk_user' => 'qa_pf_trunk_user',
-    'telephony_trunk_secret' => secretEncrypt($trunkSecret),
-    'telephony_trunk_prefix' => '9',
-];
 $savedSettings = [];
 $servers = [];
 $serverPipes = [];
@@ -220,24 +204,50 @@ try {
         }
         $upsert->execute([$key, $value]);
     };
-    foreach ($settingValues as $key => $value) {
-        $setSetting($key, $value);
-    }
-
-    $startFake('ami', $amiPort, $healthyAmiOut, $healthyAmiReady, [$trunk, $amiSecret]);
-    $startFake('ari', $ariPort, $healthyAriOut, $healthyAriReady, [$trunk]);
-    $startFake('ami', $authfailPort, $authfailOut, $authfailReady, [$trunk, $amiSecret, 'authfail']);
+    $startFake('ami', 0, $healthyAmiOut, $healthyAmiReady, [$trunk, $amiSecret]);
+    $startFake('ari', 0, $healthyAriOut, $healthyAriReady, [$trunk]);
+    $startFake('ami', 0, $authfailOut, $authfailReady, [$trunk, $amiSecret, 'authfail']);
     $waitReady = static function (string $file): bool {
         $deadline = microtime(true) + 5.0;
         while (microtime(true) < $deadline) {
             clearstatcache(true, $file);
-            if (is_file($file)) { return trim((string)@file_get_contents($file)) === 'ready'; }
+            if (is_file($file)) {
+                $v = trim((string)@file_get_contents($file));
+                if ($v !== '' && $v !== 'ready' && ctype_digit($v)) { return true; }
+                if ($v === 'ready') { return true; }
+            }
             usleep(50000);
         }
         return false;
     };
     pf_check('Sahte AMI, ARI ve authfail sunucuları başlatıldı',
         $waitReady($healthyAmiReady) && $waitReady($healthyAriReady) && $waitReady($authfailReady));
+
+    // Read chosen ports from ready files.
+    $amiPort = (int)trim((string)@file_get_contents($healthyAmiReady));
+    $ariPort = (int)trim((string)@file_get_contents($healthyAriReady));
+    $authfailPort = (int)trim((string)@file_get_contents($authfailReady));
+
+    $settingValues = [
+        'telephony_provider' => 'asterisk',
+        'telephony_enabled' => '1',
+        'telephony_ami_host' => '127.0.0.1',
+        'telephony_ami_port' => (string)$amiPort,
+        'telephony_ami_user' => $amiUser,
+        'telephony_ami_secret' => secretEncrypt($amiSecret),
+        'telephony_ari_url' => 'http://127.0.0.1:' . $ariPort,
+        'telephony_ari_user' => $ariUser,
+        'telephony_ari_secret' => secretEncrypt($ariSecret),
+        'telephony_ws_url' => 'ws://127.0.0.1:' . $amiPort . '/ws',
+        'telephony_trunk_name' => $trunk,
+        'telephony_trunk_host' => '127.0.0.1',
+        'telephony_trunk_user' => 'qa_pf_trunk_user',
+        'telephony_trunk_secret' => secretEncrypt($trunkSecret),
+        'telephony_trunk_prefix' => '9',
+    ];
+    foreach ($settingValues as $key => $value) {
+        $setSetting($key, $value);
+    }
 
     // 1) Sağlıklı yol: tüm erişim açık.
     $healthyRun = $runPreflight(['--json', '--timeout=2']);
