@@ -400,26 +400,17 @@ if (!function_exists('createInAppNotification')) {
         if ($userId <= 0) {
             return;
         }
-        // Grouping by record: collapse multiple alerts for the same record into one
-        // unread in-app notification instead of creating separate rows.
-        if ($relatedId <= 0 || $relatedType === '') {
-            try {
-                $stmt = $pdo->prepare('INSERT INTO notifications (user_id, event, title, body, related_type, related_id) VALUES (?, ?, ?, ?, ?, ?)');
-                $stmt->execute([$userId, $event, $title, $body, $relatedType ?: null, $relatedId ?: null]);
-            } catch (Throwable $e) {
-                error_log('[notify] in-app insert failed: ' . $e->getMessage());
-            }
-            return;
-        }
-
-        // Atomic grouping: one unread notification per (user, record). The unique index
-        // uq_notifications_unread_record on (user_id, related_type, related_id) makes
-        // INSERT ... ON DUPLICATE KEY UPDATE merge a new alert into the existing row.
+        // One unread notification per (user, record). The unique index on
+        // (user_id, related_type, related_id) makes INSERT ... ON DUPLICATE KEY
+        // UPDATE merge a new alert into the existing row; NULL keys (no record)
+        // never collide, so ungrouped alerts just insert.
+        $rt = $relatedType !== '' ? $relatedType : null;
+        $ri = $relatedId > 0 ? $relatedId : null;
         try {
             $stmt = $pdo->prepare("INSERT INTO notifications (user_id, event, title, body, related_type, related_id) VALUES (?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE event = VALUES(event), title = VALUES(title), body = CASE WHEN VALUES(body) IS NULL OR VALUES(body) = '' THEN body WHEN body IS NULL OR body = '' THEN VALUES(body) WHEN LOCATE(VALUES(body), body) > 0 THEN body ELSE CONCAT(body, CHAR(10), VALUES(body)) END, is_read = 0, resolved_at = NULL, created_at = NOW()");
-            $stmt->execute([$userId, $event, $title, $body, $relatedType, $relatedId]);
+            $stmt->execute([$userId, $event, $title, $body, $rt, $ri]);
         } catch (Throwable $e) {
-            error_log('[notify] in-app group failed: ' . $e->getMessage());
+            error_log('[notify] in-app failed: ' . $e->getMessage());
         }
     }
 }
