@@ -80,16 +80,24 @@ Off-PC klasörü tanımlıysa iki şifreli dosya yazılır: `proars_crm_<stamp>.
 - `Off-PC file archive verified: ...` (off-PC yolu tanımlıysa)
 - `SUCCESS: daily backup and restore test completed.`
 
-`PROARS_OFFSITE_DIR` ve `.proars\offsite.txt` boşsa günlük görev uyarı yazar ve
-off-PC kopyayı atlar: `WARN: Offsite path is not set ... off-PC copy skipped.`
-Bu durumda yalnız yerel yedekler oluşur.
+Off-PC klasörü önce `PROARS_OFFSITE_DIR` ortam değişkeninden alınır. Bu değişken
+boşsa `~/.proars/offsite.txt` (`.proars\offsite.txt`) dosyasının ilk satırı kullanılır.
+C: sürücüsündeki bir yol reddedilir.
+
+Bu makineye şu anda harici disk veya ağ paylaşımı yoktur, bu yüzden günlük
+makine onarım görevleri off-PC kopyası yazmaz. Hedef olursa `PROARS_OFFSITE_DIR=D:\Proars Backups`
+veya `C:\Users\yunemar\.proars\offsite.txt` içine `\\sunucu\paylasim\proars` koyun.
+
+İki değer de boşsa günlük görev uyarı yazar ve off-PC kopyayı atlar:
+`WARN: Offsite path is not set ... off-PC copy skipped.` Bu durumda yalnız yerel
+yedekler oluşur.
 
 ## 6. İsteğe bağlı ayarlar
 
 | Ortam değişkeni | Anlamı |
 |---|---|
 | `PROARS_BACKUP_FILES` | Arşivlenecek klasör (varsayılan depo kökü: `C:\Users\yunemar\Documents\Proars CRM`) |
-| `PROARS_OFFSITE_DIR` | Off-PC klasörü; `offsite.txt` yerine geçer |
+| `PROARS_OFFSITE_DIR` | Off-PC klasörü; tanımlıysa `~/.proars/offsite.txt` ilk satırı yerine kullanılır |
 
 `PROARS_DB_CNF` artık gerekmez.
 
