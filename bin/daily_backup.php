@@ -23,6 +23,7 @@ if (PHP_SAPI !== 'cli') {
 require_once __DIR__ . '/../crm/config/app.php';
 require_once __DIR__ . '/../crm/includes/restore_seed.php';
 require_once __DIR__ . '/../crm/includes/backup_restore_drill.php';
+require_once __DIR__ . '/../crm/includes/backup_encrypted_restore.php';
 require_once __DIR__ . '/../crm/includes/backup_files.php';
 require_once __DIR__ . '/../crm/includes/job_status.php';
 $jobStatusStartedAt = date('Y-m-d H:i:s');
@@ -83,17 +84,7 @@ function dailyBackupPrune(string $dir, string $pattern, int $days): int
 
 function dailyBackupOffsiteDir(): string
 {
-    $dir = trim((string)getenv('PROARS_OFFSITE_DIR'));
-    if ($dir === '') {
-        $home = getenv('USERPROFILE') ?: getenv('HOME');
-        $cfg = (string)$home . DIRECTORY_SEPARATOR . '.proars' . DIRECTORY_SEPARATOR . 'offsite.txt';
-        if (is_file($cfg)) {
-            $lines = file($cfg, FILE_IGNORE_NEW_LINES);
-            if ($lines !== false && isset($lines[0]) && trim((string)$lines[0]) !== '') {
-                $dir = trim((string)$lines[0]);
-            }
-        }
-    }
+    $dir = backupEncryptedRestoreOffsiteDir();
     if ($dir === '') {
         return '';
     }
@@ -252,7 +243,7 @@ $filesHash = '';
 if ($offsiteSkipped) {
     dailyBackupLog('WARN: Offsite path is not set (set PROARS_OFFSITE_DIR or the first line of ~/.proars/offsite.txt); off-PC copy skipped.');
 } else {
-    $encKey = appEncryptionKey();
+    $encKey = (string)appSecret('encryption_key', '');
     if ($encKey === '') {
         dailyBackupFail('encryption_key is missing (set ENCRYPTION_KEY or config/secrets.php).');
     }
