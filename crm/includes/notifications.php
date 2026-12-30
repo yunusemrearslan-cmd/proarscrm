@@ -43,10 +43,30 @@ if (!function_exists('notify')) {
         }
         $meta = notificationMeta($event);
         $recipientIds = notificationRecipientIds($data);
-
-        // Grouping: if a recent mail_outbox row exists for this record, append to it
-        // as a change log instead of sending a separate email.
+        $subject = notificationSubject($event, $data);
+        $inAppBody = strip_tags(notificationBody($event, $data, ''));
         $relId = (int)($data['id'] ?? 0);
+
+        // Uygulama içi bildirim: CRM personeline bildir (kayıt bazında gruplanır).
+        if ($sendInApp) {
+            if (empty($recipientIds)) {
+                error_log('[notify] ' . $event . ': no resolvable recipients, skipping in-app');
+            } else {
+                try {
+                    foreach ($recipientIds as $staffId) {
+                        if (!notificationPreferenceEnabled($pdo, $staffId, $event) || !isUserChannelEnabled($pdo, $staffId, 'in_app')) {
+                            continue;
+                        }
+                        createInAppNotification($pdo, $staffId, $event, $subject, $inAppBody, $meta[1], $relId > 0 ? $relId : (int)($data['id'] ?? 0));
+                    }
+                } catch (Throwable $e) {
+                    error_log('[notify] in-app failed: ' . $e->getMessage());
+                }
+            }
+        }
+
+        // E-posta gruplama: aynı kayıt için son 5 dk içinde mail_outbox satırı varsa
+        // değişiklik günlüğü olarak ekle, ayrı e-posta gönderme.
         if ($dedup && $relId > 0) {
             try {
                 $mStmt = $pdo->prepare("SELECT id, body FROM mail_outbox WHERE context = ? AND related_type = ? AND related_id = ? AND created_at > DATE_SUB(NOW(), INTERVAL 5 MINUTE) ORDER BY id DESC LIMIT 1");
@@ -55,20 +75,6 @@ if (!function_exists('notify')) {
                 if (is_array($mRow) && !empty($mRow['id'])) {
                     $recentMailId = (int)$mRow['id'];
                     $recentMailBody = (string)($mRow['body'] ?? '');
-
-                    // In-app grouping: merge the new event into the existing unread notification.
-                    if ($sendInApp && !empty($recipientIds) && $meta[1] !== '') {
-                        $inAppTitle = notificationSubject($event, $data);
-                        $inAppBody = strip_tags(notificationBody($event, $data, ''));
-                        foreach ($recipientIds as $staffId) {
-                            if (!notificationPreferenceEnabled($pdo, $staffId, $event) || !isUserChannelEnabled($pdo, $staffId, 'in_app')) {
-                                continue;
-                            }
-                            createInAppNotification($pdo, $staffId, $event, $inAppTitle, $inAppBody, $meta[1], $relId);
-                        }
-                    }
-
-                    // Append to the recent mail_outbox row as a change log (if still queued).
                     $newEntry = notificationBody($event, $data, '');
                     if ($newEntry !== '' && strpos($recentMailBody, $newEntry) === false) {
                         $merged = trim($recentMailBody);
@@ -83,26 +89,6 @@ if (!function_exists('notify')) {
                 }
             } catch (Throwable $e) {
                 error_log('[notify] grouping failed: ' . $e->getMessage());
-            }
-        }
-
-        $subject = notificationSubject($event, $data);
-
-        // Uygulama içi bildirim: CRM personeline de bildir.
-        if ($sendInApp && empty($recipientIds)) {
-            error_log('[notify] ' . $event . ': no resolvable recipients, skipping in-app');
-        } elseif ($sendInApp) {
-            $inAppTitle = $subject;
-            $inAppBody = strip_tags(notificationBody($event, $data, ''));
-            try {
-                foreach ($recipientIds as $staffId) {
-                    if (!notificationPreferenceEnabled($pdo, $staffId, $event) || !isUserChannelEnabled($pdo, $staffId, 'in_app')) {
-                        continue;
-                    }
-                    createInAppNotification($pdo, $staffId, $event, $inAppTitle, $inAppBody, $meta[1], (int)($data['id'] ?? 0));
-                }
-            } catch (Throwable $e) {
-                error_log('[notify] in-app failed: ' . $e->getMessage());
             }
         }
 
