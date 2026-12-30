@@ -28,15 +28,14 @@ function Write-AtomicTextFile {
     }
 }
 
-# Varsayilan log klasorunu cozer: repo kullanici profili altindaysa gorunur profil,
+# Varsayilan log klasorunu cozer: repo C:\Users\<ad> altindaysa gorunur profil,
 # degilse sistem profili kullanilir. PROARS_LOG_DIR ve PROARS_USER_HOME onceliklidir.
+# .proars isaret dosyasina bagimli degildir; konum Users altinda olup olmadigina bakilir.
 function Get-ProarsLogDir {
     param([string]$RepoRoot)
     $profileCandidate = Split-Path -Parent (Split-Path -Parent $RepoRoot)
-    $visibleUserProfile = (Test-Path -LiteralPath $profileCandidate -PathType Container) -and (
-        (Test-Path -LiteralPath (Join-Path $profileCandidate '.proars')) -or
+    $visibleUserProfile = (Test-Path -LiteralPath $profileCandidate -PathType Container) -and `
         ((Split-Path -Leaf (Split-Path -Parent $profileCandidate)) -ieq 'Users')
-    )
     $userHome = if ($env:PROARS_USER_HOME) { $env:PROARS_USER_HOME } elseif ($visibleUserProfile) { $profileCandidate } elseif ($HOME) { $HOME } else { [Environment]::GetFolderPath('UserProfile') }
     if ($env:PROARS_LOG_DIR) { return $env:PROARS_LOG_DIR }
     return (Join-Path $userHome 'logs')
