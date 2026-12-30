@@ -189,10 +189,11 @@ try {
     $archiveName = 'proars_crm_files_2026-12-29_023001.zip.enc';
     rd_write_dump_enc($offsiteDir . DIRECTORY_SEPARATOR . $dumpName, $sql, $key);
 
+    // Use an archive larger than 1 MiB to exercise multi-chunk decryption.
+    $largeContent = random_bytes(1048577);
     $zipSource = $baseDir . DIRECTORY_SEPARATOR . 'source_files.zip';
     rd_write_zip($zipSource, [
-        'crm/config/app.php' => "<?php\n// qa restore drill\n",
-        'docs/readme.txt' => 'restored file check',
+        'large_file.bin' => $largeContent,
     ]);
     backupFilesEncryptFile($zipSource, $offsiteDir . DIRECTORY_SEPARATOR . $archiveName, $key);
 
@@ -264,11 +265,31 @@ try {
     rd_check('Şifreli off-PC yedekten geçici veritabanı ve dosyalara geri yükleme geçer',
         !empty($result['ok'])
         && (int)$result['tables'] >= 3
-        && (int)$result['files'] === 2
-        && (int)$result['files_bytes'] > 0
+        && (int)$result['files'] === 1
+        && (int)$result['files_bytes'] === strlen($largeContent)
         && $result['dump_file'] === $dumpName
         && $result['archive_file'] === $archiveName,
         json_encode($result, JSON_UNESCAPED_UNICODE));
+
+    // Byte-for-byte comparison of the large restored file.
+    $decryptedZip2 = $baseDir . DIRECTORY_SEPARATOR . 'source_decrypted.zip';
+    $extractDir2 = $baseDir . DIRECTORY_SEPARATOR . 'source_extracted';
+    if (!is_dir($extractDir2)) {
+        mkdir($extractDir2, 0775, true);
+    }
+    backupEncryptedRestoreDecryptArchive(
+        $offsiteDir . DIRECTORY_SEPARATOR . $archiveName,
+        $decryptedZip2,
+        $key
+    );
+    $extracted2 = backupEncryptedRestoreExtractZip($decryptedZip2, $extractDir2);
+    $restoredContent2 = (string)@file_get_contents($extractDir2 . DIRECTORY_SEPARATOR . 'large_file.bin');
+    rd_check('Büyük arşiv (case 2) byte-for-byte geri yüklenir',
+        $restoredContent2 === $largeContent
+        && (int)$extracted2['files'] === 1
+        && (int)$extracted2['bytes'] === strlen($largeContent),
+        'original=' . strlen($largeContent) . ' restored=' . strlen($restoredContent2)
+        . ' files=' . (int)$extracted2['files'] . ' bytes=' . (int)$extracted2['bytes']);
 
     $scratchCheck = $pdo->prepare('SELECT COUNT(*) FROM information_schema.schemata WHERE schema_name = ?');
     $scratchCheck->execute([(string)($result['scratch_db'] ?? '')]);
@@ -415,9 +436,12 @@ try {
         }
     }
     $largeContent = random_bytes(1048577); // just over 1 MiB
+    $smallContent = 'small file content for verification';
     $largeZipSource = $baseDir . DIRECTORY_SEPARATOR . 'large_source.zip';
     rd_write_zip($largeZipSource, [
         'large_file.bin' => $largeContent,
+        'small_file.txt' => $smallContent,
+        'nested/dir/file.txt' => 'nested content',
     ]);
     $largeDumpName = 'proars_crm_large_001.sql.gz.enc';
     $largeArchiveName = 'proars_crm_large_files_001.zip.enc';
@@ -453,13 +477,36 @@ try {
         $key
     );
     $extracted = backupEncryptedRestoreExtractZip($decryptedZip, $extractDir);
-    $restoredContent = (string)@file_get_contents($extractDir . DIRECTORY_SEPARATOR . 'large_file.bin');
-    rd_check('Büyük zip (>1 MiB) byte-for-byte geri yüklenir',
-        $restoredContent === $largeContent
-        && (int)$extracted['files'] === 1
-        && (int)$extracted['bytes'] === strlen($largeContent),
-        'original=' . strlen($largeContent) . ' restored=' . strlen($restoredContent)
-        . ' files=' . (int)$extracted['files'] . ' bytes=' . (int)$extracted['bytes']);
+    // Verify every extracted file matches the original zip contents.
+    $originalZip = new ZipArchive();
+    $zipOpened = $originalZip->open($largeZipSource) === true;
+    $allMatch = $zipOpened && (int)$extracted['files'] === $originalZip->numFiles;
+    $totalBytes = 0;
+    if ($zipOpened) {
+        for ($i = 0; $i < $originalZip->numFiles; $i++) {
+            $name = $originalZip->getNameIndex($i);
+            if ($name === false || substr($name, -1) === '/') {
+                continue;
+            }
+            $origData = $originalZip->getFromIndex($i);
+            $extractedPath = $extractDir . DIRECTORY_SEPARATOR . str_replace('/', DIRECTORY_SEPARATOR, $name);
+            $restoredData = is_file($extractedPath) ? (string)@file_get_contents($extractedPath) : null;
+            if ($restoredData !== $origData) {
+                $allMatch = false;
+            }
+            $totalBytes += strlen((string)$origData);
+        }
+        $originalZip->close();
+    }
+    $largeFileRestored = (string)@file_get_contents($extractDir . DIRECTORY_SEPARATOR . 'large_file.bin');
+    rd_check('Büyük zip (>1 MiB) tüm dosyalar byte-for-byte geri yüklenir',
+        $allMatch
+        && $largeFileRestored === $largeContent
+        && (int)$extracted['files'] === 3
+        && (int)$extracted['bytes'] === $totalBytes,
+        'allMatch=' . var_export($allMatch, true)
+        . ' largeMatch=' . var_export($largeFileRestored === $largeContent, true)
+        . ' files=' . (int)$extracted['files'] . ' bytes=' . (int)$extracted['bytes'] . ' totalBytes=' . $totalBytes);
 
 } catch (Throwable $e) {
     echo "[FAIL] Test çalıştırma hatası — " . $e->getMessage() . "\n";

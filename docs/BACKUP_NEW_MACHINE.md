@@ -223,5 +223,4 @@ Register-ScheduledTask -TaskName 'Proars CRM Daily Backup' -Action $action -Trig
 - [docs/DATABASE_RESTORE.md](DATABASE_RESTORE.md) — core rows, admin account, login and page checks after a restore
 - [docs/backup-db-user-setup.md](backup-db-user-setup.md) — database users and grants
 - [docs/BACKUP_OFFSITE_WARNING.md](BACKUP_OFFSITE_WARNING.md) — off-PC folder behaviour
-- [docs/OFFPC_RESTORE.md](OFFPC_RESTORE.md) — decrypt off-PC copies to plain files
 - [docs/BACKGROUND_JOBS.md](BACKGROUND_JOBS.md) — scheduled jobs and their status

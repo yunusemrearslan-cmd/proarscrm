@@ -78,47 +78,21 @@ if (!function_exists('backupEncryptedRestoreOffsiteDir')) {
             throw new RuntimeException('Şifreli veritabanı yedeği başlığı geçersiz: ' . basename($src));
         }
         if (substr($raw, 0, 10) === 'PROARSBAK2') {
-            // Chunked format: decrypt to temp gz and gunzip.
             $gzTmp = $dst . '.gz.tmp';
             try {
                 backupEncryptedRestoreDecryptArchive($src, $gzTmp, $encKey);
-            } catch (Throwable $e) {
-                @unlink($gzTmp);
-                throw $e;
-            }
-            $in = @gzopen($gzTmp, 'rb');
-            $out = @fopen($dst, 'wb');
-            if ($in === false || $out === false) {
-                if ($in !== false) { gzclose($in); }
-                if ($out !== false) { fclose($out); }
-                @unlink($gzTmp);
-                throw new RuntimeException('Çözülen veritabanı dökümü yazılamadı.');
-            }
-            $bytes = 0;
-            while (!gzeof($in)) {
-                $chunk = gzread($in, 1048576);
-                if ($chunk === false) {
-                    gzclose($in);
-                    fclose($out);
-                    @unlink($gzTmp);
+                $gz = @file_get_contents($gzTmp);
+                $sql = $gz === false ? false : @gzdecode($gz);
+                if ($sql === false) {
                     throw new RuntimeException('Veritabanı yedeği gzip verisi açılamadı.');
                 }
-                if ($chunk === '') {
-                    break;
-                }
-                $written = fwrite($out, $chunk);
-                if ($written === false || $written !== strlen($chunk)) {
-                    gzclose($in);
-                    fclose($out);
-                    @unlink($gzTmp);
+                if (@file_put_contents($dst, $sql, LOCK_EX) === false) {
                     throw new RuntimeException('Çözülen veritabanı dökümü yazılamadı.');
                 }
-                $bytes += $written;
+                return strlen($sql);
+            } finally {
+                @unlink($gzTmp);
             }
-            gzclose($in);
-            fclose($out);
-            @unlink($gzTmp);
-            return $bytes;
         } else {
             // Single-shot PROARSBAK1 format.
             $iv = substr($raw, 10, 12);
@@ -295,36 +269,13 @@ if (!function_exists('backupEncryptedRestoreOffsiteDir')) {
 
     function backupEncryptedRestoreMysqlBinary(array $opts = []): ?string
     {
-        $candidates = [
-            (string)($opts['mysql'] ?? ''),
-            (string)(getenv('PROARS_MYSQL_EXE') ?: ''),
-            (string)(getenv('CRM_MYSQL_BIN') ?: ''),
-        ];
-        foreach ($candidates as $candidate) {
-            $candidate = trim($candidate);
-            if ($candidate === '') {
-                continue;
-            }
-            if (is_file($candidate)) {
+        foreach ([$opts['mysql'] ?? '', getenv('PROARS_MYSQL_EXE') ?: '', getenv('CRM_MYSQL_BIN') ?: ''] as $candidate) {
+            $candidate = trim((string)$candidate);
+            if ($candidate !== '' && is_file($candidate)) {
                 return $candidate;
             }
-            // Resolve bare names against PATH (e.g. 'mysql' in CI).
-            if (basename($candidate) === $candidate) {
-                $resolved = trim((string)@shell_exec('command -v ' . escapeshellarg($candidate) . ' 2>/dev/null'));
-                if ($resolved !== '' && is_file($resolved)) {
-                    return $resolved;
-                }
-                $resolved = trim((string)@shell_exec('where ' . escapeshellarg($candidate) . ' 2>nul'));
-                if ($resolved !== '' && is_file($resolved)) {
-                    return (string)preg_split('/\r?\n/', $resolved)[0];
-                }
-            }
         }
-        $fallback = backupRestoreDrillBinary('mysql');
-        if ($fallback !== null && is_file($fallback)) {
-            return $fallback;
-        }
-        return null;
+        return backupRestoreDrillBinary('mysql');
     }
 
     function backupEncryptedRestoreFinish(array $result, float $started): array
@@ -535,12 +486,8 @@ if (!function_exists('backupEncryptedRestoreOffsiteDir')) {
                 $result['message'] = 'MySQL CLI could not be started.';
                 return backupEncryptedRestoreFinish($result, $started);
             }
-            fwrite($pipes[0], (string)file_get_contents($dumpTemp));
+            fwrite($pipes[0], $dumpSql);
             fclose($pipes[0]);
-            $stdout = stream_get_contents($pipes[1]);
-            $stderr = stream_get_contents($pipes[2]);
-            fclose($pipes[1]);
-            fclose($pipes[2]);
             $code = proc_close($proc);
             if ($code !== 0) {
                 $result['error_stage'] = 'restore_db';
@@ -548,7 +495,6 @@ if (!function_exists('backupEncryptedRestoreOffsiteDir')) {
                 return backupEncryptedRestoreFinish($result, $started);
             }
             // Count restored tables via PDO.
-            $scratchPdo = null;
             try {
                 $dsn = 'mysql:host=' . $host . ';port=' . $port . ';dbname=' . $scratchDb . ';charset=utf8mb4';
                 $scratchPdo = new PDO($dsn, $user, $pass, [

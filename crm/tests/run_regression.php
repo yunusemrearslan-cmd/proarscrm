@@ -122,31 +122,17 @@ function qaProvisionDatabase(string $mysqlBin, string $dbHost, string $dbPort, s
 {
     crmRequireTestDatabaseName($qaDb, 'provision');
     $safePass = str_replace(['\\', "'"], ['\\\\', "''"], $dbPass);
-    // CREATE USER IF NOT EXISTS works on both MySQL 8 and MariaDB.
-    // ALTER USER ensures password changes take effect for existing users.
-    $sql = "CREATE DATABASE IF NOT EXISTS `{$qaDb}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;"
-        . " CREATE USER IF NOT EXISTS '{$dbUser}'@'{$dbHost}' IDENTIFIED BY '{$safePass}';"
-        . " ALTER USER '{$dbUser}'@'{$dbHost}' IDENTIFIED BY '{$safePass}';"
-        . " GRANT ALL PRIVILEGES ON `{$qaDb}`.* TO '{$dbUser}'@'{$dbHost}';"
-        . " CREATE USER IF NOT EXISTS '{$dbUser}'@'localhost' IDENTIFIED BY '{$safePass}';"
-        . " ALTER USER '{$dbUser}'@'localhost' IDENTIFIED BY '{$safePass}';"
-        . " GRANT ALL PRIVILEGES ON `{$qaDb}`.* TO '{$dbUser}'@'localhost';"
-        . " CREATE USER IF NOT EXISTS '{$dbUser}'@'%' IDENTIFIED BY '{$safePass}';"
-        . " ALTER USER '{$dbUser}'@'%' IDENTIFIED BY '{$safePass}';"
-        . " GRANT ALL PRIVILEGES ON `{$qaDb}`.* TO '{$dbUser}'@'%';";
-    // Add FLUSH PRIVILEGES to ensure grant tables are updated immediately.
-    $sql .= '; FLUSH PRIVILEGES;';
-    $sqlFile = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'proars_qa_provision_' . getmypid() . '_' . bin2hex(random_bytes(4)) . '.sql';
-    if (file_put_contents($sqlFile, $sql) === false) {
-        fwrite(STDERR, "QA DB provision SQL file could not be written.
-");
-        return false;
+    $sql = "CREATE DATABASE IF NOT EXISTS `{$qaDb}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;";
+    foreach (array_values(array_unique(['localhost', $dbHost, '%'])) as $host) {
+        // CREATE USER IF NOT EXISTS works on MySQL 8 and MariaDB; ALTER USER
+        // ensures password changes take effect for existing users.
+        $sql .= " CREATE USER IF NOT EXISTS '{$dbUser}'@'{$host}' IDENTIFIED BY '{$safePass}';"
+            . " ALTER USER '{$dbUser}'@'{$host}' IDENTIFIED BY '{$safePass}';"
+            . " GRANT ALL PRIVILEGES ON `{$qaDb}`.* TO '{$dbUser}'@'{$host}';"
+            ;
     }
-    try {
-        [$rc, $out] = qaMysqlRun($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, '< ' . escapeshellarg(str_replace(chr(92), '/', $sqlFile)));
-    } finally {
-        @unlink($sqlFile);
-    }
+    $sql .= ' FLUSH PRIVILEGES;';
+    [$rc, $out] = qaMysqlRun($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, '-e ' . escapeshellarg($sql));
     if ($rc !== 0) {
         fwrite(STDERR, "QA DB provision failed:\n" . implode("\n", $out) . "\n");
     }
@@ -288,7 +274,6 @@ $tests = [
     'notification_dead_letter_retry' => ['label' => 'Dead-letter yeniden deneme: geçici hata yeniden denenir, kalıcı hata reddedilir'],
     'notification_rate_limit' => ['label' => 'Bildirim rate limit: 30/saat aşımı ertelenir, altıda gönderilir'],
     'notification_attachment_restore' => ['label' => 'Bildirim ek geri yükleme: veri ve yol ekleri kuyruktan işlenir ve temp dosyalar temizlenir'],
-    'notification_attachment_restore' => ['label' => 'Bildirim ek geri yükleme: veri ve yol ekleri kuyruktan doğru şekilde geri yüklenir'],
     'notification_cleanup' => ['label' => 'Bildirim temizliği: dedup, sessiz saat erteleme, kuyruk işleme'],
     'notification_business_events' => ['label' => 'İş olayı bildirimleri: sözleşme, fatura ve SLA olayları doğru olay anahtarıyla gider'],
     'notification_unsubscribe' => ['label' => 'Bildirim aboneliği iptali: geçerli imzalı token kabul edilir, geçersiz token reddedilir'],
@@ -463,10 +448,7 @@ if ($adminPass === '') {
 // DB health check: fail fast if MySQL is unreachable.
 $healthOk = false;
 for ($healthAttempt = 1; $healthAttempt <= 3; $healthAttempt++) {
-    $healthCmd = qaMysqlBase($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass) . ' -N -B -e ' . escapeshellarg('SELECT 1') . ' 2>&1';
-    $healthOut = [];
-    $healthCode = 0;
-    exec($healthCmd, $healthOut, $healthCode);
+    [$healthCode, $healthOut] = qaMysqlRun($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, '-N -B -e ' . escapeshellarg('SELECT 1'));
     if ($healthCode === 0 && trim(implode('', $healthOut)) === '1') {
         $healthOk = true;
         break;
@@ -482,20 +464,15 @@ if (!$healthOk) {
 
 $runStartedAt = microtime(true);
 
-// Each run gets a private temp folder for logs and the MySQL option file.
+// Each run gets a private temp folder for logs, sessions and the MySQL option file.
 $qaRunTmpDir = rtrim(sys_get_temp_dir(), '/\\') . DIRECTORY_SEPARATOR . 'proars_regression_' . getmypid() . '_' . bin2hex(random_bytes(4));
-if (!is_dir($qaRunTmpDir) && !mkdir($qaRunTmpDir, 0700, true) && !is_dir($qaRunTmpDir)) {
+if (!mkdir($qaRunTmpDir, 0700, true) && !is_dir($qaRunTmpDir)) {
     fwrite(STDERR, "QA run temp folder could not be created: {$qaRunTmpDir}\n");
-    exit(1);
-}
-$qaSessionDir = $qaRunTmpDir . DIRECTORY_SEPARATOR . 'sessions';
-if (!is_dir($qaSessionDir) && !mkdir($qaSessionDir, 0700, true) && !is_dir($qaSessionDir)) {
-    fwrite(STDERR, "QA session folder could not be created: {$qaSessionDir}\n");
     exit(1);
 }
 // Shared session save path for the built-in server and test processes.
 $php[] = '-d';
-$php[] = 'session.save_path=' . $qaSessionDir;
+$php[] = 'session.save_path=' . $qaRunTmpDir;
 $qaMysqlDefaultsFile = $qaRunTmpDir . DIRECTORY_SEPARATOR . 'mysql.cnf';
 $qaMysqlDefaults = "[client]\n"
     . 'host=' . qaMysqlOptionValue($dbHost) . "\n"

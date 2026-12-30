@@ -91,7 +91,7 @@ function dailyBackupOffsiteDir(): string
     if (preg_match('/^[Cc]:/', $dir)) {
         dailyBackupFail('Offsite path must not be on drive C: ' . $dir);
     }
-    return rtrim($dir, '\/');
+    return $dir;
 }
 
 try {
