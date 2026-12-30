@@ -31,12 +31,10 @@ $maxAgeDays = (int)(getenv('CRM_DEAD_LETTER_RETRY_AGE_DAYS') ?: 1);
 
 try {
     $result = deadLetterRetryCron($pdo, $maxAgeDays);
-    $retried = $result['retried'];
-    $skipped = $result['skipped'];
 } catch (Throwable $e) {
     error_log('Dead letter retry cron: ' . $e->getMessage());
     exit(1);
 }
 
-error_log("Dead letter retry cron: {$retried} yeniden kuyruğa alındı, {$skipped} atlandı (max_age_days={$maxAgeDays}).");
+error_log("Dead letter retry cron: {$result['retried']} yeniden kuyruğa alındı, {$result['skipped']} atlandı (max_age_days={$maxAgeDays}).");
 exit(0);
