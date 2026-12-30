@@ -453,28 +453,22 @@ if (!function_exists('backupEncryptedRestoreOffsiteDir')) {
                 $result['message'] = 'Çözülen döküm okunamadı.';
                 return backupEncryptedRestoreFinish($result, $started);
             }
-            $descriptors = [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']];
-            $proc = @proc_open(
-                escapeshellarg($mysql) . $mysqlArgs . ' ' . escapeshellarg($scratchDb),
-                $descriptors,
-                $pipes
-            );
-            if (!is_resource($proc)) {
-                $result['error_stage'] = 'restore_db';
-                $result['message'] = 'mysql istemcisi başlatılamadı.';
-                return backupEncryptedRestoreFinish($result, $started);
+            try {
+                $dsn = 'mysql:host=' . $host . ';port=' . $port . ';dbname=' . $scratchDb . ';charset=utf8mb4';
+                $scratchPdo = new PDO($dsn, $user, $pass, [
+                    PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
+                    PDO::ATTR_TIMEOUT => 30,
+                ]);
+                foreach (array_filter(array_map('trim', explode(';', $dumpSql))) as $stmt) {
+                    if ($stmt !== '') {
+                        $scratchPdo->exec($stmt);
+                    }
+                }
+                $code = 0;
+            } catch (Throwable $e) {
+                $code = 1;
+                $out = [$e->getMessage()];
             }
-            fwrite($pipes[0], "USE `" . str_replace('`', '', $scratchDb) . "`;\n" . $dumpSql);
-            fclose($pipes[0]);
-            $stdout = stream_get_contents($pipes[1]);
-            $stderr = stream_get_contents($pipes[2]);
-            fclose($pipes[1]);
-            fclose($pipes[2]);
-            $code = proc_close($proc);
-            $out = array_merge(
-                $stdout !== '' ? explode("\n", trim($stdout)) : [],
-                $stderr !== '' ? explode("\n", trim($stderr)) : []
-            );
             if ($code !== 0) {
                 $result['error_stage'] = 'restore_db';
                 $result['message'] = 'Veritabanı geri yüklenemedi: ' . backupRestoreDrillTail($out, $code);
@@ -500,7 +494,7 @@ if (!function_exists('backupEncryptedRestoreOffsiteDir')) {
             }
             if ($result['tables'] <= 0) {
                 $result['error_stage'] = 'restore_db';
-                $result['message'] = 'Geri yükleme bitti ancak geçici veritabanında tablo yok. import_out=' . implode(' | ', array_slice($out, -5)) . ' dump_bytes=' . (is_file($dumpPlain) ? filesize($dumpPlain) : 'NA') . ' code=' . $code . ' sql_head=' . substr($dumpSql, 0, 80);
+                $result['message'] = 'Geri yükleme bitti ancak geçici veritabanında tablo yok.' . ($out !== [] ? ' ' . implode(' | ', array_slice($out, -3)) : '');
                 return backupEncryptedRestoreFinish($result, $started);
             }
             if ($missingCore !== []) {
