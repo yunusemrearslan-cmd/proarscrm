@@ -95,7 +95,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\common\make_db_cnf.ps1
 The output is `C:\Users\yunemar\.proars\crm-app.cnf`. The helper sets the
 permissions to your user and SYSTEM only.
 
-### `db-backup.cnf`
+### `db-backup.cnf` (needed by crm_backup.ps1)
 
 Only the scheduled backup job reads this file. The job runs from an administrator PowerShell task with the full path:
 
