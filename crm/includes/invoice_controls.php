@@ -574,6 +574,16 @@ function invoiceExecutePaymentRelease(
         'reason' => $note,
     ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
 
+    if (!function_exists('notify')) {
+        require_once __DIR__ . '/notifications.php';
+    }
+    notify('invoice.paid', [
+        'id' => $invoiceId,
+        'invoice_no' => (string)($invoice['invoice_no'] ?? ''),
+        'recipient_ids' => [$userId],
+    ], []);
+    resolveNotifications($pdo, 'invoice', $invoiceId);
+
     return ['ok' => true, 'released' => true, 'invoice_id' => $invoiceId, 'message' => 'Ödeme serbest bırakıldı.'];
 }
 

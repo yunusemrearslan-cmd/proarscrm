@@ -11,6 +11,16 @@ $(document).ready(function() {
         $.fn.select2.defaults.set('width', '100%');
     }
 
+    // Bildirim tercihleri sayfası - saat dilimi Select2 başlatma
+    if ($.fn.select2) {
+        if ($('#quietTz').length) {
+            $('#quietTz').select2({ theme: 'bootstrap-5', width: '100%', placeholder: 'Saat dilimi seçin', allowClear: true });
+        }
+        if ($('#quietTzUser').length) {
+            $('#quietTzUser').select2({ theme: 'bootstrap-5', width: '100%', placeholder: 'Saat dilimi seçin' });
+        }
+    }
+
     // Tooltip başlat
     var tooltipTriggerList = [].slice.call(document.querySelectorAll('[data-bs-toggle="tooltip"]'));
     tooltipTriggerList.map(function(el) { return new bootstrap.Tooltip(el); });

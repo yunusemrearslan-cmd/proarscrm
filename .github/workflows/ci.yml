@@ -231,8 +231,7 @@ jobs:
           CRM_DB_PASS: proars_app
         run: |
           php crm/sql/run_migration.php --all \
-            --skip=migrate_026_email_snooze.sql \
-            --skip=migrate_070_purchase_demo_seed.sql
+            --skip=migrate_026_email_snooze.sql
 
       - name: Assert table and view counts
         env:

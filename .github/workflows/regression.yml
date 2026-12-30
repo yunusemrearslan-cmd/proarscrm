@@ -1,8 +1,8 @@
-name: Regression Test Suite
+name: Regression Suite
 
 on:
   push:
-    branches: [master, main]
+    branches: [master]
   pull_request:
     types: [opened, synchronize, reopened]
     branches: [master, main]
@@ -53,40 +53,35 @@ jobs:
   regression:
     needs: migrate-check
     runs-on: ubuntu-latest
-    timeout-minutes: 60
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [0, 1, 2, 3]
+
     services:
       mysql:
         image: mysql:8.0
         env:
           MYSQL_ROOT_PASSWORD: root
-          MYSQL_DATABASE: proars_crm
+          MYSQL_DATABASE: proars_crm_qa
           MYSQL_USER: proars_app
           MYSQL_PASSWORD: proars_app
         ports:
           - 3307:3306
         options: >-
-          --health-cmd="mysqladmin ping"
+          --health-cmd="mysqladmin ping -h localhost"
           --health-interval=10s
           --health-timeout=5s
           --health-retries=5
         command: mysqld --default-authentication-plugin=mysql_native_password --skip-log-bin --skip-name-resolve
 
     steps:
-      - name: Check out code
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
 
-      - name: Set up PHP
+      - name: Setup PHP
         uses: shivammathur/setup-php@v2
         with:
           php-version: '8.3'
-          coverage: none
+          extensions: pdo_mysql, mbstring, gd, zip, intl
 
       - name: Install Composer dependencies
-        run: composer install --no-interaction --prefer-dist
+        run: composer install --no-interaction --prefer-dist --no-progress
 
       - name: Generate secrets.php from example
         env:

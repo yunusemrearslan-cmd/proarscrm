@@ -161,9 +161,15 @@ $tests = [
     'email_mime_charset' => ['label' => 'E-posta gövde okuma: eksik/geçersiz charset, UTF-8 ve JSON güvenliği', 'script' => 'email_mime_charset_regression.php'],
     'email_imap_sync_read' => ['label' => 'IMAP senkron: okunmuş mailler ve gövde okuma (sahte IMAP sunucusu)', 'script' => 'email_imap_sync_read_regression.php'],
     'email_page_load_guard' => ['label' => 'E-posta sayfa acilisi guard regresyon testi: SMTP timeout/kilit butcesi', 'script' => 'email_page_load_guard_regression.php'],
+    'email_page_load_slow_smtp' => ['label' => 'E-posta yavaş SMTP sayfa açılışı guard: 5 saniyelik bütçe aşılmaz', 'script' => 'email_page_load_slow_smtp_regression.php'],
     'email_outbox' => ['label' => 'E-posta gönderim kuyruğu: iş tanımı, status dosyası, hata kaydı', 'script' => 'email_outbox_regression.php'],
     'email_retry' => ['label' => 'E-posta kuyruk retry / backoff / stuck recovery', 'script' => 'email_retry_regression.php'],
+    'email_delete_linked' => ['label' => 'E-posta bağlı maili silme: mail → bağlı kayıda kopyalanır → Çöp kutusuna taşınır', 'script' => 'email_delete_linked_regression.php'],
+    'email_imap_folder' => ['label' => 'IMAP klasör senkronu ve bayrak aktarımı: 60li parçacık senkronu ve bayraktransferi', 'script' => 'email_imap_folder_regression.php'],
+    'email_phase1' => ['label' => 'E-posta 1. faz regresyon: eklilerin diskte tutulması, kopyala, IMAP bayrak yardımcıları', 'script' => 'email_phase1_regression.php'],
+    'email_phase2' => ['label' => 'E-posta 2. faz regresyon: konu grubu, toplu işlem, yıldızlılar, alıcı önerisi, imza, gönderim kuyruğu / geri al, yanıt işaretleri, hesap rozetleri, OAuth alanları', 'script' => 'email_phase2_regression.php'],
     'calls' => ['label' => 'Çağrı modülü: yetki, CSRF, sahiplik, arama/not/kapanış, kontroller, aktarma, ITSM bağlama', 'script' => 'calls_regression.php'],
+    'calls_reference_time' => ['label' => 'Çağrı referans zamanı ve answered_at SQL bağlama regresyon testi', 'script' => 'calls_reference_time_regression.php'],
     'softphone_smoke' => ['label' => 'WebRTC softphone duman testi: sayfa/varlık, SIP config parolası, CSRF, çağrı yaşam döngüsü', 'script' => 'softphone_smoke_regression.php'],
     'soft_delete_permission' => ['label' => 'Soft-delete işleyicileri: yetki, CSRF ve geçerli başarı (calls, customers, quotes, orders, tickets)', 'script' => 'soft_delete_permission_http_regression.php'],
     'save_permission' => ['label' => 'Save isleyicileri: yetki, CSRF ve gecerli basari', 'script' => 'save_permission_http_regression.php'],
@@ -177,9 +183,11 @@ $tests = [
     'runner_baseline_failure' => ['label' => 'Regresyon koşucusu baseline içe aktarma hatası: hemen sıfır dışı çıkış, sıfır hata raporu yok', 'script' => 'runner_baseline_failure_regression.php'],
     'runner_sharding' => ['label' => 'Regresyon koşucusu shard bölme: tüm shardlar eksiksiz ve kesişimsiz', 'script' => 'runner_sharding_regression.php'],
     'telephony_health_contract' => ['label' => 'Santral sağlık kontrolü çıktı sözleşmesi ve uyarı kanalı: ayrı uyarılar, tekrar azaltma, toparlanma', 'script' => 'telephony_health_contract_regression.php'],
+    'telephony_health_admin' => ['label' => 'Admin santral sağlık yardımcıları: worker kalp atışı ve zamanlanmış görev durumları', 'script' => 'telephony_health_admin_regression.php'],
     'telephony_preflight' => ['label' => 'Santral salt okunur ön kontrol: DNS, TCP, AMI, ARI ve WebSocket erişimi', 'script' => 'telephony_preflight_regression.php'],
     'asterisk_ami_variables' => ['label' => 'Asterisk AMI Originate çoklu kanal değişkeni gönderimi', 'script' => 'asterisk_ami_variables_regression.php'],
     'telephony_trunk' => ['label' => 'SIP Trunk originate: trunk kanalı, dış hat öneki ve dahili modu uyumluluğu', 'script' => 'telephony_trunk_regression.php'],
+    'telephony_trunk_http' => ['label' => 'SIP Trunk HTTP: trunk ayarları ve trunk modunda arama başlatma', 'script' => 'telephony_trunk_http_regression.php'],
     'telephony_trunk_check' => ['label' => 'Trunk kontrol betiği: sahte AMI/ARI ile JSON ve metin raporu, şifre maskeleme', 'script' => 'telephony_trunk_check_regression.php'],
     'telephony_trunk_check_failure' => ['label' => 'Trunk kontrolü kısmi/yavaş hata senaryoları: kimlik, zaman aşımı, bozuk JSON, gizli bilgi maskesi', 'script' => 'telephony_trunk_check_failure_regression.php'],
     'supplier_invoice_null_handling' => ['label' => 'Tedarikçi faturası null değer işleme regresyon testi', 'script' => 'supplier_invoice_null_handling_regression.php'],
@@ -188,11 +196,43 @@ $tests = [
     'activities_bulk_ui' => ['label' => 'Aktivite toplu işlem arayüzü: form, tümünü seç, kısmi seçim ve iptal onayı bağlantıları', 'script' => 'activities_bulk_ui_regression.php'],
     'audit_cli_user_agent' => ['label' => 'CLI/Sistem auditLog kaydı user_agent işaretleyicileri', 'script' => 'audit_cli_user_agent_regression.php'],
     'activities_bulk_ids' => ['label' => 'Aktivite toplu işlem kimlikleri: geçerli, tekrar, boş ve geçersiz değerler', 'script' => 'activities_bulk_ids_regression.php'],
+    'activities_bulk_post' => ['label' => 'Aktivite toplu POST doğrulama: view 403, eksik/geçersiz CSRF, geçersiz durum ve 405', 'script' => 'activities_bulk_post_regression.php'],
     'calendar_permission' => ['label' => 'Takvim ve aktivite none/view/manage HTTP yetki: buton görünürlüğü, 403/405, CSRF', 'script' => 'calendar_activity_permission_http_regression.php'],
     'calendar_token_page' => ['label' => 'Takvim token sayfası: yalnız token sahibinin aktiviteleri, geçersiz token oturuma düşmez', 'script' => 'calendar_token_page_regression.php'],
+    'calendar_token' => ['label' => 'Takvim abonelik tokenları: hash saklama, eski kayıt dönüşümü ve aktif bağlantılar', 'script' => 'calendar_token_regression.php'],
     'customer_360_timeline' => ['label' => 'Müşteri 360 zaman çizelgesi - tüm entity tipleri', 'script' => 'customer_360_timeline_regression.php'],
     'global_search_entity' => ['label' => 'Global arama - calls, emails, orders entity sonuçları', 'script' => 'global_search_entity_regression.php'],
     'sla_breach_email' => ['label' => 'SLA ihlal e-posta bildirimleri - assignee ve yönetici', 'script' => 'sla_breach_email_regression.php'],
+    'sla_escalation_inapp' => ['label' => 'SLA eskalasyon in-app: ihlal edilen cagri icin aliciya uygulama ici bildirim olusur', 'script' => 'sla_escalation_inapp_regression.php'],
+    'dead_letter_cron_inapp' => ['label' => 'Dead-letter cron in-app: yeterli dead satir varsa yoneticilere uygulama ici bildirim olusur', 'script' => 'dead_letter_cron_inapp_regression.php'],
+    'itsm_sla' => ['label' => 'ITSM SLA motoru: süre hesabı ve ihlal kontrolleri', 'script' => 'itsm_sla_regression.php'],
+    'notification_deep_links' => ['label' => 'Bildirim derin baglantilari: ticket, invoice, order, customer, contract', 'script' => 'notification_deep_links_regression.php'],
+    'notification_preferences' => ['label' => 'Bildirim tercihleri sayfasi: toggle ve sessiz saatler', 'script' => 'notification_preferences_regression.php'],
+    'notification_admin_preferences' => ['label' => 'Admin bildirim tercihleri sayfasi: rol korumasi, kullanici listesi ve kaydetme', 'script' => 'notification_admin_preferences_regression.php'],
+    'notification_channel_toggle' => ['label' => 'Kanal toggle: setUserChannelEnabled / isUserChannelEnabled', 'script' => 'notification_channel_toggle_regression.php'],
+    'notification_my_page' => ['label' => 'My notifications sayfasi redirect ve yukleme', 'script' => 'notification_my_page_regression.php'],
+    'notification_recipient_routing' => ['label' => 'Bildirim alıcı yönlendirme: ticket assignee ve in-app satırlar', 'script' => 'notification_recipient_routing_regression.php'],
+    'notification_customer_order_invoice' => ['label' => 'Müşteri/Sipariş/Fatura bildirimleri: alıcı yönlendirme ve dedup', 'script' => 'notification_customer_order_invoice_regression.php'],
+    'notification_resolve' => ['label' => 'Bildirim çözme: ticket kapanınca ilgili bildirimler is_read=1 ve resolved_at set edilir', 'script' => 'notification_resolve_regression.php'],
+    'notification_resolve_e2e_http' => ['label' => 'Bildirim cozme HTTP e2e: ticket durumu kapatilinca ilgili bildirimler cozulur', 'script' => 'notification_resolve_e2e_http_regression.php'],
+    'notification_escalation' => ['label' => 'Bildirim escalasyon: test resolves notifications and checks resolved_at column', 'script' => 'notification_escalation_regression.php'],
+    'notification_unresolve' => ['label' => 'Bildirim geri alma: kapatilan bildirimler tekrar okunmadi durumuna doner', 'script' => 'notification_unresolve_regression.php'],
+    'notification_acknowledge' => ['label' => 'Bildirim onaylama: acknowledged_at set edilir ve tekrarli cagri degistirmez', 'script' => 'notification_acknowledge_regression.php'],
+    'notification_queue_health' => ['label' => 'Bildirim kuyruğu sağlık kontrolü: sıkışmış kuyruk yöneticilere bildirilir', 'script' => 'notification_queue_health_regression.php'],
+    'notification_queue_process' => ['label' => 'Bildirim kuyruğu işleme: kuyruktaki satırları işler, processed/sent/failed sayılarını döndürür', 'script' => 'notification_queue_process_regression.php'],
+    'notification_idempotency' => ['label' => 'Bildirim dedup: aynı event+related_id ikinci çağrıda dedup edilir', 'script' => 'notification_idempotency_regression.php'],
+    'notification_record_grouping' => ['label' => 'Bildirim kayıt düzeyinde gruplama: aynı kayıt için farklı olaylar tek bildirimde birleşir', 'script' => 'notification_record_grouping_regression.php'],
+    'notification_email_grouping' => ['label' => 'Bildirim e-posta gruplama: aynı kayıt için tek mail_outbox satırı', 'script' => 'notification_email_grouping_regression.php'],
+    'notification_inapp_grouping' => ['label' => 'Bildirim in-app gruplama: aynı kayıt için birden fazla uyarı tek okunmamış bildirime çöker', 'script' => 'notification_inapp_grouping_regression.php'],
+    'notification_quiet_hours' => ['label' => 'Kullanıcı sessiz saatleri: okunma/yazma aralığı kaydedilir', 'script' => 'notification_quiet_hours_regression.php'],
+    'notification_quiet_deferred' => ['label' => 'Sessiz saatte gecikmeli bildirim: kuyruga yazılır', 'script' => 'notification_quiet_deferred_regression.php'],
+    'notification_dead_letter_retry' => ['label' => 'Dead-letter yeniden deneme: geçici hata yeniden denenir, kalıcı hata reddedilir', 'script' => 'notification_dead_letter_retry_regression.php'],
+    'notification_rate_limit' => ['label' => 'Bildirim rate limit: 30/saat aşımı ertelenir, altıda gönderilir', 'script' => 'notification_rate_limit_regression.php'],
+    'notification_attachment_restore' => ['label' => 'Bildirim ek geri yükleme: veri ve yol ekleri kuyruktan işlenir ve temp dosyalar temizlenir', 'script' => 'notification_attachment_restore_regression.php'],
+    'notification_attachment_restore' => ['label' => 'Bildirim ek geri yükleme: veri ve yol ekleri kuyruktan doğru şekilde geri yüklenir', 'script' => 'notification_attachment_restore_regression.php'],
+    'notification_cleanup' => ['label' => 'Bildirim temizliği: dedup, sessiz saat erteleme, kuyruk işleme', 'script' => 'notification_cleanup_regression.php'],
+    'notification_business_events' => ['label' => 'İş olayı bildirimleri: sözleşme, fatura ve SLA olayları doğru olay anahtarıyla gider', 'script' => 'notification_business_events_regression.php'],
+    'notification_unsubscribe' => ['label' => 'Bildirim aboneliği iptali: geçerli imzalı token kabul edilir, geçersiz token reddedilir', 'script' => 'notification_unsubscribe_regression.php'],
     'customer_360' => ['label' => 'Müşteri 360 görünüm sayfası yükleme ve deep link çözümlenmesi', 'script' => 'customer_360_regression.php'],
     'global_search' => ['label' => 'Global arama sayfası yükleme ve deep link çözümlenmesi', 'script' => 'global_search_regression.php'],
     'dashboard' => ['label' => 'Dashboard HTTP ve PHP hata kontrolü', 'script' => 'dashboard_regression.php'],
@@ -203,8 +243,9 @@ $tests = [
     'portal_roles' => ['label' => 'Müşteri portalı rol seçimi, user_role geçmişi ve geri alma', 'script' => 'portal_role_history_regression.php'],
     'portal_rbac_audit_trail' => ['label' => 'Portal rol/yetki denetim izi: kim, eski/yeni değer, zaman, IP ve yönetici görünümü', 'script' => 'portal_rbac_audit_trail_http_regression.php'],
     'portal_rbac_revert' => ['label' => 'Portal RBAC geçmiş geri alma: yetki matrisi, kullanıcı rolü ve geçersiz kayıtlar', 'script' => 'portal_rbac_history_revert_regression.php'],
-    'portal_seed' => ['label' => 'Portal rol yetkisi varsayılanları: migrate_116 tohumu ile karşılaştırma', 'script' => '../tools/check_portal_role_seed_defaults.php'],
     'portal_seed_defaults' => ['label' => 'Portal tohum varsayılanları: PHP ile migrate_116 karşılaştırması', 'script' => 'portal_seed_defaults_regression.php'],
+    'portal_manage_capability' => ['label' => 'Portal manage yetkisi kapsamı: ticket yetkileri açılır, diğer modüller kapalı kalır', 'script' => 'portal_manage_capability_regression.php'],
+    'portal_viewer_ticket_object_access_http' => ['label' => 'Portal viewer ticket nesne erişimi HTTP: başka ticket açma ve not ekleme engellenir', 'script' => 'portal_viewer_ticket_object_access_http_regression.php'],
     'portal_rbac_catalog' => ['label' => 'Portal RBAC katalog tutarlılığı: modül, yetki, menü, düğme, tohum ve test kaynakları', 'script' => 'portal_rbac_catalog_regression.php'],
     'portal_health' => ['label' => 'Admin sağlık sayfası portal rol tohum uyarısı', 'script' => 'portal_health_seed_warning_regression.php'],
     'portal_stale_permissions' => ['label' => 'Portal stale cache: yetki değişikliği anında etkili olur', 'script' => 'portal_stale_permissions_regression.php'],
@@ -217,7 +258,10 @@ $tests = [
     'portal_cross_customer_id' => ['label' => 'Portal müşteriler arası ID erişimi: ticket, sipariş, teklif, sözleşme ve ekler', 'script' => 'portal_cross_customer_id_access_http_regression.php'],
     'portal_rbac_compat' => ['label' => 'Portal RBAC geriye dönük uyumluluk: boş rol varsayılanı ve eski oturum', 'script' => 'portal_rbac_compat_regression.php'],
     'portal_profile_update_order' => ['label' => 'Portal profil güncellemede e-posta doğrulama sırası', 'script' => 'portal_profile_update_order_regression.php'],
+    'definer_regex' => ['label' => 'Definer regex testi: trigger ve routine DEFINER yorumlari kaldirilir', 'script' => 'definer_regex_regression.php'],
+    'restore_drill_weekly' => ['label' => 'Haftalik geri yukleme tatbikati: yedek/tablo varlik kontrolleri ve tablo eksik mesaji', 'script' => 'restore_drill_weekly_regression.php'],
 ];
+$projectRoot = dirname(__DIR__, 2);
 $args = array_slice($argv, 1);
 
 // Quarantine file: tests listed here are skipped until manually re-enabled.
@@ -270,6 +314,7 @@ $changedOnly = in_array('--changed', $args, true);
 if (preg_match('/--junit=(\S+)/', implode(' ', $args), $m)) {
     putenv('CRM_JUNIT_FILE=' . $m[1]);
 }
+$args = $positional;
 
 // Filter out flags.
 $args = array_values(array_filter($args, function ($a) {
@@ -369,8 +414,8 @@ if ($missingScripts) {
     exit(2);
 }
 // Use a dedicated per-run QA database so parallel runs cannot reset each other.
-$baseDb = getenv('CRM_DB_NAME') ?: 'proars_crm_qa';
-$qaDb = $baseDb . '_' . getmypid();
+$qaDb = $requestedBaseDb . '_' . getmypid();
+crmRequireTestDatabaseName($qaDb, 'run_regression.php QA DB');
 putenv('CRM_DB_NAME=' . $qaDb);
 
 // Resolve PHP binary + ini for server and test execution.
@@ -380,24 +425,28 @@ if (is_string($ini) && $ini !== '' && is_file($ini)) {
     $php[] = '-c';
     $php[] = $ini;
 }
-// Each run starts from a clean per-run QA database built from schema_fresh.sql + migrations.
+// Each run starts from a clean per-run QA database built from the committed baseline dump.
 $dbHost = getenv('CRM_DB_HOST') ?: '127.0.0.1';
 $dbPort = getenv('CRM_DB_PORT') ?: '3307';
 $dbUser = getenv('CRM_DB_USER') ?: 'proars_app';
 $mysqlBin = getenv('CRM_MYSQL_BIN') ?: ((PHP_OS_FAMILY === 'Windows')
     ? 'C:/Program Files/MySQL/MySQL Server 8.0/bin/mysql.exe'
     : 'mysql');
+$mysqldumpBin = getenv('CRM_MYSQLDUMP_BIN') ?: (dirname($mysqlBin) . DIRECTORY_SEPARATOR . 'mysqldump' . (str_ends_with(strtolower($mysqlBin), '.exe') ? '.exe' : ''));
 // Resolve DB passwords from env, or fall back to local.php.
+// Default admin credentials use the app account (proars_app), matching port 3307.
 $dbPass = getenv('CRM_DB_PASS') ?: null;
-$adminUser = getenv('CRM_DB_ADMIN_USER') ?: 'root';
+$adminUser = getenv('CRM_DB_ADMIN_USER') ?: 'proars_app';
 $adminPass = getenv('CRM_DB_ADMIN_PASS') ?: null;
 if ($dbPass === null || $adminPass === null) {
-    $localFile = dirname(__DIR__, 2) . '/crm/config/local.php';
+    $localFile = $projectRoot . '/crm/config/local.php';
     if (is_file($localFile)) {
         require_once $localFile;
-        if ($dbPass === null && defined('DB_PASS')) { $dbPass = DB_PASS; }
-        if ($adminPass === null && defined('MYSQL_ROOT_PASS')) { $adminPass = MYSQL_ROOT_PASS; }
     }
+    $localPass = defined('DB_PASS') ? DB_PASS : null;
+    $rootPass = defined('MYSQL_ROOT_PASS') ? MYSQL_ROOT_PASS : null;
+    $dbPass ??= $localPass;
+    $adminPass ??= $adminUser === 'root' ? ($rootPass ?? $localPass) : ($localPass ?? $rootPass);
 }
 if ($dbPass === null || $dbPass === '') {
     fwrite(STDERR, "CRM_DB_PASS not set and not found in local.php.
@@ -523,6 +572,7 @@ $serverPort = (int)(getenv('CRM_TEST_PORT') ?: (8099 + (getmypid() % 500)));
 $projectRoot = dirname(__DIR__, 2);
 $serverLog = $qaRunTmpDir . DIRECTORY_SEPARATOR . 'server.log';
 $serverEnv = getenv() ?: [];
+// Ensure the built-in server always uses the QA database and resolved credentials.
 $serverEnv['CRM_DB_NAME'] = $qaDb;
 $serverEnv['CRM_TEST_TMP_DIR'] = $qaRunTmpDir;
 $serverProc = null;
@@ -645,7 +695,9 @@ if (array_intersect($fakeImapTests, array_keys($selected))) {
 
 $passed = 0;
 $failed = 0;
+$skipped = 0;
 $failedNames = [];
+$skippedNames = [];
 $junitResults = [];
 $GLOBALS["runRegressionJunitResults"] = &$junitResults;
 $retryNeeded = false;
@@ -702,19 +754,14 @@ foreach (array_keys($selected) as $name) {
     $testEnv['CRM_TEST_TMP_DIR'] = $qaRunTmpDir;
     $proc = proc_open($command, $descriptors, $pipes, $cwd, $testEnv);
     if (!is_resource($proc)) {
-        $recordFailure($name, "Test başlatılamadı: {$name}");
-        continue;
+        return [null, '', false];
     }
-
     if (isset($pipes[0]) && is_resource($pipes[0])) {
         fclose($pipes[0]);
-
     }
-
-    // Wait for the child with a per-test timeout so one hang/crash cannot stall the suite.
-    $timeout = 180;
     $start = time();
     $exitCode = null;
+    $timedOut = false;
     while (true) {
         $status = proc_get_status($proc);
         if (!$status['running']) {
@@ -724,29 +771,68 @@ foreach (array_keys($selected) as $name) {
         if (time() - $start >= $timeout) {
             proc_terminate($proc);
             usleep(200000);
-            $status = proc_get_status($proc);
-            if ($status['running']) {
+            if (proc_get_status($proc)['running']) {
                 proc_terminate($proc, 9);
             }
             $exitCode = 124;
+            $timedOut = true;
             break;
         }
         usleep(200000);
     }
-    if (is_resource($proc)) {
-        proc_close($proc);
+    proc_close($proc);
+    $output = is_file($logFile) ? (string)@file_get_contents($logFile) : '';
+    @unlink($logFile);
+    return [$exitCode, $output, $timedOut];
+};
+
+// Only these (documented in FLAKY_TESTS.md) are retried once on failure.
+$flakyTests = ['calendar_delete', 'calendar_permission'];
+
+$firstTest = true;
+foreach (array_keys($selected) as $name) {
+    $test = $tests[$name];
+    $script = $projectRoot . '/crm/tests/' . $test['script'];
+    // The startup build is already clean; rebuild before later tests so rows cannot leak forward.
+    if ($firstTest) {
+        $firstTest = false;
+    } else {
+        // Restore from snapshot instead of re-importing SQL for speed and reliability.
+        $snapshotFile = $qaSnapshotFile;
+        $restoreError = null;
+        if (!qaRestoreSnapshot($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $qaDb, $snapshotFile)) {
+            qaBaselineFailure("restore before {$name}", 'snapshot restore failed');
+        }
+    }
+    // Clear login attempts so the IP/username throttle does not carry over between tests.
+    qaClearLoginAttempts($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $qaDb);
+    echo "--- [{$name}] {$test['label']} ---\n";
+    if (in_array($name, $fakeImapTests, true) && !$ensureFakeImap()) {
+        $recordFailure($name, "{$name}: sahte IMAP sunucusu 127.0.0.1:{$fakeImapPort} başlatılamadı");
+        continue;
+    }
+
+    $command = array_merge($php, [$script]);
+    if (in_array($name, $fakeImapTests, true)) {
+        $command[] = (string)$fakeImapPort;
+    }
+
+    $testStart = microtime(true);
+    $outLog = $qaRunTmpDir . DIRECTORY_SEPARATOR . 'test_' . $name . '.log';
+    $testEnv = getenv() ?: [];
+    $testEnv['CRM_DB_NAME'] = $qaDb;
+    $testEnv['CRM_TEST_BASE_URL'] = $baseUrl;
+    $testEnv['CRM_TEST_TMP_DIR'] = $qaRunTmpDir;
+    [$exitCode, $childOut, $timedOut] = $runTestProcess($command, $testEnv, $outLog, $testTimeout);
+    if ($exitCode === null) {
+        $recordFailure($name, "Test başlatılamadı: {$name}");
+        continue;
     }
 
     // Echo captured child output so failures are visible.
-    if (is_file($outLog)) {
-        $childOut = file_get_contents($outLog);
-        if (is_string($childOut) && trim($childOut) !== '') {
-            echo $childOut;
-            if (!str_ends_with($childOut, "
-")) { echo "
-"; }
-        }
-        @unlink($outLog);
+    if (trim($childOut) !== '') {
+        echo $childOut;
+        if (!str_ends_with($childOut, "\n")) { echo "\n"; }
     }
 
     if ($exitCode === 0 && str_starts_with(trim((string)($childOut ?? '')), '[SKIP]')) {
@@ -829,7 +915,13 @@ echo "Geçen test dosyası: {$passed}
 ";
 echo "Başarısız test dosyası: {$failed}
 ";
+echo "Atlanan test dosyası: {$skipped}
+";
 if ($failedNames) { echo "Başarısız: " . implode(", ", $failedNames) . "
+"; }
+if ($skippedNames) { echo "Atlanan: " . implode(", ", $skippedNames) . "
+"; }
+if ($retriedTests) { echo "Uyarı (denemede geçen): " . implode(", ", $retriedTests) . "
 "; }
 
 

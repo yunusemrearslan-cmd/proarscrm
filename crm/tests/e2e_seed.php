@@ -1,5 +1,5 @@
 <?php
-/** Seed known users for Playwright E2E tests. */
+/** Seed known users for Playwright E2E tests. QA/test veritabanı zorunludur. */
 require_once __DIR__ . '/../config/app.php';
 require_once INCLUDES_PATH . 'portal_rbac.php';
 $pdo = getDBConnection();

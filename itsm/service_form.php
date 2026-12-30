@@ -173,6 +173,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     ->execute([$resolution, $data['ticket_id']]);
                 itsmSlaHandleStatusChange($pdo, (int)$data['ticket_id'], $oldTicketStatus, 'resolved');
                 itsmLogEvent($data['ticket_id'], 'resolve', 'Müşteri imzası alındı: ' . $form['form_no'] . ' (' . trim((string)$_POST['signed_by_name']) . ')');
+                require_once CRM_PATH . 'includes/notifications.php';
+                if (function_exists('resolveNotifications')) {
+                    resolveNotifications($pdo, 'ticket', (int)$data['ticket_id']);
+                }
             }
             setFlashMessage('Servis formu imzalandı ve kayıt kapatıldı.', 'success');
         } else {

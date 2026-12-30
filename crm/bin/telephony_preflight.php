@@ -19,12 +19,11 @@ if (PHP_SAPI !== 'cli') {
     exit(1);
 }
 
-require_once __DIR__ . '/../config/app.php';
-require_once INCLUDES_PATH . 'telephony/provider.php';
-require_once INCLUDES_PATH . 'telephony/transport.php';
+require_once __DIR__ . '/../includes/cli_timeout.php';
 
 $jsonOut = false;
 $timeout = 3.0;
+$help = false;
 foreach (array_slice($argv, 1) as $arg) {
     $arg = (string)$arg;
     if ($arg === '--json') {
@@ -32,11 +31,21 @@ foreach (array_slice($argv, 1) as $arg) {
     } elseif (preg_match('/^--timeout=(\d+)$/', $arg, $m)) {
         $timeout = (float)max(1, min(10, (int)$m[1]));
     } elseif ($arg === '--help' || $arg === '-h') {
-        echo "Kullanım: php telephony_preflight.php [--json] [--timeout=SN]\n";
-        echo "Salt okunur: DNS, TCP, AMI girişi, ARI GET ve WebSocket erişimini ölçer.\n";
-        exit(0);
+        $help = true;
     }
 }
+if ($help) {
+    echo "Kullanım: php telephony_preflight.php [--json] [--timeout=SN] [--outer-timeout=SN]\n";
+    echo "Salt okunur: DNS, TCP, AMI girişi, ARI GET ve WebSocket erişimini ölçer.\n";
+    exit(0);
+}
+
+$preflightOuterTimeout = cliOuterTimeoutFromArgs($argv, 'PROARS_TELEPHONY_PREFLIGHT_OUTER_TIMEOUT_SEC', max(20.0, $timeout * 8.0 + 10.0));
+cliRunWithOuterTimeout('Santral on kontrolu', $preflightOuterTimeout, 'preflight_timeout');
+
+require_once __DIR__ . '/../config/app.php';
+require_once INCLUDES_PATH . 'telephony/provider.php';
+require_once INCLUDES_PATH . 'telephony/transport.php';
 
 $settings = telephonySettings(true);
 $providerName = (string)($settings['provider'] ?? 'mock');

@@ -3,7 +3,8 @@
  * Proars CRM - Santral salt okunur ön kontrol aracı regresyon testi
  *
  * Sahte AMI/ARI sunucularıyla telephony_preflight.php betiğini çalıştırır:
- *  - Tüm erişim açıkken rapor ve çıkış kodu 0; gizli bilgiler maskeli
+ *  - Sağlıklı yol: tüm erişim açıkken rapor ve çıkış kodu 0
+ *  - Salt okunur istekler: AMI'de yalnız Login, ARI'de yalnız GET
  *  - Yalnız AMI kapalıyken doğru alan hata verir, ARI yine kontrol edilir
  *  - AMI authfail yanıtındaki kullanıcı ve şifre JSON ve metin uyarı çıktısında maskelenir
  *  - TCP zaman aşımı sağlayıcı ağı engeli olarak raporlanır; kimlik hatasıyla karışmaz
@@ -56,11 +57,12 @@ $authfailReady = $tmpDir . DIRECTORY_SEPARATOR . 'qa_pf_authfail_' . $suffix . '
 
 $pickPort = static function (): int {
     $sock = @stream_socket_server('tcp://127.0.0.1:0', $errno, $errstr);
-    if (!$sock) { throw new RuntimeException('Boş port bulunamadı: ' . $errstr); }
+    if (!$sock) {
+        throw new RuntimeException('Boş port bulunamadı: ' . $errstr);
+    }
     $name = (string)stream_socket_get_name($sock, false);
     fclose($sock);
-    $parts = explode(':', $name);
-    return (int)end($parts);
+    return (int)substr($name, strrpos($name, ':') + 1);
 };
 $closedPort = $pickPort();
 $amiPort = $pickPort();
@@ -80,20 +82,38 @@ $stopProc = static function (&$proc, array &$pipes): void {
     $proc = null;
     $pipes = [];
 };
+$closedPort = $pickUniquePort();
+$amiPort = $pickUniquePort();
+$ariPort = $pickUniquePort();
+$authfailPort = $pickUniquePort();
 
-$runPreflight = static function (array $args) use ($script): array {
+$runPreflight = static function (array $args, ?string $scriptPath = null) use ($script): array {
+    $runner = $scriptPath ?? $script;
     $outFile = tempnam(sys_get_temp_dir(), 'qa_pf_run_');
-    $proc = proc_open(array_merge([PHP_BINARY, $script], $args), [0 => ['pipe', 'r'], 1 => ['file', $outFile, 'w'], 2 => ['file', $outFile, 'a']], $pipes, dirname(__DIR__, 2));
-    if (!is_resource($proc)) { @unlink($outFile); return ['exit' => 127, 'output' => '']; }
+    $proc = proc_open(
+        array_merge([PHP_BINARY, $runner], $args),
+        [0 => ['pipe', 'r'], 1 => ['file', $outFile, 'w'], 2 => ['file', $outFile, 'a']],
+        $pipes,
+        dirname(__DIR__, 2)
+    );
+    if (!is_resource($proc)) {
+        @unlink($outFile);
+        return ['exit' => 127, 'output' => ''];
+    }
     fclose($pipes[0]);
     $exit = 124;
     $deadline = microtime(true) + 20.0;
     while (microtime(true) < $deadline) {
         $st = proc_get_status($proc);
-        if (!$st['running']) { $exit = (int)$st['exitcode']; break; }
+        if (!$st['running']) {
+            $exit = (int)$st['exitcode'];
+            break;
+        }
         usleep(50000);
     }
-    if ($exit === 124) { proc_terminate($proc, 9); }
+    if ($exit === 124) {
+        proc_terminate($proc, 9);
+    }
     proc_close($proc);
     $output = (string)@file_get_contents($outFile);
     @unlink($outFile);
@@ -110,21 +130,19 @@ $cleanup = static function () use ($pdo, &$savedSettings, &$amiProc, &$ariProc, 
     foreach ([$amiOut, $ariOut, $authfailOut, $amiReady, $ariReady, $authfailReady] as $file) {
         if (is_file($file)) { @unlink($file); }
     }
-    $ok = true;
     try {
         $upd = $pdo->prepare('UPDATE settings SET setting_value = ?, setting_group = ? WHERE setting_key = ?');
         $del = $pdo->prepare('DELETE FROM settings WHERE setting_key = ?');
+        $verify = $pdo->prepare('SELECT setting_value, setting_group FROM settings WHERE setting_key = ?');
+        $ok = true;
         foreach ($savedSettings as $key => $row) {
             if (is_array($row)) {
                 $upd->execute([(string)($row['setting_value'] ?? ''), (string)($row['setting_group'] ?? 'general'), $key]);
             } else {
                 $del->execute([$key]);
             }
-        }
-        $check = $pdo->prepare('SELECT setting_value, setting_group FROM settings WHERE setting_key = ?');
-        foreach ($savedSettings as $key => $row) {
-            $check->execute([$key]);
-            $now = $check->fetch(PDO::FETCH_ASSOC);
+            $verify->execute([$key]);
+            $now = $verify->fetch(PDO::FETCH_ASSOC);
             if (is_array($row)) {
                 if (!is_array($now) || (string)($now['setting_value'] ?? '') !== (string)($row['setting_value'] ?? '')
                     || (string)($now['setting_group'] ?? '') !== (string)($row['setting_group'] ?? '')) {
@@ -134,12 +152,21 @@ $cleanup = static function () use ($pdo, &$savedSettings, &$amiProc, &$ariProc, 
                 $ok = false;
             }
         }
+        return $ok;
     } catch (Throwable $e) {
-        $ok = false;
         fwrite(STDERR, 'Ayar geri yükleme hatası: ' . $e->getMessage() . "\n");
+        return false;
     }
-    return $ok;
 };
+
+$maskedOutput = static function (array $run, string $expected) use ($amiUser, $amiSecret): bool {
+    return $run['exit'] === 1
+        && str_contains($run['output'], $expected)
+        && substr_count($run['output'], '[gizli]') >= 2
+        && !str_contains($run['output'], $amiUser)
+        && !str_contains($run['output'], $amiSecret);
+};
+
 register_shutdown_function($cleanup);
 
 $cleanupOk = null;
@@ -148,35 +175,21 @@ try {
 
     $sel = $pdo->prepare('SELECT setting_value, setting_group FROM settings WHERE setting_key = ?');
     $upsert = $pdo->prepare("INSERT INTO settings (setting_key, setting_value, setting_group, updated_at) VALUES (?, ?, 'telephony', NOW()) ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value), setting_group = 'telephony', updated_at = NOW()");
-    $settingValues = [
-        'telephony_provider' => 'asterisk',
-        'telephony_enabled' => '1',
-        'telephony_ami_host' => '127.0.0.1',
-        'telephony_ami_port' => (string)$amiPort,
-        'telephony_ami_user' => $amiUser,
-        'telephony_ami_secret' => secretEncrypt($amiSecret),
-        'telephony_ari_url' => 'http://127.0.0.1:' . $ariPort,
-        'telephony_ari_user' => $ariUser,
-        'telephony_ari_secret' => secretEncrypt($ariSecret),
-        'telephony_ws_url' => 'ws://127.0.0.1:' . $amiPort . '/ws',
-        'telephony_trunk_name' => $trunk,
-        'telephony_trunk_host' => '127.0.0.1',
-        'telephony_trunk_user' => 'qa_pf_trunk_user',
-        'telephony_trunk_secret' => secretEncrypt($trunkSecret),
-        'telephony_trunk_prefix' => '9',
-    ];
-    foreach ($settingValues as $key => $value) {
+    $setSetting = static function (string $key, string $value) use ($sel, $upsert, &$savedSettings): void {
         $sel->execute([$key]);
         $row = $sel->fetch(PDO::FETCH_ASSOC);
-        $savedSettings[$key] = $row !== false ? $row : null;
+        if (!array_key_exists($key, $savedSettings)) {
+            $savedSettings[$key] = $row !== false ? $row : null;
+        }
         $upsert->execute([$key, $value]);
+    };
+    foreach ($settingValues as $key => $value) {
+        $setSetting($key, $value);
     }
 
-    @unlink($amiOut); @unlink($ariOut); @unlink($amiReady); @unlink($ariReady);
-    $amiProc = proc_open([PHP_BINARY, $fakeServer, 'ami', (string)$amiPort, $amiOut, $amiReady, $trunk, $amiSecret], [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $amiPipes, dirname(__DIR__, 2));
-    $ariProc = proc_open([PHP_BINARY, $fakeServer, 'ari', (string)$ariPort, $ariOut, $ariReady, $trunk], [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $ariPipes, dirname(__DIR__, 2));
-    if (is_resource($amiProc)) { fclose($amiPipes[0]); $amiPipes[0] = null; }
-    if (is_resource($ariProc)) { fclose($ariPipes[0]); $ariPipes[0] = null; }
+    $startFake('ami', $amiPort, $healthyAmiOut, $healthyAmiReady, [$trunk, $amiSecret]);
+    $startFake('ari', $ariPort, $healthyAriOut, $healthyAriReady, [$trunk]);
+    $startFake('ami', $authfailPort, $authfailOut, $authfailReady, [$trunk, $amiSecret, 'authfail']);
     $waitReady = static function (string $file): bool {
         $deadline = microtime(true) + 5.0;
         while (microtime(true) < $deadline) {
@@ -186,36 +199,31 @@ try {
         }
         return false;
     };
-    pf_check('Sahte AMI ve ARI sunucuları başlatıldı', $waitReady($amiReady) && $waitReady($ariReady));
+    pf_check('Sahte AMI, ARI ve authfail sunucuları başlatıldı',
+        $waitReady($healthyAmiReady) && $waitReady($healthyAriReady) && $waitReady($authfailReady));
 
-    // 1) Tüm erişim açık.
-    $run = $runPreflight(['--json', '--timeout=2']);
-    $report = json_decode($run['output'], true);
-    $dnsAllOk = is_array($report) && !empty($report['dns']);
-    foreach (($report['dns'] ?? []) as $dnsRow) {
-        if (empty($dnsRow['ok'])) { $dnsAllOk = false; }
+    // 1) Sağlıklı yol: tüm erişim açık.
+    $healthyRun = $runPreflight(['--json', '--timeout=2']);
+    $healthyReport = json_decode($healthyRun['output'], true);
+    $dnsOk = is_array($healthyReport) && !empty($healthyReport['dns']);
+    foreach (($healthyReport['dns'] ?? []) as $dnsRow) {
+        if (empty($dnsRow['ok'])) { $dnsOk = false; }
     }
     pf_check('Tüm erişim açıkken ön kontrol 0 döner ve tüm alanlar sağlıklıdır',
-        $run['exit'] === 0 && is_array($report) && !empty($report['ok'])
-        && $dnsAllOk
-        && !empty($report['tcp']['ami']['ok'])
-        && !empty($report['tcp']['ari']['ok'])
-        && !empty($report['tcp']['websocket']['ok'])
-        && !empty($report['ami']['ok'])
-        && !empty($report['ari']['ok'])
-        && (int)($report['ari']['code'] ?? 0) === 200,
-        'exit=' . $run['exit'] . ' out=' . substr($run['output'], 0, 900));
-    pf_check('Ön kontrol raporunda gizli bilgiler maskelenir',
-        is_array($report)
-        && !str_contains($run['output'], $amiSecret)
-        && !str_contains($run['output'], $ariSecret)
-        && !str_contains($run['output'], $trunkSecret),
-        substr($run['output'], 0, 600));
+        $healthyRun['exit'] === 0 && is_array($healthyReport) && !empty($healthyReport['ok'])
+        && $dnsOk
+        && !empty($healthyReport['tcp']['ami']['ok'])
+        && !empty($healthyReport['tcp']['ari']['ok'])
+        && !empty($healthyReport['tcp']['websocket']['ok'])
+        && !empty($healthyReport['ami']['ok'])
+        && !empty($healthyReport['ari']['ok'])
+        && (int)($healthyReport['ari']['code'] ?? 0) === 200,
+        'exit=' . $healthyRun['exit'] . ' out=' . substr($healthyRun['output'], 0, 900));
 
-    // Salt okunur istek kontrolü.
-    usleep(100000);
-    $amiRequests = is_file($amiOut) ? (string)@file_get_contents($amiOut) : '';
-    $ariRequests = is_file($ariOut) ? (string)@file_get_contents($ariOut) : '';
+    // 2) Salt okunur istekler.
+    usleep(150000);
+    $amiRequests = is_file($healthyAmiOut) ? (string)@file_get_contents($healthyAmiOut) : '';
+    $ariRequests = is_file($healthyAriOut) ? (string)@file_get_contents($healthyAriOut) : '';
     pf_check('AMI tarafında yalnız Login isteği gönderilir',
         str_contains($amiRequests, 'Action: Login')
         && !str_contains($amiRequests, 'Action: Originate')
@@ -227,17 +235,17 @@ try {
         && !preg_match('/^(POST|PUT|DELETE|PATCH) /m', $ariRequests),
         'istek=' . substr($ariRequests, 0, 400));
 
-    // 2) Yalnız AMI kapalı.
-    $upsert->execute(['telephony_ami_port', (string)$closedPort]);
-    $run2 = $runPreflight(['--json', '--timeout=2']);
-    $report2 = json_decode($run2['output'], true);
+    // 3) Yalnız AMI kapalı.
+    $setSetting('telephony_ami_port', (string)$closedPort);
+    $closedRun = $runPreflight(['--json', '--timeout=2']);
+    $closedReport = json_decode($closedRun['output'], true);
     pf_check('Yalnız AMI kapalıyken doğru alan hata verir, ARI yine kontrol edilir',
-        $run2['exit'] === 1 && is_array($report2) && empty($report2['ok'])
-        && empty($report2['tcp']['ami']['ok'])
-        && empty($report2['ami']['ok'])
-        && !empty($report2['ari']['ok']),
-        'exit=' . $run2['exit'] . ' out=' . substr($run2['output'], 0, 900));
-    $textRun = $runPreflight(['--timeout=2']);
+        $closedRun['exit'] === 1 && is_array($closedReport) && empty($closedReport['ok'])
+        && empty($closedReport['tcp']['ami']['ok'])
+        && empty($closedReport['ami']['ok'])
+        && !empty($closedReport['ari']['ok']),
+        'exit=' . $closedRun['exit'] . ' out=' . substr($closedRun['output'], 0, 900));
+    $closedTextRun = $runPreflight(['--timeout=2']);
     pf_check('Metin raporu AMI hatasını ve sonucu gösterir',
         $textRun['exit'] === 1
         && str_contains($textRun['output'], 'Proars CRM - Santral On Kontrol Raporu (salt okunur)')

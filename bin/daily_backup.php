@@ -21,6 +21,7 @@ if (PHP_SAPI !== 'cli') {
 }
 
 require_once __DIR__ . '/../crm/config/app.php';
+require_once __DIR__ . '/../crm/includes/restore_seed.php';
 require_once __DIR__ . '/../crm/includes/backup_restore_drill.php';
 require_once __DIR__ . '/../crm/includes/backup_files.php';
 require_once __DIR__ . '/../crm/includes/job_status.php';
@@ -80,6 +81,28 @@ function dailyBackupPrune(string $dir, string $pattern, int $days): int
     return $removed;
 }
 
+function dailyBackupOffsiteDir(): string
+{
+    $dir = trim((string)getenv('PROARS_OFFSITE_DIR'));
+    if ($dir === '') {
+        $home = getenv('USERPROFILE') ?: getenv('HOME');
+        $cfg = (string)$home . DIRECTORY_SEPARATOR . '.proars' . DIRECTORY_SEPARATOR . 'offsite.txt';
+        if (is_file($cfg)) {
+            $lines = file($cfg, FILE_IGNORE_NEW_LINES);
+            if ($lines !== false && isset($lines[0]) && trim((string)$lines[0]) !== '') {
+                $dir = trim((string)$lines[0]);
+            }
+        }
+    }
+    if ($dir === '') {
+        dailyBackupFail('Offsite path is not set: set PROARS_OFFSITE_DIR or the first line of ~/.proars/offsite.txt.');
+    }
+    if (preg_match('/^[Cc]:/', $dir)) {
+        dailyBackupFail('Offsite path must not be on drive C: ' . $dir);
+    }
+    return rtrim($dir, '\/');
+}
+
 try {
     $pdo = getDBConnection();
 } catch (Throwable $e) {
@@ -100,6 +123,22 @@ if ($dbName === '') {
     $dbName = (string)$pdo->query('SELECT DATABASE()')->fetchColumn();
 }
 
+// Keep core reference data in the backup source before dumping.
+try {
+    $seedResult = restoreSeedDatabase($pdo);
+} catch (Throwable $e) {
+    dailyBackupFail('Reference data seed failed: ' . $e->getMessage());
+}
+$seedTotals = $seedResult['totals'];
+if ($seedTotals['app_modules'] < 1 || $seedTotals['quote_statuses'] < 1
+    || $seedTotals['settings'] < 1 || $seedTotals['active_admins'] < 1) {
+    dailyBackupFail('Backup source is missing core reference data.');
+}
+dailyBackupLog('Reference data ensured: app_modules=' . $seedTotals['app_modules']
+    . ', quote_statuses=' . $seedTotals['quote_statuses']
+    . ', settings=' . $seedTotals['settings']
+    . ', active_admins=' . $seedTotals['active_admins']);
+
 $stamp = date('Y-m-d_His');
 $dumpFile = $backupDir . '/proars_crm_' . $stamp . '.sql';
 $errorFile = $dumpFile . '.err';
@@ -109,7 +148,7 @@ $command = escapeshellarg($dumpBinary)
     . ' --host=' . escapeshellarg($dbHost)
     . ' --port=' . escapeshellarg($dbPort)
     . ' --user=' . escapeshellarg($dbUser)
-    . ' --default-character-set=utf8mb4 --single-transaction --routines --events'
+    . ' --default-character-set=utf8mb4 --single-transaction --skip-lock-tables --routines --events'
     . ' ' . escapeshellarg($dbName)
     . ' > ' . escapeshellarg($dumpFile)
     . ' 2> ' . escapeshellarg($errorFile);
@@ -178,7 +217,7 @@ dailyBackupLog('File archive written: ' . basename($filesZip) . ' (' . $archive[
 $secrets = appSecrets();
 $encKey = (string)($secrets['encryption_key'] ?? '');
 if ($encKey === '') {
-    dailyBackupFail('encryption_key is missing in config/secrets.php.');
+    dailyBackupFail('encryption_key is missing (set ENCRYPTION_KEY or config/secrets.php).');
 }
 
 $gzipData = gzencode($sanitized, 9);
@@ -194,8 +233,7 @@ if ($cipher === false) {
 }
 $encrypted = 'PROARSBAK1' . $iv . $tag . $cipher;
 
-$oneDriveRoot = getenv('OneDrive') ?: (getenv('USERPROFILE') . DIRECTORY_SEPARATOR . 'OneDrive');
-$offsiteDir = $oneDriveRoot . DIRECTORY_SEPARATOR . 'Proars CRM Backups';
+$offsiteDir = dailyBackupOffsiteDir();
 if (!is_dir($offsiteDir) && !mkdir($offsiteDir, 0775, true) && !is_dir($offsiteDir)) {
     dailyBackupFail('Cannot create off-PC backup folder: ' . $offsiteDir);
 }

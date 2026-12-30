@@ -135,7 +135,7 @@ function Read-HealthState {
 
 function Save-HealthState($state) {
     try {
-        $state | ConvertTo-Json -Compress | Set-Content -LiteralPath $stateFile -Encoding UTF8
+        Write-AtomicTextFile -Path $stateFile -Text ($state | ConvertTo-Json -Compress)
     } catch { }
 }
 
@@ -148,6 +148,12 @@ foreach ($file in @($logFile, $alertFile, $stateFile)) {
     if ($dir) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
 }
 
+$lock = Enter-FileLock -Path $stateFile -TimeoutMs 10000
+if (-not $lock.Acquired) {
+    Write-Health 'INFO' 'Baska bir santral saglik kontrolu calisiyor; bu calisma atlandi.'
+    exit 0
+}
+try {
 $state = Read-HealthState
 Write-Health 'INFO' 'Santral saglik kontrolu basladi'
 try { [Console]::OutputEncoding = [System.Text.Encoding]::UTF8 } catch { }
@@ -155,9 +161,11 @@ try { [Console]::OutputEncoding = [System.Text.Encoding]::UTF8 } catch { }
 $problems = @()
 if (-not (Test-Path -LiteralPath $phpExe -PathType Leaf)) {
     $problems += "PHP bulunamadi: $phpExe"
+    $failureCodes += 'php_missing'
 }
 if (-not (Test-Path -LiteralPath $worker -PathType Leaf)) {
     $problems += "Worker betigi bulunamadi: $worker"
+    $failureCodes += 'worker_missing'
 }
 
 if ($problems.Count -eq 0) {
@@ -205,6 +213,7 @@ if ($problems.Count -eq 0) {
     $state.last_alert = ''
     $state.last_check = (Get-Date).ToString('o')
     Save-HealthState $state
+    Save-HealthHeartbeat 'healthy' 0
     Trim-LogFile $logFile
     exit 0
 }
@@ -239,5 +248,9 @@ if ($sameFailure) {
 }
 $state.last_check = (Get-Date).ToString('o')
 Save-HealthState $state
+Save-HealthHeartbeat 'failed' 1
 Trim-LogFile $logFile
 exit 1
+} finally {
+    Exit-FileLock $lock
+}

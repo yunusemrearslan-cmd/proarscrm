@@ -27,7 +27,8 @@ if (!defined('DB_NAME')) {
     define('DB_NAME', $envDbName);
 }
 
-// Lokal ayarlar (local.php .gitignore'dadır, prod bilgilerini içermemeli)
+// Lokal ayarlar (local.php .gitignore'dadır, prod bilgilerini içermemeli).
+// local.php, ortam değişkeni verilmeyen alanlar için varsayılan değerleri sağlar.
 if (file_exists(__DIR__ . '/local.php')) {
     require_once __DIR__ . '/local.php';
 }
@@ -44,34 +45,17 @@ if (!defined('DB_HOST')) {
 }
 
 if (!defined('DB_USER')) {
-    $user = getenv('CRM_DB_USER');
-    if ($user === false) {
-        die('Hata: Veritabanı kullanıcı (CRM_DB_USER) ortam değişkeninde tanımlı değil ve local.php içinde yer Almıyor.');
-    }
-    define('DB_USER', $user);
+    die('Hata: Veritabanı kullanıcı (CRM_DB_USER) ortam değişkeninde veya local.php içinde tanımlı değil.');
 }
-
-// CRM_DB_PASS zorunlu; hiçbir dosyada düz metin kalmamalı.
 if (!defined('DB_PASS')) {
-    $pass = getenv('CRM_DB_PASS');
-    if ($pass === false) {
-        die('Hata: Veritabanı şifresi (CRM_DB_PASS) ortam değişkeninde tanımlı değil.');
-    }
-    define('DB_PASS', $pass);
+    die('Hata: Veritabanı şifresi (CRM_DB_PASS) ortam değişkeninde veya local.php içinde tanımlı değil.');
 }
-
 if (!defined('DB_CHARSET')) {
     define('DB_CHARSET', 'utf8mb4');
 }
-
 if (!defined('DB_PORT')) {
-    $port = getenv('CRM_DB_PORT');
-    if ($port !== false) {
-        define('DB_PORT', (int) $port);
-    } else {
-        // Default port; production ortamında bu değeri ortam değişkeniyle yükleyin.
-        define('DB_PORT', 3307);
-    }
+    // Default port; production ortamında bu değeri ortam değişkeniyle yükleyin.
+    define('DB_PORT', 3307);
 }
 
 /** 
@@ -94,6 +78,7 @@ function getDBConnection(bool $fresh = false): PDO {
             PDO::ATTR_ERRMODE            => PDO::ERRMODE_EXCEPTION,
             PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
             PDO::ATTR_EMULATE_PREPARES   => false,
+            PDO::ATTR_TIMEOUT            => 5,
             PDO::MYSQL_ATTR_INIT_COMMAND => 'SET NAMES utf8mb4 COLLATE utf8mb4_turkish_ci',
         ];
 

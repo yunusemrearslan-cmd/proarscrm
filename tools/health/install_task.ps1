@@ -26,6 +26,8 @@ if ($LASTEXITCODE -ne 0) {
 Register-ScheduledTask -TaskName $task -Action $action -Trigger $trigger `
     -Principal $principal -Description 'Proars CRM acilis saglik kontrolu' -Force | Out-Null
 
-Start-ScheduledTask -TaskName $task
-Start-Sleep -Seconds 8
-Get-ScheduledTaskInfo -TaskName $task | Select-Object TaskName, LastRunTime, LastTaskResult | Format-List
+if ($RunOnce) {
+    Start-ScheduledTask -TaskName $task
+    Start-Sleep -Seconds 8
+    Get-ScheduledTaskInfo -TaskName $task | Select-Object TaskName, LastRunTime, LastTaskResult | Format-List
+}

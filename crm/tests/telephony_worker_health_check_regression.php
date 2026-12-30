@@ -33,6 +33,10 @@ function whc_run_worker(string $worker, array $args, string $outFile, ?string $d
     if ($dbName !== null) {
         $env['CRM_DB_NAME'] = $dbName;
     }
+    $checkDb = $dbName ?? getenv('CRM_DB_NAME');
+    if ($checkDb !== false && $checkDb !== '') {
+        $env['CRM_HEALTH_CHECK_DB_NAME'] = $checkDb;
+    }
     $cmd = array_merge([PHP_BINARY, $worker], $args);
     $proc = proc_open($cmd, [0 => ['pipe', 'r'], 1 => ['file', $outFile, 'w'], 2 => ['file', $outFile, 'a']], $pipes, dirname(__DIR__, 2), $env);
     if (!is_resource($proc)) {
@@ -97,6 +101,7 @@ try {
     whc_check('Kilit yokken sağlık kontrolü uyarı verir ve hata koduyla çıkar',
         $exit === 1
         && str_contains($out, 'Uyarı: Çağrı işçisi çalışmıyor (kilit boş).')
+        && str_contains($out, 'Kod: lock_empty')
         && str_contains($out, 'Sonuç: sorun var'),
         'exit=' . var_export($exit, true) . ' out=' . $out);
 
@@ -116,7 +121,8 @@ try {
         && str_contains($out, 'Veritabanı: sağlıklı')
         && str_contains($out, 'AMI/ARI: mock')
         && str_contains($out, 'Sonuç: sağlıklı')
-        && !str_contains($out, 'Uyarı:'),
+        && !str_contains($out, 'Uyarı:')
+        && !str_contains($out, 'Kod:'),
         'exit=' . var_export($exit, true) . ' out=' . $out);
 
     // 2b) Sağlık kaydı yokken uyarı verilmeli.
@@ -125,6 +131,7 @@ try {
     whc_check('Kilit dolu ama sağlık kaydı yokken uyarı verir',
         $exit === 1
         && str_contains($out, 'Uyarı: Sağlık kaydı bulunamadı')
+        && str_contains($out, 'Kod: health_record_missing')
         && !str_contains($out, 'kilit boş')
         && str_contains($out, 'Sonuç: sorun var'),
         'exit=' . var_export($exit, true) . ' out=' . $out);
@@ -135,6 +142,7 @@ try {
     whc_check('Bayat sağlık kaydı uyarı verir',
         $exit === 1
         && str_contains($out, 'Uyarı: Sağlık kaydı güncel değil')
+        && str_contains($out, 'Kod: health_record_stale')
         && str_contains($out, 'Sonuç: sorun var'),
         'exit=' . var_export($exit, true) . ' out=' . $out);
 
@@ -153,6 +161,7 @@ try {
     whc_check('Veritabanı yokken sağlık kontrolü uyarı verir ve hata koduyla çıkar',
         $exit === 1
         && str_contains($out, 'Uyarı: Veritabanı bağlantısı kurulamadı:')
+        && str_contains($out, 'Kod: db_unavailable')
         && !str_contains($out, 'kilit boş')
         && str_contains($out, 'Sonuç: sorun var'),
         'exit=' . var_export($exit, true) . ' out=' . $out);

@@ -95,6 +95,7 @@ function qa_portal_cleanup(PDO $pdo): void
 
 register_shutdown_function(static function () use ($pdo): void {
     qa_portal_cleanup($pdo);
+    try { qa_cleanup_qa_rows($pdo); } catch (Throwable $e) { }
 });
 
 

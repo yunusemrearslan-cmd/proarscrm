@@ -8,6 +8,7 @@ startSecureSession();
 require_once INCLUDES_PATH . 'auth_check.php';
 require_once INCLUDES_PATH . 'audit.php';
 require_once INCLUDES_PATH . 'kvkk.php';
+require_once INCLUDES_PATH . 'notifications.php';
 
 $pdo = getDBConnection();
 
@@ -111,6 +112,10 @@ if ($id > 0) {
     $id = (int)$pdo->lastInsertId();
     auditLog('crm.kvkk', 'kvkk_requests', $id, 'create', $values);
     setFlashMessage('Başvuru kaydedildi. Son yanıt tarihi: ' . formatDate($dueAt), 'success');
+}
+
+if (in_array($status, ['closed', 'done', 'completed'], true)) {
+    resolveNotifications($pdo, 'kvkk', $id);
 }
 
 redirect(BASE_URL . 'modules/kvkk/index.php');

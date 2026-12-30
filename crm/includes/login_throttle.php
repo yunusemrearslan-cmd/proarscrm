@@ -7,6 +7,23 @@
  */
 
 if (!defined('LOGIN_WINDOW_MINUTES')) define('LOGIN_WINDOW_MINUTES', 15);
+
+/** Whether throttling is disabled (test/CI mode). */
+function loginThrottleDisabled(): bool
+{
+    if (defined('LOGIN_THROTTLE_DISABLED') && LOGIN_THROTTLE_DISABLED) {
+        return true;
+    }
+    $env = getenv('CRM_TEST_MODE');
+    if ($env !== false && $env !== '' && $env !== '0' && strtolower((string)$env) !== 'false') {
+        return true;
+    }
+    $appEnv = getenv('APP_ENV');
+    if ($appEnv !== false && in_array(strtolower((string)$appEnv), ['test', 'testing', 'ci'], true)) {
+        return true;
+    }
+    return false;
+}
 if (!defined('LOGIN_MAX_FAILURES'))   define('LOGIN_MAX_FAILURES', 5);
 if (!defined('LOGIN_LOCKOUT_MINUTES')) define('LOGIN_LOCKOUT_MINUTES', 15);
 
@@ -109,6 +126,9 @@ function loginThrottleWindow(PDO $pdo, string $column, string $value): array
  */
 function loginThrottleStatus(PDO $pdo, string $ip, string $username = ''): array
 {
+    if (loginThrottleDisabled()) {
+        return ['failures' => 0, 'locked' => false, 'retry_minutes' => 0];
+    }
     loginAttemptCleanup($pdo);
 
     $byIp = loginThrottleWindow($pdo, 'ip_address', $ip);
@@ -127,6 +147,9 @@ function loginThrottleStatus(PDO $pdo, string $ip, string $username = ''): array
 /** Record one failed attempt. */
 function logLoginFailure(PDO $pdo, string $ip, string $username): void
 {
+    if (loginThrottleDisabled()) {
+        return;
+    }
     try {
         $stmt = $pdo->prepare('INSERT INTO login_attempts (ip_address, username, success) VALUES (?, ?, 0)');
         $stmt->execute([

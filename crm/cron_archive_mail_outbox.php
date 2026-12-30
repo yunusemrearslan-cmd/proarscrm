@@ -19,13 +19,29 @@ if (PHP_SAPI !== 'cli') {
 // Proars CRM bootstrap
 require_once __DIR__ . '/config/app.php';
 require_once __DIR__ . '/includes/functions.php';
+require_once INCLUDES_PATH . 'job_status.php';
+
+$startedAt = date('Y-m-d H:i:s');
+$startedTs = microtime(true);
 
 // PDO bağlantısı
 try {
     $pdo = new PDO("mysql:host=".DB_HOST.";port=".DB_PORT.";dbname=".DB_NAME, DB_USER, DB_PASS);
     $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
 } catch (PDOException $e) {
-    die("Veritabanı bağlantısı kurulamadı: " . $e->getMessage() . "\n");
+    $message = "Veritabanı bağlantısı kurulamadı: " . $e->getMessage();
+    jobStatusRecord('live_mail_archive', [
+        'status' => 'error',
+        'started_at' => $startedAt,
+        'finished_at' => date('Y-m-d H:i:s'),
+        'duration_s' => round(microtime(true) - $startedTs, 2),
+        'exit_code' => 1,
+        'message' => $message,
+        'error' => $message,
+        'output' => $message,
+    ]);
+    $GLOBALS['crm_job_exit_code'] = 1;
+    die($message . "\n");
 }
 
 // Retention policy: 90 gün
@@ -64,13 +80,37 @@ try {
     echo "Arşivlenen: {$archivedCount}\n";
     echo "Silinen: {$deletedCount}\n";
     echo "Cutoff tarihi: {$cutoffDate}\n";
+
+    jobStatusRecord('live_mail_archive', [
+        'status' => 'success',
+        'started_at' => $startedAt,
+        'finished_at' => date('Y-m-d H:i:s'),
+        'duration_s' => round(microtime(true) - $startedTs, 2),
+        'exit_code' => 0,
+        'message' => "Mail outbox arşivleme tamamlandı: {$archivedCount} arşivlendi, {$deletedCount} silindi.",
+        'error' => '',
+        'output' => "Arşivlenen: {$archivedCount}\nSilinen: {$deletedCount}\nCutoff: {$cutoffDate}",
+    ]);
+    $GLOBALS['crm_job_exit_code'] = 0;
     exit(0);
 
 } catch (Throwable $e) {
     if ($pdo->inTransaction()) {
         $pdo->rollBack();
     }
+    $message = "Mail outbox arşivleme hatası: " . $e->getMessage();
     error_log("[mail_archive] Hata: " . $e->getMessage());
     echo "Hata: " . $e->getMessage() . "\n";
+    jobStatusRecord('live_mail_archive', [
+        'status' => 'error',
+        'started_at' => $startedAt,
+        'finished_at' => date('Y-m-d H:i:s'),
+        'duration_s' => round(microtime(true) - $startedTs, 2),
+        'exit_code' => 1,
+        'message' => $message,
+        'error' => $e->getMessage(),
+        'output' => $message,
+    ]);
+    $GLOBALS['crm_job_exit_code'] = 1;
     exit(1);
 }

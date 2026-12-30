@@ -74,7 +74,7 @@ try {
     $res = emailSyncAccount($pdo, $account, $ownerId, 30);
     $secs = round(microtime(true) - $started, 1);
     $check('Senkron basarili', !empty($res['ok']), $res['error'] . ' / ' . $res['status']);
-    $check('25 mail sinirini asan toplu cekim (60+2)', (int)$res['new'] === 62, 'new=' . $res['new'] . ' sure=' . $secs . 's');
+    $check('Gelen ve gonderilen klasor mailleri cekildi', (int)$res['new'] === 62, 'new=' . $res['new'] . ' sure=' . $secs . 's');
 
     $inboxCount = (int)$pdo->query("SELECT COUNT(*) FROM mail_messages WHERE account_id = $accountId AND folder = 'inbox'")->fetchColumn();
     $sentCount = (int)$pdo->query("SELECT COUNT(*) FROM mail_messages WHERE account_id = $accountId AND folder = 'sent'")->fetchColumn();

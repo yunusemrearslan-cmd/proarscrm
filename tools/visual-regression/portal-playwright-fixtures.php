@@ -9,7 +9,8 @@
 
 declare(strict_types=1);
 
-require_once __DIR__ . '/../../crm/config/app.php';
+require_once __DIR__ . '/../../crm/config/database.php';
+crmRequireTestDatabaseName(DB_NAME, 'portal-playwright-fixtures.php');
 
 $action = (string)($argv[1] ?? '');
 $pdo = getDBConnection();

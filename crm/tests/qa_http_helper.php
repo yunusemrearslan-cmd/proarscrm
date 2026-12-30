@@ -81,14 +81,21 @@ function qa_http_cleanup(PDO $pdo): void
             qa_http_execute($pdo, "DELETE FROM users WHERE id IN ($in)", $userIds);
         }
 
+        // Clean notification_preferences for deleted QA users
+        if ($userIds) {
+            try {
+                $pdo->query('SELECT 1 FROM notification_preferences LIMIT 1');
+                $in = qa_http_in_list($userIds);
+                qa_http_execute($pdo, "DELETE FROM notification_preferences WHERE user_id IN ($in)", $userIds);
+            } catch (Throwable $e) {
+                // Table may not exist - ignore gracefully
+            }
+        }
+
         // Clean login_attempts - safely handle missing table
         try {
             $pdo->query('SELECT 1 FROM login_attempts LIMIT 1');
-            if ($createdUsernames) {
-                $in = qa_http_in_list($createdUsernames);
-                qa_http_execute($pdo, "DELETE FROM login_attempts WHERE username IN ($in)", $createdUsernames);
-            }
-            qa_http_execute($pdo, "DELETE FROM login_attempts WHERE ip_address IN ('127.0.0.1','::1','0.0.0.0')");
+            $pdo->exec('DELETE FROM login_attempts');
         } catch (Throwable $e) {
             // Table may not exist in all databases - ignore gracefully
         }
@@ -246,8 +253,11 @@ function qa_seed_admin(PDO $pdo): int
     $userId = (int)$pdo->query("SELECT id FROM users WHERE username = 'qa_admin' LIMIT 1")->fetchColumn();
     if ($userId === 0) {
         $stmt = $pdo->prepare("INSERT INTO users (username, email, password, full_name, role, is_active, created_at, updated_at) VALUES ('qa_admin', 'qa_admin@example.invalid', ?, 'QA Admin', 'admin', 1, NOW(), NOW())");
-        $stmt->execute(['$2y$10$4kwRATZITaTr1CvZmR4DZetQr6udGeP4XihlZ/iA9DLQ58KJ8AW7a']);
+        $stmt->execute(['$2y$10$0ONIIQgoKL5FiliH6qjKAOnk0WYrzk7YeEzzWUoDmtplrlKcs7gfW']);
         $userId = (int)$pdo->lastInsertId();
+    } else {
+        $pdo->prepare("UPDATE users SET password = ? WHERE id = ?")
+            ->execute(['$2y$10$0ONIIQgoKL5FiliH6qjKAOnk0WYrzk7YeEzzWUoDmtplrlKcs7gfW', $userId]);
     }
     return $userId;
 }
@@ -303,7 +313,7 @@ function qa_cleanup_qa_rows(PDO $pdo): void
         $pdo->exec('SET FOREIGN_KEY_CHECKS = 0');
         $pdo->prepare("DELETE FROM quotes WHERE quote_no = 'QA-QUOTE-1'")->execute();
         $pdo->prepare("DELETE FROM customers WHERE email = 'qa1@example.invalid'")->execute();
-        $pdo->prepare("DELETE FROM users WHERE username = 'qa_admin'")->execute();
+        $pdo->prepare("DELETE FROM users WHERE username = 'qa_admin' OR email = 'qa_admin@example.invalid'")->execute();
     } catch (Throwable $e) {
         fwrite(STDERR, "Cleanup error: " . $e->getMessage() . "
 ");

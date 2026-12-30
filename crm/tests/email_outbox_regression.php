@@ -146,13 +146,11 @@ try {
     } else {
         putenv('CRM_JOB_FAILURE_ALERT_THRESHOLD=' . $oldThreshold);
     }
-    if ($createdUserId !== null) {
+    if ($createdUserId > 0) {
         try {
             $pdo->prepare('DELETE FROM audit_log WHERE user_id = ? OR (table_name = ? AND record_id = ?)')
                 ->execute([$createdUserId, 'users', $createdUserId]);
-            if ($createdUsername !== null) {
-                $pdo->prepare('DELETE FROM login_attempts WHERE username = ?')->execute([$createdUsername]);
-            }
+            $pdo->prepare('DELETE FROM login_attempts WHERE username = ?')->execute([$createdUsername]);
             $pdo->prepare('DELETE FROM users WHERE id = ?')->execute([$createdUserId]);
         } catch (Throwable $ignored) {
         }

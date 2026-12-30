@@ -9,6 +9,7 @@ requirePostModuleAccess('crm.contracts', BASE_URL . 'modules/contracts/index.php
 require_once INCLUDES_PATH . 'audit.php';
 
 require_once INCLUDES_PATH . 'contracts.php';
+require_once INCLUDES_PATH . 'notifications.php';
 
 $pdo = getDBConnection();
 $action = $_POST['action'] ?? 'save';
@@ -46,6 +47,7 @@ if ($action === 'renew') {
         redirect(BASE_URL . 'modules/contracts/form.php?id=' . $id . '&renew=1');
     }
 
+    resolveNotifications($pdo, 'contract', $id);
     setFlashMessage('Sözleşme yenilendi: yeni dönem ' . date('d.m.Y', strtotime($result['start_date'])) . ' – ' . date('d.m.Y', strtotime($result['end_date'])) . '.', 'success');
     redirect($listUrl);
 }
@@ -59,6 +61,7 @@ if ($action === 'cancel') {
     }
 
     $pdo->prepare("UPDATE contracts SET status = 'cancelled', updated_at = NOW() WHERE id = ?")->execute([$id]);
+    resolveNotifications($pdo, 'contract', $id);
     setFlashMessage($contract['contract_no'] . ' iptal edildi.', 'success');
     redirect($listUrl);
 }
@@ -72,6 +75,7 @@ if ($action === 'delete') {
     }
 
     // Audit history is intentionally kept when a contract is deleted.
+    resolveNotifications($pdo, 'contract', $id);
     $pdo->prepare('DELETE FROM contracts WHERE id = ?')->execute([$id]);
     setFlashMessage($contract['contract_no'] . ' silindi.', 'success');
     redirect($listUrl);
@@ -128,6 +132,7 @@ if ($id > 0) {
         ['contract_no' => $contractNo, 'customer_id' => $customerId, 'title' => $title],
         null,
         (int)($_SESSION['user_id'] ?? 0));
+    notify('contract.updated', ['id' => $id, 'contract_no' => $contractNo], []);
     setFlashMessage('Sözleşme güncellendi.', 'success');
 } else {
     $pdo->prepare('INSERT INTO contracts (contract_no, customer_id, title, contract_type, start_date, end_date,
@@ -139,6 +144,7 @@ if ($id > 0) {
         ['contract_no' => $contractNo, 'customer_id' => $customerId, 'title' => $title, 'status' => 'active'],
         null,
         (int)($_SESSION['user_id'] ?? 0));
+    notify('contract.created', ['id' => $newId, 'contract_no' => $contractNo], []);
     setFlashMessage('Sözleşme oluşturuldu.', 'success');
 }
 

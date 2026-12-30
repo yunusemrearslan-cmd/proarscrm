@@ -227,6 +227,7 @@ try {
 
     // manage kullanıcı: geçerli CSRF ile silme başarılı olur.
     $manageCsrf = $manageCsrfFor();
+    $deleteTime = time();
     $deletePost = $httpManage->request('POST', 'modules/calendar/delete_event.php', [
         'csrf_token' => $manageCsrf,
         'activity_id' => $deleteActivityId,

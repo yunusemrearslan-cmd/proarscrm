@@ -1,0 +1,98 @@
+<?php
+/**
+ * Proars CRM · Cron: bildirim kuyruğu sağlık kontrolü (stuck queue)
+ *
+ * notification_queue'daki bekleyen (pending/processing) satırların sayısını
+ * ve en eski kaydın yaşını kontrol eder; eşik aşıldığında yöneticilere e-posta gönderir.
+ * Çalıştırma: php crm/cron/notification_queue_health.php
+ */
+
+if (PHP_SAPI !== 'cli') {
+    http_response_code(403);
+    header('Content-Type: text/plain; charset=UTF-8');
+    die("Bu script sadece komut satırı (CLI) ile çalıştırılabilir.\n");
+}
+
+require_once __DIR__ . '/../config/app.php';
+require_once __DIR__ . '/../includes/functions.php';
+
+try {
+    $pdo = getDBConnection();
+} catch (Throwable $e) {
+    error_log('Queue health cron: DB bağlantı hatası: ' . $e->getMessage());
+    exit(1);
+}
+
+if (!function_exists('sendMailWithSettings')) {
+    require_once INCLUDES_PATH . 'mailer.php';
+}
+
+$maxDepth = (int)(getenv('CRM_QUEUE_MAX_DEPTH') ?: 100);
+$maxAgeMinutes = (int)(getenv('CRM_QUEUE_MAX_AGE_MINUTES') ?: 15);
+
+$depth = 0;
+$oldestAgeMinutes = 0;
+$oldestCreatedAt = null;
+try {
+    $row = $pdo->query("SELECT COUNT(*) AS c, MIN(created_at) AS oldest FROM notification_queue WHERE status IN ('queued','processing','failed')")->fetch(PDO::FETCH_ASSOC);
+    $depth = (int)($row['c'] ?? 0);
+    if (!empty($row['oldest'])) {
+        $oldestCreatedAt = $row['oldest'];
+        $oldestAgeMinutes = (int)floor((time() - strtotime($oldestCreatedAt)) / 60);
+    }
+} catch (Throwable $e) {
+    error_log('Queue health cron: ' . $e->getMessage());
+    exit(1);
+}
+
+$stuck = $depth > $maxDepth || $oldestAgeMinutes > $maxAgeMinutes;
+
+if (!$stuck) {
+    error_log("Queue health cron: kuyruk sağlıklı (depth={$depth}, oldest_age={$oldestAgeMinutes}dk).");
+    exit(0);
+}
+
+$admins = [];
+try {
+    $rows = $pdo->query("SELECT email FROM users WHERE is_active = 1 AND role IN ('admin','manager') AND email IS NOT NULL AND email <> ''")->fetchAll(PDO::FETCH_ASSOC);
+    foreach ($rows as $u) {
+        $admins[] = $u['email'];
+    }
+} catch (Throwable $e) {
+}
+
+if (empty($admins)) {
+    error_log("Queue health cron: kuyruk sıkıştı (depth={$depth}, oldest_age={$oldestAgeMinutes}dk) ama yönetici e-postası yok.");
+    exit(0);
+}
+
+$body = '<p>Bildirim kuyruğu sıkışmış olabilir:</p><ul>';
+if ($depth > $maxDepth) {
+    $body .= '<li>bekleyen satır sayısı ' . $depth . ' (eşik: ' . $maxDepth . ')</li>';
+}
+if ($oldestAgeMinutes > $maxAgeMinutes) {
+    $body .= '<li>en eski kayıt ' . $oldestAgeMinutes . ' dakikadır bekliyor (eşik: ' . $maxAgeMinutes . 'dk, created_at=' . htmlspecialchars((string)$oldestCreatedAt) . ')</li>';
+}
+$body .= '</ul><p>Toplam bekleyen: ' . $depth . '</p><p>Lütfen notification_queue tablosunu inceleyin.</p>';
+
+$sent = 0;
+foreach ($admins as $email) {
+    try {
+        $ok = sendMailWithSettings($pdo, [
+            'to' => $email,
+            'subject' => 'CRM: bildirim kuyruğu sıkıştı',
+            'body' => $body,
+            'context' => 'notification_queue_health',
+            'related_type' => '',
+            'related_id' => 0,
+        ]);
+        if ($ok) {
+            $sent++;
+        }
+    } catch (Throwable $e) {
+        error_log('Queue health cron mail failed: ' . $e->getMessage());
+    }
+}
+
+error_log("Queue health cron: sıkıştı (depth={$depth}, oldest_age={$oldestAgeMinutes}dk), {$sent} yöneticiye bildirildi.");
+exit(0);

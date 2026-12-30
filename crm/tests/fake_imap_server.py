@@ -144,6 +144,80 @@ SENT = [
 ]
 
 FOLDERS = {"INBOX": INBOX, "Sent": SENT}
+FETCH_DELAY = float(os.environ.get("FAKE_IMAP_FETCH_DELAY", "0") or 0)
+
+
+def plain_message(uid, subject, body, sent=False):
+    sender, to = ('bize@example.com', 'musteri@example.com') if sent else ('QA <qa@example.com>', 'bize@example.com')
+    return msg(
+        "From: %s\r\n"
+        "To: %s\r\n"
+        "Subject: %s\r\n"
+        "Date: Mon, 21 Dec 2026 %02d:%02d:00 +0300\r\n"
+        "Message-ID: <%s-%d@example.com>\r\n"
+        "MIME-Version: 1.0\r\n"
+        "Content-Type: text/plain; charset=UTF-8\r\n"
+        "\r\n" % (sender, to, subject, 9 + uid // 60, uid % 60, "bulk-sent" if sent else "bulk", uid),
+        body.encode("utf-8"),
+    )
+
+
+BULK_ATTACHMENT = (
+    "From: QA <qa@example.com>\r\n"
+    "To: bize@example.com\r\n"
+    "Subject: QA Inbox 5\r\n"
+    "Date: Mon, 21 Dec 2026 09:05:00 +0300\r\n"
+    "Message-ID: <bulk-5@example.com>\r\n"
+    "MIME-Version: 1.0\r\n"
+    "Content-Type: multipart/mixed; boundary=\"BULK5\"\r\n"
+    "\r\n"
+    "--BULK5\r\n"
+    "Content-Type: text/plain; charset=UTF-8\r\n"
+    "\r\n"
+    "Eki olan mail.\r\n"
+    "--BULK5\r\n"
+    "Content-Type: application/octet-stream\r\n"
+    "Content-Transfer-Encoding: base64\r\n"
+    "Content-Disposition: attachment; filename=\"ek.bin\"\r\n"
+    "\r\n"
+    "ZWstdmVyaXNp\r\n"
+    "--BULK5--\r\n"
+).encode("utf-8")
+
+
+def bulk_inbox():
+    items = []
+    for i in range(1, 61):
+        raw = BULK_ATTACHMENT if i == 5 else plain_message(i, "QA Inbox %d" % i, "QA Inbox govdesi %d" % i)
+        items.append({"uid": i, "seen": i == 3, "flagged": i == 7, "raw": raw})
+    return items
+
+
+def bulk_sent():
+    return [
+        {"uid": i, "seen": True, "raw": plain_message(i, "QA Sent %d" % i, "QA Sent govdesi %d" % i, sent=True)}
+        for i in (1, 2)
+    ]
+
+
+FOLDERS["INBOX60"] = bulk_inbox()
+FOLDERS["Sent60"] = bulk_sent()
+
+STATE_FILE = ""
+
+
+def write_state():
+    if not STATE_FILE:
+        return
+    state = {
+        name: {str(item["uid"]): {"seen": bool(item.get("seen")), "flagged": bool(item.get("flagged", False))} for item in items}
+        for name, items in FOLDERS.items()
+    }
+    try:
+        with open(STATE_FILE, "w", encoding="utf-8") as fh:
+            json.dump(state, fh)
+    except OSError:
+        pass
 
 
 def plain_message(uid, subject, body, sent=False):
@@ -284,6 +358,8 @@ class Handler(socketserver.StreamRequestHandler):
                     self.send(f"{tag} OK SEARCH completed\r\n".encode())
                     continue
                 if subcmd == "FETCH":
+                    if FETCH_DELAY > 0 and "BODY" in args.upper():
+                        time.sleep(FETCH_DELAY)
                     m = re.match(r"([\d,:*]+)\s+\((.*)\)$", args)
                     if not m:
                         self.send(f"{tag} BAD FETCH syntax\r\n".encode())
@@ -341,6 +417,14 @@ class Handler(socketserver.StreamRequestHandler):
 class Server(socketserver.ThreadingTCPServer):
     allow_reuse_address = True
     daemon_threads = True
+
+
+def exit_on_stdin_eof():
+    try:
+        sys.stdin.buffer.read()
+    except Exception:
+        pass
+    os._exit(0)
 
 
 if __name__ == "__main__":

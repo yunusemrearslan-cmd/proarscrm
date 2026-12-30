@@ -221,7 +221,51 @@ try {
     echo "Restore drill error: " . $e->getMessage() . "\n";
 }
 
-// Finish
+
+// Helper: run a standalone cron file and log the result.
+function runCron(string $path, string $label): void {
+    if (!is_file($path)) {
+        return;
+    }
+    logEntry("-> Running {$label}...");
+    try {
+        $cmd = escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg($path);
+        $out = [];
+        $rc = 0;
+        exec($cmd, $out, $rc);
+        logEntry("<- {$label} finished (rc=$rc): " . implode(' | ', array_slice($out, -2)));
+        echo "{$label}: rc=$rc
+";
+    } catch (Throwable $e) {
+        logEntry("{$label} error: " . $e->getMessage());
+        echo "{$label} error: " . $e->getMessage() . "
+";
+    }
+}
+
+// Notification cleanup: delete read in-app notifications older than configured days (inlined).
+try {
+    $days = (int)(getenv('CRM_NOTIFICATION_CLEANUP_DAYS') ?: 30);
+    if ($days < 1) {
+        $days = 30;
+    }
+    $stmt = $pdo->prepare("DELETE FROM notifications WHERE is_read = 1 AND created_at <= (NOW() - INTERVAL ? DAY)");
+    $stmt->execute([$days]);
+    $deleted = $stmt->rowCount();
+    logEntry("<- Cleanup finished: {$deleted} deleted (>{$days} days).");
+    echo "Cleanup: {$deleted} deleted.
+";
+} catch (Throwable $e) {
+    logEntry("Cleanup error: " . $e->getMessage());
+    echo "Cleanup error: " . $e->getMessage() . "
+";
+}
+
+// Remaining notification crons (standalone files).
+runCron(ROOT_DIR . '/cron/notification_dead_letter.php', 'notification_dead_letter.php');
+runCron(ROOT_DIR . '/cron/notification_queue_process.php', 'notification_queue_process.php');
+runCron(ROOT_DIR . '/cron/notification_queue_health.php', 'notification_queue_health.php');
+
 logEntry("=== Scheduler finished (PID: " . getmypid() . ") ===");
 echo "Scheduler run completed.\n";
 exit(0);

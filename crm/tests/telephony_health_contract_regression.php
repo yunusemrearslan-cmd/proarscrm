@@ -9,6 +9,7 @@
  *  - "Uyarı:" satırı olmayan hatalı çıktıda yedek mesaj üretmesi
  *  - Aynı hatanın tekrarında masaüstü uyarısının tekrarlanmaması ve toparlanma bildirimi
  *  - Sağlıklı durumda uyarı dosyasının silinmesi
+ *  - Kuyruktaki telephony_health outbox satırının SLA cron'u ile mailer'a ulaşması
  *
  * PowerShell çağrıları geçici log/uyarı/durum dosyaları ve sahte worker betikleriyle yapılır;
  * masaüstü bildirimi kapatılır. Test yalnız QA veritabanında çalışır.
@@ -22,6 +23,7 @@ if (PHP_SAPI !== 'cli') {
     exit(1);
 }
 require_once __DIR__ . '/../config/app.php';
+require_once __DIR__ . '/../includes/cli_timeout.php';
 
 $pdo = getDBConnection();
 $pass = 0; $fail = 0; $failures = [];
@@ -73,7 +75,7 @@ function hcc_run(array $cmd, array $env, string $outFile, float $timeout = 30.0)
     }
     fclose($pipes[0]);
     $exit = null;
-    $deadline = microtime(true) + $timeout;
+    $deadline = microtime(true) + cliLoadAwareTimeout($timeout, 3.0, 'PROARS_HCC_LOAD_FACTOR');
     while (microtime(true) < $deadline) {
         $st = proc_get_status($proc);
         if (!$st['running']) {
@@ -104,6 +106,7 @@ $outFile = $tmpDir . DIRECTORY_SEPARATOR . 'proars_hcc_' . $suffix . '.log';
 $psLog = $tmpDir . DIRECTORY_SEPARATOR . 'proars_hcc_' . $suffix . '.pslog';
 $psAlert = $tmpDir . DIRECTORY_SEPARATOR . 'proars_hcc_' . $suffix . '.alert';
 $psState = $tmpDir . DIRECTORY_SEPARATOR . 'proars_hcc_' . $suffix . '.state';
+$heartbeatFile = $tmpDir . DIRECTORY_SEPARATOR . 'proars_hcc_' . $suffix . '.heartbeat.json';
 $psOut = $tmpDir . DIRECTORY_SEPARATOR . 'proars_hcc_' . $suffix . '.psout';
 $watchLog = $tmpDir . DIRECTORY_SEPARATOR . 'proars_hcc_watch_' . $suffix . '.log';
 $watchAlert = $tmpDir . DIRECTORY_SEPARATOR . 'proars_hcc_watch_' . $suffix . '.alert';
@@ -127,6 +130,8 @@ $alertUserUsername = 'qa_telephony_alert_' . $suffix;
 $alertUserEmail = $alertUserUsername . '@example.invalid';
 $createdAlertUserId = null;
 $lockFp = null;
+$cronStatusFile = $repoRootForTest . '/crm/cron/cron_status.json';
+$cronStatusBefore = is_file($cronStatusFile) ? (string)file_get_contents($cronStatusFile) : null;
 
 file_put_contents($fakeMulti, "<?php\n"
     . "echo \"Çağrı İşçisi Sağlık Kontrolü\\n\";\n"
@@ -135,8 +140,11 @@ file_put_contents($fakeMulti, "<?php\n"
     . "echo \"Veritabanı: hata\\n\";\n"
     . "echo \"AMI/ARI: hata\\n\";\n"
     . "echo \"Uyarı: Kilit test uyarisi\\n\";\n"
+    . "echo \"Kod: lock_empty\\n\";\n"
     . "echo \"Uyarı: Veritabani test uyarisi\\n\";\n"
+    . "echo \"Kod: db_unavailable\\n\";\n"
     . "echo \"Uyarı: AMI/ARI test uyarisi\\n\";\n"
+    . "echo \"Kod: telephony_unavailable\\n\";\n"
     . "echo \"Sonuç: sorun var\\n\";\n"
     . "exit(1);\n");
 file_put_contents($fakePlain, "<?php\n echo \"beklenmeyen cikti\\n\"; exit(1);\n");
@@ -145,6 +153,7 @@ file_put_contents($fakeAmi, "<?php\n"
     . "echo \"Çağrı İşçisi Sağlık Kontrolü\\n\";\n"
     . "echo \"AMI/ARI: hata\\n\";\n"
     . "echo \"Uyarı: AMI/ARI kesinti uyarisi\\n\";\n"
+    . "echo \"Kod: telephony_unavailable\\n\";\n"
     . "echo \"Sonuç: sorun var\\n\";\n"
     . "exit(1);\n");
 file_put_contents($fakeLockDb, "<?php\n"
@@ -152,7 +161,9 @@ file_put_contents($fakeLockDb, "<?php\n"
     . "echo \"Kilit: sorunlu\\n\";\n"
     . "echo \"Veritabanı: hata\\n\";\n"
     . "echo \"Uyarı: Kilit boş uyarisi\\n\";\n"
+    . "echo \"Kod: lock_empty\\n\";\n"
     . "echo \"Uyarı: Veritabani kesinti uyarisi\\n\";\n"
+    . "echo \"Kod: db_unavailable\\n\";\n"
     . "echo \"Sonuç: sorun var\\n\";\n"
     . "exit(1);\n");
 $timedBody = static function (string $ms, int $age): string {
@@ -212,6 +223,8 @@ try {
 
     // 1) Worker --health-check çıktı sözleşmesi: sağlıklı durum.
     $fa = ['--health-check', '--lock-file=' . $lockFile, '--health-file=' . $healthFile];
+    $workerEnv = getenv() ?: [];
+    $workerEnv['CRM_HEALTH_CHECK_DB_NAME'] = (string)(getenv('CRM_DB_NAME') ?: DB_NAME);
     $lockFp = @fopen($lockFile, 'c');
     $locked = is_resource($lockFp) && flock($lockFp, LOCK_EX | LOCK_NB);
     if ($locked) {
@@ -224,7 +237,7 @@ try {
         'status' => 'healthy', 'pid' => getmypid(), 'interval_seconds' => 3, 'issues' => [],
         'updated_at' => date('c'), 'updated_ts' => time(),
     ]));
-    [$exit, $out] = hcc_run(array_merge([PHP_BINARY, $worker], $fa), getenv() ?: [], $outFile);
+    [$exit, $out] = hcc_run(array_merge([PHP_BINARY, $worker], $fa), $workerEnv, $outFile);
     $outNorm = str_replace(["\r\n", "\r"], "\n", $out);
     hcc_check('Worker sağlıklı çıktı sözleşmesini taşır',
         $exit === 0
@@ -243,12 +256,13 @@ try {
         fclose($lockFp);
         $lockFp = null;
     }
-    [$exit, $out] = hcc_run(array_merge([PHP_BINARY, $worker], $fa), getenv() ?: [], $outFile);
+    [$exit, $out] = hcc_run(array_merge([PHP_BINARY, $worker], $fa), $workerEnv, $outFile);
     $outNorm = str_replace(["\r\n", "\r"], "\n", $out);
     $warningLines = preg_grep('/^\s*Uyarı: /m', preg_split('/\n/', $outNorm) ?: []);
     hcc_check('Worker sorun satırlarını "Uyarı: " ön ekiyle yazar',
         $exit === 1 && count($warningLines) >= 1
         && str_contains($outNorm, 'Uyarı: Çağrı işçisi çalışmıyor (kilit boş).')
+        && preg_match('/^Kod: lock_empty$/m', $outNorm) === 1
         && preg_match('/^Sonuç: sorun var$/m', $outNorm) === 1,
         'exit=' . var_export($exit, true) . ' out=' . $out);
 
@@ -258,6 +272,7 @@ try {
         $envBase['PROARS_TELEPHONY_HEALTH_LOG'] = $psLog;
         $envBase['PROARS_TELEPHONY_HEALTH_ALERT'] = $psAlert;
         $envBase['PROARS_TELEPHONY_HEALTH_STATE'] = $psState;
+        $envBase['PROARS_TELEPHONY_HEALTH_HEARTBEAT'] = $heartbeatFile;
         $envBase['PROARS_TELEPHONY_HEALTH_NO_MSG'] = '1';
         $envBase['PROARS_TELEPHONY_ALERT_MAILER'] = $fakeMailer;
         $psCmd = ['powershell.exe', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $psScript];
@@ -285,7 +300,6 @@ try {
             json_encode($firstMail));
 
         // 4) Aynı hata tekrarında masaüstü uyarısı tekrarlanmaz; FAIL logu bir kez kalır.
-        usleep(1100000);
         [$psExit2, $psText2] = hcc_run($psCmd, $env, $psOut);
         $logText2 = is_file($psLog) ? (string)@file_get_contents($psLog) : '';
         $stateData = hcc_read_state($psState);
@@ -296,6 +310,12 @@ try {
             && hcc_mail_count($mailCapture) === 1
             && is_array($stateData) && !empty($stateData['failing']),
             'exit=' . var_export($psExit2, true) . ' log=' . $logText2 . ' state=' . json_encode($stateData) . ' out=' . $psText2);
+        $multiSignature = is_array($stateData) ? (string)($stateData['signature'] ?? '') : '';
+        hcc_check('Hata imzası yapılandırılmış hata kodlarından kurulur',
+            $multiSignature === 'db_unavailable|lock_empty|telephony_unavailable'
+            && !str_contains($multiSignature, 'uyarisi')
+            && !str_contains($multiSignature, 'Kilit test'),
+            'signature=' . $multiSignature);
 
         // 5) Sorun sürerken hata değişirse yeni uyarı gönderilir.
         $envPlain = $envBase;
@@ -303,9 +323,11 @@ try {
         [$psExitPlain] = hcc_run($psCmd, $envPlain, $psOut);
         $logText3 = is_file($psLog) ? (string)@file_get_contents($psLog) : '';
         $alertPlain = is_file($psAlert) ? (string)@file_get_contents($psAlert) : '';
+        $statePlain = hcc_read_state($psState);
         hcc_check('Uyarı satırı olmayan hatalı çıktı yedek mesajla bildirilir',
             $psExitPlain === 1
             && str_contains($alertPlain, 'health-check kod 1 : beklenmeyen cikti')
+            && ($statePlain['signature'] ?? '') === 'health_unclassified'
             && substr_count($logText3, '[FAIL]') === 2,
             'exit=' . var_export($psExitPlain, true) . ' alert=' . $alertPlain . ' log=' . $logText3);
 
@@ -331,17 +353,18 @@ try {
         $envAmi = $envBase;
         $envAmi['PROARS_TELEPHONY_WORKER'] = $fakeAmi;
         [$amiExit1] = hcc_run($psCmd, $envAmi, $psOut);
-        usleep(1100000);
         [$amiExit2] = hcc_run($psCmd, $envAmi, $psOut);
         $logAmi = is_file($psLog) ? (string)@file_get_contents($psLog) : '';
         $alertAmi = is_file($psAlert) ? (string)@file_get_contents($psAlert) : '';
-        hcc_check('Süregelen AMI/ARI kesintisi ilk uyarıdan sonra masaüstü uyarısını tekrarlamaz',
+        hcc_check('AMI/ARI bağlantı kesintisi sağlık kontrolünden ikinci uyarı göndermez',
             $amiExit1 === 1 && $amiExit2 === 1
             && str_contains($alertAmi, 'AMI/ARI kesinti uyarisi')
             && substr_count($logAmi, '[FAIL]') === 1
             && substr_count($logAmi, 'Ayni hata suruyor') === 1
-            && substr_count($logAmi, 'Masaustu bildirimi kapali') === 1,
-            'exit1=' . var_export($amiExit1, true) . ' exit2=' . var_export($amiExit2, true) . ' log=' . $logAmi . ' alert=' . $alertAmi);
+            && str_contains($logAmi, 'uyari baglanti izleyicisi tarafindan gonderilir')
+            && substr_count($logAmi, 'Masaustu bildirimi kapali') === 0
+            && hcc_last_mail($mailCapture) === [],
+            'exit1=' . var_export($amiExit1, true) . ' exit2=' . var_export($amiExit2, true) . ' log=' . $logAmi . ' alert=' . $alertAmi . ' mail=' . json_encode(hcc_last_mail($mailCapture)));
 
         $envLockDb = $envBase;
         $envLockDb['PROARS_TELEPHONY_WORKER'] = $fakeLockDb;
@@ -353,7 +376,7 @@ try {
             && str_contains($alertLock, 'Kilit boş uyarisi')
             && str_contains($alertLock, 'Veritabani kesinti uyarisi')
             && substr_count($logLock, '[FAIL]') === 2
-            && substr_count($logLock, 'Masaustu bildirimi kapali') === 2,
+            && substr_count($logLock, 'Masaustu bildirimi kapali') === 1,
             'exit=' . var_export($lockExit, true) . ' log=' . $logLock . ' alert=' . $alertLock);
 
         [$afterExit] = hcc_run($psCmd, $envOk, $psOut);

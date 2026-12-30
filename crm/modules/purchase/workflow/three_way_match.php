@@ -35,6 +35,7 @@ foreach ($argv as $arg) {
 }
 
 $pdo = getDBConnection();
+require_once $CRM_ROOT . '/includes/notifications.php';
 
 const QTY_TOLERANCE_PCT = 5.0;
 const AMT_TOLERANCE_PCT = 3.0;
@@ -282,6 +283,9 @@ if ($dryRun) {
                     '',
                 ]);
                 $paymentReleased = true;
+                if (true) {
+                    resolveNotifications($pdo, 'invoice', $singleInvoiceId);
+                }
             }
 
             $pdo->commit();

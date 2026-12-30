@@ -13,6 +13,7 @@ startSecureSession();
 require_once INCLUDES_PATH . 'auth_check.php';
 require_once INCLUDES_PATH . 'orders.php';
 require_once INCLUDES_PATH . 'audit.php';
+require_once INCLUDES_PATH . 'notifications.php';
 
 $pdo = getDBConnection();
 
@@ -120,6 +121,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
         $pdo->prepare('UPDATE orders SET status = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?')
             ->execute([$newStatus, $id]);
+
+        if ($newStatus === 'delivered') {
+            resolveNotifications($pdo, 'order', $id);
+        }
 
         $pdo->commit();
         auditLog('crm.orders', 'orders', $id, 'deliver', ['status' => $newStatus]);

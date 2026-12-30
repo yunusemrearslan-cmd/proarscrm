@@ -121,7 +121,6 @@ function mailOutboxLog(PDO $db, array $record): void
     } catch (Throwable $e) {
         error_log('[mailer] mail_outbox kaydi yazilamadi: ' . $e->getMessage());
     }
-
 }
 
 /**
@@ -129,20 +128,34 @@ function mailOutboxLog(PDO $db, array $record): void
  * İlk deneme zamanı korunur; yalnızca durum ve hata metni değişir.
  */
 function mailOutboxUpdateResult(PDO $db, int $outboxId, array $record): void
-{
-    $status = in_array($record['status'] ?? '', ['sent', 'failed', 'skipped'], true)
-        ? $record['status']
-        : 'failed';
+    {
+        $status = in_array($record['status'] ?? '', ['sent', 'failed', 'skipped'], true)
+            ? $record['status']
+            : 'failed';
+        $now = date('Y-m-d H:i:s');
+        $error = ($record['error'] ?? '') !== '' ? (string)$record['error'] : '';
 
-    try {
-        $stmt = $db->prepare('UPDATE mail_outbox SET status = ?, error_message = ?, resent_at = NOW() WHERE id = ?');
-        $stmt->execute([
-            $status,
-            ($record['error'] ?? '') !== '' ? (string)$record['error'] : null,
-            $outboxId,
-        ]);
-    } catch (Throwable $e) {
-        error_log('[mailer] mail_outbox guncellenemedi: ' . $e->getMessage());
+        // bounced_at: bounce tespiti — SMTP 5xx hata kodu veya bilinen bounce kalıpları
+        $bouncedAt = null;
+        $errLower = strtolower($error);
+        if (preg_match('/^5\d{2}/', $errLower) ||
+            str_contains($errLower, 'user unknown') ||
+            str_contains($errLower, 'bounce') ||
+            str_contains($errLower, 'mailbox full') ||
+            str_contains($errLower, 'over quota')) {
+            $bouncedAt = $now;
+        }
+
+        try {
+            $stmt = $db->prepare('UPDATE mail_outbox SET status = ?, error_message = ?, bounced_at = ?, resent_at = NOW() WHERE id = ?');
+            $stmt->execute([
+                $status,
+                ($record['error'] ?? '') !== '' ? (string)$record['error'] : null,
+                $bouncedAt,
+                $outboxId,
+            ]);
+        } catch (Throwable $e) {
+            error_log('[mailer] mail_outbox guncellenemedi: ' . $e->getMessage());
     }
 }
 

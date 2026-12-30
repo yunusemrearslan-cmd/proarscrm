@@ -55,13 +55,12 @@ Run the verification query from `scripts/check_schema_counts.php`:
 ### 2. Schema import fails
 - **Cause**: Missing `DEFINER` stripping or file corruption
 - **Solution**: Ensure `proars_crm_schema_fresh.sql` is readable and not truncated
-- **Solution**: The runner automatically strips DEFINER comments during import
+- **Solution**: Use `scripts/migrate_check.sh`; it strips DEFINER comments before importing the fresh schema
 
 ### 3. Migration errors
 - **Cause**: Skipped migrations need manual resolution
 - **Skipped migrations and reasons**:
   - `migrate_026_email_snooze.sql`: Requires specific mail configuration
-  - `migrate_070_purchase_demo_seed.sql`: Requires demo POs with FK customers not in schema
 - **Solution**: Remove `--skip=` flags if issues are resolved
 
 ### 4. "Table already exists" errors

@@ -14,6 +14,7 @@
  *   --lock-file=PATH  kilit dosyasını değiştirir (test yalıtımı)
  *   --health-file=PATH sağlık durum dosyasını değiştirir (test yalıtımı)
  *   --health-check     çalışan işçinin kilit, veritabanı ve AMI/ARI durumunu kontrol eder
+ *   --outer-timeout=SN  health-check için dış süre sınırı (varsayılan 25 sn)
  *   --offline         santral ağına çıkmadan mock sağlayıcıyla çalışır
  */
 if (PHP_SAPI !== 'cli') {
@@ -23,12 +24,29 @@ if (PHP_SAPI !== 'cli') {
     exit(1);
 }
 putenv('CRM_DB_THROW_ON_ERROR=1');
+$healthCheck = in_array('--health-check', $argv, true);
+require_once __DIR__ . '/../includes/cli_timeout.php';
+require_once __DIR__ . '/../includes/telephony_circuit_breaker.php';
+if ($healthCheck) {
+    $outerTimeoutExplicit = cliOuterTimeoutIsExplicit($argv, 'PROARS_TELEPHONY_HEALTH_OUTER_TIMEOUT_SEC');
+    $outerTimeout = cliOuterTimeoutFromArgs($argv, 'PROARS_TELEPHONY_HEALTH_OUTER_TIMEOUT_SEC', 25.0);
+    if (!$outerTimeoutExplicit && getenv('PROARS_CLI_OUTER_TIMEOUT_CHILD') !== '1') {
+        $outerTimeout = cliLoadAwareTimeout($outerTimeout, 3.0, 'PROARS_CLI_LOAD_FACTOR');
+    }
+    cliRunWithOuterTimeout('Santral health-check', $outerTimeout, 'health_timeout');
+    // Sağlık kontrolü canlı veritabanını local.php'den alır; testler CRM_HEALTH_CHECK_DB_NAME ile QA veritabanını verir.
+    $healthDbName = getenv('CRM_HEALTH_CHECK_DB_NAME');
+    if ($healthDbName !== false && $healthDbName !== '') {
+        putenv('CRM_DB_NAME=' . $healthDbName);
+    } else {
+        putenv('CRM_DB_NAME');
+    }
+}
 require_once __DIR__ . '/../config/app.php';
 require_once INCLUDES_PATH . 'calls.php';
 
 $once = in_array('--once', $argv, true);
 $offline = in_array('--offline', $argv, true);
-$healthCheck = in_array('--health-check', $argv, true);
 $lockFileArg = '';
 $healthFileArg = '';
 $interval = 3;
@@ -48,18 +66,13 @@ $log = static function (string $msg): void {
 };
 
 $logDir = dirname(__DIR__) . DIRECTORY_SEPARATOR . 'logs';
-if (!is_dir($logDir)) {
-    @mkdir($logDir, 0775, true);
-}
 $lockPath = $lockFileArg !== '' ? $lockFileArg : $logDir . DIRECTORY_SEPARATOR . 'telephony_worker.lock';
-$lockDir = dirname($lockPath);
-if (!is_dir($lockDir)) {
-    @mkdir($lockDir, 0775, true);
-}
 $healthPath = $healthFileArg !== '' ? $healthFileArg : $logDir . DIRECTORY_SEPARATOR . 'telephony_worker_health.json';
-$healthDir = dirname($healthPath);
-if (!is_dir($healthDir)) {
-    @mkdir($healthDir, 0775, true);
+foreach ([$lockPath, $healthPath] as $path) {
+    $dir = dirname($path);
+    if (!is_dir($dir)) {
+        @mkdir($dir, 0775, true);
+    }
 }
 $sanitizeHealthText = static function (string $text): string {
     $text = preg_replace('/\b(password|passwd|secret|token)\s*[=:]\s*\S+/i', '$1=[gizli]', $text) ?? $text;
@@ -103,30 +116,30 @@ if ($healthCheck) {
     $healthAge = null;
     $checkFp = @fopen($lockPath, 'c');
     if ($checkFp === false) {
-        $issues[] = 'Kilit dosyası açılamadı: ' . $lockPath;
+        $addIssue('lock_open_failed', 'Kilit dosyası açılamadı: ' . $lockPath);
     } elseif (flock($checkFp, LOCK_EX | LOCK_NB)) {
         flock($checkFp, LOCK_UN);
         fclose($checkFp);
-        $issues[] = 'Çağrı işçisi çalışmıyor (kilit boş).';
+        $addIssue('lock_empty', 'Çağrı işçisi çalışmıyor (kilit boş).');
     } else {
         $lockRunning = true;
         $lockPid = $readLockPid();
         fclose($checkFp);
         if ($healthRecord === null) {
-            $issues[] = 'Sağlık kaydı bulunamadı (' . $healthPath . ').';
+            $addIssue('health_record_missing', 'Sağlık kaydı bulunamadı (' . $healthPath . ').');
         } else {
             $lockPid ??= !empty($healthRecord['pid']) ? (int)$healthRecord['pid'] : null;
             $updatedTs = (int)($healthRecord['updated_ts'] ?? strtotime((string)($healthRecord['updated_at'] ?? '')));
             $nowTs = time();
             $maxAge = max(30, (int)($healthRecord['interval_seconds'] ?? $interval) * 4);
             if ($updatedTs <= 0) {
-                $issues[] = 'Sağlık kaydı güncel değil.';
+                $addIssue('health_record_invalid', 'Sağlık kaydı güncel değil.');
             } elseif ($updatedTs > $nowTs + 60) {
-                $issues[] = 'Sağlık kaydı ileri tarihli (' . ($updatedTs - $nowTs) . ' sn); makine saati kontrol edin.';
+                $addIssue('health_record_future', 'Sağlık kaydı ileri tarihli (' . ($updatedTs - $nowTs) . ' sn); makine saati kontrol edin.');
             } else {
                 $healthAge = max(0, $nowTs - $updatedTs);
                 if ($healthAge > $maxAge) {
-                    $issues[] = 'Sağlık kaydı güncel değil (' . $healthAge . ' sn).';
+                    $addIssue('health_record_stale', 'Sağlık kaydı güncel değil (' . $healthAge . ' sn).');
                 }
             }
             foreach ((array)($healthRecord['issues'] ?? []) as $issue) {
@@ -148,7 +161,7 @@ if ($healthCheck) {
     } catch (Throwable $e) {
         $dbError = $sanitizeHealthText($e->getMessage()) ?: 'Bilinmeyen veritabanı hatası.';
         $dbLine = 'hata — ' . $dbError;
-        $issues[] = 'Veritabanı bağlantısı kurulamadı: ' . $dbError;
+        $addIssue('db_unavailable', 'Veritabanı bağlantısı kurulamadı: ' . $dbError);
     }
     $teleLine = 'mock (kontrol atlandı)';
     $checkSettings = telephonySettings(true);
@@ -177,6 +190,24 @@ if ($healthCheck) {
             $issues[] = 'AMI/ARI erişimi başarısız: ' . $teleError;
             $teleIssueAdded = true;
         }
+        if ($teleError) {
+            $teleLine = 'asterisk — hata — ' . $teleError;
+            $addIssue('telephony_unavailable', 'AMI/ARI erişimi başarısız: ' . $teleError);
+            $teleIssueAdded = true;
+            // Record failure in circuit breaker
+            $cb = new TelephonyCircuitBreaker('telephony', 5, 60);
+            $cb->recordFailure();
+            if ($cb->isOpen()) {
+                $addIssue('circuit_breaker_open', 'Santral devre kesici açık; ' . $cb->getFailureCount() . ' ardışık başarısızlık.');
+            }
+        } else {
+            // Record success in circuit breaker
+            $cb = new TelephonyCircuitBreaker('telephony', 5, 60);
+            $cb->recordSuccess();
+        }
+    }
+    if (!$teleIssueAdded && $pendingTelephonyIssue !== '') {
+        $addIssue('telephony_unavailable', $pendingTelephonyIssue);
     }
     if (!$teleIssueAdded && $pendingTelephonyIssue !== '') {
         $issues[] = $pendingTelephonyIssue;
@@ -192,7 +223,8 @@ if ($healthCheck) {
     echo 'Veritabanı: ' . $dbLine . PHP_EOL;
     echo 'AMI/ARI: ' . $teleLine . PHP_EOL;
     foreach ($issues as $issue) {
-        echo 'Uyarı: ' . $issue . PHP_EOL;
+        echo 'Uyarı: ' . $issue['message'] . PHP_EOL;
+        echo 'Kod: ' . $issue['code'] . PHP_EOL;
     }
     echo 'Sonuç: ' . (empty($issues) ? 'sağlıklı' : 'sorun var') . PHP_EOL;
     exit(empty($issues) ? 0 : 1);
