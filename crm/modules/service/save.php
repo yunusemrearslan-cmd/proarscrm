@@ -78,8 +78,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $formId = $pdo->lastInsertId();
         }
 
-        // NEW: Resolve ticket notifications when service form is saved
-        if ($ticketId > 0) {
+        // Resolve ticket notifications only when the form is invoiced or completed,
+        // so draft saves do not prematurely resolve ticket notifications.
+        if ($ticketId > 0 && in_array($status, ['invoiced', 'completed', 'done', 'closed'], true)) {
             resolveNotifications($pdo, 'ticket', $ticketId);
         }
         // NEW: Time entry recording - record labor hours for profitability

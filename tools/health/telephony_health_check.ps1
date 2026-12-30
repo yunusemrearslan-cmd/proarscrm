@@ -41,12 +41,13 @@ function Send-HealthAlert([string]$kind, [string]$text) {
     return $alert.Mailed
 }
 
-function Invoke-WorkerHealthCheck([string]$php, [string]$script, [int]$timeoutSec) {
+function Invoke-WorkerHealthCheck([string]$php, [string]$script, [int]$timeoutSec, [int]$workerOuterSec = 0) {
     $result = @{ Lines = @(); ExitCode = -1; TimedOut = $false; Error = '' }
     try {
         $psi = New-Object System.Diagnostics.ProcessStartInfo
         $psi.FileName = $php
         $psi.Arguments = '"' + $script + '" --health-check'
+        if ($workerOuterSec -gt 0) { $psi.Arguments += ' --outer-timeout=' + $workerOuterSec }
         $psi.UseShellExecute = $false
         $psi.RedirectStandardOutput = $true
         $psi.RedirectStandardError = $true
@@ -97,20 +98,65 @@ function Read-HealthState {
 
 function Save-HealthState($state) {
     try {
-        $state | ConvertTo-Json -Compress | Set-Content -LiteralPath $stateFile -Encoding UTF8
+        Write-AtomicTextFile -Path $stateFile -Text ($state | ConvertTo-Json -Compress)
     } catch { }
 }
 
 function Save-HealthHeartbeat([string]$status, [int]$exitCode) {
     try {
-        [ordered]@{
+        $payload = [ordered]@{
             last_run = (Get-Date).ToString('o')
             last_run_ts = [DateTimeOffset]::Now.ToUnixTimeSeconds()
             status = $status
             exit_code = $exitCode
             pid = $PID
-        } | ConvertTo-Json -Compress | Set-Content -LiteralPath $heartbeatFile -Encoding UTF8
+        } | ConvertTo-Json -Compress
+        Write-AtomicTextFile -Path $heartbeatFile -Text $payload
     } catch { }
+}
+
+# Sistem yuku (CPU ve bos bellek) 1.0-3.0 arasi zaman asimi carpani verir.
+function Get-HealthLoadFactor {
+    $override = [string]$env:PROARS_TELEPHONY_HEALTH_LOAD_FACTOR
+    if ($override -ne '') {
+        $parsed = 0.0
+        if ([double]::TryParse($override, [Globalization.NumberStyles]::Float, [Globalization.CultureInfo]::InvariantCulture, [ref]$parsed) -and $parsed -gt 0) {
+            return [Math]::Round([Math]::Max(1.0, [Math]::Min(3.0, $parsed)), 4)
+        }
+    }
+    $cpuPercent = $null
+    $freePercent = $null
+    try {
+        $cpuAverage = Get-CimInstance -ClassName Win32_Processor -ErrorAction Stop | Measure-Object -Property LoadPercentage -Average
+        if ($cpuAverage -and $null -ne $cpuAverage.Average) { $cpuPercent = [double]$cpuAverage.Average }
+    } catch { }
+    try {
+        $os = Get-CimInstance -ClassName Win32_OperatingSystem -ErrorAction Stop
+        if ($os -and [double]$os.TotalVisibleMemorySize -gt 0) {
+            $freePercent = 100.0 * [double]$os.FreePhysicalMemory / [double]$os.TotalVisibleMemorySize
+        }
+    } catch { }
+    $factor = 1.0
+    if ($null -ne $cpuPercent -and $cpuPercent -gt 0) {
+        $factor += [Math]::Min(1.0, $cpuPercent / 100.0)
+    }
+    if ($null -ne $freePercent -and $freePercent -ge 0 -and $freePercent -lt 15.0) {
+        $factor += [Math]::Min(0.5, ((15.0 - $freePercent) / 15.0) * 0.5)
+    }
+    return [Math]::Round([Math]::Max(1.0, [Math]::Min(3.0, $factor)), 4)
+}
+
+function Get-HealthTimeoutProfile {
+    param([int]$BaseSec, [int]$MaxSec = 0)
+    if ($BaseSec -lt 1) { $BaseSec = 1 }
+    if ($MaxSec -le 0) {
+        $MaxSec = [int][Math]::Min(900, [Math]::Max($BaseSec, $BaseSec * 3))
+    }
+    if ($MaxSec -lt $BaseSec) { $MaxSec = $BaseSec }
+    $factor = Get-HealthLoadFactor
+    $scaled = [int][Math]::Ceiling($BaseSec * $factor)
+    $effective = [int][Math]::Min($MaxSec, [Math]::Max($BaseSec, $scaled))
+    return @{ BaseSec = $BaseSec; MaxSec = $MaxSec; Factor = $factor; TimeoutSec = $effective }
 }
 
 foreach ($file in @($logFile, $alertFile, $stateFile, $heartbeatFile)) {
@@ -118,6 +164,12 @@ foreach ($file in @($logFile, $alertFile, $stateFile, $heartbeatFile)) {
     if ($dir) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
 }
 
+$lock = Enter-FileLock -Path $stateFile -TimeoutMs 10000
+if (-not $lock.Acquired) {
+    Write-Health 'INFO' 'Baska bir santral saglik kontrolu calisiyor; bu calisma atlandi.'
+    exit 0
+}
+try {
 $state = Read-HealthState
 Write-Health 'INFO' 'Santral saglik kontrolu basladi'
 try { [Console]::OutputEncoding = [System.Text.Encoding]::UTF8 } catch { }
@@ -134,12 +186,23 @@ if (-not (Test-Path -LiteralPath $worker -PathType Leaf)) {
 }
 
 if ($problems.Count -eq 0) {
-    $healthTimeout = 30
+    $baseTimeout = 30
     $parsedTimeout = 0
     if ([int]::TryParse([string]$env:PROARS_TELEPHONY_HEALTH_TIMEOUT_SEC, [ref]$parsedTimeout) -and $parsedTimeout -gt 0) {
-        $healthTimeout = $parsedTimeout
+        $baseTimeout = $parsedTimeout
     }
-    $check = Invoke-WorkerHealthCheck $phpExe $worker $healthTimeout
+    $maxTimeout = 0
+    $parsedMax = 0
+    if ([int]::TryParse([string]$env:PROARS_TELEPHONY_HEALTH_TIMEOUT_MAX_SEC, [ref]$parsedMax) -and $parsedMax -gt 0) {
+        $maxTimeout = $parsedMax
+    }
+    $timeoutProfile = Get-HealthTimeoutProfile -BaseSec $baseTimeout -MaxSec $maxTimeout
+    $healthTimeout = [int]$timeoutProfile.TimeoutSec
+    $workerOuterTimeout = [Math]::Max(1, [int][Math]::Floor($healthTimeout * 5 / 6))
+    if ($healthTimeout -gt $baseTimeout) {
+        Write-Health 'INFO' ("Yuk nedeniyle saglik kontrolu zaman asimi uzatildi: {0} sn (temel {1} sn, carpan {2})." -f $healthTimeout, $baseTimeout, $timeoutProfile.Factor)
+    }
+    $check = Invoke-WorkerHealthCheck $phpExe $worker $healthTimeout $workerOuterTimeout
     if ($check.Error -ne '') {
         $problems += "health-check baslatilamadi: $($check.Error)"
         $failureCodes += 'health_start_failed'
@@ -196,7 +259,7 @@ if ($problems.Count -eq 0) {
 $detail = 'Santral saglik kontrolu basarisiz: ' + ($problems -join '; ')
 $cleanDetail = ($detail -replace '\s+', ' ').Trim()
 $failureSignature = (@($failureCodes | Sort-Object -Unique) -join '|')
-Set-Content -LiteralPath $alertFile -Value "$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss') $cleanDetail" -Encoding UTF8
+Write-AtomicTextFile -Path $alertFile -Text "$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss') $cleanDetail"
 
 $sameFailure = $state.failing -and ($state.signature -eq $failureSignature)
 $telephonyOnly = ($failureSignature -eq 'telephony_unavailable')
@@ -233,3 +296,6 @@ Save-HealthState $state
 Save-HealthHeartbeat 'failed' 1
 Trim-LogFile $logFile
 exit 1
+} finally {
+    Exit-FileLock $lock
+}

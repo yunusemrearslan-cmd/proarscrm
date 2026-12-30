@@ -252,6 +252,7 @@ $tests = [
     'ci_shard_check' => ['label' => 'CI shard kapsam kontrolü: eksik, tekrar eden ve boş shard reddedilir', 'script' => 'ci_shard_check_regression.php'],
     'qa_database_guard' => ['label' => 'QA veritabanı koruması: non-QA engelleme, QA erişimi ve e2e_seed.php', 'script' => 'qa_database_guard_regression.php'],
     'telephony_connection_watch' => ['label' => 'Santral bağlantı hatası izleyici: eşik, tekrar azaltma, toparlanma ve yapılandırılmış hata imzası', 'script' => 'telephony_connection_watch_regression.php'],
+    'telephony_health_single_instance' => ['label' => 'Santral sağlık/bağlantı izleme tek örnek kilidi ve atomik durum/uyarı yazımı', 'script' => 'telephony_health_single_instance_regression.php'],
     'telephony_health_contract' => ['label' => 'Santral sağlık kontrolü çıktı sözleşmesi ve uyarı kanalı: ayrı uyarılar, tekrar azaltma, toparlanma', 'script' => 'telephony_health_contract_regression.php'],
     'telephony_health_admin' => ['label' => 'Admin santral sağlık yardımcıları: worker kalp atışı ve zamanlanmış görev durumları', 'script' => 'telephony_health_admin_regression.php'],
     'telephony_preflight' => ['label' => 'Santral salt okunur ön kontrol: DNS, TCP, AMI, ARI ve WebSocket erişimi', 'script' => 'telephony_preflight_regression.php'],
@@ -308,6 +309,8 @@ $tests = [
     'dashboard' => ['label' => 'Dashboard HTTP ve PHP hata kontrolü', 'script' => 'dashboard_regression.php'],
     'permission_matrix_rollback' => ['label' => 'İzin matrisi geçmiş kaydı başarısız olunca geri alma', 'script' => 'portal_permission_matrix_rollback_regression.php'],
     'jobs' => ['label' => 'Zamanlanmış iş sağlığı ve yönetici uyarısı', 'script' => 'job_health_regression.php'],
+    'live_cron_health' => ['label' => 'Canlı cron ve yedek dosyası hata/gecikme uyarıları', 'script' => 'live_cron_health_regression.php'],
+    'restore_drill' => ['label' => 'Şifreli off-PC yedekten otomatik geri yükleme tatbikatı ve hata uyarısı', 'script' => 'restore_drill_regression.php'],
     'portal' => ['label' => 'Müşteri portalı RBAC: admin/editor/viewer GET ve CSRF jetonlu POST/PUT/DELETE erişimleri', 'script' => 'portal_rbac_http_regression.php'],
     'portal_roles' => ['label' => 'Müşteri portalı rol seçimi, user_role geçmişi ve geri alma', 'script' => 'portal_role_history_regression.php'],
     'portal_rbac_audit_trail' => ['label' => 'Portal rol/yetki denetim izi: kim, eski/yeni değer, zaman, IP ve yönetici görünümü', 'script' => 'portal_rbac_audit_trail_http_regression.php'],
@@ -328,6 +331,7 @@ $tests = [
     'portal_rbac_compat' => ['label' => 'Portal RBAC geriye dönük uyumluluk: boş rol varsayılanı ve eski oturum', 'script' => 'portal_rbac_compat_regression.php'],
     'portal_profile_update_order' => ['label' => 'Portal profil güncellemede e-posta doğrulama sırası', 'script' => 'portal_profile_update_order_regression.php'],
     'definer_regex' => ['label' => 'Definer regex testi: trigger ve routine DEFINER yorumlari kaldirilir', 'script' => 'definer_regex_regression.php'],
+    'restore_drill_weekly' => ['label' => 'Haftalik geri yukleme tatbikati: yedek/tablo varlik kontrolleri ve tablo eksik mesaji', 'script' => 'restore_drill_weekly_regression.php'],
 ];
 $projectRoot = dirname(__DIR__, 2);
 $args = array_slice($argv, 1);

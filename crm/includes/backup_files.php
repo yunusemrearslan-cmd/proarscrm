@@ -21,12 +21,7 @@ if (!function_exists('backupFilesDefaultSource')) {
         if (is_string($env) && $env !== '') {
             return rtrim($env, '\\/');
         }
-        // The scheduled task runs from the repository, but the files to keep
-        // are the deployed copy.
-        $deployed = 'C:\\xampp\\htdocs\\crm';
-        if (is_dir($deployed)) {
-            return $deployed;
-        }
+        // The scheduled task runs from the repository.
         return rtrim(dirname(__DIR__, 2), '\\/');
     }
 

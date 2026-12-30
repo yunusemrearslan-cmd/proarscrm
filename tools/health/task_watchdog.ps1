@@ -23,6 +23,7 @@ if ([int]::TryParse([string]$env:PROARS_TELEPHONY_HEALTH_DEADMAN_MINUTES, [ref]$
     $healthDeadmanMinutes = $parsedDeadman
 }
 $alertMailer = if ($env:PROARS_TELEPHONY_ALERT_MAILER) { $env:PROARS_TELEPHONY_ALERT_MAILER } else { Join-Path $crmDir 'bin\telephony_health_alert_mail.php' }
+$jobHealthScript = if ($env:PROARS_JOB_HEALTH_SCRIPT) { $env:PROARS_JOB_HEALTH_SCRIPT } else { Join-Path $crmDir 'bin\job_health_alert.php' }
 $phpCommand = Get-Command php -ErrorAction SilentlyContinue
 $phpExe = if ($env:PROARS_PHP_EXE) { $env:PROARS_PHP_EXE } elseif ($phpCommand -and $phpCommand.Source) { $phpCommand.Source } else { 'php' }
 
@@ -30,6 +31,9 @@ $phpExe = if ($env:PROARS_PHP_EXE) { $env:PROARS_PHP_EXE } elseif ($phpCommand -
 # checkStopped/deadman: durum Ready/Running/Queued disinda kalirsa sorun sayilir (deadman ayrica sonraki calisma ve kalp atisini da kontrol eder)
 $watch = @(
     @{ name = 'Proars CRM Gunluk Yedek';                    maxHours = 30 },
+    @{ name = 'Proars CRM Live Scheduler';                  maxHours = 26 },
+    @{ name = 'Proars CRM Live Mail Archive';               maxHours = 26 },
+    @{ name = 'Proars CRM Live Reminders';                  maxHours = 26 },
     @{ name = 'Proars CRM Saglik Kontrolu';                 maxHours = 192 },
     @{ name = 'Proars CRM Haftalik Geri Yukleme Testi';     maxHours = 192 },
     @{ name = 'Proars CRM Santral Saglik Kontrolu';         maxMinutes = $healthDeadmanMinutes; deadman = $true; script = 'tools\health\telephony_health_check.ps1' },
@@ -297,6 +301,26 @@ foreach ($w in $watch) {
     }
 }
 
+# Is sağlığı ve yedek dosyası gecikme denetimi (PHP): gecikmiş canlı görevler ve
+# eski/eksik yedek dosyaları için uyarıyı kendi gönderir; burada yalnız hata çıkışı sorun sayılır.
+if ($env:PROARS_WATCHDOG_SKIP_JOB_HEALTH -ne '1') {
+    if (-not (Test-Path -LiteralPath $jobHealthScript -PathType Leaf)) {
+        $problems += "is sagligi izleyicisi yok: $jobHealthScript"
+    } else {
+        try {
+            $jobHealthOutput = & $phpExe $jobHealthScript 2>&1
+            $jobHealthExit = $LASTEXITCODE
+            if ($jobHealthExit -ne 0) {
+                $jobHealthText = (($jobHealthOutput | ForEach-Object { [string]$_ }) -join ' ').Trim()
+                if ([string]::IsNullOrWhiteSpace($jobHealthText)) { $jobHealthText = "cikis $jobHealthExit" }
+                $problems += "is sagligi izleyicisi: $jobHealthText"
+            }
+        } catch {
+            $problems += "is sagligi izleyicisi hata verdi: $($_.Exception.Message)"
+        }
+    }
+}
+
 Write-LogEntry $logFile 'INFO' ('denetlendi: ' + (($watch | ForEach-Object { $_.name }) -join ', '))
 
 if ($problems.Count -eq 0) {
@@ -320,7 +344,7 @@ if (-not $noDesktop) {
     $msgText = $text -replace '&', 've'
     & msg.exe * /TIME:300 "Proars CRM gorev uyarisi: $msgText" 2>$null | Out-Null
     if ($LASTEXITCODE -ne 0) {
-        Set-Content -LiteralPath $alertFile -Value "$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss') $text" -Encoding UTF8
+        Write-AtomicTextFile -Path $alertFile -Text "$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss') $text"
     }
 }
 Trim-LogFile $logFile

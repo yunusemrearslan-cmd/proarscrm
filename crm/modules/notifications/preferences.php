@@ -120,7 +120,7 @@ require_once __DIR__ . '/../../includes/header.php';
             </div>
             <div class="col-auto mt-2">
                 <label class="form-label small">Saat dilimi</label>
-                <select name="timezone" class="form-select form-select-sm" id="quietTzUser" value="<?= e($quietTz) ?>">
+                <select name="timezone" class="form-select form-select-sm" id="quietTzUser">
                     <option value=""><?= e(date_default_timezone_get()) ?> (varsayılan)</option>
                     <?php
                     $tzGroups = [];

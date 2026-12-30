@@ -105,6 +105,17 @@ function jobStatusDefinitions(): array
             'timeout'     => 300,
             'failure_alert_threshold' => 1,
         ],
+        'restore_drill' => [
+            'name'        => 'Haftalık Yedek Geri Yükleme Tatbikatı',
+            'description' => 'Şifreli off-PC veritabanı ve dosya yedeğini çözüp geçici veritabanına ve klasöre geri yükler.',
+            'task_name'   => 'Proars CRM Haftalik Geri Yukleme Testi',
+            'schedule'    => 'Her Pazartesi 03:30',
+            'max_age_minutes' => 11520,
+            'script'      => 'bin/restore_drill.php',
+            'args'        => [],
+            'timeout'     => 1800,
+            'failure_alert_threshold' => 1,
+        ],
         'backup_files' => [
             'name'        => 'Yedek Dosyaları',
             'description' => 'Günlük veritabanı dökümü ve uygulama dosyaları arşivinin varlığını ve tazeliğini denetler.',
@@ -169,7 +180,7 @@ function jobStatusDefinitions(): array
 /** Sağlık panelinde öne çıkan temel zamanlanmış işler. */
 function jobStatusCoreKeys(): array
 {
-    return ['activity_reminders', 'sla_escalations', 'mail_fetch', 'email_sync', 'mail_outbox', 'daily_backup', 'backup_files', 'live_scheduler', 'live_mail_archive', 'live_reminders', 'sla_breach_queue'];
+    return ['activity_reminders', 'sla_escalations', 'mail_fetch', 'email_sync', 'mail_outbox', 'daily_backup', 'restore_drill', 'backup_files', 'live_scheduler', 'live_mail_archive', 'live_reminders', 'sla_breach_queue'];
 }
 
 /** Gecikme uyarısı izlenecek işler. */
@@ -459,11 +470,11 @@ function jobStatusBackupFilesHealth(?int $now = null, array $options = []): arra
 }
 
 /** Yedek dosyaları için sanal iş satırı. */
-function jobStatusBackupFilesRecord(?int $now = null): array
+function jobStatusBackupFilesRecord(?int $now = null, array $options = []): array
 {
     $definitions = jobStatusDefinitions();
     $def = $definitions['backup_files'];
-    $health = jobStatusBackupFilesHealth($now);
+    $health = jobStatusBackupFilesHealth($now, $options);
     $stored = jobStatusRead('backup_files') ?? [];
     $latestMtime = 0;
     foreach ($health['files'] as $file) {
@@ -586,15 +597,8 @@ function jobStatusRunStalenessAlerts(?callable $notifier = null, ?int $now = nul
 {
     $now = $now ?? time();
     $summary = ['checked' => 0, 'problems' => 0, 'alerts' => 0, 'errors' => []];
-    $all = jobStatusAll($now);
+    $all = jobStatusAll($now, $options);
     $keys = jobStatusStalenessKeys();
-    if ($options) {
-        $all['backup_files'] = array_merge(jobStatusBackupFilesRecord($now), []);
-        if (isset($options['backup_dir'])) {
-            putenv('PROARS_BACKUP_DIR=' . $options['backup_dir']);
-            $all['backup_files'] = jobStatusBackupFilesRecord($now);
-        }
-    }
     foreach ($keys as $key) {
         if (!isset($all[$key])) {
             continue;
@@ -788,7 +792,7 @@ function jobStatusRead(string $jobKey): ?array
     return is_array($data) ? $data : null;
 }
 
-function jobStatusAll(?int $now = null): array
+function jobStatusAll(?int $now = null, array $options = []): array
 {
     $rows = [];
     foreach (jobStatusDefinitions() as $key => $def) {
@@ -817,7 +821,7 @@ function jobStatusAll(?int $now = null): array
             'stale_alert_error' => '',
         ];
         if (!empty($def['virtual']) && $key === 'backup_files') {
-            $rows[$key] = jobStatusBackupFilesRecord($now);
+            $rows[$key] = jobStatusBackupFilesRecord($now, $options);
             continue;
         }
         if ($row) {

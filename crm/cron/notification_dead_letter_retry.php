@@ -28,21 +28,11 @@ try {
 }
 
 $maxAgeDays = (int)(getenv('CRM_DEAD_LETTER_RETRY_AGE_DAYS') ?: 1);
-$retried = 0;
-$skipped = 0;
 
 try {
-    $stmt = $pdo->prepare("SELECT id FROM notification_queue WHERE status = 'dead' AND created_at < DATE_SUB(NOW(), INTERVAL ? DAY) ORDER BY id ASC");
-    $stmt->execute([$maxAgeDays]);
-    $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
-    foreach ($rows as $row) {
-        $qid = (int)$row['id'];
-        if (retryDeadLetter($pdo, $qid)) {
-            $retried++;
-        } else {
-            $skipped++;
-        }
-    }
+    $result = deadLetterRetryCron($pdo, $maxAgeDays);
+    $retried = $result['retried'];
+    $skipped = $result['skipped'];
 } catch (Throwable $e) {
     error_log('Dead letter retry cron: ' . $e->getMessage());
     exit(1);

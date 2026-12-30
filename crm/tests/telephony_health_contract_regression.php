@@ -23,6 +23,7 @@ if (PHP_SAPI !== 'cli') {
     exit(1);
 }
 require_once __DIR__ . '/../config/app.php';
+require_once __DIR__ . '/../includes/cli_timeout.php';
 
 $pdo = getDBConnection();
 $pass = 0; $fail = 0; $failures = [];
@@ -66,15 +67,22 @@ function hcc_mail_count(string $file): int {
     return count(file($file, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES) ?: []);
 }
 
+function hcc_effective_timeout(float $baseTimeout): float {
+    $base = max(0.1, $baseTimeout);
+    $factor = cliSystemLoadFactor(3.0, 'PROARS_HCC_LOAD_FACTOR');
+    return max($base, min($base * 3.0, $base * $factor));
+}
+
 function hcc_run(array $cmd, array $env, string $outFile, float $timeout = 30.0): array {
     @unlink($outFile);
+    $effectiveTimeout = hcc_effective_timeout($timeout);
     $proc = proc_open($cmd, [0 => ['pipe', 'r'], 1 => ['file', $outFile, 'w'], 2 => ['file', $outFile, 'a']], $pipes, dirname(__DIR__, 2), $env);
     if (!is_resource($proc)) {
         return [127, ''];
     }
     fclose($pipes[0]);
     $exit = null;
-    $deadline = microtime(true) + $timeout;
+    $deadline = microtime(true) + $effectiveTimeout;
     while (microtime(true) < $deadline) {
         $st = proc_get_status($proc);
         if (!$st['running']) {
@@ -120,6 +128,7 @@ $fakeLockDb = $tmpDir . DIRECTORY_SEPARATOR . 'proars_hcc_fake_lockdb_' . $suffi
 $fakeTimedA = $tmpDir . DIRECTORY_SEPARATOR . 'proars_hcc_fake_timed_a_' . $suffix . '.php';
 $fakeTimedB = $tmpDir . DIRECTORY_SEPARATOR . 'proars_hcc_fake_timed_b_' . $suffix . '.php';
 $fakeSleep = $tmpDir . DIRECTORY_SEPARATOR . 'proars_hcc_fake_sleep_' . $suffix . '.php';
+$fakeSlowOk = $tmpDir . DIRECTORY_SEPARATOR . 'proars_hcc_fake_slow_ok_' . $suffix . '.php';
 $fakeMailer = $tmpDir . DIRECTORY_SEPARATOR . 'proars_hcc_fake_mailer_' . $suffix . '.php';
 $mailCapture = $tmpDir . DIRECTORY_SEPARATOR . 'proars_hcc_mail_' . $suffix . '.jsonl';
 $fakeSmtp = $tmpDir . DIRECTORY_SEPARATOR . 'proars_hcc_fake_smtp_' . $suffix . '.php';
@@ -128,6 +137,7 @@ $watchMailSettingsScript = dirname(__DIR__) . '/bin/task_watchdog_mail_settings.
 $fakeMsg = $tmpDir . DIRECTORY_SEPARATOR . 'proars_hcc_fake_msg_' . $suffix . '.ps1';
 $msgCapture = $tmpDir . DIRECTORY_SEPARATOR . 'proars_hcc_msg_' . $suffix . '.json';
 $missingMsg = $tmpDir . DIRECTORY_SEPARATOR . 'proars_hcc_missing_msg_' . $suffix . '.exe';
+$fakeJobHealth = $tmpDir . DIRECTORY_SEPARATOR . 'proars_hcc_fake_job_health_' . $suffix . '.php';
 $queueStub = $tmpDir . DIRECTORY_SEPARATOR . 'proars_hcc_queue_stub_' . $suffix . '.php';
 $queueCapture = $tmpDir . DIRECTORY_SEPARATOR . 'proars_hcc_queue_capture_' . $suffix . '.jsonl';
 $mailerScript = __DIR__ . '/../bin/telephony_health_alert_mail.php';
@@ -185,7 +195,9 @@ $timedBody = static function (string $ms, int $age): string {
 file_put_contents($fakeTimedA, $timedBody('3006', 11));
 file_put_contents($fakeTimedB, $timedBody('3099', 12));
 file_put_contents($fakeSleep, "<?php\nsleep(3);\necho \"Uyarı: AMI/ARI test uyarisi\\n\";\nexit(1);\n");
+file_put_contents($fakeSlowOk, "<?php\nusleep(1200000);\necho \"Çağrı İşçisi Sağlık Kontrolü\\nSonuç: sağlıklı\\n\";\nexit(0);\n");
 file_put_contents($fakeMailer, "<?php\nfile_put_contents(" . var_export($mailCapture, true) . ", json_encode(['kind' => \$argv[1] ?? '', 'message' => base64_decode((string)(\$argv[2] ?? ''), true) ?: ''], JSON_UNESCAPED_UNICODE) . \"\\n\", FILE_APPEND); exit(0);\n");
+file_put_contents($fakeJobHealth, "<?php\necho \"Kontrol edilen is: 4\\nGonderilen uyari: 0\\n\";\nexit(0);\n");
 file_put_contents($fakeMsg, "Set-Content -LiteralPath " . var_export($msgCapture, true) . " -Value (ConvertTo-Json -InputObject @(\$args) -Compress) -Encoding UTF8\nexit 1\n");
 file_put_contents($queueStub, <<<'PHP'
 <?php
@@ -227,6 +239,38 @@ try {
     hcc_check('Görev bekçisi offsite konum kontrolu yapmaz (installer yok)',
         !str_contains($watchdogScriptText, "Proars CRM Ikinci Yedek Konum Kontrolu"),
         'watchdog still references offsite task');
+    hcc_check('Sağlık betiği yükü dikkate alan zaman aşımı kullanır',
+        str_contains($psScriptText, 'Get-HealthLoadFactor')
+        && str_contains($psScriptText, 'Get-HealthTimeoutProfile')
+        && str_contains($psScriptText, 'PROARS_TELEPHONY_HEALTH_LOAD_FACTOR')
+        && str_contains($psScriptText, 'PROARS_TELEPHONY_HEALTH_TIMEOUT_MAX_SEC')
+        && str_contains($psScriptText, '--outer-timeout='),
+        'Sağlık betiği yük çarpanı veya sınırlı zaman aşımı içermiyor');
+    hcc_check('Yük çarpanı CPU ve boş belleğe göre hesaplanır',
+        abs(cliLoadFactorFromMetrics(0.0, 50.0) - 1.0) < 0.0001
+        && abs(cliLoadFactorFromMetrics(50.0, 50.0) - 1.5) < 0.0001
+        && cliLoadFactorFromMetrics(100.0, 5.0) > 2.0
+        && cliLoadFactorFromMetrics(100.0, 0.0) <= 3.0,
+        'factor değerleri beklenen aralıkta değil');
+    $workerSource = (string)@file_get_contents($worker);
+    $timeoutHelperSource = (string)@file_get_contents(__DIR__ . '/../includes/cli_timeout.php');
+    hcc_check('Worker ve sözleşme test koşucusu yükü dikkate alan zaman aşımı kullanır',
+        str_contains($workerSource, 'cliLoadAwareTimeout')
+        && str_contains($workerSource, 'cliOuterTimeoutIsExplicit')
+        && str_contains($timeoutHelperSource, 'function cliSystemLoadFactor')
+        && str_contains($timeoutHelperSource, 'function cliLoadAwareTimeout')
+        && str_contains((string)@file_get_contents(__FILE__), 'hcc_effective_timeout'),
+        'Yük çarpanı worker veya sözleşme koşucusunda eksik');
+    $previousHccFactor = getenv('PROARS_HCC_LOAD_FACTOR');
+    putenv('PROARS_HCC_LOAD_FACTOR=1');
+    [$shortTimeoutExit] = hcc_run([PHP_BINARY, '-r', 'usleep(900000);'], getenv() ?: [], $outFile, 0.5);
+    putenv('PROARS_HCC_LOAD_FACTOR=3');
+    [$scaledTimeoutExit] = hcc_run([PHP_BINARY, '-r', 'usleep(900000);'], getenv() ?: [], $outFile, 0.5);
+    if ($previousHccFactor === false) { putenv('PROARS_HCC_LOAD_FACTOR'); }
+    else { putenv('PROARS_HCC_LOAD_FACTOR=' . $previousHccFactor); }
+    hcc_check('Sözleşme test koşucusu yük altında zaman aşımını uzatır',
+        $shortTimeoutExit === 124 && $scaledTimeoutExit === 0,
+        'short_exit=' . var_export($shortTimeoutExit, true) . ' scaled_exit=' . var_export($scaledTimeoutExit, true));
     hcc_check('Görev bekçisi SMTP yedeği proje mail ayarlarını kullanır',
         is_file($watchMailSettingsScript)
         && str_contains($watchdogScriptText, 'task_watchdog_mail_settings.php')
@@ -342,6 +386,7 @@ try {
         $envBase['PROARS_TELEPHONY_HEALTH_HEARTBEAT'] = $heartbeatFile;
         $envBase['PROARS_TELEPHONY_HEALTH_NO_MSG'] = '1';
         $envBase['PROARS_TELEPHONY_ALERT_MAILER'] = $fakeMailer;
+        $envBase['PROARS_TELEPHONY_HEALTH_LOAD_FACTOR'] = '1';
         $psCmd = ['powershell.exe', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $psScript];
 
         // 3) Uyarı satırları ayrı ayrı iletilir; ilk hatada uyarı dosyası ve FAIL log yazılır.
@@ -602,6 +647,22 @@ try {
             'exit=' . var_export($sleepExit, true)
             . ' log=' . $logSleep . ' alert=' . $alertSleep . ' out=' . $sleepOut);
 
+        // 13b) Yük çarpanı sağlık kontrolü zaman aşımını uzatır; yavaş ama sağlıklı kontrol başarısız sayılmaz.
+        hcc_remove_files([$psLog, $psAlert, $psState]);
+        $envSlowLoad = $envBase;
+        $envSlowLoad['PROARS_TELEPHONY_WORKER'] = $fakeSlowOk;
+        $envSlowLoad['PROARS_TELEPHONY_HEALTH_TIMEOUT_SEC'] = '1';
+        $envSlowLoad['PROARS_TELEPHONY_HEALTH_LOAD_FACTOR'] = '1';
+        [$slowTimeoutExit] = hcc_run($psCmd, $envSlowLoad, $psOut);
+        $alertSlowTimeout = is_file($psAlert) ? (string)@file_get_contents($psAlert) : '';
+        $envSlowLoad['PROARS_TELEPHONY_HEALTH_LOAD_FACTOR'] = '3';
+        [$slowScaledExit] = hcc_run($psCmd, $envSlowLoad, $psOut);
+        hcc_check('Yük çarpanı sağlık kontrolü zaman aşımını uzatır',
+            $slowTimeoutExit === 1 && str_contains($alertSlowTimeout, 'zaman asimi')
+            && $slowScaledExit === 0 && !is_file($psAlert),
+            'timeout_exit=' . var_export($slowTimeoutExit, true) . ' timeout_alert=' . $alertSlowTimeout
+            . ' scaled_exit=' . var_export($slowScaledExit, true) . ' out=' . $psOut);
+
         // 14) Görev bekçisi: eksik, durmuş/devre dışı veya sağlıksız santral görevlerinde e-posta uyarısı.
         hcc_check('Görev bekçisi betiği bulunur', is_file($watchdogScript));
         $watchEnvBase = getenv() ?: [];
@@ -611,6 +672,7 @@ try {
         $watchEnvBase['PROARS_WATCHDOG_ALERT'] = $watchAlert;
         $watchEnvBase['PROARS_WATCHDOG_TASKS_FILE'] = $watchTasksFile;
         $watchEnvBase['PROARS_WATCHDOG_NO_MSG'] = '1';
+        $watchEnvBase['PROARS_JOB_HEALTH_SCRIPT'] = $fakeJobHealth;
         $watchEnvBase['PROARS_TELEPHONY_HEALTH_HEARTBEAT'] = $heartbeatFile;
         $writeHeartbeat = static function (int $ts = 0) use ($heartbeatFile): void {
             $at = $ts > 0 ? $ts : time();
@@ -627,6 +689,9 @@ try {
             $now = date('c');
             $base = [
                 'Proars CRM Gunluk Yedek' => ['State' => 'Ready', 'LastRunTime' => $now, 'LastTaskResult' => 0],
+                'Proars CRM Live Scheduler' => ['State' => 'Ready', 'LastRunTime' => $now, 'LastTaskResult' => 0],
+                'Proars CRM Live Mail Archive' => ['State' => 'Ready', 'LastRunTime' => $now, 'LastTaskResult' => 0],
+                'Proars CRM Live Reminders' => ['State' => 'Ready', 'LastRunTime' => $now, 'LastTaskResult' => 0],
                 'Proars CRM Saglik Kontrolu' => ['State' => 'Ready', 'LastRunTime' => $now, 'LastTaskResult' => 0],
                 'Proars CRM Haftalik Geri Yukleme Testi' => ['State' => 'Ready', 'LastRunTime' => $now, 'LastTaskResult' => 0],
                 'Proars CRM Santral Saglik Kontrolu' => [
@@ -808,6 +873,18 @@ try {
             && !str_contains($watchLogOk, 'offsite gorevi'),
             'exit=' . var_export($watchOkExit, true) . ' log=' . $watchLogOk);
 
+        hcc_remove_files([$watchLog, $watchAlert, $watchOut, $mailCapture]);
+        $writeHeartbeat();
+        file_put_contents($watchTasksFile, $makeTasks([
+            'Proars CRM Live Mail Archive' => ['LastTaskResult' => 1],
+        ]));
+        [$watchLiveFailExit] = hcc_run($watchCmd, $watchEnvBase, $watchOut);
+        $watchLogLiveFail = is_file($watchLog) ? (string)@file_get_contents($watchLog) : '';
+        hcc_check('Görev bekçisi başarısız canlı arşiv görevini bildirir',
+            $watchLiveFailExit === 1
+            && str_contains($watchLogLiveFail, 'Proars CRM Live Mail Archive: sonuc 1'),
+            'exit=' . var_export($watchLiveFailExit, true) . ' log=' . $watchLogLiveFail);
+
 
         // 15) Kuyruk başarısız olunca proje SMTP ayarlarıyla doğrudan yedek e-posta gönderilir.
         $smtpSettingsBefore = [];
@@ -958,7 +1035,7 @@ PHP;
     } elseif (is_file($cronStatusFile)) {
         @unlink($cronStatusFile);
     }
-    hcc_remove_files([$lockFile, $healthFile, $outFile, $psLog, $psAlert, $psState, $heartbeatFile, $psOut, $watchLog, $watchAlert, $watchTasksFile, $watchOut, $fakeMulti, $fakePlain, $fakeOk, $fakeAmi, $fakeLockDb, $fakeTimedA, $fakeTimedB, $fakeSleep, $fakeMailer, $mailCapture, $fakeSmtp, $smtpCapture, $fakeMsg, $msgCapture, $queueStub, $queueCapture]);
+    hcc_remove_files([$lockFile, $healthFile, $outFile, $psLog, $psAlert, $psState, $heartbeatFile, $psOut, $watchLog, $watchAlert, $watchTasksFile, $watchOut, $fakeMulti, $fakePlain, $fakeOk, $fakeAmi, $fakeLockDb, $fakeTimedA, $fakeTimedB, $fakeSleep, $fakeSlowOk, $fakeMailer, $mailCapture, $fakeSmtp, $smtpCapture, $fakeMsg, $msgCapture, $fakeJobHealth, $queueStub, $queueCapture]);
 }
 
 echo "\nSonuç: {$pass} geçti, {$fail} başarısız.\n";

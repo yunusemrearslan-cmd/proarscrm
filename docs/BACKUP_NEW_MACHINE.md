@@ -14,17 +14,29 @@ The single daily backup job is `bin/daily_backup.php`.
 | Job | File | When |
 |---|---|---|
 | Database dump and file archive, both with an off-PC copy | `bin/daily_backup.php` | Every day, 02:30 |
-| Restore drill | `tools/backup/restore_drill_weekly.ps1` | Every Monday, 03:30 |
+| Restore drill (decrypts off-PC backups into a scratch database and files) | `bin/restore_drill.php` (called by `tools/backup/restore_drill_weekly.ps1`) | Every Monday, 03:30 |
 
 The daily job restores the dump into a temporary database and checks the core
 tables. A failed check stops the job.
 
+The weekly restore drill reads the newest encrypted off-PC database dump and
+file archive. It decrypts both with the application encryption key, restores
+the database into a scratch database, extracts the files into a scratch
+folder, checks the core tables and extracted files, then removes both scratch
+targets. A decryption or restore failure records an error in `restore_drill`
+and sends an alert to the active admin and manager users on the first failure.
+
 The same job archives the application files to
 `crm/backup/proars_crm_files_<stamp>.zip` and writes an encrypted copy of that
-archive next to the dump copy in the off-PC folder. The archive skips
-`crm/backup`, `crm/logs`, `crm/tmp`, `crm/storage/tmp` and `.git`. Set
-`PROARS_BACKUP_FILES` to archive a different folder; the default is the deployed
-copy at `C:\Users\yunemar\Documents\Proars CRM`.
+archive next to the dump copy in the off-PC folder. The two off-PC files are:
+
+- Database dump: `proars_crm_<stamp>.sql.gz.enc`
+- File archive: `proars_crm_files_<stamp>.zip.enc`
+
+The job checks the SHA-256 hash of both files and stops on a mismatch. The
+archive skips `crm/backup`, `crm/logs`, `crm/tmp`, `crm/storage/tmp` and `.git`.
+Set `PROARS_BACKUP_FILES` to archive a different folder; the default is the
+deployed copy at `C:\Users\yunemar\Documents\Proars CRM`.
 
 ## 2. Before you start
 
@@ -110,9 +122,10 @@ icacls 'C:\Users\yunemar\.proars\db-backup.cnf' /grant 'SYSTEM:F' 'yunemar:R'
 
 ## 6. Off-PC copy folder
 
-The daily job writes an encrypted copy of the dump and of the file archive to
-the off-PC folder. It checks the SHA-256 hash of each copy and stops on a
-mismatch. It keeps 30 days of copies.
+The daily job writes an encrypted copy of the dump
+(`proars_crm_<stamp>.sql.gz.enc`) and of the file archive
+(`proars_crm_files_<stamp>.zip.enc`) to the off-PC folder. It checks the
+SHA-256 hash of each copy and stops on a mismatch. It keeps 30 days of copies.
 
 One variable changes the default path:
 
@@ -145,8 +158,9 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\backup\restore_drill_w
 
 A good run writes these lines:
 
-- `[OK] geri yukleme testi gecti` in `C:\Users\yunemar\logs\restore_drill.log`, with table, view and row counts
-- `File archive written` and `Off-PC file archive verified` in `crm/backup/backup.log`
+- `[OK] geri yukleme testi gecti` in `C:\Users\yunemar\logs\restore_drill.log`
+- `Off-PC copy verified` and `Off-PC file archive verified` in `crm/backup/backup.log`
+- `File archive written` in `crm/backup/backup.log`
 - a status message with no error in the output of `bin/daily_backup.php`
 
 ## 9. Schedule the tasks

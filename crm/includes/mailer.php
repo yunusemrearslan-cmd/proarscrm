@@ -93,9 +93,6 @@ function mailOutboxLog(PDO $db, array $record): void
     $rawStatus = (string)($record['status'] ?? '');
     $status = in_array($rawStatus, ['sent', 'failed', 'skipped'], true) ? $rawStatus : 'failed';
 
-    $now = date('Y-m-d H:i:s');
-    $deliveredAt = ($status === 'sent') ? $now : null;
-
     // Parola sıfırlama e-postalarının gövdesi (token içerir) veritabanına
     // yazılmaz; audit alanları (alıcı, konu, durum, zaman) korunur.
     $bodyToLog = isset($record['body']) ? (string)$record['body'] : null;
@@ -106,7 +103,7 @@ function mailOutboxLog(PDO $db, array $record): void
     try {
         $stmt = $db->prepare("INSERT INTO mail_outbox
                 (to_emails, cc_emails, subject, body, status, error_message,
-                 delivered_at, context, related_type, related_id, user_id, created_at)
+                 context, related_type, related_id, user_id, created_at)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())");
 
         $stmt->execute([
@@ -116,7 +113,6 @@ function mailOutboxLog(PDO $db, array $record): void
             $bodyToLog,
             $status,
             ($record['error'] ?? '') !== '' ? (string)$record['error'] : null,
-            $deliveredAt,
             ($record['context'] ?? '') !== '' ? mb_substr((string)$record['context'], 0, 50) : null,
             ($record['related_type'] ?? '') !== '' ? mb_substr((string)$record['related_type'], 0, 50) : null,
             !empty($record['related_id']) ? (int)$record['related_id'] : null,
@@ -139,9 +135,6 @@ function mailOutboxUpdateResult(PDO $db, int $outboxId, array $record): void
         $now = date('Y-m-d H:i:s');
         $error = ($record['error'] ?? '') !== '' ? (string)$record['error'] : '';
 
-        // delivered_at: basarili gönderim anı
-        $deliveredAt = ($status === 'sent') ? $now : null;
-
         // bounced_at: bounce tespiti — SMTP 5xx hata kodu veya bilinen bounce kalıpları
         $bouncedAt = null;
         $errLower = strtolower($error);
@@ -154,11 +147,10 @@ function mailOutboxUpdateResult(PDO $db, int $outboxId, array $record): void
         }
 
         try {
-            $stmt = $db->prepare('UPDATE mail_outbox SET status = ?, error_message = ?, delivered_at = ?, bounced_at = ?, resent_at = NOW() WHERE id = ?');
+            $stmt = $db->prepare('UPDATE mail_outbox SET status = ?, error_message = ?, bounced_at = ?, resent_at = NOW() WHERE id = ?');
             $stmt->execute([
                 $status,
                 ($record['error'] ?? '') !== '' ? (string)$record['error'] : null,
-                $deliveredAt,
                 $bouncedAt,
                 $outboxId,
             ]);

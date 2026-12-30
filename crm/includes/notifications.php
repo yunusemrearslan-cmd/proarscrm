@@ -336,11 +336,16 @@ if (!function_exists('notificationMeta')) {
 if (!function_exists('isUrgentEvent')) {
     /**
      * Acil (sessiz saatleri aşan) olayları işaretler.
-     * Varsayılan: telephony.* olayları acildir.
+     * Urgent events bypass quiet hours and rate limits.
      */
     function isUrgentEvent(string $event): bool
     {
-        return str_starts_with($event, 'telephony.');
+        foreach (['telephony.', 'sla.', 'security.'] as $prefix) {
+            if (str_starts_with($event, $prefix)) {
+                return true;
+            }
+        }
+        return in_array($event, ['backup.failed', 'job.health_failed']);
     }
 }
 
@@ -519,6 +524,30 @@ if (!function_exists('acknowledgeNotification')) {
     }
 }
 
+if (!function_exists('deadLetterRetryCron')) {
+    /**
+     * Run the dead letter retry logic (shared by cron script and scheduler).
+     * @return array{retried:int,skipped:int}
+     */
+    function deadLetterRetryCron(PDO $pdo, int $maxAgeDays = 1): array
+    {
+        $retried = 0;
+        $skipped = 0;
+        $stmt = $pdo->prepare("SELECT id FROM notification_queue WHERE status = 'dead' AND created_at < DATE_SUB(NOW(), INTERVAL ? DAY) ORDER BY id ASC");
+        $stmt->execute([$maxAgeDays]);
+        $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
+        foreach ($rows as $row) {
+            $qid = (int)$row['id'];
+            if (retryDeadLetter($pdo, $qid)) {
+                $retried++;
+            } else {
+                $skipped++;
+            }
+        }
+        return ['retried' => $retried, 'skipped' => $skipped];
+    }
+}
+
 if (!function_exists('retryDeadLetter')) {
     /**
      * Dead-letter kuyruğundaki bildirimi tekrar dene.
@@ -543,14 +572,8 @@ if (!function_exists('retryDeadLetter')) {
             if ($attempts >= $max) {
                 return false;
             }
-            $event = (string)$row['event'];
-            $data = json_decode((string)$row['data_json'], true) ?: [];
-            $data = decodeQueueAttachments($data);
-            $recipients = json_decode((string)$row['recipients_json'], true) ?: [];
-            // Tekrar deneme sayacını artır.
+            // Sadece kuyruğu tekrar aktif yap; bildirim gönderimi queue_process.php tarafından with backoff yapılır.
             $pdo->prepare("UPDATE notification_queue SET status='queued', last_error=NULL, next_attempt_at=CURRENT_TIMESTAMP WHERE id=?")->execute([$queueId]);
-            // Bildirimi normalize et ve gönder.
-            notify($event, $data, $recipients, false, false);
             return true;
         } catch (Throwable $e) {
             error_log('[notify] retryDeadLetter failed: ' . $e->getMessage());
@@ -1008,7 +1031,7 @@ if (!function_exists('processNotificationQueue')) {
             $max = (int)$row['max_attempts'];
             // Use configurable max attempts from email module if available.
             if (function_exists('emailRetryMaxAttempts')) {
-                $max = min($max, emailRetryMaxAttempts());
+                $max = max($max, emailRetryMaxAttempts());
                 if ($max < 1) {
                     $max = 1;
                 }

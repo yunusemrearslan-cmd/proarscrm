@@ -12,7 +12,7 @@
 | Yerel dosya arşivi | `crm/backup/proars_crm_files_*.zip` | Hayır |
 | Şifreli DB ve dosya kopyası | off-PC klasörü (PROARS_OFFSITE_DIR veya offsite.txt ilk satırı) | Hayır |
 
-`bin/daily_backup.php` günlük görev olarak veritabanı dökümü ve uygulama dosyaları arşivi şifreli kopyalarını off-PC klasörüne yazar. `.proars\offsite.txt` dosyasının ilk satırı C: dışında bir klasör veya ağ paylaşımı gösteriyorsa o klasöre yazar. SHA-256 ile doğrulanır. A C: offsite path ise `tools/health/check_offsite_path.ps1` FAIL loglar ve exit 1 yapar.
+`bin/daily_backup.php` günlük görev olarak veritabanı dökümü (`proars_crm_<stamp>.sql.gz.enc`) ve uygulama dosyaları arşivi (`proars_crm_files_<stamp>.zip.enc`) şifreli kopyalarını off-PC klasörüne yazar. `.proars\offsite.txt` dosyasının ilk satırı C: dışında bir klasör veya ağ paylaşımı gösteriyorsa o klasöre yazar. SHA-256 ile doğrulanır. A C: offsite path ise `tools/health/check_offsite_path.ps1` FAIL loglar ve exit 1 yapar.
 
 Saklama kuralı: yerel konumda son 14 günlük arşiv saklanır; off-PC konumda son 30 günlük arşiv saklanır.
 

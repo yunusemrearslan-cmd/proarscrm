@@ -71,7 +71,8 @@ C:\tools\php83\php.exe bin\daily_backup.php
 
 Günlük dosya: `crm/backup/backup.log`.
 Günlük görev, veritabanı dökümü ve uygulama dosyaları arşivi (web dosyaları) birlikte çalışır.
-Başarılı koşuda şu satırlar yazılır:
+Off-PC klasörüne iki şifreli dosya yazılır: `proars_crm_<stamp>.sql.gz.enc` ve
+`proars_crm_files_<stamp>.zip.enc`. Başarılı koşuda şu satırlar yazılır:
 
 - `Dump written: ...`
 - `Restore test passed: ...`
@@ -83,7 +84,7 @@ Başarılı koşuda şu satırlar yazılır:
 
 | Ortam değişkeni | Anlamı |
 |---|---|
-| `PROARS_BACKUP_FILES` | Arşivlenecek klasör (varsayılan `C:\xampp\htdocs\crm`) |
+| `PROARS_BACKUP_FILES` | Arşivlenecek klasör (varsayılan depo kökü: `C:\Users\yunemar\Documents\Proars CRM`) |
 | `PROARS_OFFSITE_DIR` | Off-PC klasörü; `offsite.txt` yerine geçer |
 
 `PROARS_DB_CNF` artık gerekmez.

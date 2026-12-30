@@ -28,7 +28,11 @@ $healthCheck = in_array('--health-check', $argv, true);
 require_once __DIR__ . '/../includes/cli_timeout.php';
 require_once __DIR__ . '/../includes/telephony_circuit_breaker.php';
 if ($healthCheck) {
+    $outerTimeoutExplicit = cliOuterTimeoutIsExplicit($argv, 'PROARS_TELEPHONY_HEALTH_OUTER_TIMEOUT_SEC');
     $outerTimeout = cliOuterTimeoutFromArgs($argv, 'PROARS_TELEPHONY_HEALTH_OUTER_TIMEOUT_SEC', 25.0);
+    if (!$outerTimeoutExplicit && getenv('PROARS_CLI_OUTER_TIMEOUT_CHILD') !== '1') {
+        $outerTimeout = cliLoadAwareTimeout($outerTimeout, 3.0, 'PROARS_CLI_LOAD_FACTOR');
+    }
     cliRunWithOuterTimeout('Santral health-check', $outerTimeout, 'health_timeout');
     // Sağlık kontrolü canlı veritabanını local.php'den alır; testler CRM_HEALTH_CHECK_DB_NAME ile QA veritabanını verir.
     $healthDbName = getenv('CRM_HEALTH_CHECK_DB_NAME');

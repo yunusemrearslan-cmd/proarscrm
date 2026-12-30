@@ -64,7 +64,7 @@ function Read-WatchState {
 
 function Save-WatchState($state) {
     try {
-        Set-Content -LiteralPath $stateFile -Value ($state | ConvertTo-Json -Depth 4) -Encoding UTF8
+        Write-AtomicTextFile -Path $stateFile -Text ($state | ConvertTo-Json -Depth 4)
     } catch { }
 }
 
@@ -79,6 +79,12 @@ function ConvertTo-UnixSeconds([string]$value) {
     return 0
 }
 
+$lock = Enter-FileLock -Path $stateFile -TimeoutMs 10000
+if (-not $lock.Acquired) {
+    Write-WatchLog 'INFO' 'Baska bir santral baglanti izleyicisi calisiyor; bu calisma atlandi.'
+    exit 0
+}
+try {
 $state = Read-WatchState
 $now = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
 
@@ -144,7 +150,7 @@ if ($elapsed -le $threshold) {
 }
 
 $cleanDetail = "Santral baglanti hatasi ${elapsed} sn'dir suruyor (esik ${threshold} sn): $errorText"
-Set-Content -LiteralPath $alertFile -Value "$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss') $cleanDetail" -Encoding UTF8
+Write-AtomicTextFile -Path $alertFile -Text "$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss') $cleanDetail"
 
 if (-not $state.alerted) {
     Write-WatchLog 'FAIL' $cleanDetail
@@ -158,3 +164,6 @@ $state.last_check = [DateTimeOffset]::UtcNow.ToString('o')
 Save-WatchState $state
 Trim-LogFile $logFile
 exit 1
+} finally {
+    Exit-FileLock $lock
+}

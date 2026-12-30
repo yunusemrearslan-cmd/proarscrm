@@ -15,11 +15,9 @@ $(document).ready(function() {
     if ($.fn.select2) {
         if ($('#quietTz').length) {
             $('#quietTz').select2({ theme: 'bootstrap-5', width: '100%', placeholder: 'Saat dilimi seçin', allowClear: true });
-            $('#quietTz').trigger('change');
         }
         if ($('#quietTzUser').length) {
             $('#quietTzUser').select2({ theme: 'bootstrap-5', width: '100%', placeholder: 'Saat dilimi seçin' });
-            $('#quietTzUser').trigger('change');
         }
     }
 

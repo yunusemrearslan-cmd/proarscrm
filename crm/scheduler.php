@@ -162,20 +162,8 @@ try {
 // 5. Ölü kuyruk (dead letter) otomatik yeniden deneme (gece çalışır)
 try {
     $maxAgeDays = (int)(getenv('CRM_DEAD_LETTER_RETRY_AGE_DAYS') ?: 1);
-    $retried = 0;
-    $skipped = 0;
-    $stmt = $pdo->prepare("SELECT id FROM notification_queue WHERE status = 'dead' AND created_at < DATE_SUB(NOW(), INTERVAL ? DAY) ORDER BY id ASC");
-    $stmt->execute([$maxAgeDays]);
-    $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
-    foreach ($rows as $row) {
-        $qid = (int)$row['id'];
-        if (retryDeadLetter($pdo, $qid)) {
-            $retried++;
-        } else {
-            $skipped++;
-        }
-    }
-    schedulerLog("Dead letter retry: {$retried} yeniden kuyruğa alındı, {$skipped} atlandı.");
+    $result = deadLetterRetryCron($pdo, $maxAgeDays);
+    schedulerLog("Dead letter retry: {$result['retried']} yeniden kuyruğa alındı, {$result['skipped']} atlandı.");
 } catch (Throwable $e) {
     $errors[] = 'Dead letter retry: ' . $e->getMessage();
     schedulerLog('Dead letter retry hatası: ' . $e->getMessage());
