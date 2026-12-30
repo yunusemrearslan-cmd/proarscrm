@@ -1636,9 +1636,11 @@ function emailRefreshParsedMessage(PDO $pdo, array $parsed, string $direction, s
 /**
  * Tek bir IMAP klasöründen yeni mesajları toplu (25'lik parçalar) çeker.
  *
- * Kaydetme hatası: mail atlanmaz. İmleç o mailin gerisinde kalır, mail sonraki
- * koşuda yeniden denenir. Bu koşuda sonraki mailler yine indirilir; var olan
- * kayıtlar imap_uid denetimiyle atlandığı için kopya oluşmaz.
+ * Kaydetme hatası: başarısız UID aynı koşuda yalnız bir kez denenir ve atlanır.
+ * İmleç o mailin gerisinde kalır; UID sonraki koşularda toplam 3 denemeye kadar
+ * yeniden denenir. Üçüncü deneme de başarısız olursa UID atlanır ve imleç ilerler.
+ * Bu koşuda sonraki mailler yine indirilir; var olan kayıtlar imap_uid denetimiyle
+ * atlandığı için kopya oluşmaz.
  * Ayrıştırma hatası kalıcıdır; o mail atlanır ve imleç ilerler.
  *
  * @return array{new:int,last_uid:int,uidvalidity:int,failed:int}
@@ -1655,6 +1657,9 @@ function emailSyncImapFolder(PDO $pdo, ImapMailbox $client, array $account, int 
     $failedCount = 0;
     $firstFailedUid = 0;
     $maxSaveAttempts = 3;
+    $retryGet = $pdo->prepare('SELECT attempts FROM mail_sync_retries WHERE account_id = ? AND folder = ? AND imap_uid = ?');
+    $retryUpsert = $pdo->prepare('INSERT INTO mail_sync_retries (account_id, folder, imap_uid, attempts, last_error) VALUES (?, ?, ?, 1, ?) ON DUPLICATE KEY UPDATE attempts = attempts + 1, last_error = VALUES(last_error)');
+    $retryDelete = $pdo->prepare('DELETE FROM mail_sync_retries WHERE account_id = ? AND folder = ? AND imap_uid = ?');
     $fromEmail = trim((string)($account['smtp_from_email'] ?? '')) ?: (string)($account['username'] ?? '');
 
     while ($newCount < $maxMessages && microtime(true) < ($deadline - 3)) {
@@ -1724,43 +1729,52 @@ function emailSyncImapFolder(PDO $pdo, ImapMailbox $client, array $account, int 
                 error_log('[email/sync] ' . (count($parsed['attachments']) - count($attachments)) . ' büyük ek atlandı, uid=' . $uid);
             }
             $saved = false;
-            for ($tryNo = 1; $tryNo <= $maxSaveAttempts && !$saved; $tryNo++) {
-                $pdo->beginTransaction();
-                try {
-                    $stmt = $pdo->prepare("INSERT INTO mail_messages
-                        (account_id, user_id, folder, custom_folder, folder_before_trash, direction, imap_uid, imap_folder, message_id, in_reply_to, refs, from_name, from_email,
-                        to_emails, cc_emails, subject, body_text, body_html, snippet, has_attachments, is_read, is_starred, send_status,
-                        received_at, sent_at, created_at, updated_at)
-                        VALUES (?, ?, ?, NULL, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW(), NOW())");
-                    $stmt->execute([
-                        $accountId, $ownerId, $destFolder, $direction, $uid, $folder,
-                        $parsed['message_id'] ?: null, $parsed['in_reply_to'] ?: null, $parsed['refs'] ?: null,
-                        $parsed['from_name'], $parsed['from_email'] ?: ($direction === 'out' ? $fromEmail : 'unknown@unknown'),
-                        $parsed['to_emails'] ?: null, $parsed['cc_emails'] ?: null,
-                        mb_substr((string)$parsed['subject'], 0, 500, 'UTF-8'), $parsed['body_text'], $parsed['body_html'], emailSnippet((string)$parsed['body_text']),
-                        count($attachments) > 0 ? 1 : 0, $isRead, $isStarred, $direction === 'out' ? 'sent' : 'none',
-                        $when, $direction === 'out' ? $when : null,
-                    ]);
-                    $msgId = (int)$pdo->lastInsertId();
-                    emailThreadAssign($pdo, $msgId);
-                    foreach ($attachments as $att) {
-                        emailAddAttachment($pdo, $msgId, (string)$att['filename'], (string)$att['content_type'], (string)$att['data'], $att['content_id'] ?? null, (int)($att['is_inline'] ?? 0));
-                    }
-                    $pdo->commit();
-                    $saved = true;
-                } catch (Throwable $inner) {
-                    if ($pdo->inTransaction()) $pdo->rollBack();
-                    error_log('[email/sync] mesaj kaydedilemedi uid=' . $uid . ': ' . $inner->getMessage());
-                    if ($tryNo < $maxSaveAttempts) usleep(200000);
+            $saveError = '';
+            $pdo->beginTransaction();
+            try {
+                $stmt = $pdo->prepare("INSERT INTO mail_messages
+                    (account_id, user_id, folder, custom_folder, folder_before_trash, direction, imap_uid, imap_folder, message_id, in_reply_to, refs, from_name, from_email,
+                    to_emails, cc_emails, subject, body_text, body_html, snippet, has_attachments, is_read, is_starred, send_status,
+                    received_at, sent_at, created_at, updated_at)
+                    VALUES (?, ?, ?, NULL, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW(), NOW())");
+                $stmt->execute([
+                    $accountId, $ownerId, $destFolder, $direction, $uid, $folder,
+                    $parsed['message_id'] ?: null, $parsed['in_reply_to'] ?: null, $parsed['refs'] ?: null,
+                    $parsed['from_name'], $parsed['from_email'] ?: ($direction === 'out' ? $fromEmail : 'unknown@unknown'),
+                    $parsed['to_emails'] ?: null, $parsed['cc_emails'] ?: null,
+                    mb_substr((string)$parsed['subject'], 0, 500, 'UTF-8'), $parsed['body_text'], $parsed['body_html'], emailSnippet((string)$parsed['body_text']),
+                    count($attachments) > 0 ? 1 : 0, $isRead, $isStarred, $direction === 'out' ? 'sent' : 'none',
+                    $when, $direction === 'out' ? $when : null,
+                ]);
+                $msgId = (int)$pdo->lastInsertId();
+                emailThreadAssign($pdo, $msgId);
+                foreach ($attachments as $att) {
+                    emailAddAttachment($pdo, $msgId, (string)$att['filename'], (string)$att['content_type'], (string)$att['data'], $att['content_id'] ?? null, (int)($att['is_inline'] ?? 0));
                 }
+                $pdo->commit();
+                $saved = true;
+            } catch (Throwable $inner) {
+                if ($pdo->inTransaction()) $pdo->rollBack();
+                $saveError = $inner->getMessage();
+                error_log('[email/sync] mesaj kaydedilemedi uid=' . $uid . ': ' . $saveError);
             }
             if ($saved) {
                 $newCount++;
+                $retryDelete->execute([$accountId, $folder, $uid]);
             } else {
-                $failedCount++;
-                $firstFailedUid = $firstFailedUid === 0 ? $uid : min($firstFailedUid, $uid);
-                // Bu koşuda atlanır; imleç ilk başarısız UID'nin gerisinde kalır, sonraki koşu yeniden dener.
-                error_log('[email/sync] uid=' . $uid . ' ' . $maxSaveAttempts . ' denemede başarısız, sonraki senkronda yeniden denenecek');
+                $retryUpsert->execute([$accountId, $folder, $uid, mb_substr($saveError, 0, 500)]);
+                $retryGet->execute([$accountId, $folder, $uid]);
+                $attempts = (int)$retryGet->fetchColumn();
+                if ($attempts >= $maxSaveAttempts) {
+                    $retryDelete->execute([$accountId, $folder, $uid]);
+                    // Üç deneme doldu: bu UID'yi atla, imlecin ilerlemesine izin ver.
+                    error_log('[email/sync] uid=' . $uid . ' ' . $maxSaveAttempts . ' denemede başarısız, atlandı');
+                } else {
+                    $failedCount++;
+                    $firstFailedUid = $firstFailedUid === 0 ? $uid : min($firstFailedUid, $uid);
+                    // Bu koşuda atlanır; imleç ilk başarısız UID'nin gerisinde kalır, sonraki koşu yeniden dener.
+                    error_log('[email/sync] uid=' . $uid . ' ' . $attempts . '/' . $maxSaveAttempts . ' denemede başarısız, sonraki senkronda yeniden denenecek');
+                }
             }
             $maxUid = max($maxUid, $uid);
         }

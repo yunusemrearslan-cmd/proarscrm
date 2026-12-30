@@ -28,7 +28,7 @@ if (!function_exists('isUrgentEvent')) {
     }
 }
 
-putenv('CRM_UNSUBSCRIBE_SECRET=qa-unsubscribe-secret');
+putenv('CRM_UNSUBSCRIBE_SECRET');
 require_once __DIR__ . '/../config/app.php';
 require_once INCLUDES_PATH . 'notifications.php';
 
@@ -59,30 +59,47 @@ $pdo->prepare("INSERT INTO users (username, email, password, full_name, role, is
 $userId = (int)$pdo->lastInsertId();
 
 $event = 'ticket.created';
+$verifyToken = static function (string $token) use ($userId, $event): bool {
+    $decoded = base64_decode(strtr($token, '-_', '+/'), true);
+    $parts = $decoded !== false ? explode(':', $decoded, 3) : [];
+    if (count($parts) !== 3 || $parts[2] === '') {
+        return false;
+    }
+    $secret = notificationUnsubscribeSecret();
+    if ($secret === '') {
+        return false;
+    }
+    return (int)$parts[0] === $userId
+        && $parts[1] === $event
+        && hash_equals(hash_hmac('sha256', $userId . ':' . $event, $secret), $parts[2]);
+};
+$makeToken = static function (string $secret) use ($userId, $event): string {
+    $sig = hash_hmac('sha256', $userId . ':' . $event, $secret);
+    return rtrim(strtr(base64_encode($userId . ':' . $event . ':' . $sig), '+/', '-_'), '=');
+};
 
 try {
+    check('Bos sir varsayilani kabul edilir', notificationUnsubscribeSecret() === '',
+        'secret=' . notificationUnsubscribeSecret());
+    check('Bos sirla abonelik iptal baglantisi uretilmez',
+        notificationUnsubscribeUrl($userId, $event) === '',
+        'url=' . notificationUnsubscribeUrl($userId, $event));
+    check('Bos sirla imzali token reddedilir', !$verifyToken($makeToken('')));
+
     // Ensure preference enabled initially.
     $pdo->prepare("INSERT INTO notification_preferences (user_id, event, enabled) VALUES (?, ?, 1) ON DUPLICATE KEY UPDATE enabled = 1")
         ->execute([$userId, $event]);
 
-    // Build a valid signed token the same way notificationUnsubscribeUrl does.
-    $secret = notificationUnsubscribeSecret();
-    $sig = hash_hmac('sha256', $userId . ':' . $event, $secret);
-    $token = rtrim(strtr(base64_encode($userId . ':' . $event . ':' . $sig), '+/', '-_'), '=');
+    putenv('CRM_UNSUBSCRIBE_SECRET=qa-unsubscribe-secret');
+    check('Ortam degiskeni sirri kullanilir', notificationUnsubscribeSecret() === 'qa-unsubscribe-secret');
+    $url = notificationUnsubscribeUrl($userId, $event);
+    parse_str((string)parse_url($url, PHP_URL_QUERY), $query);
+    $token = (string)($query['token'] ?? '');
+    check('Gecerli sirla abonelik iptal baglantisi uretilir',
+        str_contains($url, 'modules/notifications/unsubscribe.php?token=') && $token !== '',
+        'url=' . $url);
 
-    // Decode + verify (mirrors unsubscribe.php).
-    $decoded = base64_decode(strtr($token, '-_', '+/'), true);
-    $parts = $decoded !== false ? explode(':', $decoded, 3) : [];
-    $valid = false;
-    if (count($parts) === 3) {
-        $uid = (int)$parts[0];
-        $ev = $parts[1];
-        $s = $parts[2];
-        $expected = hash_hmac('sha256', $uid . ':' . $ev, $secret);
-        if (hash_equals($expected, $s) && $uid === $userId && $ev === $event) {
-            $valid = true;
-        }
-    }
+    $valid = $verifyToken($token);
     check('Valid token verifies', $valid);
 
     // Disable preference (mirror unsubscribe.php action).
@@ -95,19 +112,7 @@ try {
 
     // Invalid token rejected.
     $badToken = rtrim(strtr(base64_encode($userId . ':' . $event . ':badsig'), '+/', '-_'), '=');
-    $decoded2 = base64_decode(strtr($badToken, '-_', '+/'), true);
-    $parts2 = $decoded2 !== false ? explode(':', $decoded2, 3) : [];
-    $valid2 = false;
-    if (count($parts2) === 3) {
-        $uid2 = (int)$parts2[0];
-        $ev2 = $parts2[1];
-        $s2 = $parts2[2];
-        $expected2 = hash_hmac('sha256', $uid2 . ':' . $ev2, $secret);
-        if (hash_equals($expected2, $s2)) {
-            $valid2 = true;
-        }
-    }
-    check('Invalid token rejected', !$valid2);
+    check('Invalid token rejected', !$verifyToken($badToken));
 
 } catch (Throwable $e) {
     echo "[FAIL] Test çalıştırma hatası — " . $e->getMessage() . "\n";
