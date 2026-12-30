@@ -70,14 +70,14 @@ C:\tools\php83\php.exe bin\daily_backup.php
 ```
 
 Günlük dosya: `crm/backup/backup.log`.
-Günlük görev, veritabanı dökümü ve uygulama dosyaları arşivi (web dosyaları) birlikte çalışır.
-Off-PC klasörü tanımlıysa iki şifreli dosya yazılır: `proars_crm_<stamp>.sql.gz.enc` ve
-`proars_crm_files_<stamp>.zip.enc`. Başarılı koşuda şu satırlar yazılır:
+Günlük görev, veritabanı dökümünü alır ve web dosyalarını robocopy ile
+`C:\Users\yunemar\backups\crm_daily\.work\<stamp>\files` klasörüne kopyalar.
+Off-PC klasörü tanımlıysa tek şifreli dosya yazılır: `proars_crm_<stamp>.sql.gz.enc`.
+Başarılı koşuda şu satırlar yazılır:
 
 - `Dump written: ...`
 - `Restore test passed: ...`
 - `Off-PC copy verified: ...` (off-PC yolu tanımlıysa)
-- `Off-PC file archive verified: ...` (off-PC yolu tanımlıysa)
 - `SUCCESS: daily backup and restore test completed.`
 
 Off-PC klasörü önce `PROARS_OFFSITE_DIR` ortam değişkeninden alınır. Bu değişken

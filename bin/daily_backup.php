@@ -5,10 +5,10 @@
  * Steps:
  *   1. Dump the database to crm/backup/proars_crm_<timestamp>.sql
  *   2. Restore the dump into a temporary database and verify core tables
- *   3. Copy the application files with robocopy to the staging folder, then archive that folder to crm/backup/proars_crm_files_<timestamp>.zip
- *   4. Encrypt the dump and the file archive, then copy both to the off-PC folder
+ *   3. Copy the application files with robocopy to the staging folder (retained under .work)
+ *   4. Encrypt the dump and copy it to the off-PC folder
  *      (PROARS_OFFSITE_DIR, else the first line of ~/.proars/offsite.txt)
- *   5. Apply retention to local and off-PC dump and archive files
+ *   5. Apply retention to local and off-PC dump files
  *
  * Usage:
  *   php bin/daily_backup.php
@@ -196,7 +196,7 @@ dailyBackupLog('Restore test passed: ' . $drill['message']);
 $filesSource = backupFilesDefaultSource();
 
 // Copy the web files with robocopy into the staging folder first.
-$robocopyRoot = 'C:\Users\yunemar\backups\crm_daily';
+$robocopyRoot = getenv('PROARS_BACKUP_STAGE_ROOT') ?: 'C:\Users\yunemar\backups\crm_daily';
 $robocopyStage = $robocopyRoot . DIRECTORY_SEPARATOR . '.work' . DIRECTORY_SEPARATOR . date('Ymd-His');
 $robocopyDest = $robocopyStage . DIRECTORY_SEPARATOR . 'files';
 if (!is_dir($robocopyStage) && !mkdir($robocopyStage, 0755, true) && !is_dir($robocopyStage)) {
@@ -207,11 +207,11 @@ $robocopyCommand = 'robocopy.exe '
     . escapeshellarg($robocopyDest) . ' '
     . '/E /R:1 /W:1 /NFL /NDL /NJH /NJS /NP '
     . '/XD '
-    . escapeshellarg("$filesSource\crm\backup") . ' '
-    . escapeshellarg("$filesSource\crm\logs") . ' '
-    . escapeshellarg("$filesSource\crm\tmp") . ' '
-    . escapeshellarg("$filesSource\crm\storage\tmp") . ' '
-    . escapeshellarg("$filesSource\.git");
+    . escapeshellarg("$filesSource\\crm\\backup") . ' '
+    . escapeshellarg("$filesSource\\crm\\logs") . ' '
+    . escapeshellarg("$filesSource\\crm\\tmp") . ' '
+    . escapeshellarg("$filesSource\\crm\\storage\\tmp") . ' '
+    . escapeshellarg("$filesSource\\.git");
 $robocopyOutput = [];
 $robocopyExitCode = 0;
 exec($robocopyCommand, $robocopyOutput, $robocopyExitCode);
@@ -222,24 +222,36 @@ if (!is_dir($robocopyDest)) {
     dailyBackupFail('Robocopy staging folder is missing: ' . $robocopyDest);
 }
 
-// File archive, using the robocopy staging folder as the source.
-$filesZip = $backupDir . '/proars_crm_files_' . $stamp . '.zip';
-dailyBackupLog('File archive source: ' . $robocopyDest);
-try {
-    $archive = backupFilesArchive($robocopyDest, $filesZip);
-} catch (Throwable $e) {
-    @unlink($filesZip);
-    dailyBackupFail('File archive failed: ' . $e->getMessage());
+// Web files are kept in the robocopy staging folder for retention.
+dailyBackupLog('Web files staged: ' . $robocopyDest);
+
+// Retention: keep the newest .work copy and the current stamp; remove older ones.
+$workRoot = $robocopyRoot . DIRECTORY_SEPARATOR . '.work';
+if (is_dir($workRoot)) {
+    $entries = glob($workRoot . DIRECTORY_SEPARATOR . '*', GLOB_ONLYDIR) ?: [];
+    // Sort by directory name descending so the newest (highest timestamp) comes first.
+    rsort($entries, SORT_STRING);
+    $currentStamp = basename($robocopyStage);
+    $kept = 0;
+    foreach ($entries as $entry) {
+        $name = basename($entry);
+        // Always keep the current stamp and the newest entry.
+        if ($name === $currentStamp || $kept === 0) {
+            $kept++;
+            continue;
+        }
+        $rmCmd = PHP_OS_FAMILY === 'Windows'
+            ? 'rmdir /s /q "' . $entry . '"'
+            : 'rm -rf ' . escapeshellarg($entry);
+        exec($rmCmd);
+    }
 }
-dailyBackupLog('File archive written: ' . basename($filesZip) . ' (' . $archive['files'] . ' files, ' . $archive['bytes'] . ' bytes)');
 
 // Off-PC copy: skip the whole step with a warning when no offsite path is set.
 $offsiteDir = dailyBackupOffsiteDir();
 $offsiteSkipped = $offsiteDir === '';
 $offsiteName = '';
 $expectedHash = '';
-$filesOffsiteName = '';
-$filesHash = '';
 if ($offsiteSkipped) {
     dailyBackupLog('WARN: Offsite path is not set (set PROARS_OFFSITE_DIR or the first line of ~/.proars/offsite.txt); off-PC copy skipped.');
 } else {
@@ -280,33 +292,15 @@ if ($offsiteSkipped) {
     }
     dailyBackupLog('Off-PC copy verified: ' . $offsiteName . ' (' . strlen($encrypted) . ' bytes)');
 
-    // Off-PC copy of the file archive.
-    $filesOffsiteName = basename($filesZip) . '.enc';
-    $filesOffsitePath = $offsiteDir . DIRECTORY_SEPARATOR . $filesOffsiteName;
-    $filesOffsiteTmp = $filesOffsitePath . '.tmp';
-    try {
-        $filesHash = backupFilesEncryptFile($filesZip, $filesOffsiteTmp, $encKey);
-    } catch (Throwable $e) {
-        @unlink($filesOffsiteTmp);
-        dailyBackupFail('Could not encrypt the file archive: ' . $e->getMessage());
-    }
-    try {
-        backupFilesPublish($filesOffsiteTmp, $filesOffsitePath, $filesHash);
-    } catch (Throwable $e) {
-        dailyBackupFail('Off-PC file archive copy failed: ' . $e->getMessage());
-    }
-    dailyBackupLog('Off-PC file archive verified: ' . $filesOffsiteName . ' (' . (int)filesize($filesOffsitePath) . ' bytes)');
 }
 
-// Retention: 14 days local, for the dump and the file archive.
-$removedLocal = dailyBackupPrune($backupDir, 'proars_crm_*.sql', 14)
-    + dailyBackupPrune($backupDir, 'proars_crm_files_*.zip', 14);
+// Retention: 14 days local, for the dump only.
+$removedLocal = dailyBackupPrune($backupDir, 'proars_crm_*.sql', 14);
 
-// Retention: 30 days off-PC, for the dump and the file archive.
+// Retention: 30 days off-PC, for the dump only.
 $removedOffsite = 0;
 if (!$offsiteSkipped) {
-    $removedOffsite = dailyBackupPrune($offsiteDir, 'proars_crm_*.sql.gz.enc', 30)
-        + dailyBackupPrune($offsiteDir, 'proars_crm_files_*.zip.enc', 30);
+    $removedOffsite = dailyBackupPrune($offsiteDir, 'proars_crm_*.sql.gz.enc', 30);
 }
 if ($removedLocal > 0 || $removedOffsite > 0) {
     dailyBackupLog("Retention removed: local=$removedLocal offsite=$removedOffsite");
@@ -321,11 +315,6 @@ try {
         'restore_message' => $drill['message'] ?? '',
         'offsite_file' => $offsiteName,
         'offsite_sha256' => $expectedHash,
-        'files_file' => basename($filesZip),
-        'files_count' => (int)$archive['files'],
-        'files_bytes' => (int)$archive['bytes'],
-        'files_offsite_file' => $filesOffsiteName,
-        'files_offsite_sha256' => $filesHash,
         'offsite_skipped' => $offsiteSkipped,
         'ran_at' => date('Y-m-d H:i:s'),
     ];
@@ -350,6 +339,6 @@ jobStatusRecord('daily_backup', [
         . ($offsiteSkipped ? 'offsite kopyası atlandı (konum tanımlı değil).' : 'offsite kopyaları doğrulandı.'),
     'error' => '',
     'output' => 'Restore test: ' . ($drill['message'] ?? '')
-        . ' | Off-PC: ' . ($offsiteSkipped ? 'atlandı' : $offsiteName . ' + ' . $filesOffsiteName),
+        . ' | Off-PC: ' . ($offsiteSkipped ? 'atlandı' : $offsiteName),
 ]);
 exit(0);

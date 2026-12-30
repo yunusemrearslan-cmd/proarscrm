@@ -4,7 +4,7 @@ This file tracks machine-specific setup steps for the current Windows machine.
 
 ## Daily backup off-PC folder
 
-The daily backup job writes the encrypted off-PC copy of the database dump and the file archive to one folder only: the off-PC folder.
+The daily backup job writes the encrypted off-PC copy of the database dump to one folder only: the off-PC folder. Web files are copied with robocopy to the staging folder under C:\Users\yunemar\backups\crm_daily\.work\<stamp>\files.
 
 The folder is chosen in this order:
 

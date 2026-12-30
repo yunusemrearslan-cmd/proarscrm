@@ -2,10 +2,9 @@
 /**
  * Proars CRM - encrypted off-PC backup restore drill (CLI).
  *
- * Decrypts the newest off-PC database dump and file archive, restores the
- * dump into a scratch database, extracts the files into a scratch folder,
- * verifies both, records the restore_drill job status, and removes both
- * scratch targets.
+ * Decrypts the newest off-PC database dump, restores the
+ * dump into a scratch database, verifies it, records the restore_drill job status,
+ * and removes the scratch database.
  *
  * A decryption or restore failure records an error and sends a failure alert
  * to the active admin/manager users (first failure threshold = 1).
@@ -15,7 +14,7 @@
  *
  * Environment overrides:
  *   PROARS_OFFSITE_DIR       Off-PC folder (else first line of ~/.proars/offsite.txt)
- *   PROARS_RESTORE_DRILL_DUMP, PROARS_RESTORE_DRILL_ARCHIVE, PROARS_RESTORE_DRILL_WORK_DIR
+ *   PROARS_RESTORE_DRILL_DUMP, PROARS_RESTORE_DRILL_WORK_DIR
  *   PROARS_MYSQL_EXE / CRM_MYSQL_BIN  MySQL client path
  */
 declare(strict_types=1);
@@ -63,10 +62,6 @@ $options = [];
 $dumpOverride = trim((string)getenv('PROARS_RESTORE_DRILL_DUMP'));
 if ($dumpOverride !== '') {
     $options['dump_file'] = $dumpOverride;
-}
-$archiveOverride = trim((string)getenv('PROARS_RESTORE_DRILL_ARCHIVE'));
-if ($archiveOverride !== '') {
-    $options['archive_file'] = $archiveOverride;
 }
 $workOverride = trim((string)getenv('PROARS_RESTORE_DRILL_WORK_DIR'));
 if ($workOverride !== '') {

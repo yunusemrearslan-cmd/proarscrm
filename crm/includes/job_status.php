@@ -96,7 +96,7 @@ function jobStatusDefinitions(): array
         ],
         'daily_backup' => [
             'name'        => 'Günlük Veritabanı ve Dosya Yedeği',
-            'description' => 'MariaDB yedeği, uygulama dosyaları arşivi (web dosyaları), geri yükleme testi ve off-PC kopyaları oluşturur.',
+            'description' => 'MariaDB yedeği alır, web dosyalarını robocopy ile kopyalar, yedeğin geri yükleme testini yapar ve şifreli off-PC (OneDrive) kopyasını alır.',
             'task_name'   => 'Proars CRM Daily Backup',
             'schedule'    => 'Her gün 02:30',
             'max_age_minutes' => 1560,
@@ -118,7 +118,7 @@ function jobStatusDefinitions(): array
         ],
         'backup_files' => [
             'name'        => 'Yedek Dosyaları',
-            'description' => 'Günlük veritabanı dökümü ve uygulama dosyaları arşivinin varlığını ve tazeliğini denetler.',
+            'description' => 'Günlük veritabanı dökümünün varlığını ve tazeliğini denetler.',
             'task_name'   => 'Proars CRM Daily Backup',
             'schedule'    => 'Her gün 02:30',
             'max_age_minutes' => 1560,
@@ -423,7 +423,6 @@ function jobStatusBackupFilesHealth(?int $now = null, array $options = []): arra
     $backupDir = trim((string)($options['backup_dir'] ?? getenv('PROARS_BACKUP_DIR') ?: (dirname(__DIR__) . DIRECTORY_SEPARATOR . 'backup')));
     $expected = [
         'dump' => ['label' => 'Veritabanı dökümü', 'pattern' => 'proars_crm_*.sql'],
-        'archive' => ['label' => 'Dosya arşivi', 'pattern' => 'proars_crm_files_*.zip'],
     ];
     $files = [];
     $issues = [];

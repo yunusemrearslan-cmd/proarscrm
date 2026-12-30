@@ -29,6 +29,7 @@ if (!function_exists('backupFilesDefaultSource')) {
      * Zip every file under $source, skipping the given relative folders.
      *
      * @param string[] $exclude Relative folders, for example 'crm/logs'.
+     *     'crm/backup' and '.git' are always excluded to avoid recursion.
      * @return array{files:int, bytes:int}
      */
     function backupFilesArchive(string $source, string $zipPath, array $exclude = []): array
@@ -37,6 +38,9 @@ if (!function_exists('backupFilesDefaultSource')) {
             throw new RuntimeException('Backup source not found: ' . $source);
         }
         $root = rtrim($source, '\\/');
+        // Always exclude crm/backup and .git to avoid recursion; other
+        // folders (logs, tmp, etc.) are handled by the robocopy step.
+        $exclude = array_merge(['crm/backup', '.git'], $exclude);
         $skip = [];
         foreach ($exclude as $dir) {
             $dir = trim(str_replace('\\', '/', (string)$dir), '/');

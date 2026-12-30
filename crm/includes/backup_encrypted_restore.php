@@ -366,13 +366,14 @@ if (!function_exists('backupEncryptedRestoreOffsiteDir')) {
                 $result['message'] = 'Off-PC şifreli veritabanı yedeği bulunamadı.';
                 return backupEncryptedRestoreFinish($result, $started);
             }
-            if ($archiveEnc === '' || !is_file($archiveEnc)) {
-                $result['error_stage'] = 'find_backup';
-                $result['message'] = 'Off-PC şifreli dosya arşivi bulunamadı.';
-                return backupEncryptedRestoreFinish($result, $started);
+            // File archive is optional (daily backup no longer creates it).
+            if ($archiveEnc !== '' && !is_file($archiveEnc)) {
+                $archiveEnc = '';
             }
             $result['dump_file'] = basename($dumpEnc);
-            $result['archive_file'] = basename($archiveEnc);
+            if ($archiveEnc !== '') {
+                $result['archive_file'] = basename($archiveEnc);
+            }
 
             $encKey = trim((string)($opts['encKey'] ?? $opts['enc_key'] ?? appEncryptionKey()));
             $dumpPlain = $scratchRoot . DIRECTORY_SEPARATOR . 'dump.sql';
@@ -391,25 +392,28 @@ if (!function_exists('backupEncryptedRestoreOffsiteDir')) {
                 return backupEncryptedRestoreFinish($result, $started);
             }
 
-            $zipPlain = $scratchRoot . DIRECTORY_SEPARATOR . 'files.zip';
-            try {
-                backupEncryptedRestoreDecryptArchive($archiveEnc, $zipPlain, $encKey);
-            } catch (Throwable $e) {
-                $result['error_stage'] = 'decrypt_archive';
-                $result['message'] = 'Dosya arşivi şifresi çözülemedi.';
-                return backupEncryptedRestoreFinish($result, $started);
-            }
+            // File archive is optional; only decrypt/extract if present.
+            if ($archiveEnc !== '') {
+                $zipPlain = $scratchRoot . DIRECTORY_SEPARATOR . 'files.zip';
+                try {
+                    backupEncryptedRestoreDecryptArchive($archiveEnc, $zipPlain, $encKey);
+                } catch (Throwable $e) {
+                    $result['error_stage'] = 'decrypt_archive';
+                    $result['message'] = 'Dosya arşivi şifresi çözülemedi.';
+                    return backupEncryptedRestoreFinish($result, $started);
+                }
 
-            $filesDir = $scratchRoot . DIRECTORY_SEPARATOR . 'files';
-            try {
-                $extracted = backupEncryptedRestoreExtractZip($zipPlain, $filesDir);
-            } catch (Throwable $e) {
-                $result['error_stage'] = 'restore_files';
-                $result['message'] = 'Dosya arşivi geri yüklenemedi.';
-                return backupEncryptedRestoreFinish($result, $started);
+                $filesDir = $scratchRoot . DIRECTORY_SEPARATOR . 'files';
+                try {
+                    $extracted = backupEncryptedRestoreExtractZip($zipPlain, $filesDir);
+                } catch (Throwable $e) {
+                    $result['error_stage'] = 'restore_files';
+                    $result['message'] = 'Dosya arşivi geri yüklenemedi.';
+                    return backupEncryptedRestoreFinish($result, $started);
+                }
+                $result['files'] = (int)$extracted['files'];
+                $result['files_bytes'] = (int)$extracted['bytes'];
             }
-            $result['files'] = (int)$extracted['files'];
-            $result['files_bytes'] = (int)$extracted['bytes'];
 
             if ($mysql === null || trim($mysql) === '' || !is_file($mysql)) {
                 $result['error_stage'] = 'restore_db';
@@ -537,12 +541,19 @@ if (!function_exists('backupEncryptedRestoreOffsiteDir')) {
             }
 
             $result['ok'] = true;
-            $result['message'] = sprintf(
-                'Geri yükleme tatbikatı geçti: %d tablo, %d dosya (%d bayt) şifreli off-PC yedeklerinden geri yüklendi.',
-                $result['tables'],
-                $result['files'],
-                $result['files_bytes']
-            );
+            if ($archiveEnc !== '') {
+                $result['message'] = sprintf(
+                    'Geri yükleme tatbikatı geçti: %d tablo, %d dosya (%d bayt) şifreli off-PC yedeklerinden geri yüklendi.',
+                    $result['tables'],
+                    $result['files'],
+                    $result['files_bytes']
+                );
+            } else {
+                $result['message'] = sprintf(
+                    'Geri yükleme tatbikatı geçti: %d tablo şifreli off-PC yedeklerinden geri yüklendi.',
+                    $result['tables']
+                );
+            }
             return backupEncryptedRestoreFinish($result, $started);
         } catch (Throwable $e) {
             $result['ok'] = false;
