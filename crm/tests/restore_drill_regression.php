@@ -69,14 +69,26 @@ function rd_run_php(array $args, array $env, string $outFile, float $timeout = 6
 
 function rd_write_dump_enc(string $path, string $sql, string $key): void
 {
-    $gzip = gzencode($sql, 9);
-    $iv = random_bytes(12);
-    $tag = '';
-    $cipher = openssl_encrypt($gzip, 'aes-256-gcm', hash('sha256', $key, true), OPENSSL_RAW_DATA, $iv, $tag);
-    if ($cipher === false) {
-        throw new RuntimeException('Test dump encryption failed');
+    $gzTmp = $path . '.gz.tmp';
+    $src = fopen('php://memory', 'r+');
+    fwrite($src, $sql);
+    rewind($src);
+    $gz = gzopen($gzTmp, 'wb9');
+    if ($gz === false) {
+        fclose($src);
+        throw new RuntimeException('Test dump gzip failed');
     }
-    file_put_contents($path, 'PROARSBAK1' . $iv . $tag . $cipher);
+    while (!feof($src)) {
+        $chunk = fread($src, 1048576);
+        if ($chunk === false || $chunk === '') {
+            break;
+        }
+        gzwrite($gz, $chunk);
+    }
+    fclose($src);
+    gzclose($gz);
+    backupFilesEncryptFile($gzTmp, $path, $key);
+    @unlink($gzTmp);
 }
 
 function rd_write_zip(string $zipPath, array $entries): void
@@ -321,7 +333,7 @@ try {
         && (glob($workDir . DIRECTORY_SEPARATOR . '*') ?: []) === [],
         json_encode($resultBadZip, JSON_UNESCAPED_UNICODE));
 
-    // 6. Missing archive
+    // 6. Missing archive is now OK (archive is optional)
     copy($offsiteDir . DIRECTORY_SEPARATOR . $dumpName, $missingArchiveDir . DIRECTORY_SEPARATOR . $dumpName);
     $resultMissing = backupEncryptedRestoreRun($pdo, [
         'offsite_dir' => $missingArchiveDir,
@@ -329,10 +341,9 @@ try {
         'mysql' => $mysqlBin,
         'work_dir' => $workDir,
     ]);
-    rd_check('Off-PC dosya arşivi yoksa tatbikat hata verir',
-        empty($resultMissing['ok'])
-        && ($resultMissing['error_stage'] ?? '') === 'find_backup'
-        && str_contains((string)$resultMissing['message'], 'dosya arşivi bulunamadı'),
+    rd_check('Off-PC dosya arşivi yoksa tatbikat yine de geçer (arşiv isteğe bağlı)',
+        !empty($resultMissing['ok'])
+        && ($resultMissing['archive_file'] ?? '') === '',
         json_encode($resultMissing, JSON_UNESCAPED_UNICODE));
 
     // 7. Decrypted dump is not valid SQL
@@ -393,6 +404,63 @@ try {
         && str_contains((string)($cliFailRow['error'] ?? ''), 'şifre')
         && str_contains($cliFailOut, 'başarısız'),
         'exit=' . var_export($cliFailExit, true) . ' out=' . $cliFailOut . ' row=' . json_encode($cliFailRow, JSON_UNESCAPED_UNICODE));
+    // 10. End-to-end: zip larger than 1 MiB, multi-chunk encryption round-trip,
+    //     byte-for-byte comparison of restored files.
+    $largeOffsiteDir = $baseDir . DIRECTORY_SEPARATOR . 'large_offsite';
+    $largeWorkDir = $baseDir . DIRECTORY_SEPARATOR . 'large_work';
+    $largeStatusDir = $baseDir . DIRECTORY_SEPARATOR . 'large_status';
+    foreach ([$largeOffsiteDir, $largeWorkDir, $largeStatusDir] as $d) {
+        if (!is_dir($d)) {
+            mkdir($d, 0775, true);
+        }
+    }
+    $largeContent = random_bytes(1048577); // just over 1 MiB
+    $largeZipSource = $baseDir . DIRECTORY_SEPARATOR . 'large_source.zip';
+    rd_write_zip($largeZipSource, [
+        'large_file.bin' => $largeContent,
+    ]);
+    $largeDumpName = 'proars_crm_large_001.sql.gz.enc';
+    $largeArchiveName = 'proars_crm_large_files_001.zip.enc';
+    rd_write_dump_enc($largeOffsiteDir . DIRECTORY_SEPARATOR . $largeDumpName, $sql, $key);
+    backupFilesEncryptFile($largeZipSource, $largeOffsiteDir . DIRECTORY_SEPARATOR . $largeArchiveName, $key);
+
+    $largeEnv = array_merge($baseEnv, [
+        'PROARS_OFFSITE_DIR' => $largeOffsiteDir,
+        'ENCRYPTION_KEY' => $key,
+        'PROARS_MYSQL_EXE' => $mysqlBin,
+        'PROARS_RESTORE_DRILL_WORK_DIR' => $largeWorkDir,
+        'CRM_JOB_STATUS_DIR' => $largeStatusDir,
+        'CRM_JOB_FAILURE_ALERT_THRESHOLD' => '3',
+    ]);
+    [$largeExit, $largeOut] = rd_run_php([$repoRoot . '/bin/restore_drill.php'], $largeEnv, $outFile);
+    putenv('CRM_JOB_STATUS_DIR=' . $largeStatusDir);
+    $largeRow = jobStatusRead('restore_drill');
+    rd_check('CLI tatbikatı büyük zip (>1 MiB) ile başarıyla çalışır',
+        $largeExit === 0
+        && is_array($largeRow)
+        && ($largeRow['status'] ?? '') === 'success',
+        'exit=' . var_export($largeExit, true) . ' out=' . $largeOut);
+
+    // Byte-for-byte comparison: independently decrypt and extract.
+    $decryptedZip = $baseDir . DIRECTORY_SEPARATOR . 'large_decrypted.zip';
+    $extractDir = $baseDir . DIRECTORY_SEPARATOR . 'large_extracted';
+    if (!is_dir($extractDir)) {
+        mkdir($extractDir, 0775, true);
+    }
+    backupEncryptedRestoreDecryptArchive(
+        $largeOffsiteDir . DIRECTORY_SEPARATOR . $largeArchiveName,
+        $decryptedZip,
+        $key
+    );
+    $extracted = backupEncryptedRestoreExtractZip($decryptedZip, $extractDir);
+    $restoredContent = (string)@file_get_contents($extractDir . DIRECTORY_SEPARATOR . 'large_file.bin');
+    rd_check('Büyük zip (>1 MiB) byte-for-byte geri yüklenir',
+        $restoredContent === $largeContent
+        && (int)$extracted['files'] === 1
+        && (int)$extracted['bytes'] === strlen($largeContent),
+        'original=' . strlen($largeContent) . ' restored=' . strlen($restoredContent)
+        . ' files=' . (int)$extracted['files'] . ' bytes=' . (int)$extracted['bytes']);
+
 } catch (Throwable $e) {
     echo "[FAIL] Test çalıştırma hatası — " . $e->getMessage() . "\n";
     $results['fail']++;

@@ -168,13 +168,33 @@ dailyBackupLog("Dump written: " . basename($dumpFile) . " ($dumpSize bytes)");
 
 // Drop root DEFINER clauses so the limited app user can restore the dump.
 // Trigger and view clauses differ, but one pattern removes both.
-$sql = file_get_contents($dumpFile);
-if ($sql === false) {
-    dailyBackupFail('Could not read the dump for sanitizing.');
+// Stream the file line by line to avoid loading the whole dump into memory.
+$tmpSanitized = $dumpFile . '.sanitized';
+$in = @fopen($dumpFile, 'r');
+$out = @fopen($tmpSanitized, 'w');
+if ($in === false || $out === false) {
+    if (is_resource($in)) { fclose($in); }
+    if (is_resource($out)) { fclose($out); }
+    @unlink($tmpSanitized);
+    dailyBackupFail('Could not open the dump for sanitizing.');
 }
-$sanitized = preg_replace('/\/\*!5001[37] DEFINER=`[^`]*`@`[^`]*`(?: SQL SECURITY DEFINER )?\*\//', '', $sql, -1, $definers);
-if ($sanitized === null || file_put_contents($dumpFile, $sanitized, LOCK_EX) === false) {
-    dailyBackupFail('Could not sanitize DEFINER clauses in the dump.');
+$definers = 0;
+while (($line = fgets($in)) !== false) {
+    $cleaned = preg_replace('/\/\*!5001[37] DEFINER=`[^`]*`@`[^`]*`(?: SQL SECURITY DEFINER )?\*\//', '', $line, -1, $count);
+    if ($cleaned === null) {
+        fclose($in);
+        fclose($out);
+        @unlink($tmpSanitized);
+        dailyBackupFail('Could not sanitize DEFINER clauses in the dump.');
+    }
+    $definers += $count;
+    fwrite($out, $cleaned);
+}
+fclose($in);
+fclose($out);
+if (!@rename($tmpSanitized, $dumpFile)) {
+    @unlink($tmpSanitized);
+    dailyBackupFail('Could not replace the sanitized dump.');
 }
 $dumpSize = (int)filesize($dumpFile);
 dailyBackupLog('Dump sanitized: definer=' . (int)$definers . " ($dumpSize bytes)");
@@ -260,37 +280,56 @@ if ($offsiteSkipped) {
         dailyBackupFail('encryption_key is missing (set ENCRYPTION_KEY or config/secrets.php).');
     }
 
-    $gzipData = gzencode($sanitized, 9);
-    if ($gzipData === false) {
-        dailyBackupFail('Could not compress the SQL dump.');
+    // Stream: gzip the sanitized dump to a temp file, then encrypt with
+    // chunked AES-256-GCM (PROARSBAK2) so large dumps do not fill memory.
+    $gzFile = $dumpFile . '.gz.tmp';
+    $src = @fopen($dumpFile, 'r');
+    $gz = @gzopen($gzFile, 'wb9');
+    if ($src === false || $gz === false) {
+        if (is_resource($src)) { fclose($src); }
+        if ($gz !== false) { gzclose($gz); }
+        @unlink($gzFile);
+        dailyBackupFail('Could not open streams for gzip compression.');
     }
-    $key = hash('sha256', $encKey, true);
-    $iv = random_bytes(12);
-    $tag = '';
-    $cipher = openssl_encrypt($gzipData, 'aes-256-gcm', $key, OPENSSL_RAW_DATA, $iv, $tag);
-    if ($cipher === false) {
-        dailyBackupFail('Could not encrypt the backup for the off-PC copy.');
+    while (!feof($src)) {
+        $chunk = fread($src, 1048576);
+        if ($chunk === false) {
+            fclose($src);
+            gzclose($gz);
+            @unlink($gzFile);
+            dailyBackupFail('Could not read the dump for compression.');
+        }
+        if (gzwrite($gz, $chunk) === false) {
+            fclose($src);
+            gzclose($gz);
+            @unlink($gzFile);
+            dailyBackupFail('Could not compress the SQL dump.');
+        }
     }
-    $encrypted = 'PROARSBAK1' . $iv . $tag . $cipher;
+    fclose($src);
+    gzclose($gz);
 
-    if (!is_dir($offsiteDir) && !mkdir($offsiteDir, 0775, true) && !is_dir($offsiteDir)) {
+    if (!is_dir($offsiteDir) && !mkdir($offsiteDir, 0755, true) && !is_dir($offsiteDir)) {
+        @unlink($gzFile);
         dailyBackupFail('Cannot create off-PC backup folder: ' . $offsiteDir);
     }
     $offsiteName = basename($dumpFile) . '.gz.enc';
     $offsitePath = $offsiteDir . DIRECTORY_SEPARATOR . $offsiteName;
     $offsiteTmp = $offsitePath . '.tmp';
-    $written = file_put_contents($offsiteTmp, $encrypted, LOCK_EX);
-    if ($written !== strlen($encrypted)) {
+    try {
+        $expectedHash = backupFilesEncryptFile($gzFile, $offsiteTmp, $encKey);
+    } catch (Throwable $e) {
+        @unlink($gzFile);
         @unlink($offsiteTmp);
-        dailyBackupFail('Could not write off-PC backup copy.');
+        dailyBackupFail('Could not encrypt the backup for the off-PC copy: ' . $e->getMessage());
     }
-    $expectedHash = hash('sha256', $encrypted);
+    @unlink($gzFile);
     try {
         backupFilesPublish($offsiteTmp, $offsitePath, $expectedHash);
     } catch (Throwable $e) {
         dailyBackupFail('Off-PC backup copy failed: ' . $e->getMessage());
     }
-    dailyBackupLog('Off-PC copy verified: ' . $offsiteName . ' (' . strlen($encrypted) . ' bytes)');
+    dailyBackupLog('Off-PC copy verified: ' . $offsiteName . ' (' . (int)filesize($offsitePath) . ' bytes)');
 
 }
 

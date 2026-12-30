@@ -73,26 +73,71 @@ if (!function_exists('backupEncryptedRestoreOffsiteDir')) {
         if ($raw === false) {
             throw new RuntimeException('Şifreli veritabanı yedeği okunamadı: ' . basename($src));
         }
-        $prefix = 'PROARSBAK1';
-        if (strlen($raw) < 38 + 1 || substr($raw, 0, strlen($prefix)) !== $prefix) {
+        // Support both PROARSBAK1 (single-shot) and PROARSBAK2 (chunked) formats.
+        if (strlen($raw) < 20 || !in_array(substr($raw, 0, 10), ['PROARSBAK1', 'PROARSBAK2'])) {
             throw new RuntimeException('Şifreli veritabanı yedeği başlığı geçersiz: ' . basename($src));
         }
-        $iv = substr($raw, 10, 12);
-        $tag = substr($raw, 22, 16);
-        $cipher = substr($raw, 38);
-        $key = hash('sha256', $encKey, true);
-        $gzip = openssl_decrypt($cipher, 'aes-256-gcm', $key, OPENSSL_RAW_DATA, $iv, $tag);
-        if ($gzip === false) {
-            throw new RuntimeException('Veritabanı yedeğinin şifresi çözülemedi (anahtar yanlış veya dosya bozuk).');
+        if (substr($raw, 0, 10) === 'PROARSBAK2') {
+            // Chunked format: decrypt to temp gz and gunzip.
+            $gzTmp = $dst . '.gz.tmp';
+            try {
+                backupEncryptedRestoreDecryptArchive($src, $gzTmp, $encKey);
+            } catch (Throwable $e) {
+                @unlink($gzTmp);
+                throw $e;
+            }
+            $in = @gzopen($gzTmp, 'rb');
+            $out = @fopen($dst, 'wb');
+            if ($in === false || $out === false) {
+                if ($in !== false) { gzclose($in); }
+                if ($out !== false) { fclose($out); }
+                @unlink($gzTmp);
+                throw new RuntimeException('Çözülen veritabanı dökümü yazılamadı.');
+            }
+            $bytes = 0;
+            while (!gzeof($in)) {
+                $chunk = gzread($in, 1048576);
+                if ($chunk === false) {
+                    gzclose($in);
+                    fclose($out);
+                    @unlink($gzTmp);
+                    throw new RuntimeException('Veritabanı yedeği gzip verisi açılamadı.');
+                }
+                if ($chunk === '') {
+                    break;
+                }
+                $written = fwrite($out, $chunk);
+                if ($written === false || $written !== strlen($chunk)) {
+                    gzclose($in);
+                    fclose($out);
+                    @unlink($gzTmp);
+                    throw new RuntimeException('Çözülen veritabanı dökümü yazılamadı.');
+                }
+                $bytes += $written;
+            }
+            gzclose($in);
+            fclose($out);
+            @unlink($gzTmp);
+            return $bytes;
+        } else {
+            // Single-shot PROARSBAK1 format.
+            $iv = substr($raw, 10, 12);
+            $tag = substr($raw, 22, 16);
+            $cipher = substr($raw, 38);
+            $key2 = hash('sha256', $encKey, true);
+            $gzip = openssl_decrypt($cipher, 'aes-256-gcm', $key2, OPENSSL_RAW_DATA, $iv, $tag);
+            if ($gzip === false) {
+                throw new RuntimeException('Veritabanı yedeğinin şifresi çözülemedi (anahtar yanlış veya dosya bozuk).');
+            }
+            $sql = @gzdecode($gzip);
+            if ($sql === false) {
+                throw new RuntimeException('Veritabanı yedeği gzip verisi açılamadı.');
+            }
+            if (@file_put_contents($dst, $sql, LOCK_EX) === false) {
+                throw new RuntimeException('Çözülen veritabanı dökümü yazılamadı.');
+            }
+            return strlen($sql);
         }
-        $sql = @gzdecode($gzip);
-        if ($sql === false) {
-            throw new RuntimeException('Veritabanı yedeği gzip verisi açılamadı.');
-        }
-        if (@file_put_contents($dst, $sql, LOCK_EX) === false) {
-            throw new RuntimeException('Çözülen veritabanı dökümü yazılamadı.');
-        }
-        return strlen($sql);
     }
 
     /**
