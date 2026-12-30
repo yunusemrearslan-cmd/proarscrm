@@ -445,51 +445,40 @@ if (!function_exists('backupEncryptedRestoreOffsiteDir')) {
             }
             $tempCreated = true;
 
-            $out = [];
-            $code = 0;
             $dumpSql = @file_get_contents($dumpPlain);
             if ($dumpSql === false) {
                 $result['error_stage'] = 'restore_db';
                 $result['message'] = 'Çözülen döküm okunamadı.';
                 return backupEncryptedRestoreFinish($result, $started);
             }
-            $descriptors = [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']];
-            $proc = @proc_open(
-                escapeshellarg($mysql) . $mysqlArgs . ' ' . escapeshellarg($scratchDb),
-                $descriptors,
-                $pipes
-            );
-            if (!is_resource($proc)) {
-                $result['error_stage'] = 'restore_db';
-                $result['message'] = 'mysql istemcisi başlatılamadı.';
-                return backupEncryptedRestoreFinish($result, $started);
+            $scratchPdo = null;
+            $code = 0;
+            $out = [];
+            try {
+                $dsn = 'mysql:host=' . $host . ';port=' . $port . ';dbname=' . $scratchDb . ';charset=utf8mb4';
+                $scratchPdo = new PDO($dsn, $user, $pass, [
+                    PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
+                    PDO::ATTR_TIMEOUT => 30,
+                    PDO::MYSQL_ATTR_MULTI_STATEMENTS => true,
+                ]);
+                $scratchPdo->exec($dumpSql);
+            } catch (Throwable $e) {
+                $code = 1;
+                $out = [$e->getMessage()];
             }
-            fwrite($pipes[0], $dumpSql);
-            fclose($pipes[0]);
-            $stdout = stream_get_contents($pipes[1]);
-            $stderr = stream_get_contents($pipes[2]);
-            fclose($pipes[1]);
-            fclose($pipes[2]);
-            $code = proc_close($proc);
-            $out = array_merge(
-                $stdout !== '' ? explode("\n", trim($stdout)) : [],
-                $stderr !== '' ? explode("\n", trim($stderr)) : []
-            );
             if ($code !== 0) {
                 $result['error_stage'] = 'restore_db';
                 $result['message'] = 'Veritabanı geri yüklenemedi: ' . backupRestoreDrillTail($out, $code);
                 return backupEncryptedRestoreFinish($result, $started);
             }
-
-            $tablesStmt = $pdo->prepare('SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = ?');
-            $tablesStmt->execute([$scratchDb]);
-            $result['tables'] = (int)$tablesStmt->fetchColumn();
-            $coreStmt = $pdo->prepare(
-                "SELECT table_name FROM information_schema.tables
-                 WHERE table_schema = ? AND table_name IN ('users','quotes','customers')"
-            );
-            $coreStmt->execute([$scratchDb]);
-            $presentCore = array_map('strval', $coreStmt->fetchAll(PDO::FETCH_COLUMN));
+            if ($scratchPdo instanceof PDO) {
+                $result['tables'] = (int)$scratchPdo->query('SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE()')->fetchColumn();
+                $coreStmt = $scratchPdo->query("SELECT table_name FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name IN ('users','quotes','customers')");
+                $presentCore = array_map('strval', $coreStmt->fetchAll(PDO::FETCH_COLUMN));
+            } else {
+                $result['tables'] = 0;
+                $presentCore = [];
+            }
             $missingCore = array_values(array_diff(['users', 'quotes', 'customers'], $presentCore));
 
             try {
