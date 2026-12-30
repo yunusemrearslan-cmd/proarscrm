@@ -22,16 +22,11 @@ $noDesktop = ($env:PROARS_WATCHDOG_NO_MSG -eq '1') -or ($env:OS -ne 'Windows_NT'
 
 New-Item -ItemType Directory -Path $logDir -Force | Out-Null
 
-if (-not (Test-Path -LiteralPath $drillScript -PathType Leaf)) {
-    $exitCode = 1
-    $text = "geri yukleme betigi bulunamadi: $drillScript"
-} else {
-    $output = & $phpExe $drillScript 2>&1
-    $exitCode = $LASTEXITCODE
-    $text = ($output -join "`n").Trim()
-    if ($exitCode -ne 0 -and $text -eq '') {
-        $text = "cikis kodu $exitCode"
-    }
+$output = & $phpExe $drillScript 2>&1
+$exitCode = $LASTEXITCODE
+$text = ($output -join "`n").Trim()
+if ($exitCode -ne 0 -and $text -eq '') {
+    $text = "cikis kodu $exitCode"
 }
 
 $ok = ($exitCode -eq 0)
