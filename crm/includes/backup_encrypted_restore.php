@@ -469,7 +469,7 @@ if (!function_exists('backupEncryptedRestoreOffsiteDir')) {
             $code = 0;
             $out = [];
             exec(
-                escapeshellarg($mysql) . $mysqlArgs . ' ' . escapeshellarg($scratchDb)
+                escapeshellarg($mysql) . $mysqlArgs . ' --force ' . escapeshellarg($scratchDb)
                 . ' < ' . escapeshellarg($dumpTemp) . ' 2>&1',
                 $out,
                 $code
