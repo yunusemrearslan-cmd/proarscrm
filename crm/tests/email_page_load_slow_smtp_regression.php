@@ -30,7 +30,8 @@ function t(string $name, bool $cond, string $detail = ''): void
 }
 
 $suffix = bin2hex(random_bytes(4));
-$port = 19900 + (int)hexdec(substr($suffix, 0, 2));
+$slowReadyFile = sys_get_temp_dir() . '/qa_slowsmtp_' . $suffix . '.ready';
+@unlink($slowReadyFile);
 $createdAccountIds = [];
 $msgIds = [];
 $userId = 0;
@@ -39,7 +40,7 @@ $serverProc = null;
 
 // Yavaş SMTP sunucusunu başlat
 $serverScript = __DIR__ . '/slow_smtp_server.php';
-$serverCmd = 'php ' . escapeshellarg($serverScript) . ' ' . $port . ' 10';
+$serverCmd = 'php ' . escapeshellarg($serverScript) . ' ' . escapeshellarg($slowReadyFile) . ' 10';
 $serverProc = proc_open($serverCmd, [
     0 => ['pipe', 'r'],
     1 => ['pipe', 'w'],
@@ -49,8 +50,19 @@ if (!is_resource($serverProc)) {
     echo "FAIL: slow SMTP server could not be started\n";
     exit(1);
 }
-// Server'ın başlaması için kısa bekle
-usleep(500000);
+// Wait for ready file with chosen port.
+$port = 0;
+for ($i = 0; $i < 50; $i++) {
+    if (is_file($slowReadyFile)) {
+        $val = trim((string)@file_get_contents($slowReadyFile));
+        if ($val !== '' && ctype_digit($val)) { $port = (int)$val; break; }
+    }
+    usleep(100000);
+}
+if ($port <= 0) {
+    echo "FAIL: slow SMTP server did not report port\n";
+    exit(1);
+}
 
 // Geçici QA kullanıcısı
 $createdUsername = 'qa_slowsmtp_' . $suffix;
@@ -104,6 +116,7 @@ if (is_resource($serverProc)) {
     proc_terminate($serverProc);
     proc_close($serverProc);
 }
+@unlink($slowReadyFile);
 
 echo "\nSonuç: {$results['pass']} geçti, {$results['fail']} başarısız.\n";
 if ($results['fail'] > 0) {

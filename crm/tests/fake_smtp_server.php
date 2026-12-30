@@ -1,10 +1,18 @@
 <?php
 // Minimal fake SMTP server for tests. Handles one connection then exits.
-$port = (int)($argv[1] ?? 2525);
+$readyFile = (string)($argv[1] ?? '');
 $sock = socket_create(AF_INET, SOCK_STREAM, SOL_TCP);
 socket_set_option($sock, SOL_SOCKET, SO_REUSEADDR, 1);
-socket_bind($sock, '127.0.0.1', $port);
+socket_bind($sock, '127.0.0.1', 0);
 socket_listen($sock);
+$boundName = '';
+// determine bound port
+$addr = '';
+$port = 0;
+if (socket_getsockname($sock, $addr, $port) === false) {
+    // fallback: parse from socket name not available
+}
+if ($readyFile !== '') { @file_put_contents($readyFile, (string)$port); }
 socket_set_option($sock, SOL_SOCKET, SO_RCVTIMEO, ['sec' => 10, 'usec' => 0]);
 $c = @socket_accept($sock);
 if ($c !== false) {

@@ -34,7 +34,7 @@ if ($port <= 0 || !@fsockopen('127.0.0.1', $port, $errno, $errstr, 0.5)) {
             exit(1);
         }
     }
-    $imapResult = qaStartFakeImapServer($port);
+    $imapResult = qaStartFakeImapServer();
     if ($imapResult === null) {
         fwrite(STDERR, "Sahte IMAP sunucusu baslatilamadi (port {$port})
 ");
