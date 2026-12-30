@@ -62,15 +62,18 @@ $eventDescriptions = [
 $criticalEvents = ['sla.breached', 'security.login_failed', 'security.login_blocked', 'telephony.health_failed', 'backup.failed', 'job.health_failed'];
 
 $editUserId = (int)($_GET['user_id'] ?? 0);
+if (!$isAdmin && $sessionUserId > 0) {
+    $editUserId = $sessionUserId;
+}
 
 // Handle POST: save preferences for a user
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (!validateCSRFToken()) {
         setFlashMessage('Güvenlik doğrulaması başarısız.', 'danger');
-        $uid = (int)($_POST['user_id'] ?? 0);
+        $uid = $isAdmin ? (int)($_POST['user_id'] ?? 0) : $sessionUserId;
         redirect(BASE_URL . 'modules/admin/notification_preferences.php' . ($uid > 0 ? '?user_id=' . $uid : ''));
     }
-    $uid = (int)($_POST['user_id'] ?? 0);
+    $uid = $isAdmin ? (int)($_POST['user_id'] ?? 0) : $sessionUserId;
     if ($uid > 0) {
         // Quiet hours validation
         $quietStart = (int)($_POST['quiet_start'] ?? 22);
