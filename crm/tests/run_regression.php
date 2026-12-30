@@ -164,7 +164,7 @@ function qaBuildBaseline(string $mysqlBin, string $dbHost, string $dbPort, strin
     }
     [$rc, $out] = qaMysqlRun($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, escapeshellarg($qaDb) . ' < ' . escapeshellarg($baseline));
     if ($rc !== 0) {
-        $error = "mysql import exited with rc={$rc}: " . implode(' | ', array_slice($out, -5));
+        $error = 'mysql import exited with rc=' . $rc . '.';
         return false;
     }
     // An import that returns 0 but leaves no core tables is still a broken setup.
