@@ -69,7 +69,9 @@ if (!function_exists('notify')) {
         // değişiklik günlüğü olarak ekle, ayrı e-posta gönderme.
         if ($dedup && $relId > 0) {
             try {
-                $mStmt = $pdo->prepare("SELECT id, body FROM mail_outbox WHERE context = ? AND related_type = ? AND related_id = ? AND created_at > DATE_SUB(NOW(), INTERVAL 5 MINUTE) ORDER BY id DESC LIMIT 1");
+                $groupMinutes = (int)(getSetting('notification_email_group_minutes', 5) ?: 5);
+                if ($groupMinutes < 1) { $groupMinutes = 5; }
+                $mStmt = $pdo->prepare("SELECT id, body FROM mail_outbox WHERE context = ? AND related_type = ? AND related_id = ? AND created_at > DATE_SUB(NOW(), INTERVAL " . $groupMinutes . " MINUTE) ORDER BY id DESC LIMIT 1");
                 $mStmt->execute([$meta[0], $meta[1], $relId]);
                 $mRow = $mStmt->fetch(PDO::FETCH_ASSOC);
                 if (is_array($mRow) && !empty($mRow['id'])) {

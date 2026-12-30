@@ -3795,7 +3795,8 @@ INSERT INTO `settings` VALUES
 (843,'duplicate_detection_default_check_interval_days','7','invoices','2026-12-23 02:29:58'),
 (851,'backup_restore_drill_last','{\"ok\":true,\"file\":\"proars_crm_2026-12-25_023001.sql\",\"tables\":117,\"source_tables\":117,\"message\":\"Restore succeeded: 117 tables restored from proars_crm_2026-12-25_023001.sql.\",\"ran_at\":\"2026-12-25 02:30:03\",\"duration_s\":8.96}','system','2026-12-25 02:30:12'),
 (852,'backup_daily_last','{\"ok\":true,\"file\":\"proars_crm_2026-12-25_023001.sql\",\"size\":221490,\"restore_tables\":117,\"restore_message\":\"Restore succeeded: 117 tables restored from proars_crm_2026-12-25_023001.sql.\",\"offsite_file\":\"proars_crm_2026-12-25_023001.sql.gz.enc\",\"offsite_sha256\":\"8f569c12840a999dd7b7bd105982ef5f8ff3b0d4c4c20675cf2e6625558db650\",\"ran_at\":\"2026-12-25 02:30:15\"}','system','2026-12-25 02:30:15'),
-(867,'telephony_provider','mock','general','2026-12-25 02:50:06');
+(867,'telephony_provider','mock','general','2026-12-25 02:50:06'),
+(868,'notification_email_group_minutes','5','notifications','2026-12-25 02:50:06');
 /*!40000 ALTER TABLE `settings` ENABLE KEYS */;
 UNLOCK TABLES;
 /*!50003 SET @saved_cs_client      = @@character_set_client */ ;
