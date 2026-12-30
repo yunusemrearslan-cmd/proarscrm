@@ -64,7 +64,7 @@ if (!function_exists('notify')) {
                         if (!notificationPreferenceEnabled($pdo, $staffId, $event)) {
                             continue;
                         }
-                        createInAppNotification($pdo, $staffId, $event, $subject, $inAppBody, $meta[1], $relId > 0 ? $relId : (int)($data['id'] ?? 0));
+                        createInAppNotification($pdo, $staffId, $event, $subject, $inAppBody, $meta[1], $relId);
                     }
                 } catch (Throwable $e) {
                     error_log('[notify] in-app failed: ' . $e->getMessage());
@@ -155,22 +155,10 @@ if (!function_exists('notify')) {
             if ($email === '') {
                 continue;
             }
-            // Resolve recipient user id once (used for quiet hours + unsubscribe).
-            $recipientUserId = 0;
-            if (isset($r['user_id'])) {
-                $recipientUserId = (int)$r['user_id'];
-            }
+            // User id was already resolved in the digest loop above.
+            $recipientUserId = (int)($r['user_id'] ?? 0);
             if ($recipientUserId > 0) {
                 $recipientUserIds[] = $recipientUserId;
-            }
-            // Resolve recipient user id from email if not provided via user_id.
-            if ($recipientUserId <= 0 && $email !== '') {
-                try {
-                    $uStmt = $pdo->prepare('SELECT id FROM users WHERE email = ? LIMIT 1');
-                    $uStmt->execute([$email]);
-                    $recipientUserId = (int)$uStmt->fetchColumn();
-                } catch (Throwable $e) {
-                }
             }
             // Per-user rate limit: skip if user received more than 30 notifications in the last hour.
             if ($recipientUserId > 0) {
@@ -234,25 +222,22 @@ if (!function_exists('notify')) {
         // Deferred recipients (quiet hours / rate limit) are enqueued so processNotificationQueue()
         // (cron/notification_queue_process.php) sends them later. These rows are not dead markers.
         $priority = notificationPriority($event);
+        $queueRelatedId = $relId > 0 ? $relId : null;
         foreach ($deferredRecipients as $dr) {
-            enqueueNotification($event, $data, [$dr['r']], $dr['next'], $relId > 0 ? $relId : null, null, $priority);
+            enqueueNotification($event, $data, [$dr['r']], $dr['next'], $queueRelatedId, null, $priority);
         }
 
         // Failed recipients are re-queued so processNotificationQueue() retries them with backoff.
-        // These rows feed the retry pipeline; they are not dead markers.
         if ($dedup && !empty($failedRecipients)) {
-            $relId = (int)($data['id'] ?? 0);
-            enqueueNotification($event, $data, $failedRecipients, null, $relId > 0 ? $relId : null, null, notificationPriority($event));
+            enqueueNotification($event, $data, $failedRecipients, null, $queueRelatedId, null, $priority);
         }
 
-        // Web Push to subscribed recipients (best-effort, non-blocking).
-        try {
-            if (!empty($recipientUserIds)) {
-                $pushTitle = notificationSubject($event, $data);
-                $pushBody = strip_tags(notificationBody($event, $data, ''));
-                sendPushNotification($pushTitle, $pushBody, $recipientUserIds, $data);
+        // Web Push to subscribed recipients (best-effort).
+        if (!empty($recipientUserIds)) {
+            try {
+                sendPushNotification($subject, $inAppBody, $recipientUserIds, $data);
+            } catch (Throwable $e) {
             }
-        } catch (Throwable $e) {
         }
 
         return ['sent' => $sent, 'failed' => $failed, 'deduped' => false, 'digested' => $digestHandled];
@@ -365,7 +350,7 @@ if (!function_exists('notificationMeta')) {
             str_starts_with($event, 'sla.') => ['ticket', 'ticket'],
             default => ['notification', ''],
         };
-    return [$context, $related];
+        return [$context, $related];
     }
 }
 
@@ -1006,13 +991,10 @@ if (!function_exists('processNotificationQueue')) {
             $recipients = json_decode((string)$row['recipients_json'], true) ?: [];
             $attempts = (int)$row['attempts'] + 1;
             $max = (int)$row['max_attempts'];
-            // Use configurable max attempts from email module if available.
             if (function_exists('emailRetryMaxAttempts')) {
                 $max = max($max, emailRetryMaxAttempts());
-                if ($max < 1) {
-                    $max = 1;
-                }
             }
+            $max = max(1, $max);
             $baseDelay = 60;
             if (function_exists('emailRetryBaseDelaySeconds')) {
                 $baseDelay = emailRetryBaseDelaySeconds();
@@ -1124,8 +1106,7 @@ if (!function_exists('isQuietHours')) {
 
 if (!function_exists('deadLetterAlertThreshold')) {
     /**
-     * Threshold above which a dead-letter alert is raised.
-     * Configurable via env CRM_DEAD_LETTER_ALERT_THRESHOLD or settings key.
+     * Dead-letter alert threshold, set by CRM_DEAD_LETTER_ALERT_THRESHOLD.
      */
     function deadLetterAlertThreshold(): int
     {
@@ -1139,8 +1120,7 @@ if (!function_exists('deadLetterAlertThreshold')) {
 
 if (!function_exists('deadLetterAlertMaxRecipients')) {
     /**
-     * Max number of admin recipients per dead-letter alert run.
-     * Configurable via env CRM_DEAD_LETTER_ALERT_MAX or settings key.
+     * Max admin recipients per dead-letter alert run, set by CRM_DEAD_LETTER_ALERT_MAX.
      */
     function deadLetterAlertMaxRecipients(): int
     {

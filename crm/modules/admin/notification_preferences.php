@@ -135,7 +135,6 @@ if ($editUserId > 0) {
         }
         $quietTz = ($qh && isset($qh[2]) && $qh[2]) ? $qh[2] : date_default_timezone_get();
         $selectedDigestMode = normalizeDigestMode((string)($selectedUser['digest_mode'] ?? 'none'));
-        // Channel preferences removed; per-event preferences control delivery.
     }
 }
 

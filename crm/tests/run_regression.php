@@ -13,6 +13,7 @@
  *   php crm/tests/run_regression.php calendar_delete # takvimden aktivite silme yetkisi/CSRF
  *   php crm/tests/run_regression.php --list
  *   php crm/tests/run_regression.php --changed  # yalnız değişen test betiklerini çalıştır
+ *   php crm/tests/run_regression.php --parallel=4  # testleri 4 süreçte paylaştırarak çalıştır
  * Her test kendi geçici QA kullanıcı/verisini oluşturur ve sonunda
  * temizler; çıkış kodu 0 ise tümü geçti.
  */
@@ -92,11 +93,7 @@ function qaFindLeftoverQaRows(string $mysqlBin, string $dbHost, string $dbPort, 
     $sql = "SELECT 'users' AS kind, COUNT(*) AS cnt FROM users WHERE username = 'qa_admin' OR email = 'qa_admin@example.invalid'"
         . " UNION ALL SELECT 'customers' AS kind, COUNT(*) AS cnt FROM customers WHERE email = 'qa1@example.invalid'"
         . " UNION ALL SELECT 'quotes' AS kind, COUNT(*) AS cnt FROM quotes WHERE quote_no = 'QA-QUOTE-1'";
-    $cmd = qaMysqlBase($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass)
-        . ' -N -B ' . escapeshellarg($qaDb) . ' -e ' . escapeshellarg($sql) . ' 2>&1';
-    $out = [];
-    $rc = 0;
-    exec($cmd, $out, $rc);
+    [$rc, $out] = qaMysqlRun($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, '-N -B ' . escapeshellarg($qaDb) . ' -e ' . escapeshellarg($sql));
     if ($rc !== 0) {
         return ['total' => 0, 'detail' => '', 'error' => trim(implode(' ', $out))];
     }
@@ -251,6 +248,7 @@ $tests = [
     'sla_breach_email' => ['label' => 'SLA ihlal e-posta bildirimleri - assignee ve yönetici'],
     'sla_escalation_inapp' => ['label' => 'SLA eskalasyon in-app: ihlal edilen cagri icin aliciya uygulama ici bildirim olusur'],
     'dead_letter_cron_inapp' => ['label' => 'Dead-letter cron in-app: yeterli dead satir varsa yoneticilere uygulama ici bildirim olusur'],
+    'dead_letter_frequency_cap' => ['label' => 'Dead-letter uyarı sıklık sınırı: her çalıştırmada en fazla 1 admin bildirir'],
     'itsm_sla' => ['label' => 'ITSM SLA motoru: süre hesabı ve ihlal kontrolleri'],
     'notification_deep_links' => ['label' => 'Bildirim derin baglantilari: ticket, invoice, order, customer, contract'],
     'notification_preferences' => ['label' => 'Bildirim tercihleri sayfasi: toggle ve sessiz saatler'],
@@ -314,6 +312,7 @@ $args = array_slice($argv, 1);
 $listOnly = false;
 $changedOnly = false;
 $testTimeout = 120;
+$parallel = max(1, (int)(getenv('CRM_PARALLEL') ?: 1));
 $positional = [];
 foreach ($args as $a) {
     if ($a === '--list' || $a === '-h') {
@@ -322,6 +321,8 @@ foreach ($args as $a) {
         $changedOnly = true;
     } elseif (preg_match('/^--timeout=(\d+)$/', $a, $m)) {
         $testTimeout = (int)$m[1] > 0 ? (int)$m[1] : 120;
+    } elseif (preg_match('/^--parallel=(\d+)$/', $a, $m)) {
+        $parallel = max(1, (int)$m[1]);
     } elseif (preg_match('/^--junit=(.+)$/', $a, $m)) {
         putenv('CRM_JUNIT_FILE=' . $m[1]);
     } elseif (!str_starts_with($a, '-')) {
@@ -368,11 +369,6 @@ if ($changedOnly) {
         }
     }
 
-    if (empty($changedTests)) {
-        echo "Degisen test betigi bulunamadi.\n";
-        exit(0);
-    }
-
     $selected = array_intersect_key($selected, $changedTests);
     if (empty($selected)) {
         echo "Degisen test betigi bulunamadi.\n";
@@ -398,6 +394,33 @@ if ($listOnly) {
         echo "{$name}: {$tests[$name]['label']}\n";
     }
     exit(0);
+}
+
+// Parallel execution: split the selected tests into chunks, each in its own
+// child process with its own QA database and HTTP port.
+if ($parallel > 1) {
+    $chunks = array_chunk(array_keys($selected), (int)ceil(count($selected) / $parallel));
+    $basePort = (int)(getenv('CRM_TEST_PORT') ?: 8099);
+    $procs = [];
+    $anyFailed = false;
+    foreach ($chunks as $i => $chunk) {
+        $env = getenv() ?: [];
+        $env['CRM_DB_NAME'] = preg_replace('/[^A-Za-z0-9_]/', '_', (string)$requestedBaseDb) . '_p' . $i;
+        $env['CRM_TEST_PORT'] = (string)($basePort + $i);
+        $proc = proc_open(array_merge([PHP_BINARY, __FILE__], $chunk), [], $pipes, $projectRoot, $env);
+        if (is_resource($proc)) {
+            $procs[] = $proc;
+        } else {
+            fwrite(STDERR, "Parallel worker {$i} could not be started.\n");
+            $anyFailed = true;
+        }
+    }
+    foreach ($procs as $proc) {
+        if (proc_close($proc) !== 0) {
+            $anyFailed = true;
+        }
+    }
+    exit($anyFailed ? 1 : 0);
 }
 // Use a dedicated per-run QA database so parallel runs cannot reset each other.
 $qaDb = $requestedBaseDb . '_' . getmypid();

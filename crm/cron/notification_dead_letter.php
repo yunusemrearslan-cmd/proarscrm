@@ -41,21 +41,13 @@ if ($deadCount < $threshold) {
     exit(0);
 }
 
-// Yöneticilere bildir.
+// Yöneticilere bildir; her çalıştırmada en fazla izin verilen sayıda alıcı.
 $admins = [];
 try {
-    $rows = $pdo->query("SELECT id, email FROM users WHERE is_active = 1 AND role IN ('admin','manager') AND email <> ''")->fetchAll(PDO::FETCH_ASSOC);
-    foreach ($rows as $u) {
-        $admins[] = ['id' => (int)$u['id'], 'email' => $u['email']];
-    }
+    $admins = $pdo->query("SELECT id, email FROM users WHERE is_active = 1 AND role IN ('admin','manager') AND email <> ''")->fetchAll(PDO::FETCH_ASSOC);
+    $admins = array_slice($admins, 0, deadLetterAlertMaxRecipients());
 } catch (Throwable $e) {
     error_log('Dead-letter cron: admin lookup failed: ' . $e->getMessage());
-}
-
-// Cap the number of admin recipients per run to avoid alert spam.
-$maxRecipients = deadLetterAlertMaxRecipients();
-if (count($admins) > $maxRecipients) {
-    $admins = array_slice($admins, 0, $maxRecipients);
 }
 
 if (empty($admins)) {

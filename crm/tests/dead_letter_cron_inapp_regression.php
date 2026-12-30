@@ -63,6 +63,7 @@ try {
     $env['CRM_DB_ADMIN_PASS'] = getenv('CRM_DB_ADMIN_PASS') ?: 'proars_app';
     $env['CRM_MYSQL_BIN'] = getenv('CRM_MYSQL_BIN') ?: 'mysql';
     $env['CRM_DEAD_LETTER_ALERT_THRESHOLD'] = '1';
+    $env['CRM_DEAD_LETTER_ALERT_MAX'] = '100';
     $proc = proc_open([PHP_BINARY, __DIR__ . '/../cron/notification_dead_letter.php'],
         [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes, dirname(__DIR__, 2), $env);
     fclose($pipes[0]);

@@ -14,19 +14,17 @@ if (!in_array($role, ['admin', 'manager'], true)) {
 // Load summary stats
 $stats = ['queue_queued' => 0, 'queue_failed' => 0, 'queue_dead' => 0, 'queue_processing' => 0];
 try {
-    if (function_exists('notificationStats')) {
-        $s = notificationStats($pdo);
-        $stats = array_merge($stats, $s);
-    }
+    $stats = array_merge($stats, notificationStats($pdo));
 } catch (Throwable $e) {
 }
 
 // Load dead-letter items
 $deadCount = 0;
 $items = [];
+$deadItemsSql = "SELECT id, event, last_error, created_at, related_id, attempts, max_attempts FROM notification_queue WHERE status = 'dead' ORDER BY created_at DESC LIMIT 20";
 try {
     $deadCount = (int)$pdo->query("SELECT COUNT(*) FROM notification_queue WHERE status = 'dead'")->fetchColumn();
-    $stmt = $pdo->query("SELECT id, event, last_error, created_at, related_id, attempts, max_attempts FROM notification_queue WHERE status = 'dead' ORDER BY created_at DESC LIMIT 20");
+    $stmt = $pdo->query($deadItemsSql);
     $items = $stmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
 } catch (Throwable $e) {
     error_log('Dead-letter admin: ' . $e->getMessage());
@@ -61,19 +59,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['dismiss_id'])) {
         }
         // Reload items
         try {
-            $stmt2 = $pdo->query("SELECT id, event, last_error, created_at, related_id, attempts, max_attempts FROM notification_queue WHERE status = 'dead' ORDER BY created_at DESC LIMIT 20");
+            $stmt2 = $pdo->query($deadItemsSql);
             $items = $stmt2->fetchAll(PDO::FETCH_ASSOC) ?: [];
         } catch (Throwable $e) {
         }
     }
 }
 
-    // Handle retry
+// Handle retry
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['retry_id'])) {
     $rid = (int)$_POST['retry_id'];
     if ($rid > 0) {
         $success = false;
-        $error = '';
         try {
             $success = retryDeadLetter($pdo, $rid);
             $error = $success ? 'Retried successfully' : 'Retry failed - cannot retry (permanent error or max attempts exceeded)';
@@ -87,7 +84,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['retry_id'])) {
         }
         // Reload items
         try {
-            $stmt2 = $pdo->query("SELECT id, event, last_error, created_at, related_id, attempts, max_attempts FROM notification_queue WHERE status = 'dead' ORDER BY created_at DESC LIMIT 20");
+            $stmt2 = $pdo->query($deadItemsSql);
             $items = $stmt2->fetchAll(PDO::FETCH_ASSOC) ?: [];
         } catch (Throwable $e) {
         }

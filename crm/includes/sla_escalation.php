@@ -20,8 +20,6 @@
  *     tanımlı değilse kayıt 'skipped' olarak düşer, iş akışı durmaz.
  */
 
-use PHPMailer\PHPMailer\PHPMailer;
-
 if (!function_exists('itsmSlaPolicy')) {
     require_once dirname(__DIR__, 2) . '/itsm/includes/sla_engine.php';
 }
@@ -458,28 +456,11 @@ function itsmEscalationRecipients(PDO $pdo, array $level, array $ticket): array
 }
 
 /**
- * Mail altyapısı hazır mı? Değilse eskalasyon kaydı yazılmaz ki SMTP
- * tamamlandığında seviyeler kaçırılmasın.
- */
-function itsmEscalationMailReady(): bool
-{
-    if (!class_exists(PHPMailer::class)) {
-        return false;
-    }
-
-    $settings = getSettings();
-    $mail = $settings['mail'] ?? $settings['general'] ?? $settings;
-    return (string)($mail['smtp_host'] ?? $settings['smtp_host'] ?? '') !== ''
-        && (string)($mail['smtp_username'] ?? $settings['smtp_username'] ?? '') !== ''
-        && mailSmtpPassword((string)($mail['smtp_password'] ?? $settings['smtp_password'] ?? '')) !== '';
-}
-
-/**
  * Eskalasyon mailini gönderir. Başarılıysa null, aksi halde hata metni döner.
  */
 function itsmEscalationSendMail(PDO $pdo, array $ticket, array $level, array $recipient): ?string
 {
-    if (!class_exists(PHPMailer::class)) {
+    if (!class_exists(\PHPMailer\PHPMailer\PHPMailer::class)) {
         return 'PHPMailer bulunamadı.';
     }
 

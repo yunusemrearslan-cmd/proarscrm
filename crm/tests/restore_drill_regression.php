@@ -30,11 +30,6 @@ function rd_check(string $name, bool $condition, string $detail = ''): void
     }
 }
 
-function rd_remove_dir(string $dir): void
-{
-    backupEncryptedRestoreRemoveDir($dir);
-}
-
 function rd_run_php(array $args, array $env, string $outFile, float $timeout = 60.0): array
 {
     @unlink($outFile);
@@ -70,25 +65,15 @@ function rd_run_php(array $args, array $env, string $outFile, float $timeout = 6
 function rd_write_dump_enc(string $path, string $sql, string $key): void
 {
     $gzTmp = $path . '.gz.tmp';
-    $src = fopen('php://memory', 'r+');
-    fwrite($src, $sql);
-    rewind($src);
-    $gz = gzopen($gzTmp, 'wb9');
-    if ($gz === false) {
-        fclose($src);
+    $gzip = gzencode($sql, 9);
+    if ($gzip === false || file_put_contents($gzTmp, $gzip) === false) {
         throw new RuntimeException('Test dump gzip failed');
     }
-    while (!feof($src)) {
-        $chunk = fread($src, 1048576);
-        if ($chunk === false || $chunk === '') {
-            break;
-        }
-        gzwrite($gz, $chunk);
+    try {
+        backupFilesEncryptFile($gzTmp, $path, $key);
+    } finally {
+        @unlink($gzTmp);
     }
-    fclose($src);
-    gzclose($gz);
-    backupFilesEncryptFile($gzTmp, $path, $key);
-    @unlink($gzTmp);
 }
 
 function rd_write_zip(string $zipPath, array $entries): void
@@ -119,7 +104,7 @@ $outFile = $baseDir . DIRECTORY_SEPARATOR . 'cli.out';
 $key = 'qa-restore-drill-key-' . $suffix;
 
 $savedEnv = [];
-foreach (['PROARS_OFFSITE_DIR', 'PROARS_RESTORE_DRILL_DUMP', 'PROARS_RESTORE_DRILL_ARCHIVE', 'PROARS_RESTORE_DRILL_WORK_DIR', 'PROARS_MYSQL_EXE', 'ENCRYPTION_KEY', 'CRM_JOB_STATUS_DIR', 'CRM_JOB_FAILURE_ALERT_THRESHOLD'] as $envName) {
+foreach (['PROARS_OFFSITE_DIR', 'PROARS_RESTORE_DRILL_WORK_DIR', 'PROARS_MYSQL_EXE', 'ENCRYPTION_KEY', 'CRM_JOB_STATUS_DIR', 'CRM_JOB_FAILURE_ALERT_THRESHOLD'] as $envName) {
     $savedEnv[$envName] = getenv($envName);
 }
 
@@ -131,26 +116,21 @@ try {
     }
     $pdo = getDBConnection();
     $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
-    $mysqlBin = trim((string)(getenv('CRM_MYSQL_BIN') ?: 'C:/xampp/mysql/bin/mysql.exe'));
+    $mysqlBin = trim((string)(getenv('CRM_MYSQL_BIN') ?: ''));
+    if ($mysqlBin === '' || !is_file($mysqlBin)) {
+        $mysqlBin = backupRestoreDrillBinary('mysql') ?? 'mysql';
+    }
 
     // Create a complete dump using mysqldump with all 122 tables from the
     // baseline schema. Fall back to the committed complete dump file when
     // mysqldump is unavailable (e.g. local Windows).
-    $mysqldumpBin = trim((string)(getenv('CRM_MYSQLDUMP_BIN') ?: 'mysqldump'));
-    if (basename($mysqldumpBin) === $mysqldumpBin) {
-        $resolved = trim((string)@shell_exec('command -v ' . escapeshellarg($mysqldumpBin) . ' 2>/dev/null'));
-        if ($resolved !== '' && is_file($resolved)) {
-            $mysqldumpBin = $resolved;
-        } else {
-            $resolved = trim((string)@shell_exec('where ' . escapeshellarg($mysqldumpBin) . ' 2>nul'));
-            if ($resolved !== '' && is_file((string)preg_split('/\r?\n/', $resolved)[0])) {
-                $mysqldumpBin = (string)preg_split('/\r?\n/', $resolved)[0];
-            }
-        }
+    $mysqldumpBin = trim((string)(getenv('CRM_MYSQLDUMP_BIN') ?: ''));
+    if ($mysqldumpBin === '' || !is_file($mysqldumpBin)) {
+        $mysqldumpBin = backupRestoreDrillBinary('mysqldump') ?? '';
     }
 
     $sql = null;
-    if (is_file($mysqldumpBin)) {
+    if ($mysqldumpBin !== '') {
         $dbHost = trim((string)(getenv('CRM_DB_HOST') ?: '127.0.0.1'));
         $dbPort = trim((string)(getenv('CRM_DB_PORT') ?: '3306'));
         $dbName = trim((string)(getenv('CRM_DB_NAME') ?: 'proars_crm_qa'));
@@ -520,7 +500,7 @@ try {
             putenv($envName . '=' . $oldValue);
         }
     }
-    rd_remove_dir($baseDir);
+    backupEncryptedRestoreRemoveDir($baseDir);
 }
 
 echo "\nSonuç: {$results['pass']} geçti, {$results['fail']} başarısız.\n";
