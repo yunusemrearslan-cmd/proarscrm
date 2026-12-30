@@ -819,7 +819,10 @@ foreach (array_keys($selected) as $name) {
         $snapshotFile = $qaSnapshotFile;
         $restoreError = null;
         if (!qaRestoreSnapshot($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $qaDb, $snapshotFile)) {
-            qaBaselineFailure("restore before {$name}", 'snapshot restore failed');
+            // Fallback to full baseline rebuild if snapshot restore fails.
+            if (!qaBuildBaseline($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $qaDb, $restoreError)) {
+                qaBaselineFailure("restore before {$name}", 'snapshot restore failed: ' . (string)$restoreError);
+            }
         }
     }
     // Clear login attempts so the IP/username throttle does not carry over between tests.
