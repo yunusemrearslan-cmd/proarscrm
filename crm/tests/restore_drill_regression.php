@@ -153,6 +153,10 @@ try {
             . ' 2>/dev/null';
         $dumpOutput = @shell_exec($dumpCmd);
         if (is_string($dumpOutput) && trim($dumpOutput) !== '') {
+            // Strip view definitions: mysqldump emits views with their original
+            // definer, which may not exist in the scratch database.
+            $dumpOutput = preg_replace('/^DROP TABLE IF EXISTS `[^`]+`;(?:\r?\n)+CREATE (?:ALGORITHM|VIEW)[^;]*;/mi', '', $dumpOutput);
+            $dumpOutput = preg_replace('/^CREATE (?:ALGORITHM|VIEW)[^;]*;/mi', '', $dumpOutput);
             $sql = $dumpOutput;
         }
     }
