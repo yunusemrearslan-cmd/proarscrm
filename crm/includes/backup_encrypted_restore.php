@@ -453,6 +453,7 @@ if (!function_exists('backupEncryptedRestoreOffsiteDir')) {
                 $result['message'] = 'Çözülen döküm okunamadı.';
                 return backupEncryptedRestoreFinish($result, $started);
             }
+            $scratchPdo = null;
             try {
                 $dsn = 'mysql:host=' . $host . ';port=' . $port . ';dbname=' . $scratchDb . ';charset=utf8mb4';
                 $scratchPdo = new PDO($dsn, $user, $pass, [
@@ -475,16 +476,20 @@ if (!function_exists('backupEncryptedRestoreOffsiteDir')) {
                 return backupEncryptedRestoreFinish($result, $started);
             }
 
-            $tablesStmt = $pdo->prepare('SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = ?');
-            $tablesStmt->execute([$scratchDb]);
-            $result['tables'] = (int)$tablesStmt->fetchColumn();
-            $coreStmt = $pdo->prepare(
-                "SELECT table_name FROM information_schema.tables
-                 WHERE table_schema = ? AND table_name IN ('users','quotes','customers')"
-            );
-            $coreStmt->execute([$scratchDb]);
-            $presentCore = array_map('strval', $coreStmt->fetchAll(PDO::FETCH_COLUMN));
+            if ($scratchPdo instanceof PDO) {
+                $tablesStmt = $scratchPdo->query('SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE()');
+                $result['tables'] = (int)$tablesStmt->fetchColumn();
+                $coreStmt = $scratchPdo->query(
+                    "SELECT table_name FROM information_schema.tables
+                     WHERE table_schema = DATABASE() AND table_name IN ('users','quotes','customers')"
+                );
+                $presentCore = array_map('strval', $coreStmt->fetchAll(PDO::FETCH_COLUMN));
+            } else {
+                $result['tables'] = 0;
+                $presentCore = [];
+            }
             $missingCore = array_values(array_diff(['users', 'quotes', 'customers'], $presentCore));
+
             try {
                 $result['source_tables'] = (int)$pdo->query(
                     'SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE()'
