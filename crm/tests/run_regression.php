@@ -38,6 +38,26 @@ if ($requestedBaseDb === false || trim((string)$requestedBaseDb) === '') {
 $requestedBaseDb = trim((string)$requestedBaseDb);
 crmRequireTestDatabaseName($requestedBaseDb, 'run_regression.php CRM_DB_NAME');
 
+// Guard the shared QA database: only one full regression run at a time.
+$qaLockFile = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'proars_crm_qa_regression.lock';
+$qaLockHandle = fopen($qaLockFile, 'c');
+if (!is_resource($qaLockHandle)) {
+    fwrite(STDERR, "QA veritabani kilidi acilamadi: {$qaLockFile}\n");
+    exit(1);
+}
+if (!flock($qaLockHandle, LOCK_EX | LOCK_NB)) {
+    fwrite(STDERR, "Baska bir regresyon kosusu QA veritabanini kullaniyor. Bekleyin veya onceki kosuyu durdurun.\n");
+    fclose($qaLockHandle);
+    exit(1);
+}
+register_shutdown_function(static function () use ($qaLockHandle, $qaLockFile): void {
+    if (is_resource($qaLockHandle)) {
+        flock($qaLockHandle, LOCK_UN);
+        fclose($qaLockHandle);
+    }
+    @unlink($qaLockFile);
+});
+
 function qaMysqlOptionValue(string $value): string
 {
     // MySQL option files accept double-quoted values with backslash escapes.
@@ -190,7 +210,7 @@ $tests = [
     'email_attachment_cleanup' => ['label' => 'E-posta ek temizliği: kalıcı silmede ek dosyaları temizlenir'],
     'email_task' => ['label' => 'E-posta görevi oluşturma yetkisi: manage oluşturur, view kart/form görmez ve POST 403', 'script' => 'email_task_permission_regression.php'],
     'email_sync' => ['label' => 'E-posta senkronizasyon regresyon testi (manuel, otomatik, tekrar kayıt, hata UI)'],
-    'email_sync_save_failure_repeat' => ['label' => 'E-posta senkron kaydetme hatası (tekrar): uid 4 üç denemeden sonra atlanır, imleç onun ötesine ilerler ve sonraki koşu onu yeniden indirmez (fake IMAP sunucusu gerekir)'],
+    'email_sync_save_failure_repeat' => ['label' => 'E-posta senkron kaydetme hatası (tekrar): her koşuda uid 4 bir kez denenir, üç başarısız koşudan sonra atlanır ve imleç onun ötesine ilerler (fake IMAP sunucusu gerekir)'],
     'email_sync_concurrency' => ['label' => 'E-posta senkron eşzamanlılığı: aynı hesap için ikinci koşu kilitlenir, mail iki kez indirilmez, UID durumu korunur (fake IMAP sunucusu gerekir)'],
     'email_sync_kill_resume' => ['label' => 'E-posta senkron yarıda kesilme: öldürülen koşudan sonra ikinci koşu yalnızca eksik mailleri içe aktarır, UID durumu korunur (fake IMAP sunucusu gerekir)'],
     'email_mime_charset' => ['label' => 'E-posta gövde okuma: eksik/geçersiz charset, UTF-8 ve JSON güvenliği'],
