@@ -500,7 +500,7 @@ if (!function_exists('backupEncryptedRestoreOffsiteDir')) {
             }
             if ($result['tables'] <= 0) {
                 $result['error_stage'] = 'restore_db';
-                $result['message'] = 'Geri yükleme bitti ancak geçici veritabanında tablo yok. import_out=' . implode(' | ', array_slice($out, -5)) . ' dump_bytes=' . (is_file($dumpPlain) ? filesize($dumpPlain) : 'NA') . ' code=' . $code;
+                $result['message'] = 'Geri yükleme bitti ancak geçici veritabanında tablo yok. import_out=' . implode(' | ', array_slice($out, -5)) . ' dump_bytes=' . (is_file($dumpPlain) ? filesize($dumpPlain) : 'NA') . ' code=' . $code . ' sql_head=' . substr($dumpSql, 0, 80);
                 return backupEncryptedRestoreFinish($result, $started);
             }
             if ($missingCore !== []) {
