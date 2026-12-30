@@ -6,6 +6,40 @@
  * kanal (e-posta) ve alıcı çözümleme tek yerde yönetilir.
  */
 
+if (!function_exists('queueDigestEmail')) {
+    function queueDigestEmail(PDO $pdo, int $userId, string $email, string $event, string $subject, string $body, string $context = '', string $relatedType = '', int $relatedId = 0, string $digestMode = 'daily'): void
+    {
+        if ($userId <= 0 || trim($email) === '') {
+            return;
+        }
+        try {
+            $stmt = $pdo->prepare("INSERT INTO mail_digest_queue (user_id, email, event, subject, body, context, related_type, related_id, digest_mode) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)");
+            $stmt->execute([$userId, $email, $event, $subject, $body, $context ?: null, $relatedType ?: null, $relatedId ?: null, $digestMode]);
+        } catch (Throwable $e) {
+            error_log('[digest] queue failed: ' . $e->getMessage());
+        }
+    }
+}
+
+if (!function_exists('getUserDigestMode')) {
+    function getUserDigestMode(PDO $pdo, int $userId): string
+    {
+        if ($userId <= 0) {
+            return 'none';
+        }
+        try {
+            $stmt = $pdo->prepare("SELECT digest_mode FROM notification_preferences WHERE user_id = ? AND event = '__digest__' LIMIT 1");
+            $stmt->execute([$userId]);
+            $mode = $stmt->fetchColumn();
+            if (is_string($mode) && in_array($mode, ['none', 'hourly', 'daily'], true)) {
+                return $mode;
+            }
+        } catch (Throwable $e) {
+        }
+        return 'none';
+    }
+}
+
 if (!function_exists('notify')) {
     /**
      * Bildirim gönderir. Kanal olarak e-posta kullanılır.
@@ -151,6 +185,14 @@ if (!function_exists('notify')) {
                     $body .= "<p style=\"font-size:11px;color:#888;margin-top:16px;\"><a href=\"" . htmlspecialchars($unsubUrl) . "\">Bildirim aboneliğini iptal et</a></p>";
                 }
             }
+            // Digest mode: queue instead of sending immediately.
+            $digestMode = ($recipientUserId > 0) ? getUserDigestMode($pdo, $recipientUserId) : 'none';
+            if ($digestMode !== 'none') {
+                queueDigestEmail($pdo, $recipientUserId, $email, $event, $subject, $body, $meta[0], $meta[1], (int)($data['id'] ?? 0), $digestMode);
+                $sent++;
+                continue;
+            }
+
             try {
                 $opts = [
                     'to' => $email,

@@ -1995,6 +1995,33 @@ INSERT INTO `mail_outbox` VALUES
 UNLOCK TABLES;
 
 --
+-- Table structure for table `mail_digest_queue`
+--
+
+DROP TABLE IF EXISTS `mail_digest_queue`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!40101 SET character_set_client = utf8mb4 */;
+CREATE TABLE `mail_digest_queue` (
+  `id` bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+  `user_id` int(10) unsigned NOT NULL,
+  `email` varchar(255) NOT NULL,
+  `event` varchar(60) NOT NULL,
+  `subject` varchar(255) NOT NULL,
+  `body` mediumtext DEFAULT NULL,
+  `context` varchar(50) DEFAULT NULL,
+  `related_type` varchar(50) DEFAULT NULL,
+  `related_id` int(10) unsigned DEFAULT NULL,
+  `digest_mode` enum('hourly','daily') NOT NULL DEFAULT 'daily',
+  `created_at` datetime NOT NULL DEFAULT current_timestamp(),
+  `sent_at` datetime DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  KEY `idx_mdq_user` (`user_id`),
+  KEY `idx_mdq_mode` (`digest_mode`),
+  KEY `idx_mdq_sent` (`sent_at`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+
+--
 -- Table structure for table `mail_outbox_archive`
 --
 
@@ -4945,6 +4972,7 @@ CREATE TABLE `notification_preferences` (
   `quiet_hours_start` tinyint(4) DEFAULT NULL,
   `quiet_hours_end` tinyint(4) DEFAULT NULL,
   `timezone` varchar(64) DEFAULT NULL,
+  `digest_mode` enum('none','hourly','daily') NOT NULL DEFAULT 'none',
   `updated_at` datetime NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
   PRIMARY KEY (`id`),
   UNIQUE KEY `uq_np_user_event` (`user_id`,`event`)
