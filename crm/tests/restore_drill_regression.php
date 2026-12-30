@@ -121,12 +121,49 @@ try {
     $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
     $mysqlBin = trim((string)(getenv('CRM_MYSQL_BIN') ?: 'C:/xampp/mysql/bin/mysql.exe'));
 
-    $sql = "CREATE TABLE users (id INT PRIMARY KEY, username VARCHAR(50));\n"
-        . "CREATE TABLE quotes (id INT PRIMARY KEY, quote_no VARCHAR(50));\n"
-        . "CREATE TABLE customers (id INT PRIMARY KEY, name VARCHAR(100));\n"
-        . "INSERT INTO users VALUES (1, 'qa');\n"
-        . "INSERT INTO quotes VALUES (1, 'QA-1');\n"
-        . "INSERT INTO customers VALUES (1, 'QA Customer');\n";
+    // Try to create a complete dump using mysqldump; fall back to a small
+    // 3-table dump when mysqldump is unavailable (e.g. local Windows).
+    $mysqldumpBin = trim((string)(getenv('CRM_MYSQLDUMP_BIN') ?: 'mysqldump'));
+    if (basename($mysqldumpBin) === $mysqldumpBin) {
+        $resolved = trim((string)@shell_exec('command -v ' . escapeshellarg($mysqldumpBin) . ' 2>/dev/null'));
+        if ($resolved !== '' && is_file($resolved)) {
+            $mysqldumpBin = $resolved;
+        } else {
+            $resolved = trim((string)@shell_exec('where ' . escapeshellarg($mysqldumpBin) . ' 2>nul'));
+            if ($resolved !== '' && is_file((string)preg_split('/\r?\n/', $resolved)[0])) {
+                $mysqldumpBin = (string)preg_split('/\r?\n/', $resolved)[0];
+            }
+        }
+    }
+
+    $sql = null;
+    if (is_file($mysqldumpBin)) {
+        $dbHost = trim((string)(getenv('CRM_DB_HOST') ?: '127.0.0.1'));
+        $dbPort = trim((string)(getenv('CRM_DB_PORT') ?: '3306'));
+        $dbName = trim((string)(getenv('CRM_DB_NAME') ?: 'proars_crm_qa'));
+        $dbUser = trim((string)(getenv('CRM_DB_ADMIN_USER') ?: getenv('CRM_DB_USER') ?: 'root'));
+        $dbPass = trim((string)(getenv('CRM_DB_ADMIN_PASS') ?: getenv('CRM_DB_PASS') ?: ''));
+        $dumpCmd = escapeshellarg($mysqldumpBin)
+            . ' --host=' . escapeshellarg($dbHost)
+            . ' --port=' . escapeshellarg($dbPort)
+            . ' --user=' . escapeshellarg($dbUser)
+            . ' --password=' . escapeshellarg($dbPass)
+            . ' --single-transaction --routines --triggers --no-tablespaces'
+            . ' ' . escapeshellarg($dbName)
+            . ' 2>/dev/null';
+        $dumpOutput = @shell_exec($dumpCmd);
+        if (is_string($dumpOutput) && trim($dumpOutput) !== '') {
+            $sql = $dumpOutput;
+        }
+    }
+    if ($sql === null) {
+        $sql = "CREATE TABLE users (id INT PRIMARY KEY, username VARCHAR(50));\n"
+            . "CREATE TABLE quotes (id INT PRIMARY KEY, quote_no VARCHAR(50));\n"
+            . "CREATE TABLE customers (id INT PRIMARY KEY, name VARCHAR(100));\n"
+            . "INSERT INTO users VALUES (1, 'qa');\n"
+            . "INSERT INTO quotes VALUES (1, 'QA-1');\n"
+            . "INSERT INTO customers VALUES (1, 'QA Customer');\n";
+    }
     $dumpName = 'proars_crm_2026-12-29_023001.sql.gz.enc';
     $archiveName = 'proars_crm_files_2026-12-29_023001.zip.enc';
     rd_write_dump_enc($offsiteDir . DIRECTORY_SEPARATOR . $dumpName, $sql, $key);
