@@ -322,8 +322,8 @@ if (!function_exists('backupEncryptedRestoreOffsiteDir')) {
         );
         $host = (string)($opts['host'] ?? (defined('DB_HOST') ? DB_HOST : '127.0.0.1'));
         $port = (string)($opts['port'] ?? (defined('DB_PORT') ? DB_PORT : '3306'));
-        $user = (string)($opts['user'] ?? (defined('DB_USER') ? DB_USER : 'root'));
-        $pass = (string)($opts['pass'] ?? (defined('DB_PASS') ? DB_PASS : ''));
+        $user = (string)($opts['user'] ?? (getenv('CRM_DB_ADMIN_USER') ?: (defined('DB_USER') ? DB_USER : 'root')));
+        $pass = (string)($opts['pass'] ?? (getenv('CRM_DB_ADMIN_PASS') ?: (defined('DB_PASS') ? DB_PASS : '')));
         $mysql = backupEncryptedRestoreMysqlBinary($opts);
         $workParent = trim((string)($opts['work_dir'] ?? $opts['workDir'] ?? sys_get_temp_dir()));
         if ($workParent === '') {
