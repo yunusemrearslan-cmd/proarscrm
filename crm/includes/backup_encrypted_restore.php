@@ -464,7 +464,7 @@ if (!function_exists('backupEncryptedRestoreOffsiteDir')) {
                 $result['message'] = 'mysql istemcisi başlatılamadı.';
                 return backupEncryptedRestoreFinish($result, $started);
             }
-            fwrite($pipes[0], $dumpSql);
+            fwrite($pipes[0], "USE `" . str_replace('`', '', $scratchDb) . "`;\n" . $dumpSql);
             fclose($pipes[0]);
             $stdout = stream_get_contents($pipes[1]);
             $stderr = stream_get_contents($pipes[2]);
