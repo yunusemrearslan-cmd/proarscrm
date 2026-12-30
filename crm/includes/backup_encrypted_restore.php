@@ -451,6 +451,12 @@ if (!function_exists('backupEncryptedRestoreOffsiteDir')) {
                 $result['message'] = 'Çözülen döküm okunamadı.';
                 return backupEncryptedRestoreFinish($result, $started);
             }
+            // Strip view definitions: mysqldump emits views with their original
+            // definer, which may not exist in the scratch database. Views are
+            // not needed for the restore drill (only base tables are checked).
+            $dumpSql = preg_replace('/^DROP TABLE IF EXISTS `[^`]+`;(?:?
+)+CREATE (?:ALGORITHM|VIEW)[^;]*;/mi', '', $dumpSql);
+            $dumpSql = preg_replace('/^CREATE (?:ALGORITHM|VIEW)[^;]*;/mi', '', $dumpSql);
             // Write the decrypted dump to a temp file and execute it via the MySQL
             // client binary.  PDO::exec() with multi-statements is unreliable on
             // MySQL 8.0, so the CLI client is the safer transport.
