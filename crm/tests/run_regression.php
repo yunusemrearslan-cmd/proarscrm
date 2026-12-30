@@ -559,29 +559,6 @@ register_shutdown_function(static function () use ($mysqlBin, $dbHost, $dbPort, 
     }
     @rmdir($qaRunTmpDir);
 
-    // Append this run to qa_test_history.json for analyze_test_history.php.
-    if ($testsRan) {
-        $historyFile = getenv('CRM_TEST_HISTORY_FILE') ?: (sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'qa_test_history.json');
-        $history = [];
-        if (is_file($historyFile)) {
-            $decoded = json_decode((string)@file_get_contents($historyFile), true);
-            if (is_array($decoded)) { $history = $decoded; }
-        }
-        $history[] = [
-            'failed_tests' => array_values((array)$GLOBALS['runRegressionFailedNames']),
-            'skipped_tests' => array_values((array)($GLOBALS['runRegressionSkippedNames'] ?? [])),
-            'retried_tests' => array_values((array)($GLOBALS['runRegressionRetried'] ?? [])),
-            'duration_ms' => (int)round((microtime(true) - $runStartedAt) * 1000),
-            'passed' => (int)$GLOBALS['runRegressionPassed'],
-            'failed' => (int)$GLOBALS['runRegressionFailed'],
-            'timestamp' => date('c'),
-        ];
-        $written = @file_put_contents($historyFile, json_encode($history, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE), LOCK_EX);
-        if ($written !== false) {
-            echo "Kosu gecmisi: {$historyFile}\n";
-        }
-    }
-
     // Always write JUnit XML on exit when CRM_JUNIT_FILE is set or --junit was used.
     $junitFile = getenv('CRM_JUNIT_FILE');
     if ($junitFile !== false && $junitFile !== '') {
