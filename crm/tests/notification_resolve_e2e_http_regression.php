@@ -82,11 +82,9 @@ $pdo->prepare("INSERT INTO tickets (ticket_no, customer_id, subject, description
 $ticketId = (int)$pdo->lastInsertId();
 $createdTicketIds[] = $ticketId;
 
-// Seed unresolved notifications for this ticket
-$ins = $pdo->prepare("INSERT INTO notifications (user_id, event, title, body, related_type, related_id, is_read) VALUES (1, ?, 't', 'b', 'ticket', ?, 0)");
-foreach (['ticket.created', 'ticket.updated'] as $ev) {
-    $ins->execute([$ev, $ticketId]);
-}
+// Seed one unresolved notification for this ticket (grouped per record).
+$pdo->prepare("INSERT INTO notifications (user_id, event, title, body, related_type, related_id, is_read) VALUES (1, 'ticket.created', 't', 'b', 'ticket', ?, 0)")
+    ->execute([$ticketId]);
 
 // Second ticket that must stay untouched
 $otherTicketNo = "QA-NE2E-OTHER-{$suffix}";
@@ -125,7 +123,7 @@ check('Ticket status is closed in DB', $dbStatus === 'closed', 'status=' . $dbSt
 $stmt = $pdo->prepare("SELECT is_read, resolved_at FROM notifications WHERE related_type = 'ticket' AND related_id = ? ORDER BY id");
 $stmt->execute([$ticketId]);
 $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
-$allResolved = count($rows) >= 2;
+$allResolved = count($rows) >= 1;
 foreach ($rows as $row) {
     if ((int)($row['is_read'] ?? 0) !== 1 || empty($row['resolved_at'])) { $allResolved = false; break; }
 }

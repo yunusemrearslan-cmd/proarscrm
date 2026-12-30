@@ -33,6 +33,12 @@ if (!function_exists('backupRestoreDrillBinary')) {
             }
         }
 
+        // Resolve bare tool name against PATH (e.g. 'mysql' in CI).
+        $resolved = trim((string)@shell_exec('command -v ' . escapeshellarg($tool) . ' 2>/dev/null'));
+        if ($resolved !== '' && is_file($resolved)) {
+            return $resolved;
+        }
+
         return null;
     }
 

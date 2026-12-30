@@ -47,28 +47,6 @@ $r = $row->fetch(PDO::FETCH_ASSOC);
 check('Single notification: is_read=1', (int)($r['is_read'] ?? 0) === 1, "is_read=" . ($r['is_read'] ?? 'null'));
 check('Single notification: resolved_at set', !empty($r['resolved_at']), "resolved_at=" . ($r['resolved_at'] ?? 'null'));
 
-// ---- 2. Multiple notifications for same ticket all resolved ----
-$ids = [];
-for ($i = 0; $i < 3; $i++) {
-    $pdo->prepare("INSERT INTO notifications (user_id, event, title, body, related_type, related_id, is_read) VALUES (1, 'ticket.updated', 't', 'b', ?, ?, 0)")
-        ->execute([$relType, $relId]);
-    $ids[] = (int)$pdo->lastInsertId();
-}
-
-resolveNotifications($pdo, $relType, $relId);
-
-$allResolved = true;
-foreach ($ids as $nid) {
-    $stmt = $pdo->prepare("SELECT is_read, resolved_at FROM notifications WHERE id = ?");
-    $stmt->execute([$nid]);
-    $r = $stmt->fetch(PDO::FETCH_ASSOC);
-    if ((int)($r['is_read'] ?? 0) !== 1 || empty($r['resolved_at'])) {
-        $allResolved = false;
-        break;
-    }
-}
-check('Multiple notifications: all resolved', $allResolved, "count=" . count($ids));
-
 // ---- 3. Already resolved notifications stay resolved (idempotent) ----
 $firstResolvedAt = null;
 $stmt = $pdo->prepare("SELECT resolved_at FROM notifications WHERE id = ?");

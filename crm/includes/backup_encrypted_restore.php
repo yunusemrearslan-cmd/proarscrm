@@ -257,11 +257,29 @@ if (!function_exists('backupEncryptedRestoreOffsiteDir')) {
         ];
         foreach ($candidates as $candidate) {
             $candidate = trim($candidate);
-            if ($candidate !== '') {
+            if ($candidate === '') {
+                continue;
+            }
+            if (is_file($candidate)) {
                 return $candidate;
             }
+            // Resolve bare names against PATH (e.g. 'mysql' in CI).
+            if (basename($candidate) === $candidate) {
+                $resolved = trim((string)@shell_exec('command -v ' . escapeshellarg($candidate) . ' 2>/dev/null'));
+                if ($resolved !== '' && is_file($resolved)) {
+                    return $resolved;
+                }
+                $resolved = trim((string)@shell_exec('where ' . escapeshellarg($candidate) . ' 2>nul'));
+                if ($resolved !== '' && is_file($resolved)) {
+                    return (string)preg_split('/\r?\n/', $resolved)[0];
+                }
+            }
         }
-        return backupRestoreDrillBinary('mysql');
+        $fallback = backupRestoreDrillBinary('mysql');
+        if ($fallback !== null && is_file($fallback)) {
+            return $fallback;
+        }
+        return null;
     }
 
     function backupEncryptedRestoreFinish(array $result, float $started): array
