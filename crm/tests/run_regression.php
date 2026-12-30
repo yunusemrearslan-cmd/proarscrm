@@ -205,7 +205,17 @@ function qaRestoreSnapshot(string $mysqlBin, string $dbHost, string $dbPort, str
     $cmd = qaMysqlBase($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass) . ' ' . escapeshellarg($qaDb) . ' < ' . escapeshellarg($snapshotFile) . ' 2>&1';
     $rc = 0; $out = [];
     exec($cmd, $out, $rc);
-    return $rc === 0;
+    if ($rc !== 0) {
+        return false;
+    }
+    // Verify the restore actually populated tables (guards against silent no-op).
+    $sql = "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = '" . str_replace(chr(39), chr(39).chr(39), $qaDb) . "'";
+    $countCmd = qaMysqlBase($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass)
+        . ' -N -B ' . escapeshellarg($qaDb) . ' -e ' . escapeshellarg($sql);
+    $countOut = []; $countRc = 0;
+    exec($countCmd, $countOut, $countRc);
+    $tableCount = (int)trim(implode('', $countOut));
+    return $countRc === 0 && $tableCount > 0;
 }
 
 function qaCleanupDatabase(string $mysqlBin, string $dbHost, string $dbPort, string $adminUser, string $adminPass, string $qaDb): void
