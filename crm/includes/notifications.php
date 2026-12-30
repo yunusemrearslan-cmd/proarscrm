@@ -44,60 +44,48 @@ if (!function_exists('notify')) {
         $meta = notificationMeta($event);
         $recipientIds = notificationRecipientIds($data);
 
-        // Dedup/grouping: if a recent mail_outbox row exists for this record, append to it
+        // Grouping: if a recent mail_outbox row exists for this record, append to it
         // as a change log instead of sending a separate email.
         $relId = (int)($data['id'] ?? 0);
-        try {
-            if ($dedup && $relId > 0) {
-                $recentMailId = 0;
-                $recentMailBody = '';
+        if ($dedup && $relId > 0) {
+            try {
                 $mStmt = $pdo->prepare("SELECT id, body FROM mail_outbox WHERE context = ? AND related_type = ? AND related_id = ? AND created_at > DATE_SUB(NOW(), INTERVAL 5 MINUTE) ORDER BY id DESC LIMIT 1");
                 $mStmt->execute([$meta[0], $meta[1], $relId]);
                 $mRow = $mStmt->fetch(PDO::FETCH_ASSOC);
                 if (is_array($mRow) && !empty($mRow['id'])) {
                     $recentMailId = (int)$mRow['id'];
                     $recentMailBody = (string)($mRow['body'] ?? '');
-                } else {
-                    // No recent row; fall through to normal send path.
-                }
-                if ($recentMailId > 0) {
+
                     // In-app grouping: merge the new event into the existing unread notification.
                     if ($sendInApp && !empty($recipientIds) && $meta[1] !== '') {
                         $inAppTitle = notificationSubject($event, $data);
                         $inAppBody = strip_tags(notificationBody($event, $data, ''));
-                        try {
-                            foreach ($recipientIds as $staffId) {
-                                if (!notificationPreferenceEnabled($pdo, $staffId, $event)) {
-                                    continue;
-                                }
-                                if (!isUserChannelEnabled($pdo, $staffId, 'in_app')) {
-                                    continue;
-                                }
-                                createInAppNotification($pdo, $staffId, $event, $inAppTitle, $inAppBody, $meta[1], $relId);
+                        foreach ($recipientIds as $staffId) {
+                            if (!notificationPreferenceEnabled($pdo, $staffId, $event) || !isUserChannelEnabled($pdo, $staffId, 'in_app')) {
+                                continue;
                             }
-                        } catch (Throwable $e) {
-                            error_log('[notify] in-app dedup merge failed: ' . $e->getMessage());
+                            createInAppNotification($pdo, $staffId, $event, $inAppTitle, $inAppBody, $meta[1], $relId);
                         }
                     }
+
                     // Append to the recent mail_outbox row as a change log (if still queued).
-                    try {
-                            $newEntry = notificationBody($event, $data, '');
-                            if ($newEntry !== '' && strpos($recentMailBody, $newEntry) === false) {
-                                $merged = trim($recentMailBody);
-                                $merged = $merged === '' ? $newEntry : $merged . "\n\n--- " . date('Y-m-d H:i') . " ---\n" . $newEntry;
-                                $pdo->prepare('UPDATE mail_outbox SET body = ? WHERE id = ? AND status IN ("queued","sent")')
-                                    ->execute([$merged, $recentMailId]);
-                            }
-                        } catch (Throwable $e) {
-                            error_log('[notify] email group append failed: ' . $e->getMessage());
-                        }
-                    return ['sent' => 0, 'failed' => 0, 'deduped' => true];
+                    $newEntry = notificationBody($event, $data, '');
+                    if ($newEntry !== '' && strpos($recentMailBody, $newEntry) === false) {
+                        $merged = trim($recentMailBody);
+                        $merged = $merged === '' ? $newEntry : $merged . "
+
+--- " . date('Y-m-d H:i') . " ---
+" . $newEntry;
+                        $pdo->prepare('UPDATE mail_outbox SET body = ? WHERE id = ? AND status IN ("queued","sent")')
+                            ->execute([$merged, $recentMailId]);
                     }
+                    return ['sent' => 0, 'failed' => 0, 'deduped' => true];
                 }
+            } catch (Throwable $e) {
+                error_log('[notify] grouping failed: ' . $e->getMessage());
             }
-        catch (Throwable $e) {
-            error_log('[notify] dedup check failed: ' . $e->getMessage());
         }
+
         $subject = notificationSubject($event, $data);
 
         // Uygulama içi bildirim: CRM personeline de bildir.

@@ -440,7 +440,7 @@ $dbUser = getenv('CRM_DB_USER') ?: 'proars_app';
 $mysqlBin = getenv('CRM_MYSQL_BIN') ?: ((PHP_OS_FAMILY === 'Windows')
     ? 'C:/Program Files/MySQL/MySQL Server 8.0/bin/mysql.exe'
     : 'mysql');
-$mysqldumpBin = getenv('CRM_MYSQLDUMP_BIN') ?: str_replace('mysql', 'mysqldump', $mysqlBin);
+$mysqldumpBin = getenv('CRM_MYSQLDUMP_BIN') ?: (dirname($mysqlBin) . DIRECTORY_SEPARATOR . 'mysqldump' . (str_ends_with(strtolower($mysqlBin), '.exe') ? '.exe' : ''));
 // Resolve DB passwords from env, or fall back to local.php.
 // Default admin credentials use the app account (proars_app), matching port 3307.
 $dbPass = getenv('CRM_DB_PASS') ?: null;
@@ -806,9 +806,7 @@ foreach (array_keys($selected) as $name) {
     qaClearLoginAttempts($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $qaDb);
     echo "--- [{$name}] {$test['label']} ---\n";
     if (in_array($name, $fakeImapTests, true) && !$ensureFakeImap()) {
-        echo "[SKIP] Sahte IMAP sunucusu 127.0.0.1:{$fakeImapPort} başlatılamadı; test atlandı.\n\n";
-        $skipped++;
-        $skippedNames[] = $name;
+        $recordFailure($name, "{$name}: sahte IMAP sunucusu 127.0.0.1:{$fakeImapPort} başlatılamadı");
         continue;
     }
 
