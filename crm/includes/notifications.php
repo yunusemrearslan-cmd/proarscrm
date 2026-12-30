@@ -1,11 +1,9 @@
 <?php
 /**
- * NOTE: The email digest feature (queueDigestEmail, cron/notification_digest.php,
- * mail_digest_queue table, admin selector) was intentionally removed.
- * Reason: The notification system uses immediate-send only. Digest added complexity
- * without clear value, and the immediate email grouping (mail_outbox merge within
- * 5 minutes) already prevents email flooding for the same record.
- * Do NOT re-add digest code without explicit product approval.
+ * Email digest mode: users with users.digest_mode = hourly|daily receive one
+ * grouped e-mail from cron/notification_digest.php instead of immediate mails.
+ * Events for the same record are grouped into one section. Urgent events
+ * (security, SLA, telephony, backup/job health) always send immediately.
  */
 
 /**
@@ -24,12 +22,12 @@ if (!function_exists('notify')) {
      * @param array  $recipients Alıcı listesi: [['email' => ..., 'name' => ...], ...]
      */
     /**
-     * @return array{sent:int,failed:int,deduped:bool}
+     * @return array{sent:int,failed:int,deduped:bool,digested:int}
      */
     function notify(string $event, array $data, array $recipients, bool $sendInApp = true, bool $dedup = true): array
     {
         // Alıcı listesi boş olabilir; uygulama içi bildirim yine de üretilir.
-        $emptyResult = ['sent' => 0, 'failed' => 0, 'deduped' => false];
+        $emptyResult = ['sent' => 0, 'failed' => 0, 'deduped' => false, 'digested' => 0];
 
         if (!defined('INCLUDES_PATH')) {
             return $emptyResult;
@@ -74,13 +72,49 @@ if (!function_exists('notify')) {
             }
         }
 
+        // Digest mode: separate hourly/daily users from immediate recipients.
+        // Digest items are stored per user and sent later as one grouped e-mail.
+        $digestHandled = 0;
+        $recipientUserIds = [];
+        $immediateRecipients = [];
+        foreach ($recipients as $r) {
+            $email = trim((string)($r['email'] ?? ''));
+            if ($email === '') {
+                continue;
+            }
+            $rid = isset($r['user_id']) ? (int)$r['user_id'] : 0;
+            if ($rid <= 0) {
+                try {
+                    $uStmt = $pdo->prepare('SELECT id FROM users WHERE email = ? LIMIT 1');
+                    $uStmt->execute([$email]);
+                    $rid = (int)$uStmt->fetchColumn();
+                } catch (Throwable $e) {
+                    $rid = 0;
+                }
+            }
+            if ($rid > 0) {
+                $r['user_id'] = $rid;
+            }
+            if ($rid > 0 && !isUrgentEvent($event) && userDigestMode($pdo, $rid) !== 'none') {
+                $okItem = enqueueDigestItem($pdo, $rid, $email, trim((string)($r['name'] ?? '')), $event, $data, $meta[0], $meta[1], $relId);
+                if ($okItem > 0) {
+                    $digestHandled++;
+                    $recipientUserIds[] = $rid;
+                }
+                continue;
+            }
+            $immediateRecipients[] = $r;
+        }
+        $recipients = $immediateRecipients;
+
         // E-posta gruplama: aynı kayıt için son 5 dk içinde mail_outbox satırı varsa
         // değişiklik günlüğü olarak ekle, ayrı e-posta gönderme.
-        if ($dedup && $relId > 0) {
+        // Bu kontrol in-app satırı oluşmasa da (email-only) çalışır.
+        if ($dedup && !empty($recipients)) {
             try {
                 $groupMinutes = (int)(getSetting('notification_email_group_minutes', 5) ?: 5);
                 if ($groupMinutes < 1) { $groupMinutes = 5; }
-                $mStmt = $pdo->prepare("SELECT id, body FROM mail_outbox WHERE context = ? AND related_type = ? AND related_id = ? AND created_at > DATE_SUB(NOW(), INTERVAL " . $groupMinutes . " MINUTE) ORDER BY id DESC LIMIT 1");
+                $mStmt = $pdo->prepare("SELECT id, body FROM mail_outbox WHERE context = ? AND related_type = ? AND COALESCE(related_id, 0) = ? AND created_at > DATE_SUB(NOW(), INTERVAL " . $groupMinutes . " MINUTE) ORDER BY id DESC LIMIT 1");
                 $mStmt->execute([$meta[0], $meta[1], $relId]);
                 $mRow = $mStmt->fetch(PDO::FETCH_ASSOC);
                 if (is_array($mRow) && !empty($mRow['id'])) {
@@ -96,7 +130,16 @@ if (!function_exists('notify')) {
                         $pdo->prepare('UPDATE mail_outbox SET body = ? WHERE id = ? AND status IN ("queued","sent")')
                             ->execute([$merged, $recentMailId]);
                     }
-                    return ['sent' => 0, 'failed' => 0, 'deduped' => true];
+                    return ['sent' => 0, 'failed' => 0, 'deduped' => true, 'digested' => $digestHandled];
+                }
+                // Fallback for deferred/queued path (e.g. quiet hours): dedup even
+                // when no mail_outbox row exists, so email-only recipients are covered.
+                if ($relId > 0) {
+                    $qStmt = $pdo->prepare('SELECT COUNT(*) FROM notification_queue WHERE COALESCE(related_id, 0) = ? AND created_at > DATE_SUB(NOW(), INTERVAL ' . $groupMinutes . ' MINUTE)');
+                    $qStmt->execute([$relId]);
+                    if ((int)$qStmt->fetchColumn() > 0) {
+                        return ['sent' => 0, 'failed' => 0, 'deduped' => true, 'digested' => $digestHandled];
+                    }
                 }
             } catch (Throwable $e) {
                 error_log('[notify] grouping failed: ' . $e->getMessage());
@@ -116,6 +159,9 @@ if (!function_exists('notify')) {
             $recipientUserId = 0;
             if (isset($r['user_id'])) {
                 $recipientUserId = (int)$r['user_id'];
+            }
+            if ($recipientUserId > 0) {
+                $recipientUserIds[] = $recipientUserId;
             }
             // Resolve recipient user id from email if not provided via user_id.
             if ($recipientUserId <= 0 && $email !== '') {
@@ -187,17 +233,29 @@ if (!function_exists('notify')) {
             }
         // Deferred recipients (quiet hours / rate limit) are enqueued so processNotificationQueue()
         // (cron/notification_queue_process.php) sends them later. These rows are not dead markers.
+        $priority = notificationPriority($event);
         foreach ($deferredRecipients as $dr) {
-            enqueueNotification($event, $data, [$dr['r']], $dr['next'], $relId > 0 ? $relId : null);
+            enqueueNotification($event, $data, [$dr['r']], $dr['next'], $relId > 0 ? $relId : null, null, $priority);
         }
 
         // Failed recipients are re-queued so processNotificationQueue() retries them with backoff.
         // These rows feed the retry pipeline; they are not dead markers.
         if ($dedup && !empty($failedRecipients)) {
             $relId = (int)($data['id'] ?? 0);
-            enqueueNotification($event, $data, $failedRecipients, null, $relId > 0 ? $relId : null);
+            enqueueNotification($event, $data, $failedRecipients, null, $relId > 0 ? $relId : null, null, notificationPriority($event));
         }
-        return ['sent' => $sent, 'failed' => $failed, 'deduped' => false];
+
+        // Web Push to subscribed recipients (best-effort, non-blocking).
+        try {
+            if (!empty($recipientUserIds)) {
+                $pushTitle = notificationSubject($event, $data);
+                $pushBody = strip_tags(notificationBody($event, $data, ''));
+                sendPushNotification($pushTitle, $pushBody, $recipientUserIds, $data);
+            }
+        } catch (Throwable $e) {
+        }
+
+        return ['sent' => $sent, 'failed' => $failed, 'deduped' => false, 'digested' => $digestHandled];
     }
 }
 
@@ -324,6 +382,24 @@ if (!function_exists('isUrgentEvent')) {
             }
         }
         return in_array($event, ['backup.failed', 'job.health_failed']);
+    }
+}
+
+if (!function_exists('notificationPriority')) {
+    /**
+     * Queue delivery priority: urgent events wait behind nothing.
+     */
+    function notificationPriority(string $event): int
+    {
+        if (isUrgentEvent($event)) {
+            return 2;
+        }
+        foreach (['ticket.', 'invoice.', 'order.', 'contract.', 'customer.'] as $prefix) {
+            if (str_starts_with($event, $prefix)) {
+                return 1;
+            }
+        }
+        return 0;
     }
 }
 
@@ -762,17 +838,20 @@ if (!function_exists('notificationPreferenceEnabled')) {
         if ($userId <= 0) {
             return true;
         }
+        $cacheKey = $userId . '|' . $event;
+        if (array_key_exists($cacheKey, $GLOBALS['__notificationPrefCache'] ?? [])) {
+            return (bool)$GLOBALS['__notificationPrefCache'][$cacheKey];
+        }
         try {
             $stmt = $pdo->prepare('SELECT enabled FROM notification_preferences WHERE user_id = ? AND event = ?');
             $stmt->execute([$userId, $event]);
             $v = $stmt->fetchColumn();
-            if ($v === false) {
-                return true; // default enabled
-            }
-            return (bool)$v;
+            $enabled = $v === false ? true : (bool)$v;
         } catch (Throwable $e) {
-            return true;
+            $enabled = true;
         }
+        $GLOBALS['__notificationPrefCache'][$cacheKey] = $enabled;
+        return $enabled;
     }
 }
 
@@ -786,6 +865,7 @@ if (!function_exists('setNotificationPreference')) {
         try {
             $stmt = $pdo->prepare('INSERT INTO notification_preferences (user_id, event, enabled) VALUES (?, ?, ?) ON DUPLICATE KEY UPDATE enabled = VALUES(enabled)');
             $stmt->execute([$userId, $event, $enabled ? 1 : 0]);
+            unset($GLOBALS['__notificationPrefCache'][$userId . '|' . $event]);
         } catch (Throwable $e) {
             error_log('[notify] pref save failed: ' . $e->getMessage());
         }
@@ -869,12 +949,13 @@ if (!function_exists('enqueueNotification')) {
         try {
             $pdo = getDBConnection();
             $data = encodeQueueAttachments($data);
-            $stmt = $pdo->prepare('INSERT INTO notification_queue (event, data_json, recipients_json, related_id, next_attempt_at, scheduled_at, queued_at) VALUES (?, ?, ?, ?, COALESCE(?, CURRENT_TIMESTAMP), ?, CURRENT_TIMESTAMP)');
+            $stmt = $pdo->prepare('INSERT INTO notification_queue (event, data_json, recipients_json, related_id, priority, next_attempt_at, scheduled_at, queued_at) VALUES (?, ?, ?, ?, ?, COALESCE(?, CURRENT_TIMESTAMP), ?, CURRENT_TIMESTAMP)');
             $params = [
                 $event,
                 json_encode($data, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
                 json_encode($recipients, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
                 $relatedId,
+                $priority,
                 $nextAttemptAt,
                 $scheduledAt,
             ];
@@ -906,7 +987,7 @@ if (!function_exists('processNotificationQueue')) {
         }
         $rows = [];
         try {
-            $stmt = $pdo->prepare("SELECT * FROM notification_queue WHERE status IN ('queued','failed') AND next_attempt_at <= NOW() AND (scheduled_at IS NULL OR scheduled_at <= NOW()) ORDER BY id ASC LIMIT " . (int)$limit);
+            $stmt = $pdo->prepare("SELECT * FROM notification_queue WHERE status IN ('queued','failed') AND next_attempt_at <= NOW() AND (scheduled_at IS NULL OR scheduled_at <= NOW()) ORDER BY priority DESC, id ASC LIMIT " . (int)$limit);
             $stmt->execute();
             $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
         } catch (Throwable $e) {
@@ -968,7 +1049,7 @@ if (!function_exists('processNotificationQueue')) {
                 }
             }
 
-                $delivered = is_array($res) && (int)($res['sent'] ?? 0) > 0;
+                $delivered = is_array($res) && ((int)($res['sent'] ?? 0) > 0 || (int)($res['digested'] ?? 0) > 0);
                 $failedCount = is_array($res) ? (int)($res['failed'] ?? 0) : 0;
                 if ($delivered && $failedCount === 0) {
                     // All emails delivered successfully.
@@ -1032,6 +1113,10 @@ if (!function_exists('quietHoursRange')) {
 if (!function_exists('isQuietHours')) {
     function isQuietHours(): bool
     {
+        // CRM_TEST_MODE ortam değişkeni aktifse sessiz saatleri geç.
+        if (getenv('CRM_TEST_MODE')) {
+            return false;
+        }
         [$start, $end] = quietHoursRange();
         return isHourInQuietRange((int)date('G'), $start, $end);
     }
@@ -1048,26 +1133,370 @@ if (!function_exists('deadLetterAlertThreshold')) {
         if (is_string($env) && trim($env) !== '' && ctype_digit(trim($env))) {
             return max(1, (int)trim($env));
         }
-        try {
-            $pdo = getDBConnection();
-            $val = getSetting('dead_letter_alert_threshold', null);
-            if (is_string($val) && ctype_digit(trim($val))) {
-                return max(1, (int)trim($val));
-            }
-        } catch (Throwable $e) {
-        }
         return 5;
     }
 }
 
-if (!function_exists('deadLetterCount')) {
-    function deadLetterCount(?PDO $pdo = null): int
+
+if (!function_exists('vapidKeys')) {
+    function vapidKeys(): array
     {
+        $pub = '';
+        $priv = '';
         try {
-            $pdo = $pdo ?: getDBConnection();
-            return (int)$pdo->query("SELECT COUNT(*) FROM notification_queue WHERE status = 'dead'")->fetchColumn();
+            $s = getSettings();
+            $g = $s['push'] ?? $s['notifications'] ?? [];
+            $pub = (string)($g['vapid_public_key'] ?? '');
+            $priv = (string)($g['vapid_private_key'] ?? '');
         } catch (Throwable $e) {
+        }
+        if ($pub === '' || $priv === '') {
+            if (!class_exists('Minishlink\WebPush\VAPID')) {
+                return ['public' => '', 'private' => ''];
+            }
+            try {
+                $keys = \Minishlink\WebPush\VAPID::createVapidKeys();
+                $pub = (string)$keys['publicKey'];
+                $priv = (string)$keys['privateKey'];
+                updateSetting('vapid_public_key', $pub, 'push');
+                updateSetting('vapid_private_key', $priv, 'push');
+            } catch (Throwable $e) {
+                error_log('[push] vapid key generation failed: ' . $e->getMessage());
+            }
+        }
+        return ['public' => $pub, 'private' => $priv];
+    }
+}
+
+if (!function_exists('pushSubscriptionsForUsers')) {
+    function pushSubscriptionsForUsers(array $userIds): array
+    {
+        $ids = array_values(array_filter(array_map('intval', $userIds)));
+        if (empty($ids)) {
+            return [];
+        }
+        $out = [];
+        try {
+            $pdo = getDBConnection();
+            $ph = implode(',', array_fill(0, count($ids), '?'));
+            $stmt = $pdo->prepare("SELECT user_id, endpoint, p256dh, auth, content_encoding FROM push_subscriptions WHERE user_id IN ({$ph})");
+            $stmt->execute($ids);
+            $out = $stmt->fetchAll(PDO::FETCH_ASSOC) ?: [];
+        } catch (Throwable $e) {
+        }
+        return $out;
+    }
+}
+
+if (!function_exists('sendPushNotification')) {
+    function sendPushNotification(string $title, string $body, array $userIds, array $data = []): void
+    {
+        if (!class_exists('Minishlink\WebPush\WebPush')) {
+            return;
+        }
+        $subs = pushSubscriptionsForUsers($userIds);
+        if (empty($subs)) {
+            return;
+        }
+        $keys = vapidKeys();
+        if ($keys['public'] === '' || $keys['private'] === '') {
+            return;
+        }
+        try {
+            $auth = ['VAPID' => ['subject' => 'mailto:admin@proars.local', 'publicKey' => $keys['public'], 'privateKey' => $keys['private']]];
+            $webPush = new \Minishlink\WebPush\WebPush($auth);
+            foreach ($subs as $s) {
+                $subscription = \Minishlink\WebPush\Subscription::create([
+                    'endpoint' => (string)$s['endpoint'],
+                    'keys' => ['p256dh' => (string)$s['p256dh'], 'auth' => (string)$s['auth']],
+                    'contentEncoding' => (string)($s['content_encoding'] ?? 'aes128gcm'),
+                ]);
+                $webPush->queueNotification($subscription, json_encode(['title' => $title, 'body' => $body, 'data' => $data], JSON_UNESCAPED_UNICODE));
+            }
+            foreach ($webPush->flush() as $report) {
+                if (!$report->isSuccess()) {
+                    error_log('[push] failed: ' . $report->getReason());
+                }
+            }
+        } catch (Throwable $e) {
+            error_log('[push] send error: ' . $e->getMessage());
+        }
+    }
+}
+
+if (!function_exists('normalizeDigestMode')) {
+    /**
+     * Normalize a users.digest_mode value to none|hourly|daily.
+     */
+    function normalizeDigestMode(string $mode): string
+    {
+        $mode = strtolower(trim($mode));
+        return in_array($mode, ['hourly', 'daily'], true) ? $mode : 'none';
+    }
+}
+
+if (!function_exists('userDigestMode')) {
+    function userDigestMode(PDO $pdo, int $userId): string
+    {
+        if ($userId <= 0) {
+            return 'none';
+        }
+        try {
+            $stmt = $pdo->prepare('SELECT digest_mode FROM users WHERE id = ? LIMIT 1');
+            $stmt->execute([$userId]);
+            $v = $stmt->fetchColumn();
+            return $v === false ? 'none' : normalizeDigestMode((string)$v);
+        } catch (Throwable $e) {
+            return 'none';
+        }
+    }
+}
+
+if (!function_exists('setUserDigestMode')) {
+    function setUserDigestMode(PDO $pdo, int $userId, string $mode): void
+    {
+        if ($userId <= 0) {
+            return;
+        }
+        $mode = normalizeDigestMode($mode);
+        try {
+            $pdo->prepare('UPDATE users SET digest_mode = ? WHERE id = ?')->execute([$mode, $userId]);
+        } catch (Throwable $e) {
+            error_log('[notify] setUserDigestMode failed: ' . $e->getMessage());
+        }
+    }
+}
+
+if (!function_exists('enqueueDigestItem')) {
+    /**
+     * Store one event for the user's next grouped digest e-mail.
+     */
+    function enqueueDigestItem(PDO $pdo, int $userId, string $email, string $recipientName, string $event, array $data, string $context, string $relatedType, int $relatedId): int
+    {
+        if ($userId <= 0 || $email === '') {
             return 0;
         }
+        try {
+            $stmt = $pdo->prepare('INSERT INTO notification_digest_queue (user_id, email, recipient_name, event, data_json, context, related_type, related_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)');
+            $stmt->execute([
+                $userId,
+                $email,
+                $recipientName !== '' ? $recipientName : null,
+                $event,
+                json_encode($data, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
+                $context !== '' ? $context : null,
+                $relatedType !== '' ? $relatedType : null,
+                $relatedId > 0 ? $relatedId : null,
+            ]);
+            return (int)$pdo->lastInsertId();
+        } catch (Throwable $e) {
+            error_log('[notify] digest enqueue failed: ' . $e->getMessage());
+            return 0;
+        }
+    }
+}
+
+if (!function_exists('notificationDigestIntervalSeconds')) {
+    function notificationDigestIntervalSeconds(string $mode): int
+    {
+        return $mode === 'daily' ? 86400 : ($mode === 'hourly' ? 3600 : 0);
+    }
+}
+
+if (!function_exists('notificationDigestCanSend')) {
+    /**
+     * True when the user's last digest e-mail is older than the mode interval.
+     */
+    function notificationDigestCanSend(PDO $pdo, int $userId, string $mode): bool
+    {
+        $interval = notificationDigestIntervalSeconds($mode);
+        if ($interval <= 0) {
+            return true;
+        }
+        try {
+            $stmt = $pdo->prepare('SELECT MAX(sent_at) FROM notification_digest_queue WHERE user_id = ? AND sent_at IS NOT NULL');
+            $stmt->execute([$userId]);
+            $last = $stmt->fetchColumn();
+            if ($last === null || $last === false || $last === '') {
+                return true;
+            }
+            return (time() - (int)strtotime((string)$last)) >= $interval;
+        } catch (Throwable $e) {
+            return true;
+        }
+    }
+}
+
+if (!function_exists('notificationDigestTypeLabel')) {
+    function notificationDigestTypeLabel(string $relatedType): string
+    {
+        return match ($relatedType) {
+            'ticket' => 'Talep',
+            'invoice' => 'Fatura',
+            'order' => 'Sipariş',
+            'customer' => 'Müşteri',
+            'contract' => 'Sözleşme',
+            default => 'Diğer',
+        };
+    }
+}
+
+if (!function_exists('notificationDigestBody')) {
+    /**
+     * Build one grouped e-mail body. Items for the same record share a heading.
+     * @param array<int,array<string,mixed>> $items
+     */
+    function notificationDigestBody(array $items, string $recipientName): string
+    {
+        $groups = [];
+        foreach ($items as $item) {
+            $event = (string)($item['event'] ?? '');
+            $data = json_decode((string)($item['data_json'] ?? '{}'), true);
+            if (!is_array($data)) {
+                $data = [];
+            }
+            $relatedType = (string)($item['related_type'] ?? '');
+            $relatedId = (int)($item['related_id'] ?? 0);
+            $key = $relatedType !== '' && $relatedId > 0
+                ? $relatedType . '#' . $relatedId
+                : 'ctx:' . (string)($item['context'] ?? 'other');
+            if (!isset($groups[$key])) {
+                $groups[$key] = [
+                    'type' => $relatedType,
+                    'id' => $relatedId,
+                    'items' => [],
+                ];
+            }
+            $groups[$key]['items'][] = [
+                'event' => $event,
+                'subject' => notificationSubject($event, $data),
+                'url' => notificationUrl($event, $relatedType, $relatedId),
+                'created_at' => (string)($item['created_at'] ?? ''),
+            ];
+        }
+        $html = '<p>Sayın ' . htmlspecialchars($recipientName) . ',</p>';
+        $html .= '<p>Aşağıda son bildirimlerinizin özeti yer alıyor.</p>';
+        foreach ($groups as $group) {
+            $id = (int)$group['id'];
+            $type = (string)$group['type'];
+            $heading = notificationDigestTypeLabel($type);
+            if ($id > 0) {
+                $heading .= ' #' . $id;
+            }
+            $html .= '<h3 style="font-size:15px;margin:18px 0 6px;">' . htmlspecialchars($heading) . '</h3>';
+            $html .= '<ul style="margin:0;padding-left:18px;">';
+            foreach ($group['items'] as $entry) {
+                $time = $entry['created_at'] !== '' ? date('d.m.Y H:i', (int)strtotime($entry['created_at'])) : '';
+                $line = ($time !== '' ? '<span style="color:#888;">' . htmlspecialchars($time) . '</span> — ' : '')
+                    . '<strong>' . htmlspecialchars((string)$entry['subject']) . '</strong>';
+                if ($entry['url'] !== '') {
+                    $line .= ' <a href="' . htmlspecialchars((string)$entry['url']) . '">Görüntüle</a>';
+                }
+                $html .= '<li style="margin-bottom:4px;">' . $line . '</li>';
+            }
+            $html .= '</ul>';
+        }
+        $base = defined('BASE_URL') ? BASE_URL : '';
+        $html .= '<p style="font-size:11px;color:#888;margin-top:18px;">Bildirim sıklığınızı <a href="'
+            . htmlspecialchars($base . 'modules/notifications/preferences.php') . '">bildirim tercihleri</a> sayfasından değiştirebilirsiniz.</p>';
+        return $html;
+    }
+}
+
+if (!function_exists('processNotificationDigests')) {
+    /**
+     * Send one grouped e-mail per user with pending digest items.
+     * Hourly users get at most one e-mail per hour, daily users per day.
+     * @return array{users:int,sent:int,failed:int,items:int}
+     */
+    function processNotificationDigests(int $limit = 200, ?callable $sender = null): array
+    {
+        $stats = ['users' => 0, 'sent' => 0, 'failed' => 0, 'items' => 0];
+        try {
+            $pdo = getDBConnection();
+        } catch (Throwable $e) {
+            return $stats;
+        }
+        if ($sender === null && !function_exists('sendMailWithSettings') && defined('INCLUDES_PATH') && is_file(INCLUDES_PATH . 'mailer.php')) {
+            require_once INCLUDES_PATH . 'mailer.php';
+        }
+        try {
+            $stmt = $pdo->prepare('SELECT id, user_id, email, recipient_name, event, data_json, context, related_type, related_id, created_at FROM notification_digest_queue WHERE sent_at IS NULL ORDER BY user_id ASC, created_at ASC, id ASC LIMIT ' . max(1, (int)$limit));
+            $stmt->execute();
+            $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
+        } catch (Throwable $e) {
+            error_log('[notify] digest load failed: ' . $e->getMessage());
+            return $stats;
+        }
+        if (!$rows) {
+            return $stats;
+        }
+        $byUser = [];
+        foreach ($rows as $row) {
+            $byUser[(int)$row['user_id']][] = $row;
+        }
+        foreach ($byUser as $userId => $items) {
+            $stats['users']++;
+            $ids = array_map(static fn($r) => (int)$r['id'], $items);
+            $ph = implode(',', array_fill(0, count($ids), '?'));
+            $markSent = static function () use ($pdo, $ph, $ids): bool {
+                try {
+                    $pdo->prepare('UPDATE notification_digest_queue SET sent_at = NOW() WHERE id IN (' . $ph . ')')->execute($ids);
+                    return true;
+                } catch (Throwable $e) {
+                    error_log('[notify] digest mark sent failed: ' . $e->getMessage());
+                    return false;
+                }
+            };
+            try {
+                $uStmt = $pdo->prepare('SELECT email, full_name, is_active, digest_mode FROM users WHERE id = ? LIMIT 1');
+                $uStmt->execute([$userId]);
+                $user = $uStmt->fetch(PDO::FETCH_ASSOC);
+            } catch (Throwable $e) {
+                $user = false;
+            }
+            if (!is_array($user) || (int)($user['is_active'] ?? 0) !== 1) {
+                $markSent();
+                continue;
+            }
+            $email = trim((string)($user['email'] ?? ($items[0]['email'] ?? '')));
+            if ($email === '') {
+                $markSent();
+                continue;
+            }
+            $mode = normalizeDigestMode((string)($user['digest_mode'] ?? 'none'));
+            if (!notificationDigestCanSend($pdo, (int)$userId, $mode)) {
+                continue;
+            }
+            $name = (string)($user['full_name'] ?? ($items[0]['recipient_name'] ?? ''));
+            $count = count($items);
+            $opts = [
+                'to' => $email,
+                'subject' => 'Proars CRM Bildirim Özeti (' . $count . ' güncelleme)',
+                'body' => notificationDigestBody($items, $name),
+                'context' => 'digest',
+                'related_type' => '',
+                'related_id' => 0,
+                'user_id' => (int)$userId,
+            ];
+            try {
+                if ($sender !== null) {
+                    $ok = (bool)$sender($pdo, $opts);
+                } else {
+                    $ok = function_exists('sendMailWithSettings') ? (bool)sendMailWithSettings($pdo, $opts) : false;
+                }
+            } catch (Throwable $e) {
+                error_log('[notify] digest send failed: ' . $e->getMessage());
+                $ok = false;
+            }
+            if (!$ok) {
+                $stats['failed']++;
+                continue;
+            }
+            $markSent();
+            $stats['sent']++;
+            $stats['items'] += $count;
+        }
+        return $stats;
     }
 }

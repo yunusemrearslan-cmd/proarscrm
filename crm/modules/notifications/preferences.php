@@ -54,6 +54,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
         setUserQuietHours($pdo, $userId, (int)$_POST['quiet_start'], (int)$_POST['quiet_end'], $tz);
     }
+    if (isset($_POST['digest_mode'])) {
+        setUserDigestMode($pdo, $userId, (string)$_POST['digest_mode']);
+    }
     header('Location: ' . BASE_URL . 'modules/notifications/preferences.php?saved=1');
     exit;
 }
@@ -77,6 +80,7 @@ $qh = userQuietHours($pdo, $userId);
 $quietStart = $qh ? $qh[0] : 22;
 $quietEnd = $qh ? $qh[1] : 8;
 $quietTz = $qh && isset($qh[2]) && $qh[2] ? $qh[2] : date_default_timezone_get();
+$digestMode = userDigestMode($pdo, $userId);
 
 $pageTitle = 'Bildirim Tercihleri';
 require_once __DIR__ . '/../../includes/header.php';
@@ -97,6 +101,19 @@ require_once __DIR__ . '/../../includes/header.php';
                 </div>
 
             <?php endforeach; ?>
+
+            <hr>
+            <h6 class="mb-2">E-posta özeti</h6>
+            <div class="row g-2 mb-2">
+                <div class="col-auto">
+                    <select name="digest_mode" class="form-select form-select-sm" id="digestMode">
+                        <option value="none" <?= $digestMode === 'none' ? 'selected' : '' ?>>Anında</option>
+                        <option value="hourly" <?= $digestMode === 'hourly' ? 'selected' : '' ?>>Saatlik özet</option>
+                        <option value="daily" <?= $digestMode === 'daily' ? 'selected' : '' ?>>Günlük özet</option>
+                    </select>
+                </div>
+            </div>
+            <small class="text-muted d-block mb-2">Saatlik/günlük özet seçildiğinde ilgili kayıtlara ait olaylar tek e-postada gruplanır. Acil bildirimler yine anında gönderilir.</small>
 
             <hr>
             <h6 class="mb-2">Sessiz saatler</h6>

@@ -84,6 +84,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $tz = null;
         }
         setUserQuietHours($pdo, $uid, $quietStart, $quietEnd, $tz);
+        if (isset($_POST['digest_mode'])) {
+            setUserDigestMode($pdo, $uid, (string)$_POST['digest_mode']);
+        }
         // Per-event preferences
         foreach (array_keys($events) as $ev) {
             $enabled = isset($_POST['pref'][$ev]) ? 1 : 0;
@@ -98,7 +101,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 // Load user list
 $users = [];
 try {
-    $stmt = $pdo->query("SELECT id, username, email, role FROM users WHERE is_active = 1 ORDER BY username");
+    $stmt = $pdo->query("SELECT id, username, email, role, digest_mode FROM users WHERE is_active = 1 ORDER BY username");
     $users = $stmt->fetchAll(PDO::FETCH_ASSOC);
 } catch (Throwable $e) {
 }
@@ -131,6 +134,7 @@ if ($editUserId > 0) {
             $quietEnd = $qh[1];
         }
         $quietTz = ($qh && isset($qh[2]) && $qh[2]) ? $qh[2] : date_default_timezone_get();
+        $selectedDigestMode = normalizeDigestMode((string)($selectedUser['digest_mode'] ?? 'none'));
         // Channel preferences removed; per-event preferences control delivery.
     }
 }
@@ -201,6 +205,19 @@ require_once __DIR__ . '/../../includes/header.php';
 
                     </div>
                 <?php endforeach; ?>
+
+                <hr>
+                <h6 class="mb-2">E-posta özeti</h6>
+                <div class="row g-2 mb-2">
+                    <div class="col-auto">
+                        <select name="digest_mode" class="form-select form-select-sm" id="digestMode">
+                            <option value="none" <?= $selectedDigestMode === 'none' ? 'selected' : '' ?>>Anında</option>
+                            <option value="hourly" <?= $selectedDigestMode === 'hourly' ? 'selected' : '' ?>>Saatlik özet</option>
+                            <option value="daily" <?= $selectedDigestMode === 'daily' ? 'selected' : '' ?>>Günlük özet</option>
+                        </select>
+                    </div>
+                </div>
+                <small class="text-muted d-block mb-2">Saatlik/günlük özet seçildiğinde ilgili kayıtlara ait olaylar tek e-postada gruplanır. Acil bildirimler yine anında gönderilir.</small>
 
                 <hr>
                 <h6 class="mb-2">Sessiz saatler</h6>

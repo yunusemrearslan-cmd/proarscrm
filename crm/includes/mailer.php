@@ -61,6 +61,19 @@ function mailLastError(): string
 }
 
 /**
+ * Test mode: log the mail as status 'test' without contacting SMTP.
+ * Enabled with CRM_NOTIFICATION_TEST_MODE=1.
+ */
+function mailNotificationTestMode(): bool
+{
+    $v = getenv('CRM_NOTIFICATION_TEST_MODE');
+    if ($v === false || trim((string)$v) === '') {
+        return false;
+    }
+    return filter_var((string)$v, FILTER_VALIDATE_BOOLEAN);
+}
+
+/**
  * SMTP bağlantı/komut zaman aşımı (saniye). CRM_SMTP_TIMEOUT ile değişir.
  * Varsayılan 10 sn: SMTP yavaş veya kapalıyken istek uzun süre beklemez.
  */
@@ -89,9 +102,9 @@ function mailOutboxLog(PDO $db, array $record): void
     )));
 
     $toList = $addressList($record['to'] ?? []);
-    // Şema yalnızca sent/failed/skipped kabul eder; bilinmeyen değer failed olur.
+    // Şema sent/failed/skipped/test kabul eder; bilinmeyen değer failed olur.
     $rawStatus = (string)($record['status'] ?? '');
-    $status = in_array($rawStatus, ['sent', 'failed', 'skipped'], true) ? $rawStatus : 'failed';
+    $status = in_array($rawStatus, ['sent', 'failed', 'skipped', 'test'], true) ? $rawStatus : 'failed';
 
     // Parola sıfırlama e-postalarının gövdesi (token içerir) veritabanına
     // yazılmaz; audit alanları (alıcı, konu, durum, zaman) korunur.
@@ -129,7 +142,7 @@ function mailOutboxLog(PDO $db, array $record): void
  */
 function mailOutboxUpdateResult(PDO $db, int $outboxId, array $record): void
     {
-        $status = in_array($record['status'] ?? '', ['sent', 'failed', 'skipped'], true)
+        $status = in_array($record['status'] ?? '', ['sent', 'failed', 'skipped', 'test'], true)
             ? $record['status']
             : 'failed';
         $now = date('Y-m-d H:i:s');
@@ -310,6 +323,17 @@ function sendMailWithSettings(PDO $db, array $opts): bool
 
     if (!$to) {
         return mailSkip($db, $logBase, 'Alici adresi bos.', $resendOutboxId);
+    }
+
+    if (mailNotificationTestMode()) {
+        $GLOBALS['__mailer_last_error'] = '';
+        $record = $logBase + ['status' => 'test', 'error' => ''];
+        if ($resendOutboxId > 0) {
+            mailOutboxUpdateResult($db, $resendOutboxId, $record);
+        } else {
+            mailOutboxLog($db, $record);
+        }
+        return true;
     }
 
     if (!class_exists('PHPMailer\PHPMailer\PHPMailer')) {

@@ -264,6 +264,7 @@ try {
 // Remaining notification crons (standalone files).
 runCron(ROOT_DIR . '/cron/notification_dead_letter.php', 'notification_dead_letter.php');
 runCron(ROOT_DIR . '/cron/notification_queue_process.php', 'notification_queue_process.php');
+runCron(ROOT_DIR . '/cron/notification_digest.php', 'notification_digest.php');
 runCron(ROOT_DIR . '/cron/notification_queue_health.php', 'notification_queue_health.php');
 
 logEntry("=== Scheduler finished (PID: " . getmypid() . ") ===");
