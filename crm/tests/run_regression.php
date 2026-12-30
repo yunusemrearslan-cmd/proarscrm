@@ -123,12 +123,16 @@ function qaProvisionDatabase(string $mysqlBin, string $dbHost, string $dbPort, s
     crmRequireTestDatabaseName($qaDb, 'provision');
     $safePass = str_replace(['\\', "'"], ['\\\\', "''"], $dbPass);
     // CREATE USER IF NOT EXISTS works on both MySQL 8 and MariaDB.
+    // ALTER USER ensures password changes take effect for existing users.
     $sql = "CREATE DATABASE IF NOT EXISTS `{$qaDb}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;"
         . " CREATE USER IF NOT EXISTS '{$dbUser}'@'{$dbHost}' IDENTIFIED BY '{$safePass}';"
+        . " ALTER USER '{$dbUser}'@'{$dbHost}' IDENTIFIED BY '{$safePass}';"
         . " GRANT ALL PRIVILEGES ON `{$qaDb}`.* TO '{$dbUser}'@'{$dbHost}';"
         . " CREATE USER IF NOT EXISTS '{$dbUser}'@'localhost' IDENTIFIED BY '{$safePass}';"
+        . " ALTER USER '{$dbUser}'@'localhost' IDENTIFIED BY '{$safePass}';"
         . " GRANT ALL PRIVILEGES ON `{$qaDb}`.* TO '{$dbUser}'@'localhost';"
         . " CREATE USER IF NOT EXISTS '{$dbUser}'@'%' IDENTIFIED BY '{$safePass}';"
+        . " ALTER USER '{$dbUser}'@'%' IDENTIFIED BY '{$safePass}';"
         . " GRANT ALL PRIVILEGES ON `{$qaDb}`.* TO '{$dbUser}'@'%';";
     // Add FLUSH PRIVILEGES to ensure grant tables are updated immediately.
     $sql .= '; FLUSH PRIVILEGES;';
