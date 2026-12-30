@@ -579,10 +579,6 @@ function itsmEscalationRun(PDO $pdo, bool $force = false): array
         }
     }
 
-    // SMTP hazır değilse kayıt düşülmez: yapılandırma tamamlanınca aynı seviyeler gönderilir.
-    if (!itsmEscalationMailReady()) {
-        return $summary;
-    }
 
     $statuses = function_exists('itsmOpenStatuses')
         ? itsmOpenStatuses()
