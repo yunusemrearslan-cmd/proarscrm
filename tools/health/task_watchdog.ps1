@@ -301,6 +301,13 @@ foreach ($w in $watch) {
     }
 }
 
+# Off-PC path check: reuse the standalone check so the rule lives in one place.
+$offsiteCheck = Join-Path $PSScriptRoot 'check_offsite_path.ps1'
+$offsiteOutput = & powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $offsiteCheck 2>&1
+if ($LASTEXITCODE -ne 0) {
+    $problems += 'off-PC konum kontrolu basarisiz'
+}
+
 # Is sağlığı ve yedek dosyası gecikme denetimi (PHP): gecikmiş canlı görevler ve
 # eski/eksik yedek dosyaları için uyarıyı kendi gönderir; burada yalnız hata çıkışı sorun sayılır.
 if ($env:PROARS_WATCHDOG_SKIP_JOB_HEALTH -ne '1') {
