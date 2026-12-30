@@ -309,7 +309,6 @@ $tests = [
     'notification_idempotency' => ['label' => 'Bildirim dedup: aynı event+related_id ikinci çağrıda dedup edilir'],
     'notification_record_grouping' => ['label' => 'Bildirim kayıt düzeyinde gruplama: aynı kayıt için farklı olaylar tek bildirimde birleşir'],
     'notification_email_grouping' => ['label' => 'Bildirim e-posta gruplama: aynı kayıt için tek mail_outbox satırı'],
-    'notification_digest' => ['label' => 'E-posta digest akışı: kuyruklama, cron flush ve UI seçici'],
     'notification_inapp_grouping' => ['label' => 'Bildirim in-app gruplama: aynı kayıt için birden fazla uyarı tek okunmamış bildirime çöker'],
     'notification_quiet_hours' => ['label' => 'Kullanıcı sessiz saatleri: okunma/yazma aralığı kaydedilir'],
     'notification_quiet_deferred' => ['label' => 'Sessiz saatte gecikmeli bildirim: kuyruga yazılır'],

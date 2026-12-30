@@ -89,16 +89,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $enabled = isset($_POST['pref'][$ev]) ? 1 : 0;
             setNotificationPreference($pdo, $uid, $ev, (bool)$enabled);
         }
-        // Digest mode preference
-        $digestMode = (string)($_POST['digest_mode'] ?? 'none');
-        if (!in_array($digestMode, ['none', 'hourly', 'daily'], true)) {
-            $digestMode = 'none';
-        }
-        try {
-            $pdo->prepare("INSERT INTO notification_preferences (user_id, event, enabled, digest_mode) VALUES (?, '__digest__', 1, ?) ON DUPLICATE KEY UPDATE digest_mode = VALUES(digest_mode)")
-                ->execute([$uid, $digestMode]);
-        } catch (Throwable $e) {
-        }
 
     }
     header('Location: ' . BASE_URL . 'modules/admin/notification_preferences.php?user_id=' . $uid . '&saved=1');
@@ -118,7 +108,6 @@ $prefs = [];
 $quietStart = 22;
 $quietEnd = 8;
 $quietTz = date_default_timezone_get();
-$digestMode = 'none';
 $selectedUser = null;
 if ($editUserId > 0) {
     foreach ($users as $u) {
@@ -142,17 +131,7 @@ if ($editUserId > 0) {
             $quietEnd = $qh[1];
         }
         $quietTz = ($qh && isset($qh[2]) && $qh[2]) ? $qh[2] : date_default_timezone_get();
-        // Load digest mode
-        $digestMode = 'none';
-        try {
-            $dmStmt = $pdo->prepare("SELECT digest_mode FROM notification_preferences WHERE user_id = ? AND event = '__digest__' LIMIT 1");
-            $dmStmt->execute([$editUserId]);
-            $dm = $dmStmt->fetchColumn();
-            if (is_string($dm) && in_array($dm, ['none', 'hourly', 'daily'], true)) {
-                $digestMode = $dm;
-            }
-        } catch (Throwable $e) {
-        }
+        // Channel preferences removed; per-event preferences control delivery.
     }
 }
 
@@ -222,16 +201,6 @@ require_once __DIR__ . '/../../includes/header.php';
 
                     </div>
                 <?php endforeach; ?>
-
-                <hr>
-                <h6 class="mb-2">E-posta özet modu (Digest)</h6>
-                <div class="mb-3">
-                    <select name="digest_mode" class="form-select form-select-sm" style="max-width:200px;">
-                        <option value="none" <?= $digestMode === 'none' ? 'selected' : '' ?>>Anında gönder (yok)</option>
-                        <option value="hourly" <?= $digestMode === 'hourly' ? 'selected' : '' ?>>Saatlik özet</option>
-                        <option value="daily" <?= $digestMode === 'daily' ? 'selected' : '' ?>>Günlük özet</option>
-                    </select>
-                </div>
 
                 <hr>
                 <h6 class="mb-2">Sessiz saatler</h6>
