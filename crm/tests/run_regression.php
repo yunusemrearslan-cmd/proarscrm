@@ -194,11 +194,14 @@ function qaSnapshotDatabase(string $mysqldumpBin, string $dbHost, string $dbPort
     $cmd = qaMysqlBase($mysqldumpBin, $dbHost, $dbPort, $adminUser, $adminPass) . ' --single-transaction --routines --triggers ' . escapeshellarg($qaDb) . ' > ' . escapeshellarg($snapshotFile) . ' 2>&1';
     $rc = 0; $out = [];
     exec($cmd, $out, $rc);
-    return $rc === 0;
+    return $rc === 0 && is_file($snapshotFile) && filesize($snapshotFile) > 0;
 }
 
 function qaRestoreSnapshot(string $mysqlBin, string $dbHost, string $dbPort, string $adminUser, string $adminPass, string $qaDb, string $snapshotFile): bool
 {
+    if (!is_file($snapshotFile) || filesize($snapshotFile) === 0) {
+        return false;
+    }
     $cmd = qaMysqlBase($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass) . ' ' . escapeshellarg($qaDb) . ' < ' . escapeshellarg($snapshotFile) . ' 2>&1';
     $rc = 0; $out = [];
     exec($cmd, $out, $rc);
@@ -220,7 +223,7 @@ $tests = [
     'email_task' => ['label' => 'E-posta görevi oluşturma yetkisi: manage oluşturur, view kart/form görmez ve POST 403', 'script' => 'email_task_permission_regression.php'],
     'email_sync' => ['label' => 'E-posta senkronizasyon regresyon testi (manuel, otomatik, tekrar kayıt, hata UI)'],
     'email_sync_save_failure_repeat' => ['label' => 'E-posta senkron kaydetme hatası (tekrar): uid 4 üç denemeden sonra atlanır, imleç onun ötesine ilerler ve sonraki koşu onu yeniden indirmez (fake IMAP sunucusu gerekir)'],
-    'email_sync_save_failure' => ['label' => 'E-posta senkron kaydetme hatası: kaydedilemeyen mail düşürülmez, imleç geride kalır, sonraki koşuda yeniden indirilir (fake IMAP sunucusu gerekir)', 'script' => 'email_sync_save_failure_repeat_regression.php'],
+    'email_sync_save_failure' => ['label' => 'E-posta senkron kaydetme hatası: kaydedilemeyen mail düşürülmez, imleç geride kalır, sonraki koşuda yeniden indirilir (fake IMAP sunucusu gerekir)'],
     'email_sync_concurrency' => ['label' => 'E-posta senkron eşzamanlılığı: aynı hesap için ikinci koşu kilitlenir, mail iki kez indirilmez, UID durumu korunur (fake IMAP sunucusu gerekir)'],
     'email_sync_kill_resume' => ['label' => 'E-posta senkron yarıda kesilme: öldürülen koşudan sonra ikinci koşu yalnızca eksik mailleri içe aktarır, UID durumu korunur (fake IMAP sunucusu gerekir)'],
     'email_mime_charset' => ['label' => 'E-posta gövde okuma: eksik/geçersiz charset, UTF-8 ve JSON güvenliği'],
@@ -438,7 +441,16 @@ $dbUser = getenv('CRM_DB_USER') ?: 'proars_app';
 $mysqlBin = getenv('CRM_MYSQL_BIN') ?: ((PHP_OS_FAMILY === 'Windows')
     ? 'C:/Program Files/MySQL/MySQL Server 8.0/bin/mysql.exe'
     : 'mysql');
-$mysqldumpBin = getenv('CRM_MYSQLDUMP_BIN') ?: (dirname($mysqlBin) . DIRECTORY_SEPARATOR . 'mysqldump' . (str_ends_with(strtolower($mysqlBin), '.exe') ? '.exe' : ''));
+$mysqldumpBin = getenv('CRM_MYSQLDUMP_BIN') ?: null;
+if ($mysqldumpBin === null) {
+    $derived = dirname($mysqlBin) . DIRECTORY_SEPARATOR . 'mysqldump' . (str_ends_with(strtolower($mysqlBin), '.exe') ? '.exe' : '');
+    if (is_file($derived)) {
+        $mysqldumpBin = $derived;
+    } else {
+        $resolved = trim((string)@shell_exec('command -v mysqldump 2>/dev/null'));
+        $mysqldumpBin = ($resolved !== '' && is_file($resolved)) ? $resolved : 'mysqldump';
+    }
+}
 // Resolve DB passwords from env, or fall back to local.php.
 // Default admin credentials use the app account (proars_app), matching port 3307.
 $dbPass = getenv('CRM_DB_PASS') ?: null;
@@ -842,7 +854,7 @@ foreach (array_keys($selected) as $name) {
     }
 
     if ($exitCode === 0 && str_starts_with(trim($childOut), '[SKIP]')) {
-        if (preg_match('/IMAP sunucusu|fake imap/i', $childOut)) {
+        if (stripos($childOut, 'imap') !== false) {
             $recordFailure($name, "{$name}: sahte IMAP sunucusu başlatılamadı: " . trim($childOut));
             continue;
         }
