@@ -4350,7 +4350,6 @@ CREATE TABLE `users` (
   `password` varchar(255) NOT NULL,
   `full_name` varchar(100) NOT NULL,
   `role` enum('admin','manager','user') NOT NULL DEFAULT 'user',
-  `digest_mode` enum('none','hourly','daily') NOT NULL DEFAULT 'none',
   `department_id` int(10) unsigned DEFAULT NULL,
   `manager_id` int(10) unsigned DEFAULT NULL,
   `is_active` tinyint(1) NOT NULL DEFAULT 1,
