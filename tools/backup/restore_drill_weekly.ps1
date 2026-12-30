@@ -6,19 +6,12 @@
 # Log: <profil>\logs\restore_drill.log   Cikis: 0 = gecti, 1 = sorun
 
 $repoRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
-$profileCandidate = Split-Path -Parent (Split-Path -Parent $repoRoot)
-$visibleUserProfile = (Test-Path -LiteralPath $profileCandidate -PathType Container) -and (
-    (Test-Path -LiteralPath (Join-Path $profileCandidate '.proars')) -or
-    ((Split-Path -Leaf (Split-Path -Parent $profileCandidate)) -ieq 'Users')
-)
-$userHome = if ($env:PROARS_USER_HOME) { $env:PROARS_USER_HOME } elseif ($visibleUserProfile) { $profileCandidate } elseif ($env:USERPROFILE) { $env:USERPROFILE } else { $HOME }
-$logDir = if ($env:PROARS_LOG_DIR) { $env:PROARS_LOG_DIR } else { Join-Path $userHome 'logs' }
+. "$PSScriptRoot\..\common\log.ps1"
+$logDir = Get-ProarsLogDir -RepoRoot $repoRoot
 $logFile = Join-Path $logDir 'restore_drill.log'
 $drillScript = if ($env:PROARS_RESTORE_DRILL_SCRIPT) { $env:PROARS_RESTORE_DRILL_SCRIPT } else { Join-Path $repoRoot 'bin\restore_drill.php' }
 $phpExe = if ($env:PROARS_PHP_EXE) { $env:PROARS_PHP_EXE } elseif (Test-Path -LiteralPath 'C:\tools\php83\php.exe' -PathType Leaf) { 'C:\tools\php83\php.exe' } else { 'php' }
 $noDesktop = ($env:PROARS_WATCHDOG_NO_MSG -eq '1') -or ($env:OS -ne 'Windows_NT')
-
-. "$PSScriptRoot\..\common\log.ps1"
 
 New-Item -ItemType Directory -Path $logDir -Force | Out-Null
 
