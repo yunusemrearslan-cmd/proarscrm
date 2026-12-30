@@ -73,26 +73,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['retry_id'])) {
     $rid = (int)$_POST['retry_id'];
     if ($rid > 0) {
         $success = false;
+        $error = '';
         try {
-            // Check if it's a transient error or we've exceeded max attempts
-            $check = $pdo->prepare("SELECT last_error FROM notification_queue WHERE id = ? AND status = 'dead'");
-            $check->execute([$rid]);
-            $row = $check->fetch(PDO::FETCH_ASSOC);
-            if ($row && $row['last_error']) {
-                $isTransient = function_exists('emailIsTransientSmtpError') && emailIsTransientSmtpError($row['last_error']);
-                if (!$isTransient) {
-                    // Permanent error - cannot retry, just inform
-                    $error = 'Permanent error: ' . htmlspecialchars($row['last_error']) . '. Cannot retry automatically.';
-                } else {
-                    // Transient error - retry
-                    $success = retryDeadLetter($pdo, $rid);
-                    $error = $success ? 'Retried successfully' : 'Retry failed - max attempts exceeded';
-                }
-            } else {
-                // No error - retry anyway
-                $success = retryDeadLetter($pdo, $rid);
-                $error = $success ? 'Retried successfully' : 'Retry failed';
-            }
+            $success = retryDeadLetter($pdo, $rid);
+            $error = $success ? 'Retried successfully' : 'Retry failed - cannot retry (permanent error or max attempts exceeded)';
         } catch (Throwable $e) {
             $error = 'Retry error: ' . $e->getMessage();
         }
@@ -144,7 +128,7 @@ require_once __DIR__ . '/../../includes/header.php';
     <?php endif; ?>
 
     <?php
-        $dlThreshold = function_exists('deadLetterAlertThreshold') ? deadLetterAlertThreshold() : 5;
+        $dlThreshold = deadLetterAlertThreshold();
         if ($deadCount >= $dlThreshold): ?>
         <div class="alert alert-danger d-flex align-items-center" role="alert">
             <i class="bi bi-exclamation-octagon me-2"></i>
