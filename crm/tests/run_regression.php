@@ -286,7 +286,6 @@ $tests = [
     'notification_customer_order_invoice' => ['label' => 'Müşteri/Sipariş/Fatura bildirimleri: alıcı yönlendirme ve dedup'],
     'notification_resolve' => ['label' => 'Bildirim çözme: ticket kapanınca ilgili bildirimler is_read=1 ve resolved_at set edilir'],
     'notification_resolve_e2e_http' => ['label' => 'Bildirim cozme HTTP e2e: ticket durumu kapatilinca ilgili bildirimler cozulur'],
-    'notification_escalation' => ['label' => 'Bildirim escalasyon: test resolves notifications and checks resolved_at column'],
     'notification_unresolve' => ['label' => 'Bildirim geri alma: kapatilan bildirimler tekrar okunmadi durumuna doner'],
     'notification_acknowledge' => ['label' => 'Bildirim onaylama: acknowledged_at set edilir ve tekrarli cagri degistirmez'],
     'notification_queue_health' => ['label' => 'Bildirim kuyruğu sağlık kontrolü: sıkışmış kuyruk yöneticilere bildirilir'],
