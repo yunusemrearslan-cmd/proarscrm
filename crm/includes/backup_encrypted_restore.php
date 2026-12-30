@@ -468,12 +468,30 @@ if (!function_exists('backupEncryptedRestoreOffsiteDir')) {
             }
             $code = 0;
             $out = [];
-            exec(
-                escapeshellarg($mysql) . $mysqlArgs . ' --force ' . escapeshellarg($scratchDb)
-                . ' < ' . escapeshellarg($dumpTemp) . ' 2>&1',
-                $out,
-                $code
+            $descriptors = [
+                0 => ['pipe', 'r'],  // stdin
+                1 => ['pipe', 'w'],  // stdout
+                2 => ['pipe', 'w'],  // stderr
+            ];
+            $proc = proc_open(
+                escapeshellarg($mysql) . $mysqlArgs . ' --force ' . escapeshellarg($scratchDb),
+                $descriptors,
+                $pipes,
+                null,
+                null
             );
+            if (!is_resource($proc)) {
+                $result['error_stage'] = 'restore_db';
+                $result['message'] = 'MySQL CLI could not be started.';
+                return backupEncryptedRestoreFinish($result, $started);
+            }
+            fwrite($pipes[0], (string)file_get_contents($dumpTemp));
+            fclose($pipes[0]);
+            $stdout = stream_get_contents($pipes[1]);
+            $stderr = stream_get_contents($pipes[2]);
+            fclose($pipes[1]);
+            fclose($pipes[2]);
+            $code = proc_close($proc);
             if ($code !== 0) {
                 $result['error_stage'] = 'restore_db';
                 $result['message'] = 'Veritabanı geri yüklenemedi.';
