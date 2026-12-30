@@ -1,7 +1,7 @@
 # Proars CRM - offsite yedek konum kontrolü
 # offsite.txt yoksa veya yalniz C: diskinde uzerindeyse uyarir.
 # Log: C:\Users\yunemar\logs\check_offsite_path.log
-# Cikis: 0 normal durumda, 1 C: uzerinde ise
+# Cikis: 0 normal durumda, 1 offsite yolu C: surucucunde ise
 
 $logFile  = 'C:\Users\yunemar\logs\check_offsite_path.log'
 
