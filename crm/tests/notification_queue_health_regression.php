@@ -43,15 +43,9 @@ $cronPath = __DIR__ . '/../cron/notification_queue_health.php';
 $pdo->exec("DELETE FROM notification_queue WHERE status IN ('queued','processing','failed')");
 $pdo->exec("DELETE FROM mail_outbox WHERE context = 'notification_queue_health'");
 
-// Use a free local port so this test does not collide with other SMTP tests.
-$portProbe = @stream_socket_server('tcp://127.0.0.1:0', $errno, $errstr);
-$smtpPort = 1025;
-if ($portProbe) {
-    $probeName = (string)stream_socket_get_name($portProbe, false);
-    $colon = strrpos($probeName, ':');
-    if ($colon !== false) { $smtpPort = (int)substr($probeName, $colon + 1); }
-    fclose($portProbe);
-}
+// Fake SMTP server will bind port 0 and report the chosen port via ready file.
+$smtpReadyFile = sys_get_temp_dir() . '/qa_qh_smtp_' . $suffix . '.ready';
+@unlink($smtpReadyFile);
 
 // Save and set SMTP settings to point at the fake server.
 $savedSettings = [];
@@ -61,7 +55,6 @@ foreach (['smtp_host', 'smtp_port', 'smtp_encryption', 'mail_from_email'] as $k)
 }
 $upsert = $pdo->prepare("INSERT INTO settings (setting_key, setting_value, setting_group) VALUES (?, ?, 'mail') ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value)");
 $upsert->execute(['smtp_host', '127.0.0.1']);
-$upsert->execute(['smtp_port', (string)$smtpPort]);
 $upsert->execute(['smtp_encryption', '']);
 $upsert->execute(['mail_from_email', 'qa@example.test']);
 
@@ -95,9 +88,22 @@ try {
     if ($pyBin === null) {
         $pyBin = 'python';
     }
-    $smtpProc = proc_open($pyBin . ' ' . escapeshellarg(__DIR__ . '/fake_smtp_server.py') . ' ' . (string)$smtpPort,
+    $smtpProc = proc_open($pyBin . ' ' . escapeshellarg(__DIR__ . '/fake_smtp_server.py') . ' ' . escapeshellarg($smtpReadyFile),
         [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $smtpPipes);
-    usleep(500000);
+    // Wait for ready file with chosen port.
+    $smtpPort = 0;
+    for ($i = 0; $i < 50; $i++) {
+        if (is_file($smtpReadyFile)) {
+            $val = trim((string)@file_get_contents($smtpReadyFile));
+            if ($val !== '' && ctype_digit($val)) { $smtpPort = (int)$val; break; }
+        }
+        usleep(100000);
+    }
+    if ($smtpPort <= 0) {
+        echo "FAIL: fake SMTP server did not report port\n";
+        exit(1);
+    }
+    $upsert->execute(['smtp_port', (string)$smtpPort]);
 
     $env = getenv();
     $descriptors = [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']];
@@ -185,6 +191,7 @@ try {
         proc_terminate($smtpProc);
         proc_close($smtpProc);
     }
+    @unlink($smtpReadyFile);
     try {
         $pdo->exec("DELETE FROM notification_queue WHERE event LIKE 'test.%'");
         $pdo->exec("DELETE FROM notification_queue WHERE status IN ('queued','processing','failed')");

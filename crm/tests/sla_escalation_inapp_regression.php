@@ -15,18 +15,32 @@ $pdo = getDBConnection();
 $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
 
 // Start a fake SMTP server so escalation mail succeeds and in-app notification is created.
-$smtpPort = 2525;
-$smtpProc = proc_open([PHP_BINARY, '-d', 'extension=sockets', __DIR__ . '/fake_smtp_server.php', (string)$smtpPort],
+$smtpReadyFile = sys_get_temp_dir() . '/qa_sla_smtp_' . bin2hex(random_bytes(4)) . '.ready';
+@unlink($smtpReadyFile);
+$smtpProc = proc_open([PHP_BINARY, '-d', 'extension=sockets', __DIR__ . '/fake_smtp_server.php', $smtpReadyFile],
     [0 => ['pipe', 'r'], 1 => ['file', sys_get_temp_dir() . '/fake_smtp.log', 'w'], 2 => ['file', sys_get_temp_dir() . '/fake_smtp.log', 'a']],
     $pipes);
 fclose($pipes[0]);
-usleep(300000);
+// Wait for ready file with chosen port.
+$smtpPort = 0;
+for ($i = 0; $i < 50; $i++) {
+    if (is_file($smtpReadyFile)) {
+        $val = trim((string)@file_get_contents($smtpReadyFile));
+        if ($val !== '' && ctype_digit($val)) { $smtpPort = (int)$val; break; }
+    }
+    usleep(100000);
+}
+if ($smtpPort <= 0) {
+    fwrite(STDERR, "HATA: fake SMTP server did not report port.\n");
+    exit(2);
+}
 
-register_shutdown_function(static function () use ($pdo, $smtpProc): void {
+register_shutdown_function(static function () use ($pdo, $smtpProc, $smtpReadyFile): void {
     if (is_resource($smtpProc)) {
         proc_terminate($smtpProc);
         proc_close($smtpProc);
     }
+    @unlink($smtpReadyFile);
     qa_cleanup_qa_rows($pdo);
 });
 
