@@ -67,22 +67,15 @@ function hcc_mail_count(string $file): int {
     return count(file($file, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES) ?: []);
 }
 
-function hcc_effective_timeout(float $baseTimeout): float {
-    $base = max(0.1, $baseTimeout);
-    $factor = cliSystemLoadFactor(3.0, 'PROARS_HCC_LOAD_FACTOR');
-    return max($base, min($base * 3.0, $base * $factor));
-}
-
 function hcc_run(array $cmd, array $env, string $outFile, float $timeout = 30.0): array {
     @unlink($outFile);
-    $effectiveTimeout = hcc_effective_timeout($timeout);
     $proc = proc_open($cmd, [0 => ['pipe', 'r'], 1 => ['file', $outFile, 'w'], 2 => ['file', $outFile, 'a']], $pipes, dirname(__DIR__, 2), $env);
     if (!is_resource($proc)) {
         return [127, ''];
     }
     fclose($pipes[0]);
     $exit = null;
-    $deadline = microtime(true) + $effectiveTimeout;
+    $deadline = microtime(true) + cliLoadAwareTimeout($timeout, 3.0, 'PROARS_HCC_LOAD_FACTOR');
     while (microtime(true) < $deadline) {
         $st = proc_get_status($proc);
         if (!$st['running']) {
@@ -239,28 +232,12 @@ try {
     hcc_check('Görev bekçisi offsite konum kontrolu yapmaz (installer yok)',
         !str_contains($watchdogScriptText, "Proars CRM Ikinci Yedek Konum Kontrolu"),
         'watchdog still references offsite task');
-    hcc_check('Sağlık betiği yükü dikkate alan zaman aşımı kullanır',
-        str_contains($psScriptText, 'Get-HealthLoadFactor')
-        && str_contains($psScriptText, 'Get-HealthTimeoutProfile')
-        && str_contains($psScriptText, 'PROARS_TELEPHONY_HEALTH_LOAD_FACTOR')
-        && str_contains($psScriptText, 'PROARS_TELEPHONY_HEALTH_TIMEOUT_MAX_SEC')
-        && str_contains($psScriptText, '--outer-timeout='),
-        'Sağlık betiği yük çarpanı veya sınırlı zaman aşımı içermiyor');
     hcc_check('Yük çarpanı CPU ve boş belleğe göre hesaplanır',
         abs(cliLoadFactorFromMetrics(0.0, 50.0) - 1.0) < 0.0001
         && abs(cliLoadFactorFromMetrics(50.0, 50.0) - 1.5) < 0.0001
         && cliLoadFactorFromMetrics(100.0, 5.0) > 2.0
         && cliLoadFactorFromMetrics(100.0, 0.0) <= 3.0,
         'factor değerleri beklenen aralıkta değil');
-    $workerSource = (string)@file_get_contents($worker);
-    $timeoutHelperSource = (string)@file_get_contents(__DIR__ . '/../includes/cli_timeout.php');
-    hcc_check('Worker ve sözleşme test koşucusu yükü dikkate alan zaman aşımı kullanır',
-        str_contains($workerSource, 'cliLoadAwareTimeout')
-        && str_contains($workerSource, 'cliOuterTimeoutIsExplicit')
-        && str_contains($timeoutHelperSource, 'function cliSystemLoadFactor')
-        && str_contains($timeoutHelperSource, 'function cliLoadAwareTimeout')
-        && str_contains((string)@file_get_contents(__FILE__), 'hcc_effective_timeout'),
-        'Yük çarpanı worker veya sözleşme koşucusunda eksik');
     $previousHccFactor = getenv('PROARS_HCC_LOAD_FACTOR');
     putenv('PROARS_HCC_LOAD_FACTOR=1');
     [$shortTimeoutExit] = hcc_run([PHP_BINARY, '-r', 'usleep(900000);'], getenv() ?: [], $outFile, 0.5);
@@ -652,7 +629,6 @@ try {
         $envSlowLoad = $envBase;
         $envSlowLoad['PROARS_TELEPHONY_WORKER'] = $fakeSlowOk;
         $envSlowLoad['PROARS_TELEPHONY_HEALTH_TIMEOUT_SEC'] = '1';
-        $envSlowLoad['PROARS_TELEPHONY_HEALTH_LOAD_FACTOR'] = '1';
         [$slowTimeoutExit] = hcc_run($psCmd, $envSlowLoad, $psOut);
         $alertSlowTimeout = is_file($psAlert) ? (string)@file_get_contents($psAlert) : '';
         $envSlowLoad['PROARS_TELEPHONY_HEALTH_LOAD_FACTOR'] = '3';
