@@ -96,10 +96,7 @@ if (!function_exists('notify')) {
             $inAppBody = strip_tags(notificationBody($event, $data, ''));
             try {
                 foreach ($recipientIds as $staffId) {
-                    if (!notificationPreferenceEnabled($pdo, $staffId, $event)) {
-                        continue;
-                    }
-                    if (!isUserChannelEnabled($pdo, $staffId, 'in_app')) {
+                    if (!notificationPreferenceEnabled($pdo, $staffId, $event) || !isUserChannelEnabled($pdo, $staffId, 'in_app')) {
                         continue;
                     }
                     createInAppNotification($pdo, $staffId, $event, $inAppTitle, $inAppBody, $meta[1], (int)($data['id'] ?? 0));
@@ -429,9 +426,9 @@ if (!function_exists('createInAppNotification')) {
             return;
         }
 
-        // Atomic grouping via unique index uq_notifications_unread_record on
-        // (user_id, related_type, related_id, is_read): a single INSERT ... ON
-        // DUPLICATE KEY UPDATE merges a new alert into the existing unread row.
+        // Atomic grouping: one unread notification per (user, record). The unique index
+        // uq_notifications_unread_record on (user_id, related_type, related_id) makes
+        // INSERT ... ON DUPLICATE KEY UPDATE merge a new alert into the existing row.
         try {
             $stmt = $pdo->prepare("INSERT INTO notifications (user_id, event, title, body, related_type, related_id) VALUES (?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE event = VALUES(event), title = VALUES(title), body = CASE WHEN VALUES(body) IS NULL OR VALUES(body) = '' THEN body WHEN body IS NULL OR body = '' THEN VALUES(body) WHEN LOCATE(VALUES(body), body) > 0 THEN body ELSE CONCAT(body, CHAR(10), VALUES(body)) END, is_read = 0, resolved_at = NULL, created_at = NOW()");
             $stmt->execute([$userId, $event, $title, $body, $relatedType, $relatedId]);

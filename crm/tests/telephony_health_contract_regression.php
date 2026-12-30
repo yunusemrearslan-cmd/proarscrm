@@ -407,15 +407,97 @@ try {
         $envBase['PROARS_TELEPHONY_HEALTH_LOAD_FACTOR'] = '1';
         $psCmd = ['powershell.exe', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $psScript];
 
+        // 3-9) Independent stateful health-check chains run concurrently on separate files.
+        $chainBase = $tmpDir . DIRECTORY_SEPARATOR . 'proars_hcc_chain_' . $suffix;
+        $makeChain = static function (string $key, string $worker) use (&$parallelWatchFiles, $chainBase, $envBase): array {
+            $files = [
+                'log' => $chainBase . '_' . $key . '.log',
+                'alert' => $chainBase . '_' . $key . '.alert',
+                'state' => $chainBase . '_' . $key . '.state',
+                'heartbeat' => $chainBase . '_' . $key . '.heartbeat',
+                'out' => $chainBase . '_' . $key . '.out',
+                'mail' => $chainBase . '_' . $key . '.mail.jsonl',
+            ];
+            foreach ($files as $path) {
+                $parallelWatchFiles[] = $path;
+            }
+            $env = $envBase;
+            $env['PROARS_TELEPHONY_WORKER'] = $worker;
+            $env['PROARS_TELEPHONY_HEALTH_LOG'] = $files['log'];
+            $env['PROARS_TELEPHONY_HEALTH_ALERT'] = $files['alert'];
+            $env['PROARS_TELEPHONY_HEALTH_STATE'] = $files['state'];
+            $env['PROARS_TELEPHONY_HEALTH_HEARTBEAT'] = $files['heartbeat'];
+            $env['PROARS_TEST_MAIL_CAPTURE'] = $files['mail'];
+            return ['files' => $files, 'env' => $env];
+        };
+        $chainA = $makeChain('a', $fakeMulti);
+        $chainB1 = $makeChain('b1', $fakeAmi);
+        $chainB2 = $makeChain('b2', $fakeAmi);
+        $chainB3 = $makeChain('b3', $fakeAmi);
+        $chainDefinitions = [
+            'a' => ['chain' => $chainA, 'workers' => [$fakeMulti, $fakeMulti, $fakePlain, $fakeOk]],
+            'b1' => ['chain' => $chainB1, 'workers' => [$fakeAmi, $fakeAmi, $fakeLockDb, $fakeOk, $fakeAmi]],
+            'b2' => ['chain' => $chainB2, 'workers' => [$fakeAmi, $fakeOk]],
+            'b3' => ['chain' => $chainB3, 'workers' => [$fakeAmi, $fakeAmi]],
+        ];
+        $readChainFile = static function (string $path): string {
+            return is_file($path) ? (string)@file_get_contents($path) : '';
+        };
+        $chainSnaps = [];
+        $setOldAlert = false;
+        $oldAlert = '';
+        for ($round = 0; $round < 5; $round++) {
+            $jobs = [];
+            foreach ($chainDefinitions as $chainKey => $definition) {
+                if (!isset($definition['workers'][$round])) {
+                    continue;
+                }
+                $env = $definition['chain']['env'];
+                $env['PROARS_TELEPHONY_WORKER'] = $definition['workers'][$round];
+                $jobs[$chainKey . '_' . $round] = [
+                    'cmd' => $psCmd,
+                    'env' => $env,
+                    'out' => $definition['chain']['files']['out'],
+                ];
+            }
+            $results = hcc_run_many($jobs);
+            foreach ($chainDefinitions as $chainKey => $definition) {
+                $jobKey = $chainKey . '_' . $round;
+                if (!isset($jobs[$jobKey])) {
+                    continue;
+                }
+                $files = $definition['chain']['files'];
+                $chainSnaps[$chainKey][$round] = [
+                    'exit' => $results[$jobKey][0],
+                    'out' => $results[$jobKey][1],
+                    'log' => $readChainFile($files['log']),
+                    'alertExists' => is_file($files['alert']),
+                    'alert' => $readChainFile($files['alert']),
+                    'state' => hcc_read_state($files['state']),
+                    'heartbeatExists' => is_file($files['heartbeat']),
+                    'heartbeat' => hcc_read_state($files['heartbeat']),
+                    'mail' => hcc_last_mail($files['mail']),
+                    'mailCount' => hcc_mail_count($files['mail']),
+                ];
+            }
+            if ($round === 0) {
+                $stateLong = $chainSnaps['b3'][0]['state'];
+                $setOldAlert = !empty($stateLong['failing']);
+                $oldAlert = date('c', time() - 25 * 3600);
+                if ($setOldAlert) {
+                    $stateLong['last_alert'] = $oldAlert;
+                    file_put_contents($chainB3['files']['state'], json_encode($stateLong));
+                }
+            }
+        }
+
         // 3) Uyarı satırları ayrı ayrı iletilir; ilk hatada uyarı dosyası ve FAIL log yazılır.
-        $env = $envBase;
-        $env['PROARS_TELEPHONY_WORKER'] = $fakeMulti;
-        [$psExit, $psText] = hcc_run($psCmd, $env, $psOut);
-        $alertText = is_file($psAlert) ? (string)@file_get_contents($psAlert) : '';
-        $logText = is_file($psLog) ? (string)@file_get_contents($psLog) : '';
-        $alertDetail = 'exit=' . var_export($psExit, true) . ' alert=' . $alertText . ' log=' . $logText . ' out=' . $psText;
+        $a0 = $chainSnaps['a'][0];
+        $alertText = $a0['alert'];
+        $logText = $a0['log'];
+        $alertDetail = 'exit=' . var_export($a0['exit'], true) . ' alert=' . $alertText . ' log=' . $logText . ' out=' . $a0['out'];
         hcc_check('Sağlık betiği uyarı varken çıkış kodu 1 döner ve FAIL log yazar',
-            $psExit === 1 && str_contains($logText, '[FAIL]') && str_contains($logText, 'Kilit test uyarisi'),
+            $a0['exit'] === 1 && str_contains($logText, '[FAIL]') && str_contains($logText, 'Kilit test uyarisi'),
             $alertDetail);
         hcc_check('Kilit uyarısı uyarı dosyasına ulaşır',
             str_contains($alertText, 'Kilit test uyarisi'), $alertDetail);
@@ -423,30 +505,29 @@ try {
             str_contains($alertText, 'Veritabani test uyarisi'), $alertDetail);
         hcc_check('AMI/ARI uyarısı uyarı dosyasına ulaşır',
             str_contains($alertText, 'AMI/ARI test uyarisi'), $alertDetail);
-        $heartbeatData = hcc_read_state($heartbeatFile);
+        $heartbeatData = $a0['heartbeat'];
         hcc_check('Sağlık betiği başarısız kontrolde kalp atışı yazar',
-            is_file($heartbeatFile)
+            $a0['heartbeatExists']
             && ($heartbeatData['status'] ?? '') === 'failed'
             && (int)($heartbeatData['exit_code'] ?? -1) === 1
             && (int)($heartbeatData['last_run_ts'] ?? 0) > 0,
             'heartbeat=' . json_encode($heartbeatData));
-        $firstMail = hcc_last_mail($mailCapture);
+        $firstMail = $a0['mail'];
         hcc_check('Masaüstü kapalıyken de e-posta uyarısı kuyruğa eklenir',
             ($firstMail['kind'] ?? '') === 'failure'
             && str_contains((string)($firstMail['message'] ?? ''), 'Kilit test uyarisi'),
             json_encode($firstMail));
 
         // 4) Aynı hata tekrarında masaüstü uyarısı tekrarlanmaz; FAIL logu bir kez kalır.
-        [$psExit2, $psText2] = hcc_run($psCmd, $env, $psOut);
-        $logText2 = is_file($psLog) ? (string)@file_get_contents($psLog) : '';
-        $stateData = hcc_read_state($psState);
+        $a1 = $chainSnaps['a'][1];
+        $stateData = $a1['state'];
         hcc_check('Aynı hata tekrarında masaüstü ve e-posta uyarısı tekrarlanmaz',
-            $psExit2 === 1
-            && substr_count($logText2, '[FAIL]') === 1
-            && substr_count($logText2, 'Ayni hata suruyor') === 1
-            && hcc_mail_count($mailCapture) === 1
+            $a1['exit'] === 1
+            && substr_count($a1['log'], '[FAIL]') === 1
+            && substr_count($a1['log'], 'Ayni hata suruyor') === 1
+            && $a1['mailCount'] === 1
             && is_array($stateData) && !empty($stateData['failing']),
-            'exit=' . var_export($psExit2, true) . ' log=' . $logText2 . ' state=' . json_encode($stateData) . ' out=' . $psText2);
+            'exit=' . var_export($a1['exit'], true) . ' log=' . $a1['log'] . ' state=' . json_encode($stateData) . ' out=' . $a1['out']);
         $multiSignature = is_array($stateData) ? (string)($stateData['signature'] ?? '') : '';
         hcc_check('Hata imzası yapılandırılmış hata kodlarından kurulur',
             $multiSignature === 'db_unavailable|lock_empty|telephony_unavailable'
@@ -455,44 +536,37 @@ try {
             'signature=' . $multiSignature);
 
         // 5) Sorun sürerken hata değişirse yeni uyarı gönderilir.
-        $envPlain = $envBase;
-        $envPlain['PROARS_TELEPHONY_WORKER'] = $fakePlain;
-        [$psExitPlain] = hcc_run($psCmd, $envPlain, $psOut);
-        $logText3 = is_file($psLog) ? (string)@file_get_contents($psLog) : '';
-        $alertPlain = is_file($psAlert) ? (string)@file_get_contents($psAlert) : '';
-        $statePlain = hcc_read_state($psState);
+        $a2 = $chainSnaps['a'][2];
+        $statePlain = $a2['state'];
         hcc_check('Uyarı satırı olmayan hatalı çıktı yedek mesajla bildirilir',
-            $psExitPlain === 1
-            && str_contains($alertPlain, 'health-check kod 1 : beklenmeyen cikti')
+            $a2['exit'] === 1
+            && str_contains($a2['alert'], 'health-check kod 1 : beklenmeyen cikti')
             && ($statePlain['signature'] ?? '') === 'health_unclassified'
-            && substr_count($logText3, '[FAIL]') === 2,
-            'exit=' . var_export($psExitPlain, true) . ' alert=' . $alertPlain . ' log=' . $logText3);
+            && substr_count($a2['log'], '[FAIL]') === 2,
+            'exit=' . var_export($a2['exit'], true) . ' alert=' . $a2['alert'] . ' log=' . $a2['log']);
 
         // 6) Sorun düzelince toparlanma bildirimi yazılır ve uyarı dosyası silinir.
-        $envOk = $envBase;
-        $envOk['PROARS_TELEPHONY_WORKER'] = $fakeOk;
-        [$psExitOk] = hcc_run($psCmd, $envOk, $psOut);
-        $logText4 = is_file($psLog) ? (string)@file_get_contents($psLog) : '';
-        $stateOk = hcc_read_state($psState);
+        $a3 = $chainSnaps['a'][3];
+        $stateOk = $a3['state'];
         hcc_check('Sorun düzelince toparlanma bildirimi yazılır ve uyarı dosyası silinir',
-            $psExitOk === 0
-            && !is_file($psAlert)
-            && str_contains($logText4, '[OK]')
-            && str_contains($logText4, 'Toparlanma bildirimi')
+            $a3['exit'] === 0
+            && !$a3['alertExists']
+            && str_contains($a3['log'], '[OK]')
+            && str_contains($a3['log'], 'Toparlanma bildirimi')
             && is_array($stateOk) && empty($stateOk['failing']),
-            'exit=' . var_export($psExitOk, true) . ' alert_var=' . var_export(is_file($psAlert), true) . ' log=' . $logText4 . ' state=' . json_encode($stateOk));
-        $recoveryMail = hcc_last_mail($mailCapture);
+            'exit=' . var_export($a3['exit'], true) . ' alert_var=' . var_export($a3['alertExists'], true) . ' log=' . $a3['log'] . ' state=' . json_encode($stateOk));
+        $recoveryMail = $a3['mail'];
         hcc_check('Toparlanma e-postası masaüstü kapalıyken de kuyruğa eklenir',
             ($recoveryMail['kind'] ?? '') === 'recovery',
             json_encode($recoveryMail));
+
         // 7) AMI/ARI bağlantı kesintisi yalnızca bağlantı izleyicisi tarafından uyarılır; sağlık kontrolü ikinci uyarı göndermez.
-        hcc_remove_files([$psLog, $psAlert, $psState, $mailCapture]);
-        $envAmi = $envBase;
-        $envAmi['PROARS_TELEPHONY_WORKER'] = $fakeAmi;
-        [$amiExit1] = hcc_run($psCmd, $envAmi, $psOut);
-        [$amiExit2] = hcc_run($psCmd, $envAmi, $psOut);
-        $logAmi = is_file($psLog) ? (string)@file_get_contents($psLog) : '';
-        $alertAmi = is_file($psAlert) ? (string)@file_get_contents($psAlert) : '';
+        $b10 = $chainSnaps['b1'][0];
+        $b11 = $chainSnaps['b1'][1];
+        $amiExit1 = $b10['exit'];
+        $amiExit2 = $b11['exit'];
+        $logAmi = $b11['log'];
+        $alertAmi = $b11['alert'];
         hcc_check('AMI/ARI bağlantı kesintisi sağlık kontrolünden ikinci uyarı göndermez',
             $amiExit1 === 1 && $amiExit2 === 1
             && str_contains($alertAmi, 'AMI/ARI kesinti uyarisi')
@@ -500,67 +574,60 @@ try {
             && substr_count($logAmi, 'Ayni hata suruyor') === 1
             && str_contains($logAmi, 'uyari baglanti izleyicisi tarafindan gonderilir')
             && substr_count($logAmi, 'Masaustu bildirimi kapali') === 0
-            && hcc_last_mail($mailCapture) === [],
-            'exit1=' . var_export($amiExit1, true) . ' exit2=' . var_export($amiExit2, true) . ' log=' . $logAmi . ' alert=' . $alertAmi . ' mail=' . json_encode(hcc_last_mail($mailCapture)));
+            && $b11['mail'] === [],
+            'exit1=' . var_export($amiExit1, true) . ' exit2=' . var_export($amiExit2, true) . ' log=' . $logAmi . ' alert=' . $alertAmi . ' mail=' . json_encode($b11['mail']));
 
-        $envLockDb = $envBase;
-        $envLockDb['PROARS_TELEPHONY_WORKER'] = $fakeLockDb;
-        [$lockExit] = hcc_run($psCmd, $envLockDb, $psOut);
-        $logLock = is_file($psLog) ? (string)@file_get_contents($psLog) : '';
-        $alertLock = is_file($psAlert) ? (string)@file_get_contents($psAlert) : '';
+        $b12 = $chainSnaps['b1'][2];
+        $logLock = $b12['log'];
+        $alertLock = $b12['alert'];
         hcc_check('AMI/ARI kesintisi sürerken kilit ve veritabanı hatası hemen yeni uyarı verir',
-            $lockExit === 1
+            $b12['exit'] === 1
             && str_contains($alertLock, 'Kilit boş uyarisi')
             && str_contains($alertLock, 'Veritabani kesinti uyarisi')
             && substr_count($logLock, '[FAIL]') === 2
             && substr_count($logLock, 'Masaustu bildirimi kapali') === 1,
-            'exit=' . var_export($lockExit, true) . ' log=' . $logLock . ' alert=' . $alertLock);
+            'exit=' . var_export($b12['exit'], true) . ' log=' . $logLock . ' alert=' . $alertLock);
 
-        [$afterExit] = hcc_run($psCmd, $envOk, $psOut);
-        $logAfter = is_file($psLog) ? (string)@file_get_contents($psLog) : '';
+        $b13 = $chainSnaps['b1'][3];
+        $logAfter = $b13['log'];
         hcc_check('AMI/ARI kesintisi sonrası toparlanma bildirimi verilir',
-            $afterExit === 0 && !is_file($psAlert)
+            $b13['exit'] === 0 && !$b13['alertExists']
             && str_contains($logAfter, 'Toparlanma bildirimi'),
-            'exit=' . var_export($afterExit, true) . ' log=' . $logAfter);
+            'exit=' . var_export($b13['exit'], true) . ' log=' . $logAfter);
 
         // 8) Sağlıklı kontrolden sonra yeni hata masaüstü uyarısını yeniden gönderir.
-        [$againExit] = hcc_run($psCmd, $envAmi, $psOut);
-        $logAgain = is_file($psLog) ? (string)@file_get_contents($psLog) : '';
-        $alertAgain = is_file($psAlert) ? (string)@file_get_contents($psAlert) : '';
+        $b14 = $chainSnaps['b1'][4];
+        $logAgain = $b14['log'];
+        $alertAgain = $b14['alert'];
         hcc_check('Sağlıklı kontrolden sonra yeni AMI/ARI hatası sağlık kontrolünden uyarı göndermez',
-            $againExit === 1
+            $b14['exit'] === 1
             && str_contains($alertAgain, 'AMI/ARI kesinti uyarisi')
             && substr_count($logAgain, '[FAIL]') === 3
             && str_contains($logAgain, 'uyari baglanti izleyicisi tarafindan gonderilir')
             && substr_count($logAgain, 'Masaustu bildirimi kapali') === 2,
-            'exit=' . var_export($againExit, true) . ' log=' . $logAgain . ' alert=' . $alertAgain);
+            'exit=' . var_export($b14['exit'], true) . ' log=' . $logAgain . ' alert=' . $alertAgain);
 
         // 8b) Yalnızca AMI/ARI bağlantı hatası düzelince sağlık kontrolü toparlanma bildirimi göndermez.
-        hcc_remove_files([$psLog, $psAlert, $psState, $mailCapture]);
-        [$pureAmiExit] = hcc_run($psCmd, $envAmi, $psOut);
-        [$pureOkExit] = hcc_run($psCmd, $envOk, $psOut);
-        $logPureOk = is_file($psLog) ? (string)@file_get_contents($psLog) : '';
+        $b20 = $chainSnaps['b2'][0];
+        $b21 = $chainSnaps['b2'][1];
+        $pureAmiExit = $b20['exit'];
+        $pureOkExit = $b21['exit'];
+        $logPureOk = $b21['log'];
         hcc_check('AMI/ARI bağlantı hatası düzelince sağlık kontrolü toparlanma bildirimi göndermez',
             $pureAmiExit === 1 && $pureOkExit === 0
-            && !is_file($psAlert)
+            && !$b21['alertExists']
             && str_contains($logPureOk, 'toparlanma bildirimi baglanti izleyicisi tarafindan gonderilir')
-            && hcc_last_mail($mailCapture) === [],
-            'ami=' . var_export($pureAmiExit, true) . ' ok=' . var_export($pureOkExit, true) . ' log=' . $logPureOk . ' mail=' . json_encode(hcc_last_mail($mailCapture)));
+            && $b21['mail'] === [],
+            'ami=' . var_export($pureAmiExit, true) . ' ok=' . var_export($pureOkExit, true) . ' log=' . $logPureOk . ' mail=' . json_encode($b21['mail']));
 
         // 9) 24 saatten uzun süren AMI/ARI bağlantı kesintisi sağlık kontrolünden hatırlatma göndermez.
-        hcc_remove_files([$psLog, $psAlert, $psState, $mailCapture]);
-        [$firstLongExit] = hcc_run($psCmd, $envAmi, $psOut);
-        $stateLong = hcc_read_state($psState);
-        $setOldAlert = is_array($stateLong) && !empty($stateLong['failing']);
-        $oldAlert = date('c', time() - 25 * 3600);
-        if ($setOldAlert) {
-            $stateLong['last_alert'] = $oldAlert;
-            file_put_contents($psState, json_encode($stateLong));
-        }
-        [$remindExit] = hcc_run($psCmd, $envAmi, $psOut);
-        $logRemind = is_file($psLog) ? (string)@file_get_contents($psLog) : '';
-        $alertRemind = is_file($psAlert) ? (string)@file_get_contents($psAlert) : '';
-        $stateAfterRemind = hcc_read_state($psState);
+        $b30 = $chainSnaps['b3'][0];
+        $b31 = $chainSnaps['b3'][1];
+        $firstLongExit = $b30['exit'];
+        $remindExit = $b31['exit'];
+        $logRemind = $b31['log'];
+        $alertRemind = $b31['alert'];
+        $stateAfterRemind = $b31['state'];
         $newAlert = is_array($stateAfterRemind) ? (string)($stateAfterRemind['last_alert'] ?? '') : '';
         hcc_check('24 saatten uzun süren AMI/ARI kesintisi sağlık kontrolünden hatırlatma göndermez',
             $setOldAlert && $firstLongExit === 1 && $remindExit === 1
@@ -569,8 +636,9 @@ try {
             && substr_count($logRemind, '[FAIL]') === 1
             && str_contains($alertRemind, 'AMI/ARI kesinti uyarisi')
             && $newAlert === $oldAlert
-            && hcc_last_mail($mailCapture) === [],
-            'first=' . var_export($firstLongExit, true) . ' remind=' . var_export($remindExit, true) . ' log=' . $logRemind . ' state=' . json_encode($stateAfterRemind) . ' mail=' . json_encode(hcc_last_mail($mailCapture)));
+            && $b31['mail'] === [],
+            'first=' . var_export($firstLongExit, true) . ' remind=' . var_export($remindExit, true) . ' log=' . $logRemind . ' state=' . json_encode($stateAfterRemind) . ' mail=' . json_encode($b31['mail']));
+
         // 10-13b) Independent health-check scenarios run together on separate temp files.
         $healthBase = $tmpDir . DIRECTORY_SEPARATOR . 'proars_hcc_health_' . $suffix;
         $healthPaths = [];
