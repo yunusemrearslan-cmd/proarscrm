@@ -400,15 +400,12 @@ if (!function_exists('createInAppNotification')) {
         if ($userId <= 0) {
             return;
         }
-        // One unread notification per (user, record). The unique index on
-        // (user_id, related_type, related_id) makes INSERT ... ON DUPLICATE KEY
-        // UPDATE merge a new alert into the existing row; NULL keys (no record)
-        // never collide, so ungrouped alerts just insert.
-        $rt = $relatedType !== '' ? $relatedType : null;
-        $ri = $relatedId > 0 ? $relatedId : null;
+        // One unread row per (user, record): the unique index merges a new alert
+        // into the existing row; NULL keys (no record) never collide, so plain
+        // alerts just insert.
         try {
             $stmt = $pdo->prepare("INSERT INTO notifications (user_id, event, title, body, related_type, related_id) VALUES (?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE event = VALUES(event), title = VALUES(title), body = CASE WHEN VALUES(body) IS NULL OR VALUES(body) = '' THEN body WHEN body IS NULL OR body = '' THEN VALUES(body) WHEN LOCATE(VALUES(body), body) > 0 THEN body ELSE CONCAT(body, CHAR(10), VALUES(body)) END, is_read = 0, resolved_at = NULL, created_at = NOW()");
-            $stmt->execute([$userId, $event, $title, $body, $rt, $ri]);
+            $stmt->execute([$userId, $event, $title, $body, $relatedType ?: null, $relatedId ?: null]);
         } catch (Throwable $e) {
             error_log('[notify] in-app failed: ' . $e->getMessage());
         }
