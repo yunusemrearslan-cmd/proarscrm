@@ -477,6 +477,14 @@ if (!is_dir($qaRunTmpDir) && !mkdir($qaRunTmpDir, 0700, true) && !is_dir($qaRunT
     fwrite(STDERR, "QA run temp folder could not be created: {$qaRunTmpDir}\n");
     exit(1);
 }
+$qaSessionDir = $qaRunTmpDir . DIRECTORY_SEPARATOR . 'sessions';
+if (!is_dir($qaSessionDir) && !mkdir($qaSessionDir, 0700, true) && !is_dir($qaSessionDir)) {
+    fwrite(STDERR, "QA session folder could not be created: {$qaSessionDir}\n");
+    exit(1);
+}
+// Shared session save path for the built-in server and test processes.
+$php[] = '-d';
+$php[] = 'session.save_path=' . $qaSessionDir;
 $qaMysqlDefaultsFile = $qaRunTmpDir . DIRECTORY_SEPARATOR . 'mysql.cnf';
 $qaMysqlDefaults = "[client]\n"
     . 'host=' . qaMysqlOptionValue($dbHost) . "\n"
@@ -835,6 +843,10 @@ foreach (array_keys($selected) as $name) {
     }
 
     if ($exitCode === 0 && str_starts_with(trim($childOut), '[SKIP]')) {
+        if (stripos($childOut, 'IMAP sunucusu') !== false || stripos($childOut, 'fake imap') !== false) {
+            $recordFailure($name, "{$name}: sahte IMAP sunucusu başlatılamadı: " . trim($childOut), microtime(true) - $testStart);
+            continue;
+        }
         echo "[SKIP] {$name} testi atlandi.\n\n";
         $skipped++;
         $skippedNames[] = $name;
