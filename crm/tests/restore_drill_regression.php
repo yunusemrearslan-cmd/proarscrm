@@ -154,8 +154,9 @@ try {
         $dumpOutput = @shell_exec($dumpCmd);
         if (is_string($dumpOutput) && trim($dumpOutput) !== '') {
             // Strip view definitions: mysqldump emits views with their original
-            // definer, which may not exist in the scratch database.
-            $dumpOutput = preg_replace('/\/\*!5000[0-9].*?\*\//s', '', $dumpOutput);
+            // definer, which may not exist in the scratch database. Views are
+            // not needed for the restore drill (only base tables are checked).
+            $dumpOutput = preg_replace('/\/\*!500[0-9]{2}.*?\*\//s', '', $dumpOutput);
             $dumpOutput = preg_replace('/DROP (?:TABLE|VIEW) IF EXISTS `[^`]+`\s*;\s*(?=CREATE (?:ALGORITHM|VIEW))/s', '', $dumpOutput);
             $dumpOutput = preg_replace('/CREATE (?:ALGORITHM|VIEW|OR REPLACE).*?;/s', '', $dumpOutput);
             $sql = $dumpOutput;
