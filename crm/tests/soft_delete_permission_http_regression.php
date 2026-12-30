@@ -104,8 +104,8 @@ $pdo->prepare("INSERT INTO customers (first_name, last_name, email, created_at) 
     ->execute(["QA", "SD Customer {$suffix}", "qa_sd_cust_{$suffix}@example.invalid"]);
 $custId = (int)$pdo->lastInsertId();
 
-$pdo->prepare("INSERT INTO quotes (quote_no, customer_id, user_id, status, grand_total, created_at) VALUES (?,?,?,?,0,NOW())")
-    ->execute(["Q-SD-{$suffix}", $custId, $manageCrm['id'], 'draft']);
+$pdo->prepare("INSERT INTO quotes (quote_no, customer_id, user_id, quote_date, status, grand_total, created_at) VALUES (?,?,?,?,?,0,NOW())")
+    ->execute(["Q-SD-{$suffix}", $custId, $manageCrm['id'], date('Y-m-d'), 'draft']);
 $quoteId = (int)$pdo->lastInsertId();
 
 $pdo->prepare("INSERT INTO orders (order_no, quote_id, customer_id, status, created_at) VALUES (?,?,?,?,NOW())")

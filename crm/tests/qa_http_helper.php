@@ -291,7 +291,7 @@ function qa_seed_qa_rows(PDO $pdo, bool $withCustomer = true, bool $withQuote = 
     if ($withQuote) {
         $quoteId = (int)$pdo->query("SELECT id FROM quotes WHERE quote_no = 'QA-QUOTE-1' LIMIT 1")->fetchColumn();
         if ($quoteId === 0) {
-            $stmt = $pdo->prepare("INSERT INTO quotes (quote_no, customer_id, user_id, status, grand_total, created_at, updated_at) VALUES ('QA-QUOTE-1', ?, ?, 'draft', 100.00, NOW(), NOW())");
+            $stmt = $pdo->prepare("INSERT INTO quotes (quote_no, customer_id, user_id, quote_date, status, grand_total, created_at, updated_at) VALUES ('QA-QUOTE-1', ?, ?, CURDATE(), 'draft', 100.00, NOW(), NOW())");
             $stmt->execute([$customerId, $userId]);
             $quoteId = (int)$pdo->lastInsertId();
         }
