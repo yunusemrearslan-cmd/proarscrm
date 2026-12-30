@@ -54,7 +54,7 @@ if (!function_exists('notify')) {
             } else {
                 try {
                     foreach ($recipientIds as $staffId) {
-                        if (!notificationPreferenceEnabled($pdo, $staffId, $event) || !isUserChannelEnabled($pdo, $staffId, 'in_app')) {
+                        if (!notificationPreferenceEnabled($pdo, $staffId, $event)) {
                             continue;
                         }
                         createInAppNotification($pdo, $staffId, $event, $subject, $inAppBody, $meta[1], $relId > 0 ? $relId : (int)($data['id'] ?? 0));
@@ -127,10 +127,6 @@ if (!function_exists('notify')) {
                     }
                 } catch (Throwable $e) {
                 }
-            }
-            // Per-recipient channel preference (email).
-            if ($recipientUserId > 0 && !isUserChannelEnabled($pdo, $recipientUserId, 'email')) {
-                continue;
             }
 
             // Per-recipient quiet hours (falls back to global). Urgent events bypass.
@@ -769,48 +765,6 @@ if (!function_exists('notificationPreferenceEnabled')) {
     }
 }
 
-if (!function_exists('setUserChannelEnabled')) {
-    function setUserChannelEnabled(PDO $pdo, int $userId, string $channel, bool $enabled): void
-    {
-        if ($userId <= 0 || $channel === '') {
-            return;
-        }
-        try {
-            $stmt = $pdo->prepare('INSERT INTO user_channel_preferences (user_id, channel, enabled) VALUES (?, ?, ?) ON DUPLICATE KEY UPDATE enabled = VALUES(enabled)');
-            $stmt->execute([$userId, $channel, $enabled ? 1 : 0]);
-        } catch (Throwable $e) {
-            error_log('[notify] channel pref save failed: ' . $e->getMessage());
-        }
-    }
-}
-
-if (!function_exists('isUserChannelEnabled')) {
-    function isUserChannelEnabled(PDO $pdo, int $userId, string $channel): bool
-    {
-        if ($userId <= 0) {
-            return true;
-        }
-        try {
-            $stmt = $pdo->prepare('SELECT enabled FROM user_channel_preferences WHERE user_id = ? AND channel = ?');
-            $stmt->execute([$userId, $channel]);
-            $v = $stmt->fetchColumn();
-            if ($v === false) {
-                // Backward compat: migrate legacy __channel__ rows lazily.
-                $stmt2 = $pdo->prepare('SELECT enabled FROM notification_preferences WHERE user_id = ? AND event = ?');
-                $stmt2->execute([$userId, '__channel__.' . $channel]);
-                $v2 = $stmt2->fetchColumn();
-                if ($v2 !== false) {
-                    setUserChannelEnabled($pdo, $userId, $channel, (bool)$v2);
-                    return (bool)$v2;
-                }
-                return true;
-            }
-            return (bool)$v;
-        } catch (Throwable $e) {
-            return true;
-        }
-    }
-}
 
 if (!function_exists('setNotificationPreference')) {
     function setNotificationPreference(PDO $pdo, int $userId, string $event, bool $enabled): void

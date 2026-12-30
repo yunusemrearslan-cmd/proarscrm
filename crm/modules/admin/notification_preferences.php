@@ -87,10 +87,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $tz = null;
         }
         setUserQuietHours($pdo, $uid, $quietStart, $quietEnd, $tz);
-        // Channel toggles (email / in_app)
-        foreach (['email', 'in_app'] as $ch) {
-            setUserChannelEnabled($pdo, $uid, $ch, isset($_POST['channel'][$ch]));
-        }
         // Per-event preferences
         foreach (array_keys($events) as $ev) {
             $enabled = isset($_POST['pref'][$ev]) ? 1 : 0;
@@ -139,10 +135,7 @@ if ($editUserId > 0) {
             $quietEnd = $qh[1];
         }
         $quietTz = ($qh && isset($qh[2]) && $qh[2]) ? $qh[2] : date_default_timezone_get();
-        $channelState = [
-            'email' => isUserChannelEnabled($pdo, $editUserId, 'email'),
-            'in_app' => isUserChannelEnabled($pdo, $editUserId, 'in_app'),
-        ];
+        // Channel preferences removed; per-event preferences control delivery.
     }
 }
 
@@ -185,16 +178,6 @@ require_once __DIR__ . '/../../includes/header.php';
             <input type="hidden" name="user_id" value="<?= (int)$selectedUser['id'] ?>">
             <?= csrfField() ?>
             <div class="card-body">
-                <h6 class="mb-2">Kanallar</h6>
-                <div class="form-check form-switch mb-2">
-                    <input class="form-check-input" type="checkbox" name="channel[email]" id="channel_email" <?= !empty($channelState['email']) ? 'checked' : '' ?>>
-                    <label class="form-check-label" for="channel_email">E-posta</label>
-                </div>
-                <div class="form-check form-switch mb-2">
-                    <input class="form-check-input" type="checkbox" name="channel[in_app]" id="channel_in_app" <?= !empty($channelState['in_app']) ? 'checked' : '' ?>>
-                    <label class="form-check-label" for="channel_in_app">Uygulama içi</label>
-                </div>
-
                 <hr>
                 <div class="d-flex justify-content-between align-items-center mb-2">
                     <h6 class="mb-0">Olay bazlı bildirimler</h6>

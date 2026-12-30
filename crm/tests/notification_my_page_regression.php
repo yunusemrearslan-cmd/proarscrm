@@ -32,7 +32,6 @@ $userId = (int)$pdo->lastInsertId();
 
 register_shutdown_function(static function () use ($pdo, $userId): void {
     try { $pdo->exec("DELETE FROM notification_preferences WHERE user_id = {$userId}"); } catch (Throwable $e) {}
-    try { $pdo->exec("DELETE FROM user_channel_preferences WHERE user_id = {$userId}"); } catch (Throwable $e) {}
     try { $pdo->exec("DELETE FROM users WHERE id = {$userId}"); } catch (Throwable $e) {}
 });
 

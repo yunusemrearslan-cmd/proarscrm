@@ -280,7 +280,6 @@ $tests = [
     'notification_deep_links' => ['label' => 'Bildirim derin baglantilari: ticket, invoice, order, customer, contract'],
     'notification_preferences' => ['label' => 'Bildirim tercihleri sayfasi: toggle ve sessiz saatler'],
     'notification_admin_preferences' => ['label' => 'Admin bildirim tercihleri sayfasi: rol korumasi, kullanici listesi ve kaydetme'],
-    'notification_channel_toggle' => ['label' => 'Kanal toggle: setUserChannelEnabled / isUserChannelEnabled'],
     'notification_my_page' => ['label' => 'My notifications sayfasi redirect ve yukleme'],
     'notification_recipient_routing' => ['label' => 'Bildirim alıcı yönlendirme: ticket assignee ve in-app satırlar'],
     'notification_customer_order_invoice' => ['label' => 'Müşteri/Sipariş/Fatura bildirimleri: alıcı yönlendirme ve dedup'],
