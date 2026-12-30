@@ -61,5 +61,29 @@ jobs:
           CRM_MYSQLDUMP_BIN: mysqldump
           CRM_TEST_MODE: "1"
           CRM_TEST_COVERAGE_MIN: "100"
+          CRM_JUNIT_FILE: /tmp/proars_regression_junit.xml
           TZ: Europe/Istanbul
         run: php crm/tests/run_regression.php
+
+      - name: Upload JUnit artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: proars-regression-junit
+          path: /tmp/proars_regression_junit.xml
+
+  merge-junit:
+    needs: regression
+    runs-on: ubuntu-latest
+    if: always()
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download JUnit artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: proars-regression-junit
+          path: /tmp/proars_regression_junit/
+
+      - name: Merge JUnit XML files
+        run: python3 scripts/merge_junit.py /tmp/proars_regression_junit /tmp/proars_regression_merged.xml
