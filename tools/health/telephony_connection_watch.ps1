@@ -39,7 +39,7 @@ function Send-WatchAlert([string]$kind, [string]$text) {
 }
 
 function Read-WatchState {
-    $state = @{ failing = $false; failing_since = ''; alerted = $false; last_check = ''; last_alert = '' }
+    $state = @{ failing = $false; failing_since = ''; alerted = $false }
     if (Test-Path -LiteralPath $stateFile) {
         try {
             $parsed = Get-Content -LiteralPath $stateFile -Raw -Encoding UTF8 | ConvertFrom-Json
@@ -47,8 +47,6 @@ function Read-WatchState {
                 $state.failing = [bool]$parsed.failing
                 $state.failing_since = [string]$parsed.failing_since
                 $state.alerted = [bool]$parsed.alerted
-                $state.last_check = [string]$parsed.last_check
-                $state.last_alert = [string]$parsed.last_alert
             }
         } catch { }
     }
@@ -120,8 +118,6 @@ if (-not $isFailing) {
     $state.failing = $false
     $state.failing_since = ''
     $state.alerted = $false
-    $state.last_alert = ''
-    $state.last_check = [DateTimeOffset]::UtcNow.ToString('o')
     Save-WatchState $state
     Trim-LogFile $logFile
     exit 0
@@ -136,7 +132,6 @@ $state.failing_since = [DateTimeOffset]::FromUnixTimeSeconds($failingSince).ToSt
 
 if ($elapsed -le $threshold) {
     Write-WatchLog 'INFO' "AMI/ARI baglanti hatasi ${elapsed} sn suruyor (esik ${threshold} sn); henuz uyari yok: $errorText"
-    $state.last_check = [DateTimeOffset]::UtcNow.ToString('o')
     Save-WatchState $state
     Trim-LogFile $logFile
     exit 0
@@ -148,12 +143,10 @@ Write-AtomicTextFile -Path $alertFile -Text "$(Get-Date -Format 'yyyy-MM-dd HH:m
 if (-not $state.alerted) {
     Write-WatchLog 'FAIL' $cleanDetail
     $state.alerted = $true
-    $state.last_alert = [DateTimeOffset]::UtcNow.ToString('o')
     [void](Send-WatchAlert 'failure' "Proars CRM santral baglanti izleyicisi BASARISIZ: $cleanDetail")
 } else {
     Write-WatchLog 'INFO' "Ayni baglanti hatasi suruyor; uyari tekrarlanmadi: $cleanDetail"
 }
-$state.last_check = [DateTimeOffset]::UtcNow.ToString('o')
 Save-WatchState $state
 Trim-LogFile $logFile
 exit 1

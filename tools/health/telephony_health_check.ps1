@@ -74,14 +74,13 @@ function Invoke-WorkerHealthCheck([string]$php, [string]$script, [int]$timeoutSe
 }
 
 function Read-HealthState {
-    $state = @{ failing = $false; signature = ''; last_check = ''; last_alert = '' }
+    $state = @{ failing = $false; signature = ''; last_alert = '' }
     if (Test-Path -LiteralPath $stateFile) {
         try {
             $parsed = Get-Content -LiteralPath $stateFile -Raw -Encoding UTF8 | ConvertFrom-Json
             if ($parsed) {
                 $state.failing = [bool]$parsed.failing
                 $state.signature = [string]$parsed.signature
-                $state.last_check = [string]$parsed.last_check
                 $state.last_alert = [string]$parsed.last_alert
             }
         } catch { }
@@ -242,7 +241,6 @@ if ($problems.Count -eq 0) {
     $state.failing = $false
     $state.signature = ''
     $state.last_alert = ''
-    $state.last_check = (Get-Date).ToString('o')
     Save-HealthState $state
     Save-HealthHeartbeat 'healthy' 0
     Trim-LogFile $logFile
@@ -284,7 +282,6 @@ if (-not $sameFailure) {
         Write-Health 'INFO' "Ayni hata suruyor; masaustu uyarisi tekrar gonderilmedi: $cleanDetail"
     }
 }
-$state.last_check = (Get-Date).ToString('o')
 Save-HealthState $state
 Save-HealthHeartbeat 'failed' 1
 Trim-LogFile $logFile

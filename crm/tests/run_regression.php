@@ -268,6 +268,7 @@ $tests = [
     'ci_shard_check' => ['label' => 'CI shard kapsam kontrolü: eksik, tekrar eden ve boş shard reddedilir'],
     'qa_database_guard' => ['label' => 'QA veritabanı koruması: non-QA engelleme, QA erişimi ve e2e_seed.php'],
     'telephony_connection_watch' => ['label' => 'Santral bağlantı hatası izleyici: eşik, tekrar azaltma, toparlanma ve yapılandırılmış hata imzası'],
+    'telephony_combined_alert' => ['label' => 'Sağlık kontrolü + bağlantı izleyicisi: aynı AMI/ARI kesintisinde tek uyarı'],
     'telephony_health_single_instance' => ['label' => 'Santral sağlık/bağlantı izleme tek örnek kilidi ve atomik durum/uyarı yazımı'],
     'telephony_health_contract' => ['label' => 'Santral sağlık kontrolü çıktı sözleşmesi ve uyarı kanalı: ayrı uyarılar, tekrar azaltma, toparlanma', 'script' => 'telephony_health_contract_regression.php', 'timeout' => 180],
     'telephony_health_admin' => ['label' => 'Admin santral sağlık yardımcıları: worker kalp atışı ve zamanlanmış görev durumları'],
@@ -546,7 +547,7 @@ $GLOBALS['qaMysqlDefaultsFile'] = $qaMysqlDefaultsFile;
 putenv('CRM_TEST_TMP_DIR=' . $qaRunTmpDir);
 
 // Register cleanup + history persistence on shutdown so they survive early exits.
-register_shutdown_function(static function () use ($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $dbUser, $dbPass, $qaDb, $runStartedAt, $qaRunTmpDir, $fullSuite, &$fakeImapProc, &$serverProc): void {
+register_shutdown_function(static function () use ($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $dbUser, $dbPass, $qaDb, $runStartedAt, $qaRunTmpDir, $fullSuite, &$fakeImapProc, &$serverProc, &$selected): void {
     $testsRan = isset($GLOBALS['runRegressionPassed']);
     qaCleanupDatabase($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $qaDb);
     foreach ([$serverProc, $fakeImapProc] as $proc) {
@@ -577,7 +578,7 @@ register_shutdown_function(static function () use ($mysqlBin, $dbHost, $dbPort, 
         }
         $history[] = [
             'full_suite' => $fullSuite,
-            'ran_tests' => array_values(array_keys($selected)),
+            'ran_tests' => array_values(array_keys($selected ?? [])),
             'failed_tests' => array_values((array)$GLOBALS['runRegressionFailedNames']),
             'skipped_tests' => array_values((array)($GLOBALS['runRegressionSkippedNames'] ?? [])),
             'retried_tests' => array_values((array)($GLOBALS['runRegressionRetried'] ?? [])),
