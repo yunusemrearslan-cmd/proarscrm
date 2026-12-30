@@ -901,11 +901,14 @@ foreach (array_keys($selected) as $name) {
     }
 
     // Report any qa_admin rows left by the child process instead of silently deleting them.
+    // Fail the run if leftover QA rows are found, and identify which test left them behind.
     $leaks = qaFindLeftoverQaRows($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $qaDb);
     if ($leaks['error'] !== '' || $leaks['total'] > 0) {
-        $leakMsg = $leaks['error'] !== ''
-            ? "{$name}: QA leak check failed: {$leaks['error']}"
-            : "{$name}: {$leaks['total']} leftover QA row(s): {$leaks['detail']}";
+        $detail = $leaks['detail'] ? $leaks['detail'] : 'unknown table';
+        $leakMsg = "{$name}: QA leak check failed: {$leaks['total']} leftover QA row(s) in {$detail}";
+        if ($leaks['error'] !== '') {
+            $leakMsg .= ' — ' . $leaks['error'];
+        }
         if ($exitCode !== 0) {
             $leakMsg .= $timedOut
                 ? " (test timeout: {$currentTestTimeout}s)"
@@ -942,6 +945,19 @@ foreach (array_keys($selected) as $name) {
             : "{$name} testi basarisiz (cikis kodu: {$exitCode})";
         $recordFailure($name, $failMsg, microtime(true) - $testStart, $timedOut);
     }
+}
+
+// Final QA leak check: catch any leftover QA rows that slipped through per-test checks.
+$finalLeaks = qaFindLeftoverQaRows($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $qaDb);
+if ($finalLeaks['error'] !== '' || $finalLeaks['total'] > 0) {
+    $finalDetail = $finalLeaks['detail'] ? $finalLeaks['detail'] : 'unknown';
+    $finalMsg = "QA leak check failed: {$finalLeaks['total']} leftover QA row(s) found after full run: {$finalDetail}";
+    if ($finalLeaks['error'] !== '') {
+        $finalMsg .= ' — ' . $finalLeaks['error'];
+    }
+    echo "[FAIL] {$finalMsg}\n\n";
+    $failed++;
+    $failedNames[] = 'QA_LEAK_CHECK';
 }
 
 // JUnit XML is written by the shutdown function (see below) so it is
