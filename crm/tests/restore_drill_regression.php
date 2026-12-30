@@ -163,12 +163,18 @@ try {
         }
     }
     if ($sql === null) {
-        $sql = "CREATE TABLE users (id INT PRIMARY KEY, username VARCHAR(50));\n"
-            . "CREATE TABLE quotes (id INT PRIMARY KEY, quote_no VARCHAR(50));\n"
-            . "CREATE TABLE customers (id INT PRIMARY KEY, name VARCHAR(100));\n"
-            . "INSERT INTO users VALUES (1, 'qa');\n"
-            . "INSERT INTO quotes VALUES (1, 'QA-1');\n"
-            . "INSERT INTO customers VALUES (1, 'QA Customer');\n";
+        // Fall back to the committed complete dump file if mysqldump is unavailable.
+        $committedDump = dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'crm' . DIRECTORY_SEPARATOR . 'backup' . DIRECTORY_SEPARATOR . 'proars_crm_2026-12-29_023001.sql';
+        if (is_file($committedDump)) {
+            $sql = (string)file_get_contents($committedDump);
+        } else {
+            $sql = "CREATE TABLE users (id INT PRIMARY KEY, username VARCHAR(50));\n"
+                . "CREATE TABLE quotes (id INT PRIMARY KEY, quote_no VARCHAR(50));\n"
+                . "CREATE TABLE customers (id INT PRIMARY KEY, name VARCHAR(100));\n"
+                . "INSERT INTO users VALUES (1, 'qa');\n"
+                . "INSERT INTO quotes VALUES (1, 'QA-1');\n"
+                . "INSERT INTO customers VALUES (1, 'QA Customer');\n";
+        }
     }
     $dumpName = 'proars_crm_2026-12-29_023001.sql.gz.enc';
     $archiveName = 'proars_crm_files_2026-12-29_023001.zip.enc';
