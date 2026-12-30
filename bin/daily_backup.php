@@ -95,7 +95,7 @@ function dailyBackupOffsiteDir(): string
         }
     }
     if ($dir === '') {
-        dailyBackupFail('Offsite path is not set: set PROARS_OFFSITE_DIR or the first line of ~/.proars/offsite.txt.');
+        return '';
     }
     if (preg_match('/^[Cc]:/', $dir)) {
         dailyBackupFail('Offsite path must not be on drive C: ' . $dir);
@@ -241,70 +241,81 @@ try {
 }
 dailyBackupLog('File archive written: ' . basename($filesZip) . ' (' . $archive['files'] . ' files, ' . $archive['bytes'] . ' bytes)');
 
-// Off-PC copy of the dump: compress, encrypt with the app key, save to the off-PC folder.
-
-$encKey = appEncryptionKey();
-if ($encKey === '') {
-    dailyBackupFail('encryption_key is missing (set ENCRYPTION_KEY or config/secrets.php).');
-}
-
-$gzipData = gzencode($sanitized, 9);
-if ($gzipData === false) {
-    dailyBackupFail('Could not compress the SQL dump.');
-}
-$key = hash('sha256', $encKey, true);
-$iv = random_bytes(12);
-$tag = '';
-$cipher = openssl_encrypt($gzipData, 'aes-256-gcm', $key, OPENSSL_RAW_DATA, $iv, $tag);
-if ($cipher === false) {
-    dailyBackupFail('Could not encrypt the backup for the off-PC copy.');
-}
-$encrypted = 'PROARSBAK1' . $iv . $tag . $cipher;
-
+// Off-PC copy: skip the whole step with a warning when no offsite path is set.
 $offsiteDir = dailyBackupOffsiteDir();
-if (!is_dir($offsiteDir) && !mkdir($offsiteDir, 0775, true) && !is_dir($offsiteDir)) {
-    dailyBackupFail('Cannot create off-PC backup folder: ' . $offsiteDir);
-}
-$offsiteName = basename($dumpFile) . '.gz.enc';
-$offsitePath = $offsiteDir . DIRECTORY_SEPARATOR . $offsiteName;
-$offsiteTmp = $offsitePath . '.tmp';
-$written = file_put_contents($offsiteTmp, $encrypted, LOCK_EX);
-if ($written !== strlen($encrypted)) {
-    @unlink($offsiteTmp);
-    dailyBackupFail('Could not write off-PC backup copy.');
-}
-$expectedHash = hash('sha256', $encrypted);
-try {
-    backupFilesPublish($offsiteTmp, $offsitePath, $expectedHash);
-} catch (Throwable $e) {
-    dailyBackupFail('Off-PC backup copy failed: ' . $e->getMessage());
-}
-dailyBackupLog('Off-PC copy verified: ' . $offsiteName . ' (' . strlen($encrypted) . ' bytes)');
+$offsiteSkipped = $offsiteDir === '';
+$offsiteName = '';
+$expectedHash = '';
+$filesOffsiteName = '';
+$filesHash = '';
+if ($offsiteSkipped) {
+    dailyBackupLog('WARN: Offsite path is not set (set PROARS_OFFSITE_DIR or the first line of ~/.proars/offsite.txt); off-PC copy skipped.');
+} else {
+    $encKey = appEncryptionKey();
+    if ($encKey === '') {
+        dailyBackupFail('encryption_key is missing (set ENCRYPTION_KEY or config/secrets.php).');
+    }
 
-// Off-PC copy of the file archive.
-$filesOffsiteName = basename($filesZip) . '.enc';
-$filesOffsitePath = $offsiteDir . DIRECTORY_SEPARATOR . $filesOffsiteName;
-$filesOffsiteTmp = $filesOffsitePath . '.tmp';
-try {
-    $filesHash = backupFilesEncryptFile($filesZip, $filesOffsiteTmp, $encKey);
-} catch (Throwable $e) {
-    @unlink($filesOffsiteTmp);
-    dailyBackupFail('Could not encrypt the file archive: ' . $e->getMessage());
+    $gzipData = gzencode($sanitized, 9);
+    if ($gzipData === false) {
+        dailyBackupFail('Could not compress the SQL dump.');
+    }
+    $key = hash('sha256', $encKey, true);
+    $iv = random_bytes(12);
+    $tag = '';
+    $cipher = openssl_encrypt($gzipData, 'aes-256-gcm', $key, OPENSSL_RAW_DATA, $iv, $tag);
+    if ($cipher === false) {
+        dailyBackupFail('Could not encrypt the backup for the off-PC copy.');
+    }
+    $encrypted = 'PROARSBAK1' . $iv . $tag . $cipher;
+
+    if (!is_dir($offsiteDir) && !mkdir($offsiteDir, 0775, true) && !is_dir($offsiteDir)) {
+        dailyBackupFail('Cannot create off-PC backup folder: ' . $offsiteDir);
+    }
+    $offsiteName = basename($dumpFile) . '.gz.enc';
+    $offsitePath = $offsiteDir . DIRECTORY_SEPARATOR . $offsiteName;
+    $offsiteTmp = $offsitePath . '.tmp';
+    $written = file_put_contents($offsiteTmp, $encrypted, LOCK_EX);
+    if ($written !== strlen($encrypted)) {
+        @unlink($offsiteTmp);
+        dailyBackupFail('Could not write off-PC backup copy.');
+    }
+    $expectedHash = hash('sha256', $encrypted);
+    try {
+        backupFilesPublish($offsiteTmp, $offsitePath, $expectedHash);
+    } catch (Throwable $e) {
+        dailyBackupFail('Off-PC backup copy failed: ' . $e->getMessage());
+    }
+    dailyBackupLog('Off-PC copy verified: ' . $offsiteName . ' (' . strlen($encrypted) . ' bytes)');
+
+    // Off-PC copy of the file archive.
+    $filesOffsiteName = basename($filesZip) . '.enc';
+    $filesOffsitePath = $offsiteDir . DIRECTORY_SEPARATOR . $filesOffsiteName;
+    $filesOffsiteTmp = $filesOffsitePath . '.tmp';
+    try {
+        $filesHash = backupFilesEncryptFile($filesZip, $filesOffsiteTmp, $encKey);
+    } catch (Throwable $e) {
+        @unlink($filesOffsiteTmp);
+        dailyBackupFail('Could not encrypt the file archive: ' . $e->getMessage());
+    }
+    try {
+        backupFilesPublish($filesOffsiteTmp, $filesOffsitePath, $filesHash);
+    } catch (Throwable $e) {
+        dailyBackupFail('Off-PC file archive copy failed: ' . $e->getMessage());
+    }
+    dailyBackupLog('Off-PC file archive verified: ' . $filesOffsiteName . ' (' . (int)filesize($filesOffsitePath) . ' bytes)');
 }
-try {
-    backupFilesPublish($filesOffsiteTmp, $filesOffsitePath, $filesHash);
-} catch (Throwable $e) {
-    dailyBackupFail('Off-PC file archive copy failed: ' . $e->getMessage());
-}
-dailyBackupLog('Off-PC file archive verified: ' . $filesOffsiteName . ' (' . (int)filesize($filesOffsitePath) . ' bytes)');
 
 // Retention: 14 days local, for the dump and the file archive.
 $removedLocal = dailyBackupPrune($backupDir, 'proars_crm_*.sql', 14)
     + dailyBackupPrune($backupDir, 'proars_crm_files_*.zip', 14);
 
 // Retention: 30 days off-PC, for the dump and the file archive.
-$removedOffsite = dailyBackupPrune($offsiteDir, 'proars_crm_*.sql.gz.enc', 30)
-    + dailyBackupPrune($offsiteDir, 'proars_crm_files_*.zip.enc', 30);
+$removedOffsite = 0;
+if (!$offsiteSkipped) {
+    $removedOffsite = dailyBackupPrune($offsiteDir, 'proars_crm_*.sql.gz.enc', 30)
+        + dailyBackupPrune($offsiteDir, 'proars_crm_files_*.zip.enc', 30);
+}
 if ($removedLocal > 0 || $removedOffsite > 0) {
     dailyBackupLog("Retention removed: local=$removedLocal offsite=$removedOffsite");
 }
@@ -323,6 +334,7 @@ try {
         'files_bytes' => (int)$archive['bytes'],
         'files_offsite_file' => $filesOffsiteName,
         'files_offsite_sha256' => $filesHash,
+        'offsite_skipped' => $offsiteSkipped,
         'ran_at' => date('Y-m-d H:i:s'),
     ];
     $stmt = $pdo->prepare(
@@ -342,8 +354,10 @@ jobStatusRecord('daily_backup', [
     'finished_at' => date('Y-m-d H:i:s'),
     'duration_s' => round(microtime(true) - $jobStatusStartTime, 2),
     'exit_code' => 0,
-    'message' => 'Yedek alındı (veritabanı + dosyalar), geri yükleme testi geçti ve offsite kopyaları doğrulandı.',
+    'message' => 'Yedek alındı (veritabanı + dosyalar), geri yükleme testi geçti ve '
+        . ($offsiteSkipped ? 'offsite kopyası atlandı (konum tanımlı değil).' : 'offsite kopyaları doğrulandı.'),
     'error' => '',
-    'output' => 'Restore test: ' . ($drill['message'] ?? '') . ' | Off-PC: ' . $offsiteName . ' + ' . $filesOffsiteName,
+    'output' => 'Restore test: ' . ($drill['message'] ?? '')
+        . ' | Off-PC: ' . ($offsiteSkipped ? 'atlandı' : $offsiteName . ' + ' . $filesOffsiteName),
 ]);
 exit(0);
