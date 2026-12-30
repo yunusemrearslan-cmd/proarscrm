@@ -609,24 +609,32 @@ $serverProc = null;
 
 // Port sahibi: Windows'ta dinleyen surecin PID'i, yoksa 0.
 $portOwnerPid = static function (int $port): int {
+    if (PHP_OS_FAMILY !== 'Windows') { return 0; }
     $out = [];
     @exec('netstat -ano -p TCP', $out);
     foreach ($out as $line) {
-        if (preg_match('/^\s*TCP\s+\S+:(\d+)\s+\S+:\d+\s+LISTENING\s+(\d+)\s*$/i', $line, $m) === 1 && (int)$m[1] === $port) {
-            return (int)$m[2];
-        }
+        if (preg_match('/^\s*TCP\s+\S+:(\d+)\s+\S+:\d+\s+LISTENING\s+(\d+)\s*$/i', $line, $m) !== 1) { continue; }
+        if ((int)$m[1] === $port) { return (int)$m[2]; }
     }
     return 0;
 };
 
+$processImageName = static function (int $pid): string {
+    $out = [];
+    @exec('tasklist /FI "PID eq ' . $pid . '" /FO CSV /NH', $out);
+    foreach ($out as $line) {
+        $cols = str_getcsv($line);
+        if (count($cols) >= 2 && (int)$cols[1] === $pid) { return strtolower($cols[0]); }
+    }
+    return '';
+};
+
 // Eski bir PHP sunucusu portu tutuyorsa kapat; yabanci surece dokunma.
-$freeServerPort = static function (int $port) use ($portOwnerPid): bool {
+$freeServerPort = static function (int $port) use ($portOwnerPid, $processImageName): bool {
     if (PHP_OS_FAMILY !== 'Windows') { return true; }
     $owner = $portOwnerPid($port);
     if ($owner <= 0) { return true; }
-    $taskOut = [];
-    @exec('tasklist /FI "PID eq ' . $owner . '" /FO CSV /NH', $taskOut);
-    $image = isset($taskOut[0]) ? strtolower(trim(explode(',', $taskOut[0])[0])) : '';
+    $image = $processImageName($owner);
     if (!in_array($image, ['php.exe', 'php-cgi.exe'], true)) {
         fwrite(STDERR, "Port {$port} baska bir uygulama tarafindan kullaniliyor: {$image} (PID {$owner}).\n");
         return false;
