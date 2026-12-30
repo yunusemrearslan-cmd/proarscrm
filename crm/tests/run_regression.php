@@ -382,6 +382,7 @@ if (!$selected) {
     $selected = array_fill_keys(array_keys($tests), true);
 }
 $fullSuite = (count($selected) === count($tests));
+$GLOBALS['runRegressionSelected'] = array_keys($selected);
 
 // --changed: run only tests whose source files changed since the last commit.
 if ($changedOnly) {
@@ -547,7 +548,7 @@ $GLOBALS['qaMysqlDefaultsFile'] = $qaMysqlDefaultsFile;
 putenv('CRM_TEST_TMP_DIR=' . $qaRunTmpDir);
 
 // Register cleanup + history persistence on shutdown so they survive early exits.
-register_shutdown_function(static function () use ($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $dbUser, $dbPass, $qaDb, $runStartedAt, $qaRunTmpDir, $fullSuite, &$fakeImapProc, &$serverProc, &$selected): void {
+register_shutdown_function(static function () use ($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $dbUser, $dbPass, $qaDb, $runStartedAt, $qaRunTmpDir, $fullSuite, &$fakeImapProc, &$serverProc): void {
     $testsRan = isset($GLOBALS['runRegressionPassed']);
     qaCleanupDatabase($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $qaDb);
     foreach ([$serverProc, $fakeImapProc] as $proc) {
@@ -578,7 +579,7 @@ register_shutdown_function(static function () use ($mysqlBin, $dbHost, $dbPort, 
         }
         $history[] = [
             'full_suite' => $fullSuite,
-            'ran_tests' => array_values(array_keys($selected ?? [])),
+            'ran_tests' => array_values((array)($GLOBALS['runRegressionSelected'] ?? [])),
             'failed_tests' => array_values((array)$GLOBALS['runRegressionFailedNames']),
             'skipped_tests' => array_values((array)($GLOBALS['runRegressionSkippedNames'] ?? [])),
             'retried_tests' => array_values((array)($GLOBALS['runRegressionRetried'] ?? [])),
