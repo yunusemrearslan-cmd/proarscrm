@@ -447,11 +447,33 @@ if (!function_exists('backupEncryptedRestoreOffsiteDir')) {
 
             $out = [];
             $code = 0;
-            exec(
-                escapeshellarg($mysql) . $mysqlArgs . ' ' . escapeshellarg($scratchDb)
-                . ' < ' . escapeshellarg($dumpPlain) . ' 2>&1',
-                $out,
-                $code
+            $dumpSql = @file_get_contents($dumpPlain);
+            if ($dumpSql === false) {
+                $result['error_stage'] = 'restore_db';
+                $result['message'] = 'Çözülen döküm okunamadı.';
+                return backupEncryptedRestoreFinish($result, $started);
+            }
+            $descriptors = [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']];
+            $proc = @proc_open(
+                escapeshellarg($mysql) . $mysqlArgs . ' ' . escapeshellarg($scratchDb),
+                $descriptors,
+                $pipes
+            );
+            if (!is_resource($proc)) {
+                $result['error_stage'] = 'restore_db';
+                $result['message'] = 'mysql istemcisi başlatılamadı.';
+                return backupEncryptedRestoreFinish($result, $started);
+            }
+            fwrite($pipes[0], $dumpSql);
+            fclose($pipes[0]);
+            $stdout = stream_get_contents($pipes[1]);
+            $stderr = stream_get_contents($pipes[2]);
+            fclose($pipes[1]);
+            fclose($pipes[2]);
+            $code = proc_close($proc);
+            $out = array_merge(
+                $stdout !== '' ? explode("\n", trim($stdout)) : [],
+                $stderr !== '' ? explode("\n", trim($stderr)) : []
             );
             if ($code !== 0) {
                 $result['error_stage'] = 'restore_db';
