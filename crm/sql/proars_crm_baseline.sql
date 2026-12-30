@@ -4910,7 +4910,8 @@ CREATE TABLE `notifications` (
   `created_at` datetime NOT NULL DEFAULT current_timestamp(),
   PRIMARY KEY (`id`),
   KEY `idx_notifications_user_read` (`user_id`,`is_read`),
-  KEY `idx_notifications_created` (`created_at`)
+  KEY `idx_notifications_created` (`created_at`),
+  UNIQUE KEY `uq_notifications_unread_record` (`user_id`,`related_type`,`related_id`,`is_read`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 DROP TABLE IF EXISTS `notification_queue`;

@@ -82,14 +82,14 @@ function qa_http_cleanup(PDO $pdo): void
         }
 
         // Clean notification_preferences for deleted QA users
-        try {
-            $pdo->query('SELECT 1 FROM notification_preferences LIMIT 1');
-            if ($userIds) {
+        if ($userIds) {
+            try {
+                $pdo->query('SELECT 1 FROM notification_preferences LIMIT 1');
                 $in = qa_http_in_list($userIds);
                 qa_http_execute($pdo, "DELETE FROM notification_preferences WHERE user_id IN ($in)", $userIds);
+            } catch (Throwable $e) {
+                // Table may not exist - ignore gracefully
             }
-        } catch (Throwable $e) {
-            // Table may not exist - ignore gracefully
         }
 
         // Clean login_attempts - safely handle missing table
