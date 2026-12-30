@@ -108,7 +108,6 @@ try {
 
 // Load selected user's preferences
 $prefs = [];
-$channelState = ['email' => true, 'in_app' => true];
 $quietStart = 22;
 $quietEnd = 8;
 $quietTz = date_default_timezone_get();
