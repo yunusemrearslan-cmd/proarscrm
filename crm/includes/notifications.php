@@ -1,5 +1,14 @@
 <?php
 /**
+ * NOTE: The email digest feature (queueDigestEmail, cron/notification_digest.php,
+ * mail_digest_queue table, admin selector) was intentionally removed.
+ * Reason: The notification system uses immediate-send only. Digest added complexity
+ * without clear value, and the immediate email grouping (mail_outbox merge within
+ * 5 minutes) already prevents email flooding for the same record.
+ * Do NOT re-add digest code without explicit product approval.
+ */
+
+/**
  * Proars CRM - Merkezi bildirim yardımcıları
  *
  * Tüm e-posta bildirimleri buradan geçer. Modüller notify() çağırır;

@@ -243,7 +243,6 @@ $drillStatus = empty($drillInfo) ? 'warn' : (!empty($drillInfo['ok']) ? 'ok' : '
 $mark($drillStatus);
 
 // Drill trigger form and result
-$drillFormHtml = '';
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['run_drill'])) {
     if (!validateCSRFToken()) {
         setFlashMessage('Güvenlik doğrulaması başarısız.', 'danger');
@@ -262,12 +261,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['run_drill'])) {
         $drillStatus = 'fail';
     }
 }
-if (!empty($drillInfo)) {
-    $drillResultHtml = '     <div class="small ' . (!empty($drillInfo['ok']) ? 'text-success' : 'text-danger') . ' text-break">' . e((string)($drillInfo['message'] ?? '')) . '</div>' . '     <div class="small text-muted mt-1">' . e((string)($drillInfo['file'] ?? '')) . ' · ' . e((string)($drillInfo['ran_at'] ?? '')) . '</div>';
-} else {
-    $drillResultHtml = '';
-}
-$drillTriggerHtml = '<div class="mb-3"><form method="post" class="d-flex gap-2"><button type="submit" name="run_drill" class="btn btn-sm btn-primary"><i class="bi bi-repeat me-1"></i> Drill Çalıştır</button></form></div>';
 
 // ---------------------------------------------------------------
 // 8. PHP uzantıları
