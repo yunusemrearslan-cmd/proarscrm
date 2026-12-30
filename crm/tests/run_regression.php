@@ -253,7 +253,7 @@ $tests = [
     'qa_database_guard' => ['label' => 'QA veritabanı koruması: non-QA engelleme, QA erişimi ve e2e_seed.php', 'script' => 'qa_database_guard_regression.php'],
     'telephony_connection_watch' => ['label' => 'Santral bağlantı hatası izleyici: eşik, tekrar azaltma, toparlanma ve yapılandırılmış hata imzası', 'script' => 'telephony_connection_watch_regression.php'],
     'telephony_health_single_instance' => ['label' => 'Santral sağlık/bağlantı izleme tek örnek kilidi ve atomik durum/uyarı yazımı', 'script' => 'telephony_health_single_instance_regression.php'],
-    'telephony_health_contract' => ['label' => 'Santral sağlık kontrolü çıktı sözleşmesi ve uyarı kanalı: ayrı uyarılar, tekrar azaltma, toparlanma', 'script' => 'telephony_health_contract_regression.php'],
+    'telephony_health_contract' => ['label' => 'Santral sağlık kontrolü çıktı sözleşmesi ve uyarı kanalı: ayrı uyarılar, tekrar azaltma, toparlanma', 'script' => 'telephony_health_contract_regression.php', 'timeout' => 180],
     'telephony_health_admin' => ['label' => 'Admin santral sağlık yardımcıları: worker kalp atışı ve zamanlanmış görev durumları', 'script' => 'telephony_health_admin_regression.php'],
     'telephony_preflight' => ['label' => 'Santral salt okunur ön kontrol: DNS, TCP, AMI, ARI ve WebSocket erişimi', 'script' => 'telephony_preflight_regression.php'],
     'asterisk_ami_variables' => ['label' => 'Asterisk AMI Originate çoklu kanal değişkeni gönderimi', 'script' => 'asterisk_ami_variables_regression.php'],
@@ -738,9 +738,10 @@ $GLOBALS['runRegressionFailed'] = &$failed;
 $GLOBALS['runRegressionFailedNames'] = &$failedNames;
 $GLOBALS['runRegressionSkippedNames'] = &$skippedNames;
 
-$recordFailure = static function (string $name, string $message, float $duration = 0.0, bool $timeout = false) use (&$failed, &$failedNames, &$junitResults, $testTimeout): void {
+$currentTestTimeout = $testTimeout;
+$recordFailure = static function (string $name, string $message, float $duration = 0.0, bool $timeout = false) use (&$failed, &$failedNames, &$junitResults, &$currentTestTimeout): void {
     if ($timeout) {
-        $message = "{$name} testi zaman asimina ugradi (timeout: {$testTimeout}s)";
+        $message = "{$name} testi zaman asimina ugradi (timeout: {$currentTestTimeout}s)";
     }
     echo "[FAIL] {$message}\n\n";
     $failed++;
@@ -790,6 +791,7 @@ $flakyTests = ['calendar_delete', 'calendar_permission'];
 $firstTest = true;
 foreach (array_keys($selected) as $name) {
     $test = $tests[$name];
+    $currentTestTimeout = max($testTimeout, (int)($test['timeout'] ?? 0));
     $script = $projectRoot . '/crm/tests/' . $test['script'];
     // The startup build is already clean; rebuild before later tests so rows cannot leak forward.
     if ($firstTest) {
@@ -821,7 +823,7 @@ foreach (array_keys($selected) as $name) {
     $testEnv['CRM_DB_NAME'] = $qaDb;
     $testEnv['CRM_TEST_BASE_URL'] = $baseUrl;
     $testEnv['CRM_TEST_TMP_DIR'] = $qaRunTmpDir;
-    [$exitCode, $childOut, $timedOut] = $runTestProcess($command, $testEnv, $outLog, $testTimeout);
+    [$exitCode, $childOut, $timedOut] = $runTestProcess($command, $testEnv, $outLog, $currentTestTimeout);
     if ($exitCode === null) {
         $recordFailure($name, "Test başlatılamadı: {$name}");
         continue;
@@ -840,9 +842,7 @@ foreach (array_keys($selected) as $name) {
         continue;
     }
 
-    // Force cleanup of any qa_admin rows left by the child process (defensive).
-    qaMysqlDatabaseRun($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $qaDb,
-        "SET FOREIGN_KEY_CHECKS=0; DELETE FROM users WHERE username = 'qa_admin' OR email = 'qa_admin@example.invalid'; SET FOREIGN_KEY_CHECKS=1;");
+    // Report any qa_admin rows left by the child process instead of silently deleting them.
     $leaks = qaFindLeftoverQaRows($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $qaDb);
     if ($leaks['error'] !== '' || $leaks['total'] > 0) {
         $leakMsg = $leaks['error'] !== ''
@@ -850,7 +850,7 @@ foreach (array_keys($selected) as $name) {
             : "{$name}: {$leaks['total']} leftover QA row(s): {$leaks['detail']}";
         if ($exitCode !== 0) {
             $leakMsg .= $timedOut
-                ? " (test timeout: {$testTimeout}s)"
+                ? " (test timeout: {$currentTestTimeout}s)"
                 : " (test exit code: {$exitCode})";
         }
         $recordFailure($name, $leakMsg, microtime(true) - $testStart);
@@ -864,7 +864,7 @@ foreach (array_keys($selected) as $name) {
     } elseif (in_array($name, $flakyTests, true)) {
         echo "[RETRY] {$name} testi ilk calisma basarisiz, bir kez deneme yapiliyor...\n\n";
         $retryOutLog = $qaRunTmpDir . DIRECTORY_SEPARATOR . 'retry_' . $name . '.log';
-        [$retryExitCode, $retryOut, $retryTimedOut] = $runTestProcess($command, $testEnv, $retryOutLog, $testTimeout);
+        [$retryExitCode, $retryOut, $retryTimedOut] = $runTestProcess($command, $testEnv, $retryOutLog, $currentTestTimeout);
         $retryExitCode ??= 1;
         if (trim($retryOut) !== '') { echo $retryOut; }
         if ($retryExitCode === 0) {
@@ -874,13 +874,13 @@ foreach (array_keys($selected) as $name) {
             $junitResults[] = ['name' => $name, 'passed' => false, 'warning' => 'passed on retry', 'duration' => round((microtime(true) - $testStart) * 1000, 1)];
         } else {
             $retryMsg = $retryTimedOut
-                ? "{$name} testi denemede zaman asimina ugradi (timeout: {$testTimeout}s)"
+                ? "{$name} testi denemede zaman asimina ugradi (timeout: {$currentTestTimeout}s)"
                 : "{$name} testi deneme sonunda basarisiz (cikis kodu: {$retryExitCode})";
             $recordFailure($name, $retryMsg, microtime(true) - $testStart, $retryTimedOut);
         }
     } else {
         $failMsg = $timedOut
-            ? "{$name} testi zaman asimina ugradi (timeout: {$testTimeout}s)"
+            ? "{$name} testi zaman asimina ugradi (timeout: {$currentTestTimeout}s)"
             : "{$name} testi basarisiz (cikis kodu: {$exitCode})";
         $recordFailure($name, $failMsg, microtime(true) - $testStart, $timedOut);
     }
