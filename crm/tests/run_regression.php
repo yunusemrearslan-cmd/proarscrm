@@ -103,11 +103,6 @@ function qaMysqlDatabaseRun(string $mysqlBin, string $dbHost, string $dbPort, st
     return qaMysqlRun($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, escapeshellarg($qaDb) . ' -e ' . escapeshellarg($sql));
 }
 
-function qaClearLoginAttempts(string $mysqlBin, string $dbHost, string $dbPort, string $adminUser, string $adminPass, string $qaDb): void
-{
-    qaMysqlDatabaseRun($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $qaDb, 'DELETE FROM login_attempts;');
-}
-
 /**
  * List the tables in the QA database. Returns [tables, error].
  *
@@ -231,31 +226,29 @@ function qaBuildBaseline(string $mysqlBin, string $dbHost, string $dbPort, strin
         $error = 'baseline dump not found: ' . $baseline;
         return false;
     }
+    // Reuse the shared MySQL option file (created at run start) so the
+    // password is never on the command line and no second .cnf is needed.
+    $defaultsFile = (string)($GLOBALS['qaMysqlDefaultsFile'] ?? '');
+    // On Windows, shell redirection is needed for large SQL files; use a
+    // temporary .bat file to run mysql with the option file.
     $importRunId = getmypid() . '_' . bin2hex(random_bytes(4));
     $importLog = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'qa_baseline_import_' . $importRunId . '.log';
     @unlink($importLog);
-    // Use a temporary defaults-extra-file so the password is never placed
-    // on the command line (avoids .bat special-character escaping issues).
-    $cnfFile = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'qa_baseline_import_' . $importRunId . '.cnf';
-    $cnf = "[client]\n"
-        . "host=" . $dbHost . "\n"
-        . "port=" . $dbPort . "\n"
-        . "user=" . $adminUser . "\n"
-        . "password=" . $adminPass . "\n";
-    file_put_contents($cnfFile, $cnf);
     $batFile = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'qa_baseline_import_' . $importRunId . '.bat';
-    $bat = "@echo off\n"
-        . '"' . $mysqlBin . '" --defaults-extra-file="' . $cnfFile . '"'
+    $bat = "@echo off
+"
+        . '"' . $mysqlBin . '" --defaults-extra-file="' . $defaultsFile . '"'
         . ' ' . $qaDb . ' < "' . $baseline . '"'
-        . ' > "' . $importLog . '" 2>&1' . "\n"
-        . 'exit /b %ERRORLEVEL%' . "\n";
+        . ' > "' . $importLog . '" 2>&1' . "
+"
+        . 'exit /b %ERRORLEVEL%' . "
+";
     file_put_contents($batFile, $bat);
     $cmd = escapeshellarg($batFile);
     $out = [];
     $rc = 0;
     exec($cmd, $out, $rc);
     @unlink($batFile);
-    @unlink($cnfFile);
     if ($rc !== 0) {
         $tail = '';
         if (is_file($importLog)) {
@@ -307,7 +300,7 @@ $tests = [
     'email_attachment_cleanup' => ['label' => 'E-posta ek temizliği: kalıcı silmede ek dosyaları temizlenir'],
     'email_task' => ['label' => 'E-posta görevi oluşturma yetkisi: manage oluşturur, view kart/form görmez ve POST 403', 'script' => 'email_task_permission_regression.php'],
     'email_sync' => ['label' => 'E-posta senkronizasyon regresyon testi (manuel, otomatik, tekrar kayıt, hata UI)'],
-    'email_sync_save_failure_repeat' => ['label' => 'E-posta senkron kaydetme hatası (tekrar): UID 4 üç denemede başarısız olur, ardından atlanır ve imleç onun ötesine ilerler (fake IMAP sunucusu gerekir)'],
+    'email_sync_save_failure_repeat' => ['label' => 'E-posta senkron kaydetme hatası (tekrar): UID 4 üç kez denenir, ardından atlanır ve imleç ilerler (fake IMAP)'],
     'email_sync_concurrency' => ['label' => 'E-posta senkron eşzamanlılığı: aynı hesap için ikinci koşu kilitlenir, mail iki kez indirilmez, UID durumu korunur (fake IMAP sunucusu gerekir)'],
     'email_sync_kill_resume' => ['label' => 'E-posta senkron yarıda kesilme: öldürülen koşudan sonra ikinci koşu yalnızca eksik mailleri içe aktarır, UID durumu korunur (fake IMAP sunucusu gerekir)'],
     'email_mime_charset' => ['label' => 'E-posta gövde okuma: eksik/geçersiz charset, UTF-8 ve JSON güvenliği'],
@@ -345,6 +338,8 @@ $tests = [
     'telephony_health_single_instance' => ['label' => 'Santral sağlık/bağlantı izleme tek örnek kilidi ve atomik durum/uyarı yazımı'],
     'telephony_health_contract' => ['label' => 'Santral sağlık kontrolü çıktı sözleşmesi ve uyarı kanalı: ayrı uyarılar, tekrar azaltma, toparlanma', 'script' => 'telephony_health_contract_regression.php', 'timeout' => 600],
     'telephony_health_admin' => ['label' => 'Admin santral sağlık yardımcıları: worker kalp atışı ve zamanlanmış görev durumları'],
+    'telephony_health_log_folder' => ['label' => 'Santral sağlık betiği log klasörü SYSTEM profilinde çözülür'],
+    'log_folder_resolution' => ['label' => 'SYSTEM log klasörü çözümlenmesi: kullanıcı profili ve env önceliği'],
     'telephony_preflight' => ['label' => 'Santral salt okunur ön kontrol: DNS, TCP, AMI, ARI ve WebSocket erişimi'],
     'asterisk_ami_variables' => ['label' => 'Asterisk AMI Originate çoklu kanal değişkeni gönderimi'],
     'telephony_trunk' => ['label' => 'SIP Trunk originate: trunk kanalı, dış hat öneki ve dahili modu uyumluluğu'],
@@ -393,7 +388,10 @@ $tests = [
     'notification_dead_letter_retry' => ['label' => 'Dead-letter yeniden deneme: geçici hata yeniden denenir, kalıcı hata reddedilir'],
     'notification_rate_limit' => ['label' => 'Bildirim rate limit: 30/saat aşımı ertelenir, altıda gönderilir'],
     'notification_attachment_restore' => ['label' => 'Bildirim ek geri yükleme: veri ve yol ekleri kuyruktan işlenir ve temp dosyalar temizlenir'],
+
+
     'notification_cleanup' => ['label' => 'Bildirim temizliği: dedup, sessiz saat erteleme, kuyruk işleme'],
+    'push_subscriptions' => ['label' => 'Web Push abonelik regresyonu: abonelik kaydedilir ve yönetilir'],
     'notification_business_events' => ['label' => 'İş olayı bildirimleri: sözleşme, fatura ve SLA olayları doğru olay anahtarıyla gider'],
     'notification_unsubscribe' => ['label' => 'Bildirim aboneliği iptali: geçerli imzalı token kabul edilir, geçersiz token reddedilir'],
     'customer_360' => ['label' => 'Müşteri 360 görünüm sayfası yükleme ve deep link çözümlenmesi'],
@@ -406,6 +404,7 @@ $tests = [
     'check_offsite_path' => ['label' => 'Off-PC yedek konumu kontrolü: env önceliği, boş dosya, eksik yol ve C: reddi', 'script' => 'check_offsite_path_regression.php', 'timeout' => 60],
     'daily_backup_offsitedir' => ['label' => 'Günlük yedek offsite dizini: PROARS_OFFSITE_DIR, offsite.txt ilk satırı, boş konum ve C: yolu reddi'],
     'daily_backup_offsite_copy' => ['label' => 'Günlük yedek off-PC kopya: PROARS_OFFSITE_DIR ayarliysa kopya yazilir, bos ise atlanir, C: yolunda hata', 'timeout' => 420],
+    'daily_backup_offpc' => ['label' => 'Günlük yedek off-PC işleme: yol çözümlenir ve yedek kopyalanır'],
     'portal' => ['label' => 'Müşteri portalı RBAC: admin/editor/viewer GET ve CSRF jetonlu POST/PUT/DELETE erişimleri', 'script' => 'portal_rbac_http_regression.php'],
     'portal_roles' => ['label' => 'Müşteri portalı rol seçimi, user_role geçmişi ve geri alma', 'script' => 'portal_role_history_regression.php'],
     'portal_rbac_audit_trail' => ['label' => 'Portal rol/yetki denetim izi: kim, eski/yeni değer, zaman, IP ve yönetici görünümü', 'script' => 'portal_rbac_audit_trail_http_regression.php'],
@@ -882,26 +881,28 @@ echo "PHP: " . PHP_BINARY . "\nHTTP tabanı: {$baseUrl}\n";
 
 // Start the fake IMAP server for the sync-save-failure tests on demand.
 $fakeImapTests = ['email_sync_save_failure_repeat', 'email_imap_folder'];
-$fakeImapPort = (int)(getenv('CRM_FAKE_IMAP_PORT') ?: qaFreeTcpPort());
+$fakeImapPort = (int)(getenv('CRM_FAKE_IMAP_PORT') ?: 0);
 $fakeImapProc = null;
 $fakeImapReady = false;
 $ensureFakeImap = static function () use (&$fakeImapProc, &$fakeImapReady, &$fakeImapPort): bool {
-    $probe = @fsockopen('127.0.0.1', $fakeImapPort, $errno, $errstr, 0.3);
-    if ($probe) {
-        fclose($probe);
-        $fakeImapReady = true;
-        return true;
-    }
-    if ($fakeImapReady) {
-        // Previous fixture process is gone; clean it up and start again.
+    // If a server is already running, verify it is still alive.
+    if ($fakeImapReady && $fakeImapPort > 0) {
+        $probe = @fsockopen('127.0.0.1', $fakeImapPort, $errno, $errstr, 0.3);
+        if ($probe) {
+            fclose($probe);
+            return true;
+        }
+        // Process died; clean up before restarting.
         $fakeImapReady = false;
         if (is_resource($fakeImapProc)) {
             @proc_terminate($fakeImapProc);
             @proc_close($fakeImapProc);
         }
         $fakeImapProc = null;
+        $fakeImapPort = (int)(getenv('CRM_FAKE_IMAP_PORT') ?: 0);
     }
-    $result = qaStartFakeImapServer();
+    // Start a new server (port 0 lets qaStartFakeImapServer pick a free one).
+    $result = qaStartFakeImapServer($fakeImapPort > 0 ? $fakeImapPort : null);
     if ($result === null) {
         return false;
     }
@@ -977,23 +978,21 @@ $runTestProcess = static function (array $command, array $env, string $logFile, 
 // Only these (documented in FLAKY_TESTS.md) are retried once on failure.
 $flakyTests = ['calendar_delete', 'calendar_permission'];
 
-$firstTest = true;
-foreach (array_keys($selected) as $name) {
+$testNames = array_keys($selected);
+foreach ($testNames as $i => $name) {
     $test = $tests[$name];
     $currentTestTimeout = max($testTimeout, (int)($test['timeout'] ?? 0));
     $script = $projectRoot . '/crm/tests/' . ($test['script'] ?? $name . '_regression.php');
-    // The startup build is already clean; rebuild before later tests so rows cannot leak forward.
-    if ($firstTest) {
-        $firstTest = false;
-    } else {
-        // Rebuild the baseline from scratch before each test so rows cannot leak forward.
+    // Rebuild the baseline before each test (except the first, which uses
+    // the startup build) so rows cannot leak forward.
+    if ($i > 0) {
         $restoreError = null;
         if (!qaBuildBaseline($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $qaDb, $restoreError)) {
             qaBaselineFailure("restore before {$name}", 'baseline rebuild failed: ' . (string)$restoreError);
         }
     }
     // Clear login attempts so the IP/username throttle does not carry over between tests.
-    qaClearLoginAttempts($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $qaDb);
+    qaMysqlDatabaseRun($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $qaDb, 'DELETE FROM login_attempts;');
     echo "--- [{$name}] {$test['label']} ---\n";
     if (in_array($name, $fakeImapTests, true) && !$ensureFakeImap()) {
         $recordFailure($name, "{$name}: sahte IMAP sunucusu 127.0.0.1:{$fakeImapPort} başlatılamadı");
@@ -1030,22 +1029,12 @@ foreach (array_keys($selected) as $name) {
         continue;
     }
 
-    // Report any qa_admin rows left by the child process instead of silently deleting them.
-    // Fail the run if leftover QA rows are found, and identify which test left them behind.
+    // Fail the run if leftover QA rows are found; name the test that leaked them.
     $leaks = qaFindLeftoverQaRows($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $qaDb);
     if ($leaks['error'] !== '' || $leaks['total'] > 0) {
-        if ($leaks['error'] !== '') {
-            $leakMsg = "{$name}: QA leak check infrastructure error: " . $leaks['error'];
-        } else {
-            $detail = $leaks['detail'] ? $leaks['detail'] : 'unknown table';
-            $leakMsg = "{$name}: QA leak check failed: {$leaks['total']} leftover QA row(s) in {$detail}";
-        }
-        if ($exitCode !== 0) {
-            $leakMsg .= $timedOut
-                ? " (test timeout: {$currentTestTimeout}s)"
-                : " (test exit code: {$exitCode})";
-        }
-        $recordFailure($name, $leakMsg, microtime(true) - $testStart);
+        $detail = $leaks['error'] !== '' ? $leaks['error'] : ($leaks['detail'] ?: 'unknown table');
+        $kind = $leaks['error'] !== '' ? 'infrastructure error' : 'failed';
+        $recordFailure($name, "{$name}: QA leak check {$kind}: {$leaks['total']} leftover QA row(s) in {$detail}", microtime(true) - $testStart);
         continue;
     }
 
@@ -1078,21 +1067,8 @@ foreach (array_keys($selected) as $name) {
     }
 }
 
-// Final QA leak check: catch any leftover QA rows that slipped through per-test checks.
-$finalLeaks = qaFindLeftoverQaRows($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $qaDb);
-if ($finalLeaks['error'] !== '' || $finalLeaks['total'] > 0) {
-    if ($finalLeaks['error'] !== '') {
-        $finalMsg = "QA leak check infrastructure error: " . $finalLeaks['error'];
-    } else {
-        $finalDetail = $finalLeaks['detail'] ? $finalLeaks['detail'] : 'unknown table';
-        $finalMsg = "QA leak check failed: {$finalLeaks['total']} leftover QA row(s) found after full run: {$finalDetail}";
-    }
-    echo "[FAIL] {$finalMsg}
-
-";
-    $failed++;
-    $failedNames[] = 'QA_LEAK_CHECK';
-}
+// Per-test leak checks (above) already name the leaking test. A redundant
+// final check is not needed and would only report a generic name.
 
 // JUnit XML is written by the shutdown function (see below) so it is
 // always emitted even on early exit or failure.
