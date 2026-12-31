@@ -53,13 +53,18 @@ error_log("[mail_archive] Retention: {$retentionDays} gün, cutoff: {$cutoffDate
 try {
     $pdo->beginTransaction();
 
-    // 1. Eski kayıtları archive tablosuna kopyala
-    $insertSql = "INSERT INTO mail_outbox_archive
-        (id, to_emails, cc_emails, subject, body, status, error_message, context, related_type, related_id, user_id, created_at, resent_at, archived_at)
-        SELECT id, to_emails, cc_emails, subject, body, status, error_message, context, related_type, related_id, user_id, created_at, resent_at, NOW()
-        FROM mail_outbox
-        WHERE created_at < :cutoff
-        ON DUPLICATE KEY UPDATE archived_at = NOW()";
+    // Old-schema compatibility: only include resent_at when it exists in both tables.
+    $colStmt = $pdo->query("SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND COLUMN_NAME = 'resent_at' AND TABLE_NAME IN ('mail_outbox', 'mail_outbox_archive')");
+    $hasResentAt = ((int)$colStmt->fetchColumn() === 2);
+
+    $cols = 'id, to_emails, cc_emails, subject, body, status, error_message, context, related_type, related_id, user_id, created_at';
+    $sel = 'id, to_emails, cc_emails, subject, body, status, error_message, context, related_type, related_id, user_id, created_at';
+    if ($hasResentAt) {
+        $cols .= ', resent_at';
+        $sel .= ', resent_at';
+    }
+    $cols .= ', archived_at';
+    $insertSql = "INSERT INTO mail_outbox_archive ({$cols}) SELECT {$sel}, NOW() FROM mail_outbox WHERE created_at < :cutoff ON DUPLICATE KEY UPDATE archived_at = NOW()";
     $insertStmt = $pdo->prepare($insertSql);
     $insertStmt->execute([':cutoff' => $cutoffDate]);
     $archivedCount = $insertStmt->rowCount();
