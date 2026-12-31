@@ -4,6 +4,7 @@
 # Cikis: 0 normal durumda, 1 off-PC yolu C: surucusunde ise
 
 $profile = $env:USERPROFILE
+if ($profile) { $profile = $profile.Trim() }
 if (-not $profile) {
     $profile = [Environment]::GetFolderPath('UserProfile')
 }

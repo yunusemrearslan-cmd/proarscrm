@@ -311,6 +311,7 @@ $tests = [
     'live_cron_health' => ['label' => 'Canlı cron ve yedek dosyası hata/gecikme uyarıları'],
     'restore_drill' => ['label' => 'Şifreli off-PC yedekten otomatik geri yükleme tatbikatı ve hata uyarısı'],
     'daily_backup_offpc' => ['label' => 'Günlük yedek off-PC: konum yoksa uyarı ile devam, C: yolu reddedilir', 'script' => 'daily_backup_offpc_regression.php', 'timeout' => 360],
+    'check_offsite_path' => ['label' => 'Off-PC yedek konumu kontrolü: env önceliği, boş dosya, eksik yol ve C: reddi', 'script' => 'check_offsite_path_regression.php', 'timeout' => 60],
     'daily_backup_offsitedir' => ['label' => 'Günlük yedek offsite dizini: PROARS_OFFSITE_DIR, offsite.txt ilk satırı, boş konum ve C: yolu reddi'],
     'daily_backup_offsite_copy' => ['label' => 'Günlük yedek off-PC kopya: PROARS_OFFSITE_DIR ayarliysa kopya yazilir, bos ise atlanir, C: yolunda hata'],
     'portal' => ['label' => 'Müşteri portalı RBAC: admin/editor/viewer GET ve CSRF jetonlu POST/PUT/DELETE erişimleri', 'script' => 'portal_rbac_http_regression.php'],
