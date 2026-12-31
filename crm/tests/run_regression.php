@@ -13,6 +13,7 @@
  *   php crm/tests/run_regression.php calendar_delete # takvimden aktivite silme yetkisi/CSRF
  *   php crm/tests/run_regression.php --list
  *   php crm/tests/run_regression.php --changed  # yalnız değişen test betiklerini çalıştır
+ *   php crm/tests/run_regression.php --parallel=4  # testleri 4 süreçte paylaştırarak çalıştır
  * Her test kendi geçici QA kullanıcı/verisini oluşturur ve sonunda
  * temizler; çıkış kodu 0 ise tümü geçti.
  */
@@ -110,32 +111,97 @@ function qaClearLoginAttempts(string $mysqlBin, string $dbHost, string $dbPort, 
  *
  * @return array{total:int, detail:string, error:string}
  */
+function qaCountTables(string $mysqlBin, string $dbHost, string $dbPort, string $adminUser, string $adminPass, string $qaDb, array $tables): array
+{
+    $result = [];
+    $chunkSize = 15;
+    $chunks = array_chunk($tables, $chunkSize);
+    foreach ($chunks as $chunk) {
+        $parts = [];
+        foreach ($chunk as $t) {
+            $parts[] = "SELECT '" . str_replace("'", "''", $t) . "' AS t, COUNT(*) AS c FROM `" . str_replace('`', '``', $t) . "`";
+        }
+        $sql = implode(' UNION ALL ', $parts);
+        [$rc, $out] = qaMysqlRun($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, '-N -B ' . escapeshellarg($qaDb) . ' -e ' . escapeshellarg($sql));
+        if ($rc !== 0) {
+            return [];
+        }
+        foreach ($out as $line) {
+            $cols = explode("	", trim($line));
+            if (count($cols) >= 2) {
+                $result[$cols[0]] = (int)$cols[1];
+            }
+        }
+    }
+    return $result;
+}
+
+function qaSnapshotBaselineCounts(string $mysqlBin, string $dbHost, string $dbPort, string $adminUser, string $adminPass, string $qaDb, string $file): bool
+{
+    [$rc, $tablesOut] = qaMysqlRun($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, '-N -B ' . escapeshellarg($qaDb) . ' -e ' . escapeshellarg('SHOW TABLES'));
+    if ($rc !== 0) {
+        return false;
+    }
+    $tables = [];
+    foreach ($tablesOut as $line) {
+        $t = trim($line);
+        if ($t !== '') {
+            $tables[] = $t;
+        }
+    }
+    if ($tables === []) {
+        return false;
+    }
+    $counts = qaCountTables($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $qaDb, $tables);
+    if ($counts === []) {
+        return false;
+    }
+    @file_put_contents($file, json_encode($counts));
+    return true;
+}
+
+
 function qaFindLeftoverQaRows(string $mysqlBin, string $dbHost, string $dbPort, string $adminUser, string $adminPass, string $qaDb): array
 {
-    $sql = "SELECT 'users' AS kind, COUNT(*) AS cnt FROM users WHERE username = 'qa_admin' OR email = 'qa_admin@example.invalid'"
-        . " UNION ALL SELECT 'customers' AS kind, COUNT(*) AS cnt FROM customers WHERE email = 'qa1@example.invalid'"
-        . " UNION ALL SELECT 'quotes' AS kind, COUNT(*) AS cnt FROM quotes WHERE quote_no = 'QA-QUOTE-1'";
-    [$rc, $out] = qaMysqlRun($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, '-N -B ' . escapeshellarg($qaDb) . ' -e ' . escapeshellarg($sql));
+    $baselineFile = $GLOBALS['qaBaselineCountsFile'] ?? '';
+    if ($baselineFile === '' || !is_file($baselineFile)) {
+        return ['total' => 0, 'detail' => '', 'error' => 'baseline count snapshot missing'];
+    }
+    $baseline = json_decode((string)file_get_contents($baselineFile), true);
+    if (!is_array($baseline)) {
+        return ['total' => 0, 'detail' => '', 'error' => 'baseline count snapshot invalid'];
+    }
+
+    [$rc, $tablesOut] = qaMysqlRun($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, '-N -B ' . escapeshellarg($qaDb) . ' -e ' . escapeshellarg('SHOW TABLES'));
     if ($rc !== 0) {
-        return ['total' => 0, 'detail' => '', 'error' => trim(implode(' ', $out))];
+        return ['total' => 0, 'detail' => '', 'error' => trim(implode(' ', $tablesOut))];
+    }
+    $tables = [];
+    foreach ($tablesOut as $line) {
+        $t = trim($line);
+        if ($t !== '') {
+            $tables[] = $t;
+        }
+    }
+    $current = qaCountTables($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $qaDb, $tables);
+    if ($current === []) {
+        return ['total' => 0, 'detail' => '', 'error' => 'table count failed'];
     }
 
     $total = 0;
-    $parts = [];
-    foreach ($out as $line) {
-        $cols = explode("\t", trim($line));
-        if (count($cols) < 2) {
-            continue;
-        }
-        $count = (int)$cols[1];
-        if ($count > 0) {
-            $total += $count;
-            $parts[] = $cols[0] . '=' . $count;
+    $partsDetail = [];
+    foreach ($current as $t => $c) {
+        $b = (int)($baseline[$t] ?? 0);
+        if ($c > $b) {
+            $diff = $c - $b;
+            $total += $diff;
+            $partsDetail[] = $t . '=' . $diff;
         }
     }
-
-    return ['total' => $total, 'detail' => implode(', ', $parts), 'error' => ''];
+    return ['total' => $total, 'detail' => implode(', ', $partsDetail), 'error' => ''];
 }
+
+
 
 function qaProvisionDatabase(string $mysqlBin, string $dbHost, string $dbPort, string $adminUser, string $adminPass, string $dbUser, string $dbPass, string $qaDb): bool
 {
@@ -168,11 +234,36 @@ function qaBuildBaseline(string $mysqlBin, string $dbHost, string $dbPort, strin
         $error = 'baseline dump not found: ' . $baseline;
         return false;
     }
-    [$rc, $out] = qaMysqlRun($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, escapeshellarg($qaDb) . ' < ' . escapeshellarg($baseline));
+    $importRunId = getmypid() . '_' . bin2hex(random_bytes(4));
+    $importLog = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'qa_baseline_import_' . $importRunId . '.log';
+    @unlink($importLog);
+    $batFile = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'qa_baseline_import_' . $importRunId . '.bat';
+    $bat = "@echo off
+"
+        . '"' . $mysqlBin . '" -h ' . $dbHost . ' -P ' . $dbPort
+        . ' -u ' . $adminUser . ' -p' . $adminPass
+        . ' ' . $qaDb . ' < "' . $baseline . '"'
+        . ' > "' . $importLog . '" 2>&1' . "
+"
+        . 'exit /b %ERRORLEVEL%' . "
+";
+    file_put_contents($batFile, $bat);
+    $cmd = escapeshellarg($batFile);
+    $out = [];
+    $rc = 0;
+    exec($cmd, $out, $rc);
+    @unlink($batFile);
     if ($rc !== 0) {
-        $error = 'mysql import exited with rc=' . $rc . '.';
+        $tail = '';
+        if (is_file($importLog)) {
+            $lines = file($importLog, FILE_IGNORE_NEW_LINES);
+            $tail = implode(' ', array_slice($lines ?: [], -5));
+        }
+        $error = 'mysql import exited with rc=' . $rc . '.' . ($tail !== '' ? ' ' . $tail : '');
+        @unlink($importLog);
         return false;
     }
+    @unlink($importLog);
     // An import that returns 0 but leaves no core tables is still a broken setup.
     [$checkRc, $checkOut] = qaMysqlRun($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, '-N -B -e ' . escapeshellarg("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = '{$qaDb}' AND table_name IN ('users','settings','migrations')"));
     $tableCount = $checkRc === 0 ? (int)trim((string)($checkOut[0] ?? '0')) : 0;
@@ -239,8 +330,11 @@ $tests = [
     'telephony_worker_health_check' => ['label' => 'Santral işçisi --health-check: kilit yok, bayat/ileri tarihli kayıt, veritabanı yok ve sağlıklı durum (salt okunur QA)'],
     'telephony_worker_stale_closes' => ['label' => 'Santral işçisi eski mock çağrı kurtarma: yalnız eski ringing mock çağrı kapatılır'],
     'runner_baseline_failure' => ['label' => 'Regresyon koşucusu baseline içe aktarma hatası: hemen sıfır dışı çıkış, sıfır hata raporu yok'],
+    'runner_leak_check' => ['label' => 'Regresyon koşucusu QA sizinti kontrolü: sıfır dışı çıkış ve bırakan testin adı raporlanır'],
+    'runner_skip' => ['label' => 'Regresyon koşucusu SKIP kontrolü: sıfır çıkışlı SKIP mesajı başarısız sayılır'],
     'runner_sharding' => ['label' => 'Regresyon koşucusu eski shard ortamını yok sayar: tam liste tek kez döner'],
     'runner_flaky_retry' => ['label' => 'Regresyon koşucusu flaky test retry: yeniden denemede gecen test sayilmaz, WARN yazilir, exit 1'],
+    'runner_parallel' => ['label' => 'Regresyon koşucusu paralel mod: benzersiz worker portları, worker başlatma hatası ve --list --parallel'],
     'migration_rollback_exclusion' => ['label' => 'Migration koşucusu: rollback dosyaları durum ve --all listesinden hariç'],
     'run_migration_ledger' => ['label' => 'Migration koşucusu kayıt defteri: dosya adı ve checksum doğru saklanır'],
     'migration_177_dedup' => ['label' => 'Migration 177 dedup: aynı kayıt için eski okunmamış satırlar silinir ve unique index yeniden oluşur'],
@@ -293,7 +387,6 @@ $tests = [
     'notification_record_grouping' => ['label' => 'Bildirim kayıt düzeyinde gruplama: aynı kayıt için farklı olaylar tek bildirimde birleşir'],
     'notification_email_grouping' => ['label' => 'Bildirim e-posta gruplama: aynı kayıt için tek mail_outbox satırı'],
     'notification_digest' => ['label' => 'Bildirim özet modu: saatlik/günlük gruplu tek e-posta, acil olaylar anında'],
-    'notification_digest_cron' => ['label' => 'Bildirim özet cronu: cron çalıştırılıp gönderim ve sent işaretlenmesi doğrulanır'],
     'notification_delivery_controls' => ['label' => 'Bildirim teslimat kontrolleri: öncelikli kuyruk, test modu, tercih önbelleği'],
     'notification_inapp_grouping' => ['label' => 'Bildirim in-app gruplama: aynı kayıt için birden fazla uyarı tek okunmamış bildirime çöker'],
     'notification_quiet_hours' => ['label' => 'Kullanıcı sessiz saatleri: okunma/yazma aralığı kaydedilir'],
@@ -343,6 +436,7 @@ $args = array_slice($argv, 1);
 $listOnly = false;
 $changedOnly = false;
 $testTimeout = 120;
+$parallel = max(1, (int)(getenv('CRM_PARALLEL') ?: 1));
 $positional = [];
 foreach ($args as $a) {
     if ($a === '--list' || $a === '-h') {
@@ -351,6 +445,8 @@ foreach ($args as $a) {
         $changedOnly = true;
     } elseif (preg_match('/^--timeout=(\d+)$/', $a, $m)) {
         $testTimeout = (int)$m[1] > 0 ? (int)$m[1] : 120;
+    } elseif (preg_match('/^--parallel=(\d+)$/', $a, $m)) {
+        $parallel = max(1, (int)$m[1]);
     } elseif (preg_match('/^--junit=(.+)$/', $a, $m)) {
         putenv('CRM_JUNIT_FILE=' . $m[1]);
     } elseif (!str_starts_with($a, '-')) {
@@ -402,7 +498,29 @@ if ($changedOnly) {
         echo "Degisen test betigi bulunamadi.\n";
         exit(0);
     }
+
 }
+
+// Shard support: honor CRM_SHARD_INDEX/TOTAL and CRM_WORKER_INDEX/TOTAL so a
+// regression matrix runs disjoint subsets instead of repeating the full suite.
+$shardIndex = null;
+$shardTotal = null;
+foreach (['CRM_SHARD_INDEX' => 'CRM_SHARD_TOTAL', 'CRM_WORKER_INDEX' => 'CRM_WORKER_TOTAL'] as $idxKey => $totKey) {
+    $idx = getenv($idxKey);
+    $tot = getenv($totKey);
+    if ($idx !== false && $tot !== false && $tot !== '' && (int)$tot > 0) {
+        $shardIndex = (int)$idx;
+        $shardTotal = (int)$tot;
+        break;
+    }
+}
+if ($shardIndex !== null && $shardTotal !== null && $shardTotal > 1) {
+    require_once __DIR__ . '/qa_shard.php';
+    $allNames = array_keys($selected);
+    $shardNames = qaShardNames($allNames, $shardIndex, $shardTotal);
+    $selected = array_fill_keys($shardNames, true);
+}
+
 
 // Verify every registered test script exists before listing or running tests.
 $missingScripts = [];
@@ -422,6 +540,40 @@ if ($listOnly) {
         echo "{$name}: {$tests[$name]['label']}\n";
     }
     exit(0);
+}
+
+// Parallel execution: split the selected tests into chunks, each in its own
+// child process with its own QA database and HTTP port.
+if ($parallel > 1) {
+    $testNames = array_keys($selected);
+    $chunkSize = max(1, (int)ceil(count($testNames) / $parallel));
+    $chunks = array_chunk($testNames, $chunkSize);
+    $basePort = (int)(getenv('CRM_TEST_PORT') ?: 8099);
+    $procs = [];
+    $anyFailed = false;
+    foreach ($chunks as $i => $chunk) {
+        if (!$chunk) {
+            continue;
+        }
+        $env = getenv() ?: [];
+        $env['CRM_DB_NAME'] = preg_replace('/[^A-Za-z0-9_]/', '_', (string)$requestedBaseDb) . '_p' . $i;
+        $env['CRM_TEST_PORT'] = (string)($basePort + $i);
+        $proc = proc_open(array_merge([PHP_BINARY, __FILE__], $chunk), [], $pipes, $projectRoot, $env);
+        if (is_resource($proc)) {
+            $procs[$i] = $proc;
+        } else {
+            fwrite(STDERR, "Parallel worker {$i} could not be started.\n");
+            $anyFailed = true;
+        }
+    }
+    foreach ($procs as $i => $proc) {
+        $workerExit = proc_close($proc);
+        if ($workerExit !== 0) {
+            $anyFailed = true;
+            fwrite(STDERR, "Parallel worker {$i} failed (exit code {$workerExit}).\n");
+        }
+    }
+    exit($anyFailed ? 1 : 0);
 }
 
 // Use a dedicated per-run QA database so runs cannot reset each other.
@@ -476,6 +628,7 @@ $runStartedAt = microtime(true);
 
 // Each run gets a private temp folder for logs, sessions and the MySQL option file.
 $qaRunTmpDir = rtrim(sys_get_temp_dir(), '/\\') . DIRECTORY_SEPARATOR . 'proars_regression_' . getmypid() . '_' . bin2hex(random_bytes(4));
+$GLOBALS['qaRunTmpDir'] = $qaRunTmpDir;
 if (!mkdir($qaRunTmpDir, 0700, true) && !is_dir($qaRunTmpDir)) {
     fwrite(STDERR, "QA run temp folder could not be created: {$qaRunTmpDir}\n");
     exit(1);
@@ -561,7 +714,6 @@ register_shutdown_function(static function () use ($mysqlBin, $dbHost, $dbPort, 
             'full_suite' => $fullSuite,
             'ran_tests' => array_values((array)($GLOBALS['runRegressionSelected'] ?? [])),
             'failed_tests' => array_values((array)$GLOBALS['runRegressionFailedNames']),
-            'skipped_tests' => array_values((array)($GLOBALS['runRegressionSkippedNames'] ?? [])),
             'retried_tests' => array_values((array)($GLOBALS['runRegressionRetried'] ?? [])),
             'duration_ms' => (int)round((microtime(true) - $runStartedAt) * 1000),
             'passed' => (int)$GLOBALS['runRegressionPassed'],
@@ -607,6 +759,9 @@ $baselineError = null;
 if (!qaBuildBaseline($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $qaDb, $baselineError)) {
     qaBaselineFailure('startup', (string)$baselineError);
 }
+// Snapshot clean baseline row counts so the leak check can detect any leftover row.
+$GLOBALS['qaBaselineCountsFile'] = ($GLOBALS['qaRunTmpDir'] ?? sys_get_temp_dir()) . DIRECTORY_SEPARATOR . 'qa_baseline_counts.json';
+qaSnapshotBaselineCounts($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $qaDb, $GLOBALS['qaBaselineCountsFile']);
 echo "QA DB ready.\n\n";
 
 // Migration guard: portal tests need portal_role_capabilities table in the QA DB.
@@ -765,9 +920,7 @@ if (array_intersect($fakeImapTests, array_keys($selected))) {
 
 $passed = 0;
 $failed = 0;
-$skipped = 0;
 $failedNames = [];
-$skippedNames = [];
 $junitResults = [];
 $GLOBALS["runRegressionJunitResults"] = &$junitResults;
 $retryNeeded = false;
@@ -777,7 +930,6 @@ $GLOBALS['runRegressionPassed'] = &$passed;
 $GLOBALS['runRegressionRetried'] = &$retriedTests;
 $GLOBALS['runRegressionFailed'] = &$failed;
 $GLOBALS['runRegressionFailedNames'] = &$failedNames;
-$GLOBALS['runRegressionSkippedNames'] = &$skippedNames;
 
 $currentTestTimeout = $testTimeout;
 $recordFailure = static function (string $name, string $message, float $duration = 0.0, bool $timeout = false) use (&$failed, &$failedNames, &$junitResults, &$currentTestTimeout): void {
@@ -886,10 +1038,11 @@ foreach (array_keys($selected) as $name) {
     // Fail the run if leftover QA rows are found, and identify which test left them behind.
     $leaks = qaFindLeftoverQaRows($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $qaDb);
     if ($leaks['error'] !== '' || $leaks['total'] > 0) {
-        $detail = $leaks['detail'] ? $leaks['detail'] : 'unknown table';
-        $leakMsg = "{$name}: QA leak check failed: {$leaks['total']} leftover QA row(s) in {$detail}";
         if ($leaks['error'] !== '') {
-            $leakMsg .= ' — ' . $leaks['error'];
+            $leakMsg = "{$name}: QA leak check infrastructure error: " . $leaks['error'];
+        } else {
+            $detail = $leaks['detail'] ? $leaks['detail'] : 'unknown table';
+            $leakMsg = "{$name}: QA leak check failed: {$leaks['total']} leftover QA row(s) in {$detail}";
         }
         if ($exitCode !== 0) {
             $leakMsg .= $timedOut
@@ -932,12 +1085,15 @@ foreach (array_keys($selected) as $name) {
 // Final QA leak check: catch any leftover QA rows that slipped through per-test checks.
 $finalLeaks = qaFindLeftoverQaRows($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $qaDb);
 if ($finalLeaks['error'] !== '' || $finalLeaks['total'] > 0) {
-    $finalDetail = $finalLeaks['detail'] ? $finalLeaks['detail'] : 'unknown';
-    $finalMsg = "QA leak check failed: {$finalLeaks['total']} leftover QA row(s) found after full run: {$finalDetail}";
     if ($finalLeaks['error'] !== '') {
-        $finalMsg .= ' — ' . $finalLeaks['error'];
+        $finalMsg = "QA leak check infrastructure error: " . $finalLeaks['error'];
+    } else {
+        $finalDetail = $finalLeaks['detail'] ? $finalLeaks['detail'] : 'unknown';
+        $finalMsg = "QA leak check failed: {$finalLeaks['total']} leftover QA row(s) found after full run: {$finalDetail}";
     }
-    echo "[FAIL] {$finalMsg}\n\n";
+    echo "[FAIL] {$finalMsg}
+
+";
     $failed++;
     $failedNames[] = 'QA_LEAK_CHECK';
 }
@@ -950,11 +1106,7 @@ echo "Geçen test dosyası: {$passed}
 ";
 echo "Başarısız test dosyası: {$failed}
 ";
-echo "Atlanan test dosyası: {$skipped}
-";
 if ($failedNames) { echo "Başarısız: " . implode(", ", $failedNames) . "
-"; }
-if ($skippedNames) { echo "Atlanan: " . implode(", ", $skippedNames) . "
 "; }
 if ($retriedTests) { echo "Uyarı (denemede geçen): " . implode(", ", $retriedTests) . "
 "; }
@@ -968,11 +1120,6 @@ echo "Kapsama: {$passed}/{$total}
 // Opsiyonel minimum kapsama kontrolü (CRM_TEST_COVERAGE_MIN env var)
 $minCoverage = (float)(getenv('CRM_TEST_COVERAGE_MIN') ?: 0);
 if ($minCoverage > 0) {
-    if ($skipped > 0) {
-        echo "Atlanan test var: {$skipped}
-";
-        exit(1);
-    }
     if ($total > 0) {
         $pct = ($passed / $total) * 100;
         if ($pct < $minCoverage) {

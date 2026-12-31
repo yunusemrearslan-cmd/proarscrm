@@ -64,11 +64,31 @@ try {
         $mysqlBin = backupRestoreDrillBinary('mysql') ?? 'mysql';
     }
 
-    // Use the static complete baseline dump for deterministic restores.
-    $sql = restoreDrillTestBaselineDump();
-    // Count the tables defined by the dump itself, so the comparison stays
-    // valid even when the live database schema drifts from the fixture.
-    $sourceTableCount = (int)preg_match_all('/^CREATE TABLE /m', $sql);
+    // Use real mysqldump output with views and DEFINER comments so the
+    // production restore path must strip views before importing.
+    $sql = restoreDrillTestDatabaseDump($pdo);
+    if ($sql === null) {
+        throw new RuntimeException('mysqldump is required for restore_drill test. Set CRM_MYSQLDUMP_BIN or install mysqldump.');
+    }
+    $sourceTableCount = (int)$pdo->query(
+        "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE() AND table_type = 'BASE TABLE'"
+    )->fetchColumn();
+    $sourceViewCount = (int)$pdo->query(
+        "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE() AND table_type = 'VIEW'"
+    )->fetchColumn();
+    rd_check('Gerçek mysqldump dökümü view tanımları ve DEFINER içerir',
+        $sourceViewCount > 0
+        && preg_match('/\/\*!50001\s+(?:CREATE\s+)?(?:ALGORITHM=.*?)?VIEW/is', $sql) === 1
+        && stripos($sql, 'DEFINER=') !== false,
+        'views=' . $sourceViewCount . ' bytes=' . strlen($sql));
+    $strippedSql = backupEncryptedRestoreStripViewsSql($sql);
+    rd_check('Paylaşılan view temizleme yardımcısı view ve DEFINER yorumlarını kaldırır',
+        stripos($strippedSql, '/*!50001') === false
+        && stripos($strippedSql, '/*!50013') === false
+        && stripos($strippedSql, 'DEFINER=') === false
+        && stripos($strippedSql, 'CREATE VIEW') === false
+        && preg_match('/^CREATE TABLE /m', $strippedSql) === 1,
+        'bytes=' . strlen($strippedSql));
     $dumpName = 'proars_crm_2026-12-29_023001.sql.gz.enc';
     $archiveName = 'proars_crm_files_2026-12-29_023001.zip.enc';
     restoreDrillTestWriteDumpEnc($offsiteDir . DIRECTORY_SEPARATOR . $dumpName, $sql, $key);
