@@ -365,7 +365,7 @@ try {
             }
         }
     }
-    hcc_check('Kuyruktaki telephony_health e-postası SLA cron tarafından mailer\'a doğru bağlam ve alıcıyla verilir',
+    hcc_check('Kuyruktaki telephony_health e-postasi SLA cron tarafndan mailer\'a dogru baglam ve alcyla verilir',
         $cronExit === 0
         && is_array($capturedOpts)
         && ($capturedOpts['context'] ?? '') === 'telephony_health'
@@ -1236,6 +1236,72 @@ PHP;
             && ($state2['last_alert'] ?? '') !== '',
             'exit=' . var_export($r2Exit, true) . ' state=' . json_encode($state2) . ' mails=' . $r2Mails);
 
+        // 18) Uctan uca: saglik hatasi -> mail_outbox (queued) -> SLA cron -> mailer.
+        $e2eMailer = $tmpDir . DIRECTORY_SEPARATOR . 'proars_hcc_e2e_mailer_' . $suffix . '.php';
+        file_put_contents($e2eMailer, "<?php\n"
+            . "\$pdo = new PDO('mysql:host=' . (getenv('CRM_DB_HOST') ?: '127.0.0.1') . ';port=' . (getenv('CRM_DB_PORT') ?: '3307') . ';dbname=' . (getenv('CRM_DB_NAME') ?: 'proars_crm_qa'), getenv('CRM_DB_USER') ?: 'proars_app', getenv('CRM_DB_PASS') ?: 'proars_app');\n"
+            . "\$pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);\n"
+            . "\$to = " . var_export($alertUserEmail, true) . ";\n"
+            . "\$pdo->prepare(\"INSERT INTO mail_outbox (to_emails, subject, body, status, context, created_at) VALUES (?, ?, ?, 'queued', 'telephony_health', NOW())\")\n"
+            . "    ->execute([\$to, 'Telefon sistemi saglik kontrolu basarisiz', '<p>Telefon sistemi saglik kontrolu basarisiz oldu.</p>']);\n"
+            . "exit(0);\n");
+        $e2eBase = $tmpDir . DIRECTORY_SEPARATOR . 'proars_hcc_e2e_' . $suffix;
+        $e2eLog = $e2eBase . '.log';
+        $e2eAlert = $e2eBase . '.alert';
+        $e2eState = $e2eBase . '.state';
+        $e2eHeartbeat = $e2eBase . '.heartbeat';
+        $e2eOut = $e2eBase . '.out';
+        $e2eCapture = $e2eBase . '.mail.jsonl';
+        $parallelWatchFiles = array_merge($parallelWatchFiles, [$e2eMailer, $e2eLog, $e2eAlert, $e2eState, $e2eHeartbeat, $e2eOut, $e2eCapture]);
+        @unlink($e2eCapture);
+        $e2eEnv = $envBase;
+        $e2eEnv['PROARS_TELEPHONY_WORKER'] = $fakeMulti;
+        $e2eEnv['PROARS_TELEPHONY_HEALTH_LOG'] = $e2eLog;
+        $e2eEnv['PROARS_TELEPHONY_HEALTH_ALERT'] = $e2eAlert;
+        $e2eEnv['PROARS_TELEPHONY_HEALTH_STATE'] = $e2eState;
+        $e2eEnv['PROARS_TELEPHONY_HEALTH_HEARTBEAT'] = $e2eHeartbeat;
+        $e2eEnv['PROARS_TELEPHONY_HEALTH_NO_MSG'] = '1';
+        $e2eEnv['PROARS_TELEPHONY_ALERT_MAILER'] = $e2eMailer;
+        [$e2eExit, $e2eOutText] = hcc_run($psCmd, $e2eEnv, $e2eOut, 40.0);
+        $e2eStateData = hcc_read_state($e2eState);
+        $stmt = $pdo->prepare("SELECT id, to_emails, subject, body, status, context FROM mail_outbox WHERE context = 'telephony_health' AND LOCATE(?, to_emails) > 0 ORDER BY id DESC LIMIT 1");
+        $stmt->execute([$alertUserEmail]);
+        $e2eOutboxRow = $stmt->fetch(PDO::FETCH_ASSOC);
+        $e2eOutboxId = is_array($e2eOutboxRow) ? (int)$e2eOutboxRow['id'] : 0;
+        hcc_check('Uctan uca: saglik hatasi mail_outbox kuyruguna duser',
+            $e2eExit === 1
+            && !empty($e2eStateData['failing'])
+            && is_array($e2eOutboxRow)
+            && ($e2eOutboxRow['status'] ?? '') === 'queued'
+            && str_contains((string)($e2eOutboxRow['to_emails'] ?? ''), $alertUserEmail),
+            'exit=' . var_export($e2eExit, true) . ' state=' . json_encode($e2eStateData)
+            . ' row=' . json_encode($e2eOutboxRow) . ' out=' . $e2eOutText);
+
+        $e2eCronEnv = getenv() ?: [];
+        $e2eCronEnv['PROARS_TEST_MAIL_CAPTURE'] = $e2eCapture;
+        $slaQueueCron = $repoRootForTest . '/crm/cron/email_sla_queue.php';
+        [$e2eCronExit, $e2eCronOut] = hcc_run([PHP_BINARY, '-d', 'auto_prepend_file=' . $queueStub, $slaQueueCron], $e2eCronEnv, $e2eOut, 40.0);
+        $e2eCaptured = null;
+        if (is_file($e2eCapture)) {
+            foreach (file($e2eCapture, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES) ?: [] as $line) {
+                $opts = json_decode($line, true);
+                if (is_array($opts) && (int)($opts['resend_outbox_id'] ?? 0) === $e2eOutboxId && $e2eOutboxId > 0) {
+                    $e2eCaptured = $opts;
+                    break;
+                }
+            }
+        }
+        hcc_check('Uctan uca: SLA cron kuyruktaki saglik e-postasini mailer\'a iletir',
+            $e2eCronExit === 0
+            && is_array($e2eCaptured)
+            && ($e2eCaptured['context'] ?? '') === 'telephony_health'
+            && ($e2eCaptured['to'] ?? '') === $alertUserEmail
+            && str_contains((string)($e2eCaptured['subject'] ?? ''), 'saglik')
+            && ($e2eCaptured['body'] ?? '') === (string)($e2eOutboxRow['body'] ?? ''),
+            'cron_exit=' . var_export($e2eCronExit, true)
+            . ' captured=' . json_encode($e2eCaptured, JSON_UNESCAPED_UNICODE)
+            . ' out=' . $e2eCronOut);
+
     } else {
         echo "[SKIP] PowerShell uyarı kanalı testleri yalnız Windows'ta çalışır.\n";
     }
@@ -1271,3 +1337,4 @@ if ($fail > 0) {
     exit(1);
 }
 exit(0);
+
