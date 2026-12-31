@@ -10,17 +10,6 @@ on:
 jobs:
   regression:
     runs-on: ubuntu-latest
-    strategy:
-      matrix:
-        worker:
-          - index: 0
-            total: 4
-          - index: 1
-            total: 4
-          - index: 2
-            total: 4
-          - index: 3
-            total: 4
 
     services:
       mysql:
@@ -54,11 +43,6 @@ jobs:
       - name: Install MySQL client
         run: sudo apt-get update && sudo apt-get install -y mysql-client
 
-      - name: Import baseline schema
-        run: |
-          mkdir -p crm/logs
-          mysql -h 127.0.0.1 -P 3307 -u root -proot proars_crm_qa < crm/sql/proars_crm_baseline.sql
-
       - name: Run regression suite
         env:
           CRM_DB_NAME: proars_crm_qa
@@ -71,9 +55,7 @@ jobs:
           CRM_MYSQL_BIN: mysql
           CRM_TEST_MODE: "1"
           CRM_TEST_COVERAGE_MIN: "100"
-          CRM_WORKER_INDEX: ${{ matrix.worker.index }}
-          CRM_WORKER_TOTAL: ${{ matrix.worker.total }}
-          CRM_JUNIT_FILE: /tmp/proars_regression_junit_worker_${{ matrix.worker.index }}.xml
+          CRM_JUNIT_FILE: /tmp/proars_regression_junit.xml
           TZ: Europe/Istanbul
         run: php crm/tests/run_regression.php
 
@@ -81,21 +63,5 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: proars-regression-junit-${{ matrix.worker.index }}
-          path: /tmp/proars_regression_junit_worker_${{ matrix.worker.index }}.xml
-
-  merge-junit:
-    needs: regression
-    runs-on: ubuntu-latest
-    if: always()
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Download all JUnit artifacts
-        uses: actions/download-artifact@v4
-        with:
-          path: /tmp/proars_regression_junit/
-          pattern: proars-regression-junit-*
-
-      - name: Merge JUnit XML files
-        run: python3 scripts/merge_junit.py /tmp/proars_regression_junit /tmp/proars_regression_merged.xml
+          name: proars-regression-junit
+          path: /tmp/proars_regression_junit.xml
