@@ -89,6 +89,13 @@ try {
     echo "[FAIL] Test çalıştırma hatası — " . $e->getMessage() . "\n";
     $failed++;
     $failures[] = 'Test çalıştırma hatası: ' . $e->getMessage();
+} finally {
+    try {
+        $pdo->exec("DELETE FROM notification_queue WHERE event LIKE 'qa_dlr_%'");
+        $pdo->exec("DELETE FROM mail_outbox WHERE context LIKE 'retry-test-%'");
+    } catch (Throwable $e) {
+        // ignore cleanup errors
+    }
 }
 
 echo "\nSonuc: {$passed} gecti, {$failed} basarisiz.\n";
