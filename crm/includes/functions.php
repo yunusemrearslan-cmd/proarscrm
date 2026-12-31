@@ -841,15 +841,3 @@ if (!function_exists('documentDelete')) {
     }
 }
 
-/**
- * Reads the encryption key: env ENCRYPTION_KEY, else appSecrets()['encryption_key'].
- */
-function appEncryptionKey(): string
-{
-    $env = getenv('ENCRYPTION_KEY');
-    if (is_string($env) && trim($env) !== '') {
-        return $env;
-    }
-    $secrets = appSecrets();
-    return (string)($secrets['encryption_key'] ?? '');
-}
