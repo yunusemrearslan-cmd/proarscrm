@@ -389,6 +389,7 @@ function jobStatusSendAlertEmail(array $record, array $recipients): array
 function jobStatusBackupLatestFile(string $dir, string $pattern): ?array
 {
     $files = glob(rtrim($dir, "/\\") . DIRECTORY_SEPARATOR . $pattern) ?: [];
+    clearstatcache();
     $best = null;
     foreach ($files as $file) {
         if (!is_file($file)) {

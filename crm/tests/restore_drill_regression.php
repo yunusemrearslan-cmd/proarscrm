@@ -66,7 +66,9 @@ try {
 
     // Use the static complete baseline dump for deterministic restores.
     $sql = restoreDrillTestBaselineDump();
-    $sourceTableCount = (int)$pdo->query("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE() AND table_type = 'BASE TABLE'")->fetchColumn();
+    // Count the tables defined by the dump itself, so the comparison stays
+    // valid even when the live database schema drifts from the fixture.
+    $sourceTableCount = (int)preg_match_all('/^CREATE TABLE /m', $sql);
     $dumpName = 'proars_crm_2026-12-29_023001.sql.gz.enc';
     $archiveName = 'proars_crm_files_2026-12-29_023001.zip.enc';
     restoreDrillTestWriteDumpEnc($offsiteDir . DIRECTORY_SEPARATOR . $dumpName, $sql, $key);

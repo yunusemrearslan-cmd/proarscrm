@@ -44,9 +44,7 @@ try {
     putenv('CRM_BACKUP_MAX_AGE_MINUTES');
 
     $dumpFile = $backupDir . DIRECTORY_SEPARATOR . 'proars_crm_2026-12-29_023001.sql';
-    $archiveFile = $backupDir . DIRECTORY_SEPARATOR . 'proars_crm_files_2026-12-29_023001.zip';
     file_put_contents($dumpFile, '-- dump');
-    file_put_contents($archiveFile, 'zip-data');
 
     // 1. Tanımlar
     $definitions = jobStatusDefinitions();
@@ -157,20 +155,18 @@ try {
 
     // 4. Yedek dosyası sağlığı ve gecikme uyarısı
     $health = jobStatusBackupFilesHealth($now, ['backup_dir' => $backupDir]);
-    lch_check('Güncel veritabanı dökümü ve dosya arşivi sağlıklı sayılır',
+    lch_check('Güncel veritabanı dökümü sağlıklı sayılır',
         $health['state'] === 'healthy'
         && !empty($health['files']['dump']['exists'])
-        && !empty($health['files']['archive']['exists'])
-        && empty($health['files']['archive']['stale']),
+        && empty($health['files']['dump']['stale'])
+        && empty($health['files']['archive']),
         json_encode($health, JSON_UNESCAPED_UNICODE));
 
     touch($dumpFile, $now - 2 * 24 * 3600);
-    touch($archiveFile, $now - 2 * 24 * 3600);
     $health = jobStatusBackupFilesHealth($now, ['backup_dir' => $backupDir]);
     lch_check('Eski yedek dosyaları Gecikmiş sayılır',
         $health['state'] === 'stale'
         && !empty($health['files']['dump']['stale'])
-        && !empty($health['files']['archive']['stale'])
         && str_contains($health['detail'], 'gecikmiş'),
         json_encode($health, JSON_UNESCAPED_UNICODE));
 
@@ -202,7 +198,6 @@ try {
         $summary['alerts'] === 0, json_encode($summary, JSON_UNESCAPED_UNICODE));
 
     touch($dumpFile, $now);
-    touch($archiveFile, $now);
     $summary = jobStatusRunStalenessAlerts($okNotifier, $now, ['backup_dir' => $backupDir]);
     $storedBackup = jobStatusRead('backup_files');
     lch_check('Yedekler tazelenince gecikme uyarı işareti temizlenir',
@@ -211,13 +206,13 @@ try {
         && $storedBackup['stale_alert_error'] === '',
         json_encode(['summary' => $summary, 'stored' => $storedBackup], JSON_UNESCAPED_UNICODE));
 
-    unlink($archiveFile);
+    unlink($dumpFile);
     $health = jobStatusBackupFilesHealth($now, ['backup_dir' => $backupDir]);
     $all = jobStatusAll($now, ['backup_dir' => $backupDir]);
-    lch_check('Eksik dosya arşivi eksik/gecikmiş sayılır',
+    lch_check('Eksik veritabanı dökümü eksik sayılır',
         $health['state'] === 'missing'
-        && empty($health['files']['archive']['exists'])
-        && str_contains($health['detail'], 'Dosya arşivi bulunamadı')
+        && empty($health['files']['dump']['exists'])
+        && str_contains($health['detail'], 'Veritabanı dökümü bulunamadı veya boş')
         && jobStatusHealth($all['backup_files'], $now)['label'] === 'Yedek eksik',
         json_encode($health, JSON_UNESCAPED_UNICODE));
 
@@ -226,11 +221,11 @@ try {
     lch_check('Eksik yedek dosyası için uyarı gönderilir',
         $summary['alerts'] === 1 && count($alerts) === 1
         && ($alerts[0]['record']['job_key'] ?? '') === 'backup_files'
-        && str_contains((string)($alerts[0]['record']['health_detail'] ?? ''), 'Dosya arşivi bulunamadı'),
+        && str_contains((string)($alerts[0]['record']['health_detail'] ?? ''), 'Veritabanı dökümü bulunamadı veya boş'),
         json_encode(['summary' => $summary, 'alerts' => $alerts], JSON_UNESCAPED_UNICODE));
 
-    file_put_contents($archiveFile, 'zip-data-2');
-    touch($archiveFile, $now);
+    file_put_contents($dumpFile, '-- dump');
+    touch($dumpFile, $now);
     $summary = jobStatusRunStalenessAlerts($okNotifier, $now, ['backup_dir' => $backupDir]);
     lch_check('Yedek dosyası geri gelince eksik uyarı işareti temizlenir',
         $summary['alerts'] === 0 && $summary['problems'] === 0

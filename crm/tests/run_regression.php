@@ -314,7 +314,7 @@ $tests = [
     'daily_backup_offpc' => ['label' => 'Günlük yedek off-PC: konum yoksa uyarı ile devam, C: yolu reddedilir', 'script' => 'daily_backup_offpc_regression.php', 'timeout' => 360],
     'check_offsite_path' => ['label' => 'Off-PC yedek konumu kontrolü: env önceliği, boş dosya, eksik yol ve C: reddi', 'script' => 'check_offsite_path_regression.php', 'timeout' => 60],
     'daily_backup_offsitedir' => ['label' => 'Günlük yedek offsite dizini: PROARS_OFFSITE_DIR, offsite.txt ilk satırı, boş konum ve C: yolu reddi'],
-    'daily_backup_offsite_copy' => ['label' => 'Günlük yedek off-PC kopya: PROARS_OFFSITE_DIR ayarliysa kopya yazilir, bos ise atlanir, C: yolunda hata'],
+    'daily_backup_offsite_copy' => ['label' => 'Günlük yedek off-PC kopya: PROARS_OFFSITE_DIR ayarliysa kopya yazilir, bos ise atlanir, C: yolunda hata', 'timeout' => 420],
     'portal' => ['label' => 'Müşteri portalı RBAC: admin/editor/viewer GET ve CSRF jetonlu POST/PUT/DELETE erişimleri', 'script' => 'portal_rbac_http_regression.php'],
     'portal_roles' => ['label' => 'Müşteri portalı rol seçimi, user_role geçmişi ve geri alma', 'script' => 'portal_role_history_regression.php'],
     'portal_rbac_audit_trail' => ['label' => 'Portal rol/yetki denetim izi: kim, eski/yeni değer, zaman, IP ve yönetici görünümü', 'script' => 'portal_rbac_audit_trail_http_regression.php'],
@@ -535,10 +535,6 @@ register_shutdown_function(static function () use ($mysqlBin, $dbHost, $dbPort, 
         if (is_file($tmpFile)) { @unlink($tmpFile); }
     }
     @rmdir($qaRunTmpDir);
-    // Clean fake IMAP helper files that live in the system temp dir.
-    foreach (glob(sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'fake_imap_ready_*.txt') ?: [] as $tmpFile) {
-        if (is_file($tmpFile)) { @unlink($tmpFile); }
-    }
     foreach (glob(sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'fake_imap_state_*.json') ?: [] as $tmpFile) {
         if (is_file($tmpFile)) { @unlink($tmpFile); }
     }

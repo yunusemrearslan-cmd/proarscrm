@@ -264,6 +264,8 @@ if (!function_exists('backupEncryptedRestoreOffsiteDir')) {
         } catch (Throwable $e) {
             // Best-effort cleanup.
         }
+        unset($items);
+        clearstatcache(true, $dir);
         @rmdir($dir);
     }
 
@@ -538,15 +540,25 @@ if (!function_exists('backupEncryptedRestoreOffsiteDir')) {
             $result['message'] = 'Geri yükleme tatbikatı hatası.';
             return backupEncryptedRestoreFinish($result, $started);
         } finally {
-            if ($tempCreated && $mysql !== null && trim($mysql) !== '' && is_file($mysql)) {
-                $dropOut = [];
-                $dropCode = 0;
-                exec(
-                    escapeshellarg($mysql) . $mysqlArgs . ' -e '
-                    . escapeshellarg('DROP DATABASE IF EXISTS `' . $scratchDb . '`') . ' 2>&1',
-                    $dropOut,
-                    $dropCode
-                );
+            unset($scratchPdo, $coreStmt);
+            if ($tempCreated) {
+                $dropped = false;
+                try {
+                    $pdo->exec('DROP DATABASE IF EXISTS `' . $scratchDb . '`');
+                    $dropped = true;
+                } catch (Throwable $e) {
+                    // Fall back to the MySQL CLI below.
+                }
+                if (!$dropped && $mysql !== null && trim($mysql) !== '' && is_file($mysql)) {
+                    $dropOut = [];
+                    $dropCode = 0;
+                    exec(
+                        escapeshellarg($mysql) . $mysqlArgs . ' -e '
+                        . escapeshellarg('DROP DATABASE IF EXISTS `' . $scratchDb . '`') . ' 2>&1',
+                        $dropOut,
+                        $dropCode
+                    );
+                }
             }
             if ($pwdChanged) {
                 putenv($previousPwd === false ? 'MYSQL_PWD' : 'MYSQL_PWD=' . $previousPwd);
