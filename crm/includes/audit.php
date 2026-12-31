@@ -51,7 +51,6 @@ if (!function_exists('auditClientIp')) {
         ?int $userId = null,
         bool $throwOnError = false
     ): void {
-        date_default_timezone_set('Europe/Istanbul');
         try {
             $encode = static function (array|string|null $value): ?string {
                 if ($value === null || $value === '') {
