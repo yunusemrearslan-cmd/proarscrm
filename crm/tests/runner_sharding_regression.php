@@ -1,9 +1,10 @@
 <?php
 /**
- * run_regression.php legacy shard environment regression test.
+ * run_regression.php shard/worker environment regression test.
  *
- * Shard support was removed; --list must return the full unique suite even
- * when legacy CRM_SHARD_INDEX / CRM_SHARD_TOTAL variables are present.
+ * The runner honors CRM_SHARD_INDEX/CRM_SHARD_TOTAL and
+ * CRM_WORKER_INDEX/CRM_WORKER_TOTAL, splitting the selected tests into
+ * disjoint subsets so a matrix does not repeat the full suite.
  *
  * Calistirma: php crm/tests/runner_sharding_regression.php
  */
@@ -57,26 +58,51 @@ function rs_list(string $runner, array $env): array
 
 $runner = __DIR__ . '/run_regression.php';
 $baseEnv = getenv() ?: [];
-// --list only needs a QA database name; no database connection is opened.
 $baseEnv['CRM_DB_NAME'] = 'proars_crm_qa';
 $baseEnv['CRM_TEST_SKIP_LOCK'] = '1';
 unset($baseEnv['CRM_SHARD_INDEX'], $baseEnv['CRM_SHARD_TOTAL']);
+unset($baseEnv['CRM_WORKER_INDEX'], $baseEnv['CRM_WORKER_TOTAL']);
 
 [$exit, $all, $err] = rs_list($runner, $baseEnv);
 rs_check('Tam test listesi okunur', $exit === 0 && count($all) >= 4, "exit={$exit} err={$err}");
 rs_check('Tam test listesinde tekrar yok', count($all) === count(array_unique($all)));
 
-for ($shard = 0; $shard < 4; $shard++) {
-    $env = $baseEnv;
-    $env['CRM_SHARD_INDEX'] = (string)$shard;
-    $env['CRM_SHARD_TOTAL'] = '4';
-    [$shardExit, $names, $shardErr] = rs_list($runner, $env);
+foreach ([
+    'shard' => ['CRM_SHARD_INDEX', 'CRM_SHARD_TOTAL'],
+    'worker' => ['CRM_WORKER_INDEX', 'CRM_WORKER_TOTAL'],
+] as $label => [$idxKey, $totKey]) {
+    $shards = [];
+    for ($i = 0; $i < 4; $i++) {
+        $env = $baseEnv;
+        $env[$idxKey] = (string)$i;
+        $env[$totKey] = '4';
+        [$shardExit, $names, $shardErr] = rs_list($runner, $env);
+        rs_check(
+            "{$label} shard {$i} okunur",
+            $shardExit === 0,
+            'exit=' . $shardExit . ' err=' . $shardErr
+        );
+        $shards[$i] = $names;
+    }
+    $coverageErrors = qaShardCoverageErrors($all, $shards);
     rs_check(
-        "Eski shard ortami yok sayilir (index {$shard})",
-        $shardExit === 0 && $names === $all,
-        'exit=' . $shardExit . ' count=' . count($names) . ' err=' . $shardErr
+        "{$label}: 4 shard tam ve tekrarsiz kapsam",
+        $coverageErrors === [],
+        implode('; ', $coverageErrors)
+    );
+    // Each shard must be a proper subset (not the full list) when total > 1.
+    rs_check(
+        "{$label}: shard 0 tam liste degil",
+        count($shards[0]) > 0 && count($shards[0]) < count($all)
     );
 }
+
+// Single shard / total 1 must return the full list.
+$env = $baseEnv;
+$env['CRM_SHARD_INDEX'] = '0';
+$env['CRM_SHARD_TOTAL'] = '1';
+[$singleExit, $singleNames, $singleErr] = rs_list($runner, $env);
+rs_check('total=1 tum listeyi dondurur', $singleExit === 0 && $singleNames === $all, "exit={$singleExit} err={$singleErr}");
 
 $synthetic = ['a', 'b', 'c', 'd'];
 rs_check('Dogrulama: eksik test reddedilir', qaShardCoverageErrors($synthetic, [['a', 'b'], ['c']]) !== []);
