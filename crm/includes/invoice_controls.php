@@ -53,7 +53,6 @@ function invoiceMatchItemStatus(float $qtyDelta, float $expectedQty, float $amou
 
 function invoiceMatchOverallStatus(array $counts, float $invoiceTotal, float $poTotal, float $vatRate = null): string
 {
-    error_log('DEBUG OM called: counts=' . json_encode($counts) . ' invoiceTotal=' . $invoiceTotal . ' poTotal=' . $poTotal . ' vatRate=' . ($vatRate ?? 'null'));
     if ($vatRate === null) {
         $vatRate = INVOICE_VAT_STANDARD_PCT;
     }
@@ -66,8 +65,6 @@ function invoiceMatchOverallStatus(array $counts, float $invoiceTotal, float $po
     // Compare net with net: convert PO gross total to net using actual VAT rate.
     // invoiceTotal is net (excludes VAT); poTotal is gross (includes VAT).
     $poNet = $poTotal > 0 ? $poTotal / (1 + $vatRate / 100) : 0;
-    error_log('DEBUG poNet=' . $poNet . ' poTotal=' . $poTotal . ' vatRate=' . $vatRate . ' invoiceTotal=' . $invoiceTotal);
-    error_log('DEBUG overpayment check: overpayment_count=' . ($counts['overpayment'] ?? 0) . ' poNet=' . $poNet . ' invoiceTotal=' . $invoiceTotal . ' pct=' . (abs($invoiceTotal - $poNet) / max($poNet, 0.0001) * 100) . ' threshold=' . INVOICE_OVERPAYMENT_PCT);
     if ($counts['overpayment'] > 0
         || ($poNet > 0 && abs($invoiceTotal - $poNet) / $poNet * 100 >= INVOICE_OVERPAYMENT_PCT)) {
         return 'overpayment';
