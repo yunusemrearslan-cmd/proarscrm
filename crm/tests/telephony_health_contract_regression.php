@@ -1184,6 +1184,8 @@ PHP;
     if ($createdAlertUserId !== null) {
         try {
             $pdo->prepare("DELETE FROM mail_outbox WHERE context = 'telephony_health' AND LOCATE(?, to_emails) > 0")->execute([$alertUserEmail]);
+            $pdo->prepare("DELETE FROM notification_queue WHERE event LIKE 'telephony.health%'")->execute();
+            $pdo->prepare("DELETE FROM notifications WHERE event LIKE 'telephony.health%'")->execute();
             $pdo->prepare('DELETE FROM audit_log WHERE user_id = ? OR (table_name = ? AND record_id = ?)')->execute([$createdAlertUserId, 'users', $createdAlertUserId]);
             $pdo->prepare('DELETE FROM login_attempts WHERE username = ?')->execute([$alertUserUsername]);
             $pdo->prepare('DELETE FROM users WHERE id = ?')->execute([$createdAlertUserId]);

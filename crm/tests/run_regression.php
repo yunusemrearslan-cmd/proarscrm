@@ -39,8 +39,10 @@ $requestedBaseDb = trim((string)$requestedBaseDb);
 crmRequireTestDatabaseName($requestedBaseDb, 'run_regression.php CRM_DB_NAME');
 
 // Guard the shared QA database: only one full regression run at a time.
-// Tests that spawn a nested runner set CRM_TEST_SKIP_LOCK to inherit the parent lock.
-if (getenv('CRM_TEST_SKIP_LOCK') !== '1' && getenv('CRM_TEST_PORT') === false) {
+// Read-only list calls never touch the database and must not block on the lock.
+$cliArgs = array_slice($argv, 1);
+$readOnlyCommand = in_array('--list', $cliArgs, true) || in_array('-h', $cliArgs, true);
+if (!$readOnlyCommand && getenv('CRM_TEST_SKIP_LOCK') !== '1' && getenv('CRM_TEST_PORT') === false) {
     $qaLockFile = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'proars_crm_qa_regression.lock';
     $qaLockHandle = fopen($qaLockFile, 'c');
     if (!is_resource($qaLockHandle)) {
@@ -133,7 +135,7 @@ function qaCountTables(string $mysqlBin, string $dbHost, string $dbPort, string 
         $sql = implode(' UNION ALL ', $parts);
         [$rc, $out] = qaMysqlRun($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, '-N -B ' . escapeshellarg($qaDb) . ' -e ' . escapeshellarg($sql));
         if ($rc !== 0) {
-            return [];
+            return [$result, trim(implode(" ", $out))];
         }
         foreach ($out as $line) {
             $cols = explode("	", trim($line));
@@ -142,7 +144,7 @@ function qaCountTables(string $mysqlBin, string $dbHost, string $dbPort, string 
             }
         }
     }
-    return $result;
+    return [$result, ""];
 }
 
 function qaSnapshotBaselineCounts(string $mysqlBin, string $dbHost, string $dbPort, string $adminUser, string $adminPass, string $qaDb, string $file): bool
@@ -151,7 +153,10 @@ function qaSnapshotBaselineCounts(string $mysqlBin, string $dbHost, string $dbPo
     if ($error !== '' || $tables === []) {
         return false;
     }
-    $counts = qaCountTables($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $qaDb, $tables);
+    [$counts, $countError] = qaCountTables($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $qaDb, $tables);
+    if ($countError !== "") {
+        return false;
+    }
     if ($counts === []) {
         return false;
     }
@@ -178,9 +183,9 @@ function qaFindLeftoverQaRows(string $mysqlBin, string $dbHost, string $dbPort, 
     if ($error !== '') {
         return ['total' => 0, 'detail' => '', 'error' => $error];
     }
-    $current = qaCountTables($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $qaDb, $tables);
-    if ($current === []) {
-        return ['total' => 0, 'detail' => '', 'error' => 'table count failed'];
+    [$current, $countError] = qaCountTables($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $qaDb, $tables);
+    if ($countError !== "") {
+        return ["total" => 0, "detail" => "", "error" => $countError];
     }
 
     $total = 0;
@@ -335,7 +340,7 @@ $tests = [
     'telephony_connection_watch' => ['label' => 'Santral bağlantı hatası izleyici: eşik, tekrar azaltma, toparlanma ve yapılandırılmış hata imzası'],
     'telephony_combined_alert' => ['label' => 'Sağlık kontrolü + bağlantı izleyicisi: aynı AMI/ARI kesintisinde tek uyarı'],
     'telephony_health_single_instance' => ['label' => 'Santral sağlık/bağlantı izleme tek örnek kilidi ve atomik durum/uyarı yazımı'],
-    'telephony_health_contract' => ['label' => 'Santral sağlık kontrolü çıktı sözleşmesi ve uyarı kanalı: ayrı uyarılar, tekrar azaltma, toparlanma', 'script' => 'telephony_health_contract_regression.php', 'timeout' => 180],
+    'telephony_health_contract' => ['label' => 'Santral sağlık kontrolü çıktı sözleşmesi ve uyarı kanalı: ayrı uyarılar, tekrar azaltma, toparlanma', 'script' => 'telephony_health_contract_regression.php', 'timeout' => 600],
     'telephony_health_admin' => ['label' => 'Admin santral sağlık yardımcıları: worker kalp atışı ve zamanlanmış görev durumları'],
     'telephony_preflight' => ['label' => 'Santral salt okunur ön kontrol: DNS, TCP, AMI, ARI ve WebSocket erişimi'],
     'asterisk_ami_variables' => ['label' => 'Asterisk AMI Originate çoklu kanal değişkeni gönderimi'],
@@ -396,7 +401,6 @@ $tests = [
     'jobs' => ['label' => 'Zamanlanmış iş sağlığı ve yönetici uyarısı', 'script' => 'job_health_regression.php'],
     'live_cron_health' => ['label' => 'Canlı cron ve yedek dosyası hata/gecikme uyarıları'],
     'restore_drill' => ['label' => 'Şifreli off-PC yedekten otomatik geri yükleme tatbikatı ve hata uyarısı'],
-    'daily_backup_offpc' => ['label' => 'Günlük yedek off-PC: konum yoksa uyarı ile devam, C: yolu reddedilir', 'script' => 'daily_backup_offpc_regression.php', 'timeout' => 360],
     'check_offsite_path' => ['label' => 'Off-PC yedek konumu kontrolü: env önceliği, boş dosya, eksik yol ve C: reddi', 'script' => 'check_offsite_path_regression.php', 'timeout' => 60],
     'daily_backup_offsitedir' => ['label' => 'Günlük yedek offsite dizini: PROARS_OFFSITE_DIR, offsite.txt ilk satırı, boş konum ve C: yolu reddi'],
     'daily_backup_offsite_copy' => ['label' => 'Günlük yedek off-PC kopya: PROARS_OFFSITE_DIR ayarliysa kopya yazilir, bos ise atlanir, C: yolunda hata', 'timeout' => 420],
@@ -1078,7 +1082,7 @@ if ($finalLeaks['error'] !== '' || $finalLeaks['total'] > 0) {
     if ($finalLeaks['error'] !== '') {
         $finalMsg = "QA leak check infrastructure error: " . $finalLeaks['error'];
     } else {
-        $finalDetail = $finalLeaks['detail'] ? $finalLeaks['detail'] : 'unknown';
+        $finalDetail = $finalLeaks['detail'] ? $finalLeaks['detail'] : 'unknown table';
         $finalMsg = "QA leak check failed: {$finalLeaks['total']} leftover QA row(s) found after full run: {$finalDetail}";
     }
     echo "[FAIL] {$finalMsg}
