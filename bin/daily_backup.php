@@ -223,6 +223,9 @@ $robocopyDest = $robocopyStage . DIRECTORY_SEPARATOR . 'files';
 if (!is_dir($robocopyStage) && !mkdir($robocopyStage, 0755, true) && !is_dir($robocopyStage)) {
     dailyBackupFail('Cannot create robocopy stage directory: ' . $robocopyStage);
 }
+// Robocopy excludes 3 folders to prevent recursion and protect system folders.
+// Excluded: crm/backup, crm/logs, .git
+// These are always excluded; other folders (crm/tmp, crm/storage/tmp) are handled separately.
 $robocopyCommand = 'robocopy.exe '
     . escapeshellarg($filesSource) . ' '
     . escapeshellarg($robocopyDest) . ' '
