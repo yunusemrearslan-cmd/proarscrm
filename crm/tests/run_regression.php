@@ -521,21 +521,7 @@ if ($changedOnly) {
 
 }
 
-// Nested sharding: CRM_SHARD_* splits the suite into contiguous shards, then
-// CRM_WORKER_* (when set) further splits each shard by a stable hash so a
-// shard x worker matrix produces disjoint subsets instead of repeating work.
-$shardIndex = (int)(getenv('CRM_SHARD_INDEX') ?: 0);
-$shardTotal = (int)(getenv('CRM_SHARD_TOTAL') ?: 1);
-if ($shardTotal > 1) {
-    if ($shardIndex < 0 || $shardIndex >= $shardTotal) {
-        fwrite(STDERR, "Gecersiz shard indeksi: {$shardIndex} (toplam {$shardTotal})
-");
-        exit(2);
-    }
-    require_once __DIR__ . '/qa_shard.php';
-    $selected = array_fill_keys(qaShardNames(array_keys($selected), $shardIndex, $shardTotal), true);
-}
-
+// Worker sharding: CRM_WORKER_* (when set) splits the suite by a stable hash.
 $workerIndex = (int)(getenv('CRM_WORKER_INDEX') ?: 0);
 $workerTotal = (int)(getenv('CRM_WORKER_TOTAL') ?: 1);
 if ($workerTotal > 1) {
@@ -544,7 +530,6 @@ if ($workerTotal > 1) {
 ");
         exit(2);
     }
-    require_once __DIR__ . '/qa_shard.php';
     $workerNames = [];
     foreach (array_keys($selected) as $name) {
         $hash = abs(crc32($name . '_w') % $workerTotal);
