@@ -1,0 +1,10 @@
+portal_cross_customer_id
+portal_health
+portal_manage_capability
+portal_permission_matrix_concurrency
+portal_profile_update_order
+portal_rbac_audit_trail
+portal_rbac_catalog
+portal_rbac_compat
+portal_rbac_matrix
+portal_rbac_revert

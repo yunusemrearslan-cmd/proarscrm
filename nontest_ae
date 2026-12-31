@@ -1,0 +1,10 @@
+global_search_entity
+itsm_sla
+jobs
+live_cron_health
+migration_123
+migration_131
+migration_rollback_exclusion
+permission_matrix_rollback
+portal
+portal_active_session_changes
