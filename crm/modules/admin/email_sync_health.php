@@ -49,24 +49,6 @@ try {
 
 $topFailuresByAccount = [];
 $allTopFailures = [];
-try {
-    $failStmt = $pdo->query(
-        'SELECT r.account_id, r.folder, r.imap_uid, r.attempts, r.last_error, r.updated_at, a.name AS account_name '
-        . 'FROM mail_sync_retries r LEFT JOIN mail_accounts a ON a.id = r.account_id '
-        . 'ORDER BY r.attempts DESC, r.updated_at DESC, r.imap_uid ASC'
-    );
-    foreach ($failStmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
-        $aid = (int)$row['account_id'];
-        if (count($topFailuresByAccount[$aid] ?? []) < 5) {
-            $topFailuresByAccount[$aid][] = $row;
-        }
-        if (count($allTopFailures) < 15) {
-            $allTopFailures[] = $row;
-        }
-    }
-} catch (Throwable $e) {
-    error_log('[email_sync_health] retries read failed: ' . $e->getMessage());
-}
 
 $accountRows = [];
 $activeCount = 0;
@@ -285,7 +267,7 @@ require_once INCLUDES_PATH . 'header.php';
         </table>
     </div>
     <div class="card-footer small text-muted">
-        Başarı/başarısızlık oranları <code>mail_sync_runs</code>, hata veren UID'ler <code>mail_sync_retries</code> tablosundan alınır.
+        Başarı/başarısızlık oranları <code>mail_sync_runs</code> tablosundan alınır.
         Kırmızı satırlar bozuk veya sürekli hata veren hesapları gösterir.
     </div>
 </div>

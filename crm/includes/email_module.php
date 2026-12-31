@@ -1684,20 +1684,10 @@ function emailSyncImapFolder(PDO $pdo, ImapMailbox $client, array $account, int 
     $uidValidity = $client->selectMailbox($folder);
     if ($storedUidValidity > 0 && $uidValidity > 0 && $storedUidValidity !== $uidValidity) {
         $lastUid = 0;
-        // UIDVALIDITY changed: old UIDs (and any pending retry rows for them)
-        // are no longer valid. Drop stale retries so reused UIDs don't inherit
-        // an old attempt count.
-        $pdo->prepare('DELETE FROM mail_sync_retries WHERE account_id = ? AND folder = ?')
-            ->execute([$accountId, $folder]);
     }
     $newCount = 0;
     $maxUid = $lastUid;
     $failedCount = 0;
-    $firstFailedUid = 0;
-    $maxSaveAttempts = 3;
-    $retryGet = $pdo->prepare('SELECT attempts FROM mail_sync_retries WHERE account_id = ? AND folder = ? AND imap_uid = ?');
-    $retryUpsert = $pdo->prepare('INSERT INTO mail_sync_retries (account_id, folder, imap_uid, attempts, last_error) VALUES (?, ?, ?, 1, ?) ON DUPLICATE KEY UPDATE attempts = attempts + 1, last_error = VALUES(last_error)');
-    $retryDelete = $pdo->prepare('DELETE FROM mail_sync_retries WHERE account_id = ? AND folder = ? AND imap_uid = ?');
     $fromEmail = trim((string)($account['smtp_from_email'] ?? '')) ?: (string)($account['username'] ?? '');
 
     while ($newCount < $maxMessages && microtime(true) < ($deadline - 3)) {
@@ -1798,31 +1788,16 @@ function emailSyncImapFolder(PDO $pdo, ImapMailbox $client, array $account, int 
             }
             if ($saved) {
                 $newCount++;
-                $retryDelete->execute([$accountId, $folder, $uid]);
             } else {
-                $retryUpsert->execute([$accountId, $folder, $uid, mb_substr($saveError, 0, 500)]);
-                $retryGet->execute([$accountId, $folder, $uid]);
-                $attempts = (int)$retryGet->fetchColumn();
-                if ($attempts >= $maxSaveAttempts) {
-                    $retryDelete->execute([$accountId, $folder, $uid]);
-                    // Üç deneme doldu: bu UID'yi atla, imlecin ilerlemesine izin ver.
-                    error_log('[email/sync] uid=' . $uid . ' ' . $maxSaveAttempts . ' denemede başarısız, atlandı');
-                } else {
-                    $failedCount++;
-                    $firstFailedUid = $firstFailedUid === 0 ? $uid : min($firstFailedUid, $uid);
-                    // Bu koşuda atlanır; imleç ilk başarısız UID'nin gerisinde kalır, sonraki koşu yeniden dener.
-                    error_log('[email/sync] uid=' . $uid . ' ' . $attempts . '/' . $maxSaveAttempts . ' denemede başarısız, sonraki senkronda yeniden denenecek');
-                }
+                error_log('[email/sync] uid=' . $uid . ' kaydedilemedi: ' . $saveError);
+                // Kaydedilemedi - atla, imleci ilerlet.
             }
             $maxUid = max($maxUid, $uid);
         }
         if (count($batch) < 25) break;
     }
 
-    if ($firstFailedUid > 0) {
-        // İmleci ilk kaydedilemeyen mailin bir öncesine çek: sonraki koşu oradan devam eder.
-        $maxUid = $firstFailedUid - 1;
-    }
+
 
     return ['new' => $newCount, 'last_uid' => $maxUid, 'uidvalidity' => $uidValidity, 'failed' => $failedCount];
 }

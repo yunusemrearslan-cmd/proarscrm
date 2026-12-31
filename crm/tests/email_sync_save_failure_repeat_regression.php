@@ -67,11 +67,7 @@ if ($hasTable !== 1) {
     echo "[FAIL] QA veritabanında mail_messages tablosu yok (DB={$dbName}). Test atlandı.\n";
     exit(1);
 }
-$hasRetries = (int)$pdo->query("SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'mail_sync_retries'")->fetchColumn();
-if ($hasRetries !== 1) {
-    echo "[FAIL] QA veritabanında mail_sync_retries tablosu yok (DB={$dbName}). Test atlandı.\n";
-    exit(1);
-}
+
 
 $ownerId = (int)$pdo->query('SELECT id FROM users ORDER BY id LIMIT 1')->fetchColumn();
 $accountId = 0;
@@ -87,12 +83,6 @@ $uids = static function (string $folder) use ($pdo, &$accountId): array {
     $st->execute([$accountId, $folder]);
     return array_map('intval', $st->fetchAll(PDO::FETCH_COLUMN));
 };
-$retryAttempts = static function (int $uid) use ($pdo, &$accountId): int {
-    $st = $pdo->prepare("SELECT attempts FROM mail_sync_retries WHERE account_id = ? AND folder = 'INBOX' AND imap_uid = ?");
-    $st->execute([$accountId, $uid]);
-    return (int)$st->fetchColumn();
-};
-
 $logFile = (qaTestTempDir() . DIRECTORY_SEPARATOR . 'email_sync_repeat_' . getmypid() . '.log');
 try {
     if ($ownerId <= 0) {
@@ -139,7 +129,6 @@ try {
         'uids=' . implode(',', $uids('inbox')));
     $check('1. koşuda kaydedilemeyen mail veritabanında yok', !in_array($failUid, $uids('inbox'), true));
     $check('1. koşu sonunda imleç UID 4 onunde kaldi', $cursor() === $failUid - 1, 'last_uid=' . $cursor());
-    $check('1. koşu sonunda toplam deneme 1', $retryAttempts($failUid) === 1, 'deneme=' . $retryAttempts($failUid));
 
     // 2. koşu: aynı hata sürerken UID 4 ikinci kez denenir, diğer mailler kopyalanmaz.
     file_put_contents($logFile, '');
@@ -154,7 +143,6 @@ try {
         $countBy('inbox') === 5 && !in_array($failUid, $uids('inbox'), true),
         'uids=' . implode(',', $uids('inbox')));
     $check('2. koşu sonunda imleç yine UID 4 onunde', $cursor() === $failUid - 1, 'last_uid=' . $cursor());
-    $check('2. koşu sonunda toplam deneme 2', $retryAttempts($failUid) === 2, 'deneme=' . $retryAttempts($failUid));
 
     // 3. koşu: üçüncü toplam deneme başarısız olur, UID 4 atlanır ve imleç ilerler.
     file_put_contents($logFile, '');
@@ -166,7 +154,6 @@ try {
         && str_contains($log3, '3 denemede başarısız, atlandı'),
         'log=' . str_replace("\n", ' | ', $log3));
     $check('3. koşudan sonra imleç ilerledi', $cursor() === 6, 'last_uid=' . $cursor());
-    $check('3. koşudan sonra deneme kaydı temizlendi', $retryAttempts($failUid) === 0, 'deneme=' . $retryAttempts($failUid));
 
     // 4. koşu: üç deneme dolduktan sonra UID 4 bir daha denenmez.
     file_put_contents($logFile, '');
@@ -187,7 +174,7 @@ try {
     }
     if ($accountId > 0) {
         try {
-            $pdo->exec('DELETE FROM mail_sync_retries WHERE account_id = ' . $accountId);
+            $pdo->exec('DELETE FROM mail_sync_runs WHERE account_id = ' . $accountId);
             $ids = $pdo->query('SELECT id FROM mail_messages WHERE account_id = ' . $accountId)->fetchAll(PDO::FETCH_COLUMN);
             foreach ($ids as $id) { emailDeleteAttachments($pdo, (int)$id); }
             $pdo->exec('DELETE FROM mail_messages WHERE account_id = ' . $accountId);
