@@ -64,12 +64,9 @@ try {
         $mysqlBin = backupRestoreDrillBinary('mysql') ?? 'mysql';
     }
 
-    // Create a complete dump with real mysqldump in every environment.
-    $sql = restoreDrillTestDatabaseDump($pdo);
-    if ($sql === null) {
-        fwrite(STDERR, "mysqldump is required for restore_drill test. Set CRM_MYSQLDUMP_BIN or install mysqldump.\n");
-        exit(1);
-    }
+    // Use the static complete baseline dump for deterministic restores.
+    $sql = restoreDrillTestBaselineDump();
+    $sourceTableCount = (int)$pdo->query("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE() AND table_type = 'BASE TABLE'")->fetchColumn();
     $dumpName = 'proars_crm_2026-12-29_023001.sql.gz.enc';
     $archiveName = 'proars_crm_files_2026-12-29_023001.zip.enc';
     restoreDrillTestWriteDumpEnc($offsiteDir . DIRECTORY_SEPARATOR . $dumpName, $sql, $key);
@@ -149,12 +146,13 @@ try {
     ]);
     rd_check('Şifreli off-PC yedekten geçici veritabanı ve dosyalara geri yükleme geçer',
         !empty($result['ok'])
-        && (int)$result['tables'] >= 3
+        && $sourceTableCount > 0
+        && (int)$result['tables'] === $sourceTableCount
         && (int)$result['files'] === 1
         && (int)$result['files_bytes'] === strlen($largeContent)
         && $result['dump_file'] === $dumpName
         && $result['archive_file'] === $archiveName,
-        json_encode($result, JSON_UNESCAPED_UNICODE));
+        json_encode($result, JSON_UNESCAPED_UNICODE) . ' source_tables=' . $sourceTableCount);
 
     // Byte-for-byte comparison of the large restored file.
     $decryptedZip2 = $baseDir . DIRECTORY_SEPARATOR . 'source_decrypted.zip';

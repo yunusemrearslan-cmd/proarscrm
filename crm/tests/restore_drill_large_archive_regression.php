@@ -58,12 +58,8 @@ try {
         $mysqlBin = backupRestoreDrillBinary('mysql') ?? 'mysql';
     }
 
-    // Build a SQL dump with real mysqldump in every environment.
-    $sql = restoreDrillTestDatabaseDump($pdo);
-    if ($sql === null) {
-        fwrite(STDERR, "mysqldump is required for restore_drill_large_archive test. Set CRM_MYSQLDUMP_BIN or install mysqldump.\n");
-        exit(1);
-    }
+    // Use the static complete baseline dump for deterministic restores.
+    $sql = restoreDrillTestBaselineDump();
 
     // Build a multi-chunk PROARSBAK2 archive larger than 1 MiB.
     $largeContent = random_bytes(1048577); // > 1 MiB

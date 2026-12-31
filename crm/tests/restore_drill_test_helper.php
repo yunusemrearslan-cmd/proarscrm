@@ -68,50 +68,17 @@ if (!function_exists('restoreDrillTestWriteDumpEnc')) {
     }
 }
 
-if (!function_exists('restoreDrillTestDatabaseDump')) {
+if (!function_exists('restoreDrillTestBaselineDump')) {
     /**
-     * Build a SQL dump from the current QA schema with real mysqldump.
-     * Only base tables are passed so views, triggers and routines are excluded.
-     * Returns null when mysqldump is unavailable or produces no output.
+     * Read the static complete baseline dump used by restore drill tests.
      */
-    function restoreDrillTestDatabaseDump(PDO $pdo): ?string
+    function restoreDrillTestBaselineDump(): string
     {
-        $mysqldumpBin = trim((string)(getenv('CRM_MYSQLDUMP_BIN') ?: ''));
-        if ($mysqldumpBin === '' || !is_file($mysqldumpBin)) {
-            $mysqlBin = trim((string)(getenv('CRM_MYSQL_BIN') ?: ''));
-            $candidate = $mysqlBin !== ''
-                ? dirname($mysqlBin) . DIRECTORY_SEPARATOR . (PHP_OS_FAMILY === 'Windows' ? 'mysqldump.exe' : 'mysqldump')
-                : '';
-            if ($candidate !== '' && is_file($candidate)) {
-                $mysqldumpBin = $candidate;
-            } else {
-                $mysqldumpBin = backupRestoreDrillBinary('mysqldump') ?? '';
-            }
+        $path = __DIR__ . DIRECTORY_SEPARATOR . 'fixtures' . DIRECTORY_SEPARATOR . 'restore_drill_baseline.sql';
+        $sql = @file_get_contents($path);
+        if (!is_string($sql) || trim($sql) === '') {
+            throw new RuntimeException('Restore drill baseline dump missing: ' . $path);
         }
-        if ($mysqldumpBin === '') {
-            return null;
-        }
-        $dbHost = defined('DB_HOST') ? (string)DB_HOST : '127.0.0.1';
-        $dbPort = defined('DB_PORT') ? (string)DB_PORT : '3306';
-        $dbUser = defined('DB_USER') ? (string)DB_USER : 'root';
-        $dbPass = defined('DB_PASS') ? (string)DB_PASS : '';
-        $dbName = (string)$pdo->query('SELECT DATABASE()')->fetchColumn();
-        $tables = $pdo->query("SELECT table_name FROM information_schema.tables WHERE table_schema = DATABASE() AND table_type = 'BASE TABLE' ORDER BY table_name")->fetchAll(PDO::FETCH_COLUMN);
-        if (!$tables) {
-            return null;
-        }
-        $dumpCmd = escapeshellarg($mysqldumpBin)
-            . ' --host=' . escapeshellarg($dbHost)
-            . ' --port=' . escapeshellarg($dbPort)
-            . ' --user=' . escapeshellarg($dbUser)
-            . ' --password=' . escapeshellarg($dbPass)
-            . ' --single-transaction --skip-triggers --skip-routines --no-tablespaces'
-            . ' ' . escapeshellarg($dbName);
-        foreach ($tables as $table) {
-            $dumpCmd .= ' ' . escapeshellarg((string)$table);
-        }
-        $dumpCmd .= ' 2>/dev/null';
-        $dumpOutput = @shell_exec($dumpCmd);
-        return is_string($dumpOutput) && trim($dumpOutput) !== '' ? $dumpOutput : null;
+        return $sql;
     }
 }
