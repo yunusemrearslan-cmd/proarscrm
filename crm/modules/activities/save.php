@@ -52,8 +52,6 @@ if ($action === 'edit' && $id <= 0) {
 if ($action === 'bulk') {
     $ids = bulkIds($_POST['ids'] ?? null);
     $bulkAction = strtolower(trim((string)($_POST['bulk_action'] ?? '')));
-    // Yalnızca kanonik adlar kabul edilir; takma adlar (assign, assign_owner,
-    // reschedule_due, status) kaldırılmıştır.
 
     if (empty($ids)) {
         setFlashMessage('Toplu islem için en az bir aktivite secin.', 'warning');

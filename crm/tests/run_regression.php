@@ -153,10 +153,6 @@ function qaProvisionDatabase(string $mysqlBin, string $dbHost, string $dbPort, s
             . " ALTER USER '{$safeUser}'@'{$safeHost}' IDENTIFIED BY '{$safePass}';"
             . " GRANT ALL PRIVILEGES ON `{$qaDb}`.* TO '{$safeUser}'@'{$safeHost}';";
     }
-    foreach ($hosts as $host) {
-        $safeHost = str_replace(['\', "'"], ['\\', "''"], $host);
-        $sql .= " GRANT SELECT ON `{$qaDb}`.`portal_role_capabilities` TO '{$safeUser}'@'{$safeHost}';";
-    }
     [$rc, $out] = qaMysqlRun($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, '-e ' . escapeshellarg($sql));
     if ($rc !== 0) {
         fwrite(STDERR, "QA DB provision failed:\n" . implode("\n", $out) . "\n");
@@ -269,6 +265,7 @@ $tests = [
     'audit_cli_user_agent' => ['label' => 'CLI/Sistem auditLog kaydı user_agent işaretleyicileri'],
     'activities_bulk_ids' => ['label' => 'Aktivite toplu işlem kimlikleri: geçerli, tekrar, boş ve geçersiz değerler'],
     'activities_bulk_post' => ['label' => 'Aktivite toplu POST doğrulama: view 403, eksik/geçersiz CSRF, geçersiz durum ve 405'],
+    'activities_bulk_audit_rollback' => ['label' => 'Aktivite toplu sorumlu/tarih değişikliği denetim hatasında geri alınır', 'script' => 'activities_bulk_audit_rollback_regression.php'],
     'calendar_permission' => ['label' => 'Takvim ve aktivite none/view/manage HTTP yetki: buton görünürlüğü, 403/405, CSRF', 'script' => 'calendar_activity_permission_http_regression.php'],
     'calendar_token_page' => ['label' => 'Takvim token sayfası: yalnız token sahibinin aktiviteleri, geçersiz token oturuma düşmez'],
     'calendar_token' => ['label' => 'Takvim abonelik tokenları: hash saklama, eski kayıt dönüşümü ve aktif bağlantılar'],
