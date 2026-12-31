@@ -1290,30 +1290,6 @@ if (!function_exists('enqueueDigestItem')) {
     }
 }
 
-if (!function_exists('notificationDigestCanSend')) {
-    /**
-     * True when the user's last digest e-mail is older than the mode interval.
-     */
-    function notificationDigestCanSend(PDO $pdo, int $userId, string $mode): bool
-    {
-        $interval = ($mode === 'daily') ? 86400 : (($mode === 'hourly') ? 3600 : 0);
-        if ($interval <= 0) {
-            return true;
-        }
-        try {
-            $stmt = $pdo->prepare('SELECT MAX(sent_at) FROM notification_digest_queue WHERE user_id = ? AND sent_at IS NOT NULL');
-            $stmt->execute([$userId]);
-            $last = $stmt->fetchColumn();
-            if ($last === null || $last === false || $last === '') {
-                return true;
-            }
-            return (time() - (int)strtotime((string)$last)) >= $interval;
-        } catch (Throwable $e) {
-            return true;
-        }
-    }
-}
-
 if (!function_exists('notificationDigestTypeLabel')) {
     function notificationDigestTypeLabel(string $relatedType): string
     {
@@ -1402,7 +1378,20 @@ if (!function_exists('processNotificationDigests')) {
             require_once INCLUDES_PATH . 'mailer.php';
         }
         try {
-            $stmt = $pdo->prepare('SELECT id, user_id, email, recipient_name, event, data_json, context, related_type, related_id, created_at FROM notification_digest_queue WHERE sent_at IS NULL ORDER BY user_id ASC, created_at ASC, id ASC LIMIT ' . max(1, (int)$limit));
+            $sql = 'SELECT q.id, q.user_id, q.email, q.recipient_name, q.event, q.data_json, q.context, q.related_type, q.related_id, q.created_at,'
+                . ' u.email AS user_email, u.full_name AS user_full_name, u.is_active, u.digest_mode'
+                . ' FROM notification_digest_queue q'
+                . ' LEFT JOIN users u ON u.id = q.user_id'
+                . ' WHERE q.sent_at IS NULL'
+                . ' AND NOT EXISTS ('
+                . ' SELECT 1 FROM notification_digest_queue q2'
+                . ' WHERE q2.user_id = q.user_id'
+                . ' AND q2.sent_at IS NOT NULL'
+                . " AND q2.sent_at > DATE_SUB(NOW(), INTERVAL CASE COALESCE(u.digest_mode, '') WHEN 'daily' THEN 86400 WHEN 'hourly' THEN 3600 ELSE 0 END SECOND)"
+                . ' )'
+                . ' ORDER BY q.user_id ASC, q.created_at ASC, q.id ASC'
+                . ' LIMIT ' . max(1, (int)$limit);
+            $stmt = $pdo->prepare($sql);
             $stmt->execute();
             $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
         } catch (Throwable $e) {
@@ -1432,13 +1421,12 @@ if (!function_exists('processNotificationDigests')) {
                     return false;
                 }
             };
-            try {
-                $uStmt = $pdo->prepare('SELECT email, full_name, is_active, digest_mode FROM users WHERE id = ? LIMIT 1');
-                $uStmt->execute([$userId]);
-                $user = $uStmt->fetch(PDO::FETCH_ASSOC);
-            } catch (Throwable $e) {
-                $user = false;
-            }
+            $user = [
+                'email' => $items[0]['user_email'] ?? null,
+                'full_name' => $items[0]['user_full_name'] ?? null,
+                'is_active' => $items[0]['is_active'] ?? null,
+                'digest_mode' => $items[0]['digest_mode'] ?? null,
+            ];
             if (!is_array($user) || (int)($user['is_active'] ?? 0) !== 1) {
                 $markSent();
                 continue;
@@ -1446,10 +1434,6 @@ if (!function_exists('processNotificationDigests')) {
             $email = trim((string)($user['email'] ?? ($items[0]['email'] ?? '')));
             if ($email === '') {
                 $markSent();
-                continue;
-            }
-            $mode = normalizeDigestMode((string)($user['digest_mode'] ?? 'none'));
-            if (!notificationDigestCanSend($pdo, (int)$userId, $mode)) {
                 continue;
             }
             $name = (string)($user['full_name'] ?? ($items[0]['recipient_name'] ?? ''));
