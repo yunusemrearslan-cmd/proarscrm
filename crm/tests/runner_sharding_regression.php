@@ -59,6 +59,7 @@ $runner = __DIR__ . '/run_regression.php';
 $baseEnv = getenv() ?: [];
 // --list only needs a QA database name; no database connection is opened.
 $baseEnv['CRM_DB_NAME'] = 'proars_crm_qa';
+$baseEnv['CRM_TEST_SKIP_LOCK'] = '1';
 unset($baseEnv['CRM_SHARD_INDEX'], $baseEnv['CRM_SHARD_TOTAL']);
 
 [$exit, $all, $err] = rs_list($runner, $baseEnv);
