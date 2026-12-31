@@ -99,7 +99,6 @@ if (!function_exists('notify')) {
                 $okItem = enqueueDigestItem($pdo, $rid, $email, trim((string)($r['name'] ?? '')), $event, $data, $meta[0], $meta[1], $relId);
                 if ($okItem > 0) {
                     $digestHandled++;
-                    $recipientUserIds[] = $rid;
                 }
                 continue;
             }
@@ -1291,20 +1290,13 @@ if (!function_exists('enqueueDigestItem')) {
     }
 }
 
-if (!function_exists('notificationDigestIntervalSeconds')) {
-    function notificationDigestIntervalSeconds(string $mode): int
-    {
-        return $mode === 'daily' ? 86400 : ($mode === 'hourly' ? 3600 : 0);
-    }
-}
-
 if (!function_exists('notificationDigestCanSend')) {
     /**
      * True when the user's last digest e-mail is older than the mode interval.
      */
     function notificationDigestCanSend(PDO $pdo, int $userId, string $mode): bool
     {
-        $interval = notificationDigestIntervalSeconds($mode);
+        $interval = ($mode === 'daily') ? 86400 : (($mode === 'hourly') ? 3600 : 0);
         if ($interval <= 0) {
             return true;
         }
@@ -1352,15 +1344,11 @@ if (!function_exists('notificationDigestBody')) {
             }
             $relatedType = (string)($item['related_type'] ?? '');
             $relatedId = (int)($item['related_id'] ?? 0);
-            $key = $relatedType !== '' && $relatedId > 0
+            $key = ($relatedType !== '' && $relatedId > 0)
                 ? $relatedType . '#' . $relatedId
                 : 'ctx:' . (string)($item['context'] ?? 'other');
             if (!isset($groups[$key])) {
-                $groups[$key] = [
-                    'type' => $relatedType,
-                    'id' => $relatedId,
-                    'items' => [],
-                ];
+                $groups[$key] = ['type' => $relatedType, 'id' => $relatedId, 'items' => []];
             }
             $groups[$key]['items'][] = [
                 'event' => $event,
@@ -1372,28 +1360,27 @@ if (!function_exists('notificationDigestBody')) {
         $html = '<p>Sayın ' . htmlspecialchars($recipientName) . ',</p>';
         $html .= '<p>Aşağıda son bildirimlerinizin özeti yer alıyor.</p>';
         foreach ($groups as $group) {
-            $id = (int)$group['id'];
-            $type = (string)$group['type'];
-            $heading = notificationDigestTypeLabel($type);
-            if ($id > 0) {
-                $heading .= ' #' . $id;
+            $heading = notificationDigestTypeLabel((string)$group['type']);
+            if ($group['id'] > 0) {
+                $heading .= ' #' . $group['id'];
             }
-            $html .= '<h3 style="font-size:15px;margin:18px 0 6px;">' . htmlspecialchars($heading) . '</h3>';
-            $html .= '<ul style="margin:0;padding-left:18px;">';
+            $html .= '<h3>' . htmlspecialchars($heading) . '</h3>';
+            $html .= '<ul>';
             foreach ($group['items'] as $entry) {
-                $time = $entry['created_at'] !== '' ? date('d.m.Y H:i', (int)strtotime($entry['created_at'])) : '';
-                $line = ($time !== '' ? '<span style="color:#888;">' . htmlspecialchars($time) . '</span> — ' : '')
-                    . '<strong>' . htmlspecialchars((string)$entry['subject']) . '</strong>';
+                $line = '';
+                if ($entry['created_at'] !== '') {
+                    $line .= date('d.m.Y H:i', (int)strtotime($entry['created_at'])) . ' — ';
+                }
+                $line .= '<strong>' . htmlspecialchars((string)$entry['subject']) . '</strong>';
                 if ($entry['url'] !== '') {
                     $line .= ' <a href="' . htmlspecialchars((string)$entry['url']) . '">Görüntüle</a>';
                 }
-                $html .= '<li style="margin-bottom:4px;">' . $line . '</li>';
+                $html .= '<li>' . $line . '</li>';
             }
             $html .= '</ul>';
         }
         $base = defined('BASE_URL') ? BASE_URL : '';
-        $html .= '<p style="font-size:11px;color:#888;margin-top:18px;">Bildirim sıklığınızı <a href="'
-            . htmlspecialchars($base . 'modules/notifications/preferences.php') . '">bildirim tercihleri</a> sayfasından değiştirebilirsiniz.</p>';
+        $html .= '<p>Bildirim tercihleri için <a href="' . htmlspecialchars($base . 'modules/notifications/preferences.php') . '">tıkla</a>.</p>';
         return $html;
     }
 }
@@ -1433,8 +1420,11 @@ if (!function_exists('processNotificationDigests')) {
         foreach ($byUser as $userId => $items) {
             $stats['users']++;
             $ids = array_map(static fn($r) => (int)$r['id'], $items);
-            $ph = implode(',', array_fill(0, count($ids), '?'));
-            $markSent = static function () use ($pdo, $ph, $ids): bool {
+            $markSent = static function (array $ids) use ($pdo): bool {
+                if ($ids === []) {
+                    return true;
+                }
+                $ph = implode(',', array_fill(0, count($ids), '?'));
                 try {
                     $pdo->prepare('UPDATE notification_digest_queue SET sent_at = NOW() WHERE id IN (' . $ph . ')')->execute($ids);
                     return true;
@@ -1451,12 +1441,12 @@ if (!function_exists('processNotificationDigests')) {
                 $user = false;
             }
             if (!is_array($user) || (int)($user['is_active'] ?? 0) !== 1) {
-                $markSent();
+                $markSent($ids);
                 continue;
             }
             $email = trim((string)($user['email'] ?? ($items[0]['email'] ?? '')));
             if ($email === '') {
-                $markSent();
+                $markSent($ids);
                 continue;
             }
             $mode = normalizeDigestMode((string)($user['digest_mode'] ?? 'none'));
@@ -1488,7 +1478,7 @@ if (!function_exists('processNotificationDigests')) {
                 $stats['failed']++;
                 continue;
             }
-            $markSent();
+            $markSent($ids);
             $stats['sent']++;
             $stats['items'] += $count;
         }

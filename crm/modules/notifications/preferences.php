@@ -27,6 +27,11 @@ $events = [
     'job.health_failed' => 'Zamanlanmış iş sağlık kontrolü başarısız',
 ];
 
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && !validateCSRFToken()) {
+    setFlashMessage('Güvenlik doğrulaması başarısız.', 'danger');
+    redirect(BASE_URL . 'modules/notifications/preferences.php');
+}
+
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['send_test'])) {
     $uStmt = $pdo->prepare('SELECT email, full_name FROM users WHERE id = ? LIMIT 1');
     $uStmt->execute([$userId]);
@@ -91,6 +96,7 @@ require_once __DIR__ . '/../../includes/header.php';
         <div class="alert alert-success">Tercihler kaydedildi.</div>
     <?php endif; ?>
     <form method="post" class="card">
+        <?= csrfField() ?>
         <div class="card-body">
             <h6 class="mb-2">Olay bazlı bildirimler</h6>
             <?php foreach ($events as $ev => $label): ?>
@@ -169,6 +175,7 @@ require_once __DIR__ . '/../../includes/header.php';
         <div class="card-body">
             <p class="small text-muted mb-2">Bildirimlerin çalıştığını doğrulamak için kendinize bir test bildirimi gönderin.</p>
             <form method="post" class="m-0">
+                <?= csrfField() ?>
                 <button type="submit" name="send_test" value="1" class="btn btn-sm btn-outline-secondary">
                     <i class="bi bi-send me-1"></i>Test bildirimi gönder
                 </button>
