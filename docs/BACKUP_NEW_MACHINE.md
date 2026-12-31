@@ -137,7 +137,7 @@ One variable changes the default path:
 | `PROARS_BACKUP_FILES` | Folder to archive (default `C:\Users\yunemar\Documents\Proars CRM`) |
 | `PROARS_OFFSITE_DIR` | Off-PC folder; overrides `offsite.txt` |
 
-The folder is chosen in this order: `PROARS_OFFSITE_DIR` when it is set, then the first line of `~/.proars/offsite.txt`. A path on drive C: is not accepted.
+The folder is chosen in this order: `PROARS_OFFSITE_DIR` when it is set, then the first line of `~/.proars/offsite.txt`. A path on drive C: is rejected (the job fails). When no path is set at all, the off-PC copy is skipped with a warning and the job continues.
 
 This machine does not currently have an external drive or a network share, so on this machine the task does not write an off-PC copy. When a real target is available, set either `PROARS_OFFSITE_DIR=D:\Proars Backups` or `\\server\share\proars` in `C:\Users\yunemar\.proars\offsite.txt`.
 

@@ -82,7 +82,8 @@ Başarılı koşuda şu satırlar yazılır:
 
 Off-PC klasörü önce `PROARS_OFFSITE_DIR` ortam değişkeninden alınır. Bu değişken
 boşsa `~/.proars/offsite.txt` (`.proars\offsite.txt`) dosyasının ilk satırı kullanılır.
-C: sürücüsündeki bir yol reddedilir.
+C: sürücüsündeki bir yol reddedilir (görev hata ile sonlanır). Hiçbir yol
+tanımlı değilse off-PC kopyası uyarı ile atlanır ve görev devam eder.
 
 Bu makineye şu anda harici disk veya ağ paylaşımı yoktur, bu yüzden günlük
 makine onarım görevleri off-PC kopyası yazmaz. Hedef olursa `PROARS_OFFSITE_DIR=D:\Proars Backups`

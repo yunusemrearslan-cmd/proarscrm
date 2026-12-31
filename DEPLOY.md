@@ -11,7 +11,7 @@ The folder is chosen in this order:
 1. `PROARS_OFFSITE_DIR` in the task environment or the process environment
 2. the first line of `C:\Users\yunemar\.proars\offsite.txt`
 
-A path on drive `C:` is not accepted.
+A path on drive `C:` is rejected (the job fails). When no path is set at all, the off-PC copy is skipped with a warning and the job continues.
 
 This machine does not currently have an external drive or a network share. On this machine the task is:
 
