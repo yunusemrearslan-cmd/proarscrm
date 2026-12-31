@@ -6,8 +6,9 @@
  *   1. Dump the database to crm/backup/proars_crm_<timestamp>.sql
  *   2. Restore the dump into a temporary database and verify core tables
  *   3. Copy the application files with robocopy to the staging folder (retained under .work)
- *   4. Encrypt the dump and copy it to the off-PC folder
- *      (PROARS_OFFSITE_DIR, else the first line of ~/.proars/offsite.txt)
+ *   4. Encrypt the dump and copy it to the off-PC folder, or skip with a warning
+ *      when no off-PC path is set (PROARS_OFFSITE_DIR, else the first line of
+ *      ~/.proars/offsite.txt)
  *   5. Apply retention to local and off-PC dump files
  *
  * Usage:
@@ -267,7 +268,7 @@ if (is_dir($workRoot)) {
     }
 }
 
-// Off-PC copy: skip the whole step with a warning when no offsite path is set.
+// Off-PC copy: skip the whole step with a warning when no off-PC path is set.
 $offsiteDir = dailyBackupOffsiteDir();
 $offsiteSkipped = $offsiteDir === '';
 $offsiteName = '';
