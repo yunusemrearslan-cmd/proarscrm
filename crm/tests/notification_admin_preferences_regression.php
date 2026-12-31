@@ -100,9 +100,44 @@ $res = $adminClient->request('GET', 'modules/admin/notification_preferences.php'
 echo "Admin GET: status={$res['status']}\n";
 check('Admin: sayfa 200', $res['status'] === 200, "status={$res['status']}");
 
+// Test 1b: current digest mode option is selected for the admin user
+$resEdit = $adminClient->request('GET', 'modules/admin/notification_preferences.php?user_id=' . $adminId);
+$editBody = $resEdit['body'];
+$mode = (string)$pdo->query("SELECT digest_mode FROM users WHERE id = {$adminId}")->fetchColumn();
+$mode = $mode ?: 'none';
+check('Admin: mevcut digest modu secili', stripos($editBody, 'value="' . $mode . '" selected') !== false, "mode={$mode}");
+
 // Test 2: Admin can save preferences
 // (basic check - page loads without error)
 check('Admin: tercihler kaydedilebilir', $res['status'] === 200, "status={$res['status']}");
+
+// CSRF rejection: missing/invalid token must not save changes.
+$pdo->prepare("UPDATE users SET digest_mode = 'none' WHERE id = ?")->execute([$targetId]);
+$beforeDigest = (string)$pdo->query("SELECT digest_mode FROM users WHERE id = {$targetId}")->fetchColumn();
+$beforePref = (int)$pdo->query("SELECT COUNT(*) FROM notification_preferences WHERE user_id = {$targetId} AND enabled = 1")->fetchColumn();
+
+$missingRes = $adminClient->request('POST', "modules/admin/notification_preferences.php?user_id={$targetId}", [
+    'user_id' => (string)$targetId,
+    'digest_mode' => 'daily',
+    'pref' => ['ticket.created' => '1'],
+], true);
+check('Admin: eksik CSRF reddedilir', stripos($missingRes['body'], 'Güvenlik doğrulaması başarısız') !== false, "status={$missingRes['status']}");
+$afterMissingDigest = (string)$pdo->query("SELECT digest_mode FROM users WHERE id = {$targetId}")->fetchColumn();
+$afterMissingPref = (int)$pdo->query("SELECT COUNT(*) FROM notification_preferences WHERE user_id = {$targetId} AND enabled = 1")->fetchColumn();
+check('Admin: eksik CSRF kaydetmez (digest)', $afterMissingDigest === $beforeDigest, "before={$beforeDigest} after={$afterMissingDigest}");
+check('Admin: eksik CSRF kaydetmez (pref)', $afterMissingPref === $beforePref, "before={$beforePref} after={$afterMissingPref}");
+
+$invalidRes = $adminClient->request('POST', "modules/admin/notification_preferences.php?user_id={$targetId}", [
+    'csrf_token' => 'invalid-csrf-token',
+    'user_id' => (string)$targetId,
+    'digest_mode' => 'daily',
+    'pref' => ['ticket.created' => '1'],
+], true);
+check('Admin: gecersiz CSRF reddedilir', stripos($invalidRes['body'], 'Güvenlik doğrulaması başarısız') !== false, "status={$invalidRes['status']}");
+$afterInvalidDigest = (string)$pdo->query("SELECT digest_mode FROM users WHERE id = {$targetId}")->fetchColumn();
+$afterInvalidPref = (int)$pdo->query("SELECT COUNT(*) FROM notification_preferences WHERE user_id = {$targetId} AND enabled = 1")->fetchColumn();
+check('Admin: gecersiz CSRF kaydetmez (digest)', $afterInvalidDigest === $beforeDigest, "before={$beforeDigest} after={$afterInvalidDigest}");
+check('Admin: gecersiz CSRF kaydetmez (pref)', $afterInvalidPref === $beforePref, "before={$beforePref} after={$afterInvalidPref}");
 
 echo "\nSonuc: {$passed} gecti, {$failed} basarisiz.\n";
 if ($failed > 0) {

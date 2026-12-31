@@ -270,12 +270,21 @@ if (is_dir($workRoot)) {
 
 // Off-PC copy: skip the whole step with a warning when no off-PC path is set.
 $offsiteDir = dailyBackupOffsiteDir();
-$offsiteSkipped = $offsiteDir === '';
 $offsiteName = '';
 $expectedHash = '';
-if ($offsiteSkipped) {
+$offsiteSkipped = false;
+if ($offsiteDir === '') {
     dailyBackupLog('WARN: Offsite path is not set (set PROARS_OFFSITE_DIR or the first line of ~/.proars/offsite.txt); off-PC copy skipped.');
-} else {
+    $offsiteSkipped = true;
+} elseif (!is_dir($offsiteDir) && (!@mkdir($offsiteDir, 0755, true) || !is_dir($offsiteDir))) {
+    dailyBackupLog('WARN: Off-PC backup folder is unreachable or cannot be created: ' . $offsiteDir . '; off-PC copy skipped.');
+    $offsiteSkipped = true;
+} elseif (is_dir($offsiteDir) && !is_writable($offsiteDir)) {
+    dailyBackupLog('WARN: Off-PC backup folder is not writable: ' . $offsiteDir . '; off-PC copy skipped.');
+    $offsiteSkipped = true;
+}
+
+if (!$offsiteSkipped) {
     $encKey = (string)appSecret('encryption_key', '');
     if ($encKey === '') {
         dailyBackupFail('encryption_key is missing (set ENCRYPTION_KEY or config/secrets.php).');
@@ -310,10 +319,6 @@ if ($offsiteSkipped) {
     fclose($src);
     gzclose($gz);
 
-    if (!is_dir($offsiteDir) && !mkdir($offsiteDir, 0755, true) && !is_dir($offsiteDir)) {
-        @unlink($gzFile);
-        dailyBackupFail('Cannot create off-PC backup folder: ' . $offsiteDir);
-    }
     $offsiteName = basename($dumpFile) . '.gz.enc';
     $offsitePath = $offsiteDir . DIRECTORY_SEPARATOR . $offsiteName;
     $offsiteTmp = $offsitePath . '.tmp';
@@ -376,7 +381,7 @@ jobStatusRecord('daily_backup', [
     'duration_s' => round(microtime(true) - $jobStatusStartTime, 2),
     'exit_code' => 0,
     'message' => 'Yedek alındı (veritabanı + dosyalar), geri yükleme testi geçti ve '
-        . ($offsiteSkipped ? 'offsite kopyası atlandı (konum tanımlı değil).' : 'offsite kopyaları doğrulandı.'),
+        . ($offsiteSkipped ? 'offsite kopyası atlandı.' : 'offsite kopyaları doğrulandı.'),
     'error' => '',
     'output' => 'Restore test: ' . ($drill['message'] ?? '')
         . ' | Off-PC: ' . ($offsiteSkipped ? 'atlandı' : $offsiteName),

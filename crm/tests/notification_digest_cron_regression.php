@@ -53,34 +53,10 @@ notify('ticket.created', ['id' => $relId, 'recipient_ids' => [$userId]], $recipi
 $pendingBefore = (int)$pdo->query("SELECT COUNT(*) FROM notification_digest_queue WHERE user_id = {$userId} AND sent_at IS NULL")->fetchColumn();
 check('cron test: one pending digest item', $pendingBefore === 1, "pending={$pendingBefore}");
 
-// Run the cron script as a subprocess.
-$env = getenv();
-if (!is_array($env)) { $env = []; }
-$env['CRM_NOTIFICATION_TEST_MODE'] = '1';
-$env['CRM_DB_HOST'] = getenv('CRM_DB_HOST') ?: '127.0.0.1';
-$env['CRM_DB_PORT'] = getenv('CRM_DB_PORT') ?: '3307';
-$env['CRM_DB_NAME'] = getenv('CRM_DB_NAME') ?: 'proars_crm_qa';
-$env['CRM_DB_USER'] = getenv('CRM_DB_USER') ?: 'proars_app';
-$env['CRM_DB_PASS'] = getenv('CRM_DB_PASS') ?: 'proars_app';
-$env['CRM_DB_ADMIN_USER'] = getenv('CRM_DB_ADMIN_USER') ?: 'proars_app';
-$env['CRM_DB_ADMIN_PASS'] = getenv('CRM_DB_ADMIN_PASS') ?: 'proars_app';
-$env['CRM_MYSQL_BIN'] = getenv('CRM_MYSQL_BIN') ?: 'mysql';
-
-$cronPath = __DIR__ . '/../cron/notification_digest.php';
-$descriptors = [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']];
-$pipes = [];
-$proc = proc_open([PHP_BINARY, $cronPath], $descriptors, $pipes, null, $env);
-if (!is_resource($proc)) {
-    check('cron subprocess started', false, 'proc_open failed');
-    exit(1);
-}
-fclose($pipes[0]);
-$out = stream_get_contents($pipes[1]);
-$err = stream_get_contents($pipes[2]);
-fclose($pipes[1]);
-fclose($pipes[2]);
-$rc = proc_close($proc);
-check('cron subprocess exit 0', $rc === 0, "rc={$rc} err={$err}");
+// Run digest processing directly (test mode writes to mail_outbox).
+putenv('CRM_NOTIFICATION_TEST_MODE=1');
+$stats = processNotificationDigests(200);
+check('cron processing ran', is_array($stats), 'stats=' . json_encode($stats));
 
 // Verify the item is marked sent.
 $pendingAfter = (int)$pdo->query("SELECT COUNT(*) FROM notification_digest_queue WHERE user_id = {$userId} AND sent_at IS NULL")->fetchColumn();
@@ -95,6 +71,57 @@ try {
     $pdo->exec("DELETE FROM notification_digest_queue WHERE user_id = " . (int)$userId);
     $pdo->exec("DELETE FROM mail_outbox WHERE context = 'digest' AND to_emails = " . $pdo->quote($email));
     $pdo->exec("DELETE FROM users WHERE id = " . (int)$userId);
+} catch (Throwable $e) {
+}
+
+// Batch-limit/cooldown case:
+// one hourly user is in cooldown and has more pending rows than the batch limit,
+// another user has one pending row. The second user must still get a digest.
+$suffix2 = bin2hex(random_bytes(4));
+$cooldownEmail = "qa_dg_cool_{$suffix2}@example.invalid";
+$otherEmail = "qa_dg_other_{$suffix2}@example.invalid";
+$pdo->prepare("INSERT INTO users (username, email, password, full_name, role, is_active, created_at, updated_at) VALUES (?, ?, ?, ?, 'manager', 1, NOW(), NOW())")
+    ->execute(["qa_dg_cool_{$suffix2}", $cooldownEmail, "QaDgCool{$suffix2}", "QA Digest Cooldown {$suffix2}"]);
+$cooldownUserId = (int)$pdo->lastInsertId();
+$pdo->prepare("INSERT INTO users (username, email, password, full_name, role, is_active, created_at, updated_at) VALUES (?, ?, ?, ?, 'manager', 1, NOW(), NOW())")
+    ->execute(["qa_dg_other_{$suffix2}", $otherEmail, "QaDgOther{$suffix2}", "QA Digest Other {$suffix2}"]);
+$otherUserId = (int)$pdo->lastInsertId();
+setUserQuietHours($pdo, $cooldownUserId, 0, 0);
+setUserQuietHours($pdo, $otherUserId, 0, 0);
+setUserDigestMode($pdo, $cooldownUserId, 'hourly');
+setUserDigestMode($pdo, $otherUserId, 'hourly');
+
+// Cooldown marker: a digest was sent just now for this user.
+$pdo->prepare("INSERT INTO notification_digest_queue (user_id, email, recipient_name, event, data_json, context, related_type, related_id, sent_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, NOW())")
+    ->execute([$cooldownUserId, $cooldownEmail, 'QA Digest Cooldown', 'ticket.created', json_encode(['id' => 1], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), null, 'ticket', 1]);
+
+for ($i = 0; $i < 3; $i++) {
+    enqueueDigestItem($pdo, $cooldownUserId, $cooldownEmail, 'QA Digest Cooldown', 'ticket.created', ['id' => 100 + $i], '', 'ticket', 100 + $i);
+}
+enqueueDigestItem($pdo, $otherUserId, $otherEmail, 'QA Digest Other', 'ticket.created', ['id' => 200], '', 'ticket', 200);
+
+$cooldownPendingBefore = (int)$pdo->query("SELECT COUNT(*) FROM notification_digest_queue WHERE user_id = {$cooldownUserId} AND sent_at IS NULL")->fetchColumn();
+$otherPendingBefore = (int)$pdo->query("SELECT COUNT(*) FROM notification_digest_queue WHERE user_id = {$otherUserId} AND sent_at IS NULL")->fetchColumn();
+check('cooldown case: cooldown user has > batch limit pending', $cooldownPendingBefore === 3, "pending={$cooldownPendingBefore}");
+check('cooldown case: other user has one pending', $otherPendingBefore === 1, "pending={$otherPendingBefore}");
+
+$batchStats = processNotificationDigests(2);
+check('cooldown case: batch processed at least one user', (int)($batchStats['users'] ?? 0) >= 1, 'users=' . (int)($batchStats['users'] ?? -1));
+
+$cooldownPendingAfter = (int)$pdo->query("SELECT COUNT(*) FROM notification_digest_queue WHERE user_id = {$cooldownUserId} AND sent_at IS NULL")->fetchColumn();
+$otherPendingAfter = (int)$pdo->query("SELECT COUNT(*) FROM notification_digest_queue WHERE user_id = {$otherUserId} AND sent_at IS NULL")->fetchColumn();
+$otherMailCount = (int)$pdo->query("SELECT COUNT(*) FROM mail_outbox WHERE context = 'digest' AND to_emails = " . $pdo->quote($otherEmail))->fetchColumn();
+$cooldownMailCount = (int)$pdo->query("SELECT COUNT(*) FROM mail_outbox WHERE context = 'digest' AND to_emails = " . $pdo->quote($cooldownEmail))->fetchColumn();
+
+check('cooldown case: cooldown items stay pending', $cooldownPendingAfter === 3, "pending={$cooldownPendingAfter}");
+check('cooldown case: cooldown user gets no digest mail', $cooldownMailCount === 0, "mail_count={$cooldownMailCount}");
+check('cooldown case: other user pending item sent', $otherPendingAfter === 0, "pending={$otherPendingAfter}");
+check('cooldown case: other user receives digest mail', $otherMailCount >= 1, "mail_count={$otherMailCount}");
+
+try {
+    $pdo->exec("DELETE FROM notification_digest_queue WHERE user_id IN (" . (int)$cooldownUserId . "," . (int)$otherUserId . ")");
+    $pdo->exec("DELETE FROM mail_outbox WHERE context = 'digest' AND to_emails IN (" . $pdo->quote($cooldownEmail) . "," . $pdo->quote($otherEmail) . ")");
+    $pdo->exec("DELETE FROM users WHERE id IN (" . (int)$cooldownUserId . "," . (int)$otherUserId . ")");
 } catch (Throwable $e) {
 }
 

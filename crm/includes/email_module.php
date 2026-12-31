@@ -1583,7 +1583,6 @@ function emailSyncAccountLocked(PDO $pdo, array $account, ?int $fallbackUserId =
 
             $inbox = emailSyncImapFolder($pdo, $client, $account, $ownerId, $inboxFolder, 'inbox', 'in', (int)($account['last_uid'] ?? 0), (int)($account['uidvalidity'] ?? 0), $deadline, 300);
             $totalNew = (int)$inbox['new'];
-            $totalFailed = (int)($inbox['failed'] ?? 0);
             $sentLastUid = (int)($account['last_sent_uid'] ?? 0);
             $sentUidValidity = (int)($account['sent_uidvalidity'] ?? 0);
             $sentNote = '';
@@ -1592,7 +1591,6 @@ function emailSyncAccountLocked(PDO $pdo, array $account, ?int $fallbackUserId =
                 try {
                     $sent = emailSyncImapFolder($pdo, $client, $account, $ownerId, $sentFolder, 'sent', 'out', $sentLastUid, $sentUidValidity, $deadline, 200);
                     $totalNew += (int)$sent['new'];
-                    $totalFailed += (int)($sent['failed'] ?? 0);
                     $sentLastUid = (int)$sent['last_uid'];
                     $sentUidValidity = (int)$sent['uidvalidity'];
                 } catch (Throwable $sentErr) {
@@ -1608,12 +1606,11 @@ function emailSyncAccountLocked(PDO $pdo, array $account, ?int $fallbackUserId =
 
             try { $client->logout(); } catch (Throwable $ignored) {}
 
-            $retryNote = $totalFailed > 0 ? ' · ' . $totalFailed . ' mail kaydedilemedi, sonraki koşuda yeniden denenecek' : '';
-            $status = 'Senkronize edildi: ' . $totalNew . ' yeni mail' . $retryNote . $sentNote;
+            $status = 'Senkronize edildi: ' . $totalNew . ' yeni mail' . $sentNote;
             $pdo->prepare('UPDATE mail_accounts SET last_uid = ?, uidvalidity = ?, last_sent_uid = ?, sent_uidvalidity = ?, last_checked_at = NOW(), last_status = ?, error_count = 0, updated_at = NOW() WHERE id = ?')
                 ->execute([(int)$inbox['last_uid'], (int)$inbox['uidvalidity'], $sentLastUid, $sentUidValidity, mb_substr($status, 0, 255), $accountId]);
 
-            return ['ok' => true, 'new' => $totalNew, 'failed' => $totalFailed, 'error' => '', 'status' => $status, 'last_checked_at' => date('Y-m-d H:i:s'), 'retries' => $retryCount];
+            return ['ok' => true, 'new' => $totalNew, 'error' => '', 'status' => $status, 'last_checked_at' => date('Y-m-d H:i:s'), 'retries' => $retryCount];
         } catch (Throwable $e) {
             $lastException = $e;
             $elapsed = microtime(true) - $start;
@@ -1687,7 +1684,6 @@ function emailSyncImapFolder(PDO $pdo, ImapMailbox $client, array $account, int 
     }
     $newCount = 0;
     $maxUid = $lastUid;
-    $failedCount = 0;
     $fromEmail = trim((string)($account['smtp_from_email'] ?? '')) ?: (string)($account['username'] ?? '');
 
     while ($newCount < $maxMessages && microtime(true) < ($deadline - 3)) {
@@ -1757,7 +1753,6 @@ function emailSyncImapFolder(PDO $pdo, ImapMailbox $client, array $account, int 
                 error_log('[email/sync] ' . (count($parsed['attachments']) - count($attachments)) . ' büyük ek atlandı, uid=' . $uid);
             }
             $saved = false;
-            $saveError = '';
             $pdo->beginTransaction();
             try {
                 $stmt = $pdo->prepare("INSERT INTO mail_messages
@@ -1783,14 +1778,10 @@ function emailSyncImapFolder(PDO $pdo, ImapMailbox $client, array $account, int 
                 $saved = true;
             } catch (Throwable $inner) {
                 if ($pdo->inTransaction()) $pdo->rollBack();
-                $saveError = $inner->getMessage();
-                error_log('[email/sync] mesaj kaydedilemedi uid=' . $uid . ': ' . $saveError);
+                error_log('[email/sync] mesaj kaydedilemedi uid=' . $uid . ': ' . $inner->getMessage());
             }
             if ($saved) {
                 $newCount++;
-            } else {
-                error_log('[email/sync] uid=' . $uid . ' kaydedilemedi: ' . $saveError);
-                // Kaydedilemedi - atla, imleci ilerlet.
             }
             $maxUid = max($maxUid, $uid);
         }
@@ -1799,7 +1790,7 @@ function emailSyncImapFolder(PDO $pdo, ImapMailbox $client, array $account, int 
 
 
 
-    return ['new' => $newCount, 'last_uid' => $maxUid, 'uidvalidity' => $uidValidity, 'failed' => $failedCount];
+    return ['new' => $newCount, 'last_uid' => $maxUid, 'uidvalidity' => $uidValidity];
 }
 
 /** Son mesajların okundu / yıldızlı bayraklarını sunucudan alır. */

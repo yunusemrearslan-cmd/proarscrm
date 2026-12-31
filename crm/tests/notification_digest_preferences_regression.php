@@ -65,6 +65,7 @@ register_shutdown_function(static function () use ($pdo, $createdUserIds, $cooki
         try {
             $in = implode(',', array_fill(0, count($createdUserIds), '?'));
             $pdo->prepare("DELETE FROM notification_preferences WHERE user_id IN ($in)")->execute($createdUserIds);
+            try { $pdo->prepare("DELETE FROM audit_log WHERE user_id IN ($in) OR (table_name = 'users' AND record_id IN ($in))")->execute(array_merge($createdUserIds, $createdUserIds)); } catch (Throwable $e) {}
             $pdo->prepare("DELETE FROM users WHERE id IN ($in)")->execute($createdUserIds);
         } catch (Throwable $e) {
             // ignore
@@ -112,6 +113,55 @@ check('Self: DB hourly', $dbMode2 === 'hourly', "mode={$dbMode2}");
 
 $res6 = $selfClient->request('GET', 'modules/notifications/preferences.php');
 check('Self: sayfa hourly secili', stripos($res6['body'], '<option value="hourly" selected') !== false, 'hourly selected missing');
+
+// CSRF rejection: missing/invalid token must not save preference changes.
+$adminBeforeDigest = (string)$pdo->query("SELECT digest_mode FROM users WHERE id = {$adminId}")->fetchColumn();
+$adminBeforePref = (int)$pdo->query("SELECT COUNT(*) FROM notification_preferences WHERE user_id = {$adminId} AND enabled = 1")->fetchColumn();
+$adminMissing = $adminClient->request('POST', "modules/admin/notification_preferences.php?user_id={$adminId}", [
+    'user_id' => (string)$adminId,
+    'digest_mode' => 'none',
+    'pref' => ['ticket.created' => '1'],
+], true);
+check('Admin: eksik CSRF reddedilir', stripos($adminMissing['body'], 'Güvenlik doğrulaması başarısız') !== false, "status={$adminMissing['status']}");
+$adminAfterMissingDigest = (string)$pdo->query("SELECT digest_mode FROM users WHERE id = {$adminId}")->fetchColumn();
+$adminAfterMissingPref = (int)$pdo->query("SELECT COUNT(*) FROM notification_preferences WHERE user_id = {$adminId} AND enabled = 1")->fetchColumn();
+check('Admin: eksik CSRF kaydetmez (digest)', $adminAfterMissingDigest === $adminBeforeDigest, "before={$adminBeforeDigest} after={$adminAfterMissingDigest}");
+check('Admin: eksik CSRF kaydetmez (pref)', $adminAfterMissingPref === $adminBeforePref, "before={$adminBeforePref} after={$adminAfterMissingPref}");
+
+$adminInvalid = $adminClient->request('POST', "modules/admin/notification_preferences.php?user_id={$adminId}", [
+    'csrf_token' => 'invalid-csrf-token',
+    'user_id' => (string)$adminId,
+    'digest_mode' => 'none',
+    'pref' => ['ticket.created' => '1'],
+], true);
+check('Admin: gecersiz CSRF reddedilir', stripos($adminInvalid['body'], 'Güvenlik doğrulaması başarısız') !== false, "status={$adminInvalid['status']}");
+$adminAfterInvalidDigest = (string)$pdo->query("SELECT digest_mode FROM users WHERE id = {$adminId}")->fetchColumn();
+$adminAfterInvalidPref = (int)$pdo->query("SELECT COUNT(*) FROM notification_preferences WHERE user_id = {$adminId} AND enabled = 1")->fetchColumn();
+check('Admin: gecersiz CSRF kaydetmez (digest)', $adminAfterInvalidDigest === $adminBeforeDigest, "before={$adminBeforeDigest} after={$adminAfterInvalidDigest}");
+check('Admin: gecersiz CSRF kaydetmez (pref)', $adminAfterInvalidPref === $adminBeforePref, "before={$adminBeforePref} after={$adminAfterInvalidPref}");
+
+$selfBeforeDigest = (string)$pdo->query("SELECT digest_mode FROM users WHERE id = {$selfId}")->fetchColumn();
+$selfBeforePref = (int)$pdo->query("SELECT COUNT(*) FROM notification_preferences WHERE user_id = {$selfId} AND enabled = 1")->fetchColumn();
+$selfMissing = $selfClient->request('POST', 'modules/notifications/preferences.php', [
+    'digest_mode' => 'none',
+    'pref' => ['ticket.created' => '1'],
+], true);
+check('Self: eksik CSRF reddedilir', stripos($selfMissing['body'], 'Güvenlik doğrulaması başarısız') !== false, "status={$selfMissing['status']}");
+$selfAfterMissingDigest = (string)$pdo->query("SELECT digest_mode FROM users WHERE id = {$selfId}")->fetchColumn();
+$selfAfterMissingPref = (int)$pdo->query("SELECT COUNT(*) FROM notification_preferences WHERE user_id = {$selfId} AND enabled = 1")->fetchColumn();
+check('Self: eksik CSRF kaydetmez (digest)', $selfAfterMissingDigest === $selfBeforeDigest, "before={$selfBeforeDigest} after={$selfAfterMissingDigest}");
+check('Self: eksik CSRF kaydetmez (pref)', $selfAfterMissingPref === $selfBeforePref, "before={$selfBeforePref} after={$selfAfterMissingPref}");
+
+$selfInvalid = $selfClient->request('POST', 'modules/notifications/preferences.php', [
+    'csrf_token' => 'invalid-csrf-token',
+    'digest_mode' => 'none',
+    'pref' => ['ticket.created' => '1'],
+], true);
+check('Self: gecersiz CSRF reddedilir', stripos($selfInvalid['body'], 'Güvenlik doğrulaması başarısız') !== false, "status={$selfInvalid['status']}");
+$selfAfterInvalidDigest = (string)$pdo->query("SELECT digest_mode FROM users WHERE id = {$selfId}")->fetchColumn();
+$selfAfterInvalidPref = (int)$pdo->query("SELECT COUNT(*) FROM notification_preferences WHERE user_id = {$selfId} AND enabled = 1")->fetchColumn();
+check('Self: gecersiz CSRF kaydetmez (digest)', $selfAfterInvalidDigest === $selfBeforeDigest, "before={$selfBeforeDigest} after={$selfAfterInvalidDigest}");
+check('Self: gecersiz CSRF kaydetmez (pref)', $selfAfterInvalidPref === $selfBeforePref, "before={$selfBeforePref} after={$selfAfterInvalidPref}");
 
 echo "\nSonuc: {$passed} gecti, {$failed} basarisiz.\n";
 if ($failed > 0) {

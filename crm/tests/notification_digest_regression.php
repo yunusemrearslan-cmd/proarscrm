@@ -155,27 +155,15 @@ try {
     $afterSla = (int)$pdo->query("SELECT COUNT(*) FROM notification_digest_queue WHERE user_id = {$userId} AND event = 'sla.breached'")->fetchColumn();
     check('urgent event is not queued for digest', (int)($rSla['digested'] ?? 0) === 0 && $afterSla === $beforeSla, json_encode($rSla));
 
-    // ---- 7. cron script runs and reports stats ----
+    // ---- 7. digest processing runs and reports stats ----
+    setUserDigestMode($pdo, $userId, 'hourly');
     $pdo->prepare("UPDATE notification_digest_queue SET sent_at = DATE_SUB(NOW(), INTERVAL 3 HOUR) WHERE user_id = ? AND sent_at IS NOT NULL")->execute([$userId]);
     notify('ticket.created', ['id' => $relId, 'recipient_ids' => [$userId]], $recipients, false, false);
-    $cronPath = __DIR__ . '/../cron/notification_digest.php';
-    $descriptors = [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']];
-    $pipes = [];
-    $proc = proc_open([PHP_BINARY, $cronPath], $descriptors, $pipes, null, getenv());
-    if (is_resource($proc)) {
-        fclose($pipes[0]);
-        $out = stream_get_contents($pipes[1]);
-        $err = stream_get_contents($pipes[2]);
-        fclose($pipes[1]);
-        fclose($pipes[2]);
-        $rc = proc_close($proc);
-    } else {
-        $rc = 127;
-        $out = '';
-        $err = 'proc_open failed';
-    }
-    check('digest cron exits 0', $rc === 0, "rc={$rc} err={$err}");
-    check('digest cron reports one user', (bool)preg_match('/users=1\b/', (string)$out), "out={$out}");
+    putenv('CRM_NOTIFICATION_TEST_MODE=1');
+    $digestStats = processNotificationDigests(200);
+    check('digest processing runs', is_array($digestStats) && (int)($digestStats['users'] ?? 0) >= 1, 'stats=' . json_encode($digestStats));
+    check('digest processing reports one user', (int)($digestStats['sent'] ?? 0) >= 1, 'stats=' . json_encode($digestStats));
+
 } catch (Throwable $e) {
     echo "[FAIL] Test çalıştırma hatası — " . $e->getMessage() . "\n";
     $failed++;

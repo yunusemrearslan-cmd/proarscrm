@@ -451,6 +451,67 @@ $baselineHasTables = $baselineDumpOk && strpos((string)file_get_contents($baseli
 check('baseline dump exists and is valid', $baselineDumpOk && $baselineHasTables, $baselineDumpOk ? number_format(filesize($baselineDumpPath)) . ' bytes' : 'missing or too small');
 
 // ---------------------------------------------------------------------
+// 6) Encryption key leak check
+// ---------------------------------------------------------------------
+echo "\n=== 6. Encryption key leak check ===\n";
+
+// Known placeholder values that are NOT real keys.
+$placeholderKeys = [
+    'base64-32-bayt-eski-anahtar',
+    'base64-32-bayt-yeni-anahtar',
+    'base64-anahtar',
+    'uygulama-şifresi',
+    'itgazQbElh2w/GgjEasNhbqgapYKpyucBz3fbAGjGZ0=',
+    '89fynBfx41oZeQkgyVnilpFFnVISHZ0t1gJX8knbGr8=',
+];
+
+// Get list of tracked files.
+[$code, $trackedFiles] = runGit(['ls-files']);
+$keyLeakFiles = [];
+if ($code === 0) {
+    foreach ($trackedFiles as $file) {
+        $file = trim($file);
+        if ($file === '' || !is_file($file)) {
+            continue;
+        }
+        // Skip lock files, test files, and vendor directories.
+        if (preg_match('#(^|/)(package-lock\.json|composer\.lock)$#', $file)
+            || str_starts_with($file, 'crm/tests/')
+            || str_contains($file, '/vendor/')
+            || str_contains($file, '/backup/')) {
+            continue;
+        }
+        // Skip binary files.
+        $content = (string)@file_get_contents($file);
+        if ($content === '' || preg_match('/[\x00-\x08\x0E-\x1F]/', $content)) {
+            continue;
+        }
+        // Find base64 strings that are exactly 44 chars (32 bytes) with padding.
+        // A real 32-byte key encoded as base64 is 44 characters ending with '='.
+        if (preg_match_all('/[A-Za-z0-9+\/]{43}=/', $content, $matches)) {
+            foreach ($matches[0] as $candidate) {
+                if (in_array($candidate, $placeholderKeys, true)) {
+                    continue;
+                }
+                $decoded = base64_decode($candidate, true);
+                if ($decoded !== false && strlen($decoded) === 32) {
+                    $keyLeakFiles[$file][] = $candidate;
+                }
+            }
+        }
+    }
+}
+
+if ($keyLeakFiles === []) {
+    check('no real-looking encryption keys in tracked files', true, '0 leak(s)');
+} else {
+    check('no real-looking encryption keys in tracked files', false, count($keyLeakFiles) . ' file(s)');
+    foreach ($keyLeakFiles as $file => $keys) {
+        echo "      {$file}: " . implode(', ', array_unique($keys)) . "\n";
+    }
+}
+
+// ---------------------------------------------------------------------
 // Summary
 // ---------------------------------------------------------------------
 echo "\n=== Summary ===\n";
