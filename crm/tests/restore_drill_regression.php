@@ -14,6 +14,7 @@ require_once INCLUDES_PATH . 'job_status.php';
 require_once INCLUDES_PATH . 'backup_restore_drill.php';
 require_once INCLUDES_PATH . 'backup_files.php';
 require_once INCLUDES_PATH . 'backup_encrypted_restore.php';
+require_once __DIR__ . '/restore_drill_test_helper.php';
 
 $results = ['pass' => 0, 'fail' => 0, 'failures' => []];
 
@@ -28,64 +29,6 @@ function rd_check(string $name, bool $condition, string $detail = ''): void
         $results['failures'][] = $name . ($detail !== '' ? ' — ' . $detail : '');
         echo "[FAIL] {$name}" . ($detail !== '' ? " — {$detail}" : '') . "\n";
     }
-}
-
-function rd_run_php(array $args, array $env, string $outFile, float $timeout = 60.0): array
-{
-    @unlink($outFile);
-    $proc = proc_open(
-        array_merge([PHP_BINARY], $args),
-        [0 => ['pipe', 'r'], 1 => ['file', $outFile, 'w'], 2 => ['file', $outFile, 'a']],
-        $pipes,
-        dirname(__DIR__, 2),
-        $env
-    );
-    if (!is_resource($proc)) {
-        return [127, ''];
-    }
-    fclose($pipes[0]);
-    $exit = null;
-    $deadline = microtime(true) + $timeout;
-    while (microtime(true) < $deadline) {
-        $status = proc_get_status($proc);
-        if (!$status['running']) {
-            $exit = (int)$status['exitcode'];
-            break;
-        }
-        usleep(50000);
-    }
-    if ($exit === null) {
-        proc_terminate($proc, 9);
-        $exit = 124;
-    }
-    proc_close($proc);
-    return [$exit, is_file($outFile) ? (string)@file_get_contents($outFile) : ''];
-}
-
-function rd_write_dump_enc(string $path, string $sql, string $key): void
-{
-    $gzTmp = $path . '.gz.tmp';
-    $gzip = gzencode($sql, 9);
-    if ($gzip === false || file_put_contents($gzTmp, $gzip) === false) {
-        throw new RuntimeException('Test dump gzip failed');
-    }
-    try {
-        backupFilesEncryptFile($gzTmp, $path, $key);
-    } finally {
-        @unlink($gzTmp);
-    }
-}
-
-function rd_write_zip(string $zipPath, array $entries): void
-{
-    $zip = new ZipArchive();
-    if ($zip->open($zipPath, ZipArchive::CREATE | ZipArchive::OVERWRITE) !== true) {
-        throw new RuntimeException('Test zip open failed');
-    }
-    foreach ($entries as $name => $content) {
-        $zip->addFromString($name, $content);
-    }
-    $zip->close();
 }
 
 $suffix = bin2hex(random_bytes(4));
@@ -123,51 +66,20 @@ try {
 
     // Create a complete dump from the QA schema. Skip views, triggers and
     // routines so the dump has no definers and needs no post-processing.
-    $mysqldumpBin = trim((string)(getenv('CRM_MYSQLDUMP_BIN') ?: ''));
-    if ($mysqldumpBin === '' || !is_file($mysqldumpBin)) {
-        $mysqldumpBin = backupRestoreDrillBinary('mysqldump') ?? '';
-    }
-    $sql = null;
-    if ($mysqldumpBin !== '') {
-        $dbHost = defined('DB_HOST') ? (string)DB_HOST : '127.0.0.1';
-        $dbPort = defined('DB_PORT') ? (string)DB_PORT : '3306';
-        $dbUser = defined('DB_USER') ? (string)DB_USER : 'root';
-        $dbPass = defined('DB_PASS') ? (string)DB_PASS : '';
-        $dbName = (string)$pdo->query('SELECT DATABASE()')->fetchColumn();
-        $views = $pdo->query("SELECT table_name FROM information_schema.tables WHERE table_schema = DATABASE() AND table_type = 'VIEW'")->fetchAll(PDO::FETCH_COLUMN);
-        $dumpCmd = escapeshellarg($mysqldumpBin)
-            . ' --host=' . escapeshellarg($dbHost)
-            . ' --port=' . escapeshellarg($dbPort)
-            . ' --user=' . escapeshellarg($dbUser)
-            . ' --password=' . escapeshellarg($dbPass)
-            . ' --single-transaction --skip-triggers --skip-routines --no-tablespaces';
-        foreach ($views as $view) {
-            $dumpCmd .= ' ' . escapeshellarg('--ignore-table=' . $dbName . '.' . $view);
-        }
-        $dumpCmd .= ' ' . escapeshellarg($dbName) . ' 2>/dev/null';
-        $dumpOutput = @shell_exec($dumpCmd);
-        if (is_string($dumpOutput) && trim($dumpOutput) !== '') {
-            $sql = $dumpOutput;
-        }
-    }
+    $committedDump = dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'crm' . DIRECTORY_SEPARATOR . 'backup' . DIRECTORY_SEPARATOR . 'proars_crm_2026-12-29_023001.sql';
+    $sql = restoreDrillTestDatabaseDump($pdo, $committedDump);
     if ($sql === null) {
-        // Fall back to the committed complete dump file if mysqldump is unavailable.
-        $committedDump = dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'crm' . DIRECTORY_SEPARATOR . 'backup' . DIRECTORY_SEPARATOR . 'proars_crm_2026-12-29_023001.sql';
-        if (is_file($committedDump)) {
-            $sql = (string)file_get_contents($committedDump);
-        } else {
-            fwrite(STDERR, "No complete database dump available. mysqldump is required for restore_drill test.\n");
-            exit(1);
-        }
+        fwrite(STDERR, "No complete database dump available. mysqldump is required for restore_drill test.\n");
+        exit(1);
     }
     $dumpName = 'proars_crm_2026-12-29_023001.sql.gz.enc';
     $archiveName = 'proars_crm_files_2026-12-29_023001.zip.enc';
-    rd_write_dump_enc($offsiteDir . DIRECTORY_SEPARATOR . $dumpName, $sql, $key);
+    restoreDrillTestWriteDumpEnc($offsiteDir . DIRECTORY_SEPARATOR . $dumpName, $sql, $key);
 
     // Use an archive larger than 1 MiB to exercise multi-chunk decryption.
     $largeContent = random_bytes(1048577);
     $zipSource = $baseDir . DIRECTORY_SEPARATOR . 'source_files.zip';
-    rd_write_zip($zipSource, [
+    restoreDrillTestWriteZip($zipSource, [
         'large_file.bin' => $largeContent,
     ]);
     backupFilesEncryptFile($zipSource, $offsiteDir . DIRECTORY_SEPARATOR . $archiveName, $key);
@@ -343,7 +255,7 @@ try {
         json_encode($resultMissing, JSON_UNESCAPED_UNICODE));
 
     // 7. Decrypted dump is not valid SQL
-    rd_write_dump_enc($badSqlDir . DIRECTORY_SEPARATOR . $dumpName, str_repeat('not sql data ', 20), $key);
+    restoreDrillTestWriteDumpEnc($badSqlDir . DIRECTORY_SEPARATOR . $dumpName, str_repeat('not sql data ', 20), $key);
     copy($offsiteDir . DIRECTORY_SEPARATOR . $archiveName, $badSqlDir . DIRECTORY_SEPARATOR . $archiveName);
     $resultBadSql = backupEncryptedRestoreRun($pdo, [
         'offsite_dir' => $badSqlDir,
@@ -368,7 +280,7 @@ try {
         'CRM_JOB_FAILURE_ALERT_THRESHOLD' => '3',
     ]);
     $repoRoot = dirname(__DIR__, 2);
-    [$cliExit, $cliOut] = rd_run_php([$repoRoot . '/bin/restore_drill.php'], $successEnv, $outFile);
+    [$cliExit, $cliOut] = restoreDrillTestRunPhp([$repoRoot . '/bin/restore_drill.php'], $successEnv, $outFile);
     $cliRow = jobStatusRead('restore_drill');
     rd_check('CLI tatbikatı başarıyla çalışır ve iş durumunu kaydeder',
         $cliExit === 0
@@ -389,7 +301,7 @@ try {
         'CRM_JOB_STATUS_DIR' => $cliFailStatusDir,
         'CRM_JOB_FAILURE_ALERT_THRESHOLD' => '0',
     ]);
-    [$cliFailExit, $cliFailOut] = rd_run_php([$repoRoot . '/bin/restore_drill.php'], $failEnv, $outFile);
+    [$cliFailExit, $cliFailOut] = restoreDrillTestRunPhp([$repoRoot . '/bin/restore_drill.php'], $failEnv, $outFile);
     $cliFailRow = jobStatusRead('restore_drill');
     rd_check('CLI tatbikatı şifre çözme hatasında 1 kodu ve hata durumu kaydeder',
         $cliFailExit === 1
@@ -413,14 +325,14 @@ try {
     $largeContent = random_bytes(1048577); // just over 1 MiB
     $smallContent = 'small file content for verification';
     $largeZipSource = $baseDir . DIRECTORY_SEPARATOR . 'large_source.zip';
-    rd_write_zip($largeZipSource, [
+    restoreDrillTestWriteZip($largeZipSource, [
         'large_file.bin' => $largeContent,
         'small_file.txt' => $smallContent,
         'nested/dir/file.txt' => 'nested content',
     ]);
     $largeDumpName = 'proars_crm_large_001.sql.gz.enc';
     $largeArchiveName = 'proars_crm_large_files_001.zip.enc';
-    rd_write_dump_enc($largeOffsiteDir . DIRECTORY_SEPARATOR . $largeDumpName, $sql, $key);
+    restoreDrillTestWriteDumpEnc($largeOffsiteDir . DIRECTORY_SEPARATOR . $largeDumpName, $sql, $key);
     backupFilesEncryptFile($largeZipSource, $largeOffsiteDir . DIRECTORY_SEPARATOR . $largeArchiveName, $key);
 
     $largeEnv = array_merge($baseEnv, [
@@ -431,7 +343,7 @@ try {
         'CRM_JOB_STATUS_DIR' => $largeStatusDir,
         'CRM_JOB_FAILURE_ALERT_THRESHOLD' => '3',
     ]);
-    [$largeExit, $largeOut] = rd_run_php([$repoRoot . '/bin/restore_drill.php'], $largeEnv, $outFile);
+    [$largeExit, $largeOut] = restoreDrillTestRunPhp([$repoRoot . '/bin/restore_drill.php'], $largeEnv, $outFile);
     putenv('CRM_JOB_STATUS_DIR=' . $largeStatusDir);
     $largeRow = jobStatusRead('restore_drill');
     rd_check('CLI tatbikatı büyük zip (>1 MiB) ile başarıyla çalışır',

@@ -1482,7 +1482,12 @@ function emailSyncAccount(PDO $pdo, array $account, ?int $fallbackUserId = null,
     }
 
     try {
-        return emailSyncAccountLocked($pdo, $account, $fallbackUserId, $perAccountTimeout);
+        $result = emailSyncAccountLocked($pdo, $account, $fallbackUserId, $perAccountTimeout);
+        emailRecordSyncRun($pdo, $accountId, $result);
+        return $result;
+    } catch (Throwable $e) {
+        emailRecordSyncRun($pdo, $accountId, ['ok' => false, 'error' => $e->getMessage()]);
+        throw $e;
     } finally {
         try {
             $releaseStmt = $pdo->prepare('SELECT RELEASE_LOCK(?)');
@@ -1493,7 +1498,35 @@ function emailSyncAccount(PDO $pdo, array $account, ?int $fallbackUserId = null,
     }
 }
 
-/** @return array{ok:bool,new:int,error:string,status:string,last_checked_at:?string,retries:int} */
+/**
+ * Store one IMAP sync result for the per-account health dashboard.
+ * Missing table or write errors never break the actual sync.
+ */
+function emailRecordSyncRun(PDO $pdo, int $accountId, array $result): void
+{
+    if ($accountId <= 0) {
+        return;
+    }
+    try {
+        $ok = !empty($result['ok']) ? 1 : 0;
+        $error = $ok ? '' : trim((string)($result['error'] ?? ''));
+        if ($error !== '' && function_exists('secretScrub')) {
+            $error = secretScrub($error, []);
+        }
+        $pdo->prepare('INSERT INTO mail_sync_runs (account_id, ok, new_count, failed_count, error_message) VALUES (?, ?, ?, ?, ?)')
+            ->execute([
+                $accountId,
+                $ok,
+                max(0, (int)($result['new'] ?? 0)),
+                max(0, (int)($result['failed'] ?? 0)),
+                $error !== '' ? mb_substr($error, 0, 500) : null,
+            ]);
+    } catch (Throwable $e) {
+        error_log('[email/sync] run history write failed: ' . $e->getMessage());
+    }
+}
+
+/** @return array{ok:bool,new:int,failed:int,error:string,status:string,last_checked_at:?string,retries:int} */
 function emailSyncAccountLocked(PDO $pdo, array $account, ?int $fallbackUserId = null, int $perAccountTimeout = 30): array
 {
     $accountId = (int)($account['id'] ?? 0);
@@ -1580,7 +1613,7 @@ function emailSyncAccountLocked(PDO $pdo, array $account, ?int $fallbackUserId =
             $pdo->prepare('UPDATE mail_accounts SET last_uid = ?, uidvalidity = ?, last_sent_uid = ?, sent_uidvalidity = ?, last_checked_at = NOW(), last_status = ?, error_count = 0, updated_at = NOW() WHERE id = ?')
                 ->execute([(int)$inbox['last_uid'], (int)$inbox['uidvalidity'], $sentLastUid, $sentUidValidity, mb_substr($status, 0, 255), $accountId]);
 
-            return ['ok' => true, 'new' => $totalNew, 'error' => '', 'status' => $status, 'last_checked_at' => date('Y-m-d H:i:s'), 'retries' => $retryCount];
+            return ['ok' => true, 'new' => $totalNew, 'failed' => $totalFailed, 'error' => '', 'status' => $status, 'last_checked_at' => date('Y-m-d H:i:s'), 'retries' => $retryCount];
         } catch (Throwable $e) {
             $lastException = $e;
             $elapsed = microtime(true) - $start;

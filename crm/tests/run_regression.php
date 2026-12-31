@@ -144,13 +144,18 @@ function qaProvisionDatabase(string $mysqlBin, string $dbHost, string $dbPort, s
     $safePass = str_replace(['\\', "'"], ['\\\\', "''"], $dbPass);
     $safeUser = str_replace(['\\', "'"], ['\\\\', "''"], $dbUser);
     $sql = "CREATE DATABASE IF NOT EXISTS `{$qaDb}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;";
-    foreach (array_values(array_filter(array_unique(['localhost', $dbHost]))) as $host) {
+    $hosts = array_values(array_unique(['localhost', $dbHost]));
+    foreach ($hosts as $host) {
         // CREATE USER IF NOT EXISTS works on MySQL 8 and MariaDB; ALTER USER
         // ensures password changes take effect for existing users.
         $safeHost = str_replace(['\\', "'"], ['\\\\', "''"], $host);
         $sql .= " CREATE USER IF NOT EXISTS '{$safeUser}'@'{$safeHost}' IDENTIFIED BY '{$safePass}';"
             . " ALTER USER '{$safeUser}'@'{$safeHost}' IDENTIFIED BY '{$safePass}';"
             . " GRANT ALL PRIVILEGES ON `{$qaDb}`.* TO '{$safeUser}'@'{$safeHost}';";
+    }
+    foreach ($hosts as $host) {
+        $safeHost = str_replace(['\', "'"], ['\\', "''"], $host);
+        $sql .= " GRANT SELECT ON `{$qaDb}`.`portal_role_capabilities` TO '{$safeUser}'@'{$safeHost}';";
     }
     [$rc, $out] = qaMysqlRun($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, '-e ' . escapeshellarg($sql));
     if ($rc !== 0) {

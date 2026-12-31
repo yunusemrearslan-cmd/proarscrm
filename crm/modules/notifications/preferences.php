@@ -76,11 +76,6 @@ try {
 } catch (Throwable $e) {
 }
 
-$settings = [];
-try {
-    $settings = getSettings();
-} catch (Throwable $e) {
-}
 $qh = userQuietHours($pdo, $userId);
 $quietStart = $qh ? $qh[0] : 22;
 $quietEnd = $qh ? $qh[1] : 8;

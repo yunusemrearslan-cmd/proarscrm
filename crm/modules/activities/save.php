@@ -52,13 +52,8 @@ if ($action === 'edit' && $id <= 0) {
 if ($action === 'bulk') {
     $ids = bulkIds($_POST['ids'] ?? null);
     $bulkAction = strtolower(trim((string)($_POST['bulk_action'] ?? '')));
-    if (in_array($bulkAction, ['assign', 'reassign', 'assign_owner'], true)) {
-        $bulkAction = 'reassign';
-    } elseif (in_array($bulkAction, ['reschedule', 'reschedule_due'], true)) {
-        $bulkAction = 'reschedule';
-    } elseif ($bulkAction === 'status') {
-        $bulkAction = '';
-    }
+    // Yalnızca kanonik adlar kabul edilir; takma adlar (assign, assign_owner,
+    // reschedule_due, status) kaldırılmıştır.
 
     if (empty($ids)) {
         setFlashMessage('Toplu islem için en az bir aktivite secin.', 'warning');
@@ -73,7 +68,7 @@ if ($action === 'bulk') {
     $ownerId = 0;
     $dueDate = '';
     if ($bulkAction === 'reassign') {
-        $ownerRaw = trim((string)($_POST['bulk_user_id'] ?? ($_POST['bulk_owner_id'] ?? '')));
+        $ownerRaw = trim((string)($_POST['bulk_user_id'] ?? ''));
         if ($ownerRaw === '' || !preg_match('/^\d+$/', $ownerRaw) || (int)$ownerRaw <= 0) {
             setFlashMessage('Geçerli bir sorumlu seçin.', 'danger');
             redirect(BASE_URL . 'modules/activities/index.php');
@@ -86,7 +81,7 @@ if ($action === 'bulk') {
             redirect(BASE_URL . 'modules/activities/index.php');
         }
     } elseif ($bulkAction === 'reschedule') {
-        $dueDateRaw = trim((string)($_POST['bulk_due_date'] ?? ($_POST['due_date'] ?? '')));
+        $dueDateRaw = trim((string)($_POST['bulk_due_date'] ?? ''));
         $dateObj = DateTime::createFromFormat('Y-m-d', $dueDateRaw);
         if ($dueDateRaw === '' || !$dateObj || $dateObj->format('Y-m-d') !== $dueDateRaw) {
             setFlashMessage('Geçerli bir tarih seçin.', 'danger');

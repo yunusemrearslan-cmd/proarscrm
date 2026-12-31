@@ -334,6 +334,11 @@ $roleLabels = ['admin' => 'Yönetici', 'manager' => 'İşletme Yöneticisi', 'us
                                 <i class="bi bi-envelope-at me-2"></i> Mail Ayarları
                             </a>
                         </li>
+                        <li>
+                            <a class="dropdown-item" href="<?= BASE_URL ?>modules/admin/email_sync_health.php">
+                                <i class="bi bi-envelope-pulse me-2"></i> E-posta Senkron Sağlığı
+                            </a>
+                        </li>
                         <li><hr class="dropdown-divider"></li>
                         <li class="dropdown-item-text text-uppercase" style="font-size:0.66rem; letter-spacing:0.08em;">Ekip</li>
                         <li>

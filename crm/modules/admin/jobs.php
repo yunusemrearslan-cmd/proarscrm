@@ -194,7 +194,12 @@ try {
 <div class="card shadow-sm mb-4">
     <div class="card-header d-flex justify-content-between align-items-center flex-wrap gap-2">
         <span><i class="bi bi-envelope-at me-2"></i>E-posta Hesapları Senkronizasyon Durumu</span>
-        <span class="small text-muted">Hesap bazlı son senkronizasyon ve hata bilgisi</span>
+        <span class="d-flex align-items-center gap-2">
+            <span class="small text-muted">Hesap bazlı son senkronizasyon ve hata bilgisi</span>
+            <a href="<?= BASE_URL ?>modules/admin/email_sync_health.php" class="btn btn-sm btn-outline-primary">
+                <i class="bi bi-envelope-pulse me-1"></i>Detaylı Sağlık Paneli
+            </a>
+        </span>
     </div>
     <div class="table-responsive">
         <table class="table table-hover align-middle mb-0 table-mobile-cards">

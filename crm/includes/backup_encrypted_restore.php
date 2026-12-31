@@ -278,19 +278,6 @@ if (!function_exists('backupEncryptedRestoreOffsiteDir')) {
         return backupRestoreDrillBinary('mysql');
     }
 
-    /**
-     * Remove views and definer-bearing conditional comments from a SQL dump.
-     * Definers from the source server may not exist in the scratch database.
-     */
-    function backupEncryptedRestoreStripViewsSql(string $sql): string
-    {
-        $sql = preg_replace('/\/\*!500[0-9]{2}.*?\*\//s', '', $sql) ?? $sql;
-        $sql = preg_replace('/DROP (?:TABLE|VIEW) IF EXISTS `[^`]+`\s*;\s*(?=CREATE (?:ALGORITHM|VIEW))/s', '', $sql) ?? $sql;
-        $sql = preg_replace('/CREATE (?:ALGORITHM|VIEW|OR REPLACE).*?;/s', '', $sql) ?? $sql;
-
-        return $sql;
-    }
-
     function backupEncryptedRestoreFinish(array $result, float $started): array
     {
         $result['duration_s'] = round(microtime(true) - $started, 2);
@@ -464,8 +451,6 @@ if (!function_exists('backupEncryptedRestoreOffsiteDir')) {
                 $result['message'] = 'Çözülen döküm okunamadı.';
                 return backupEncryptedRestoreFinish($result, $started);
             }
-            // Views are not needed for the restore drill (only base tables are checked).
-            $dumpSql = backupEncryptedRestoreStripViewsSql($dumpSql);
             // Import with the MySQL CLI client. PDO::exec() with multi-statements
             // is unreliable on MySQL 8.0. stdout/stderr go to a scratch log file
             // so a full stdin pipe can never block the child process.

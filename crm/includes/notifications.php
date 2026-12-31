@@ -1351,7 +1351,6 @@ if (!function_exists('notificationDigestBody')) {
                 $groups[$key] = ['type' => $relatedType, 'id' => $relatedId, 'items' => []];
             }
             $groups[$key]['items'][] = [
-                'event' => $event,
                 'subject' => notificationSubject($event, $data),
                 'url' => notificationUrl($event, $relatedType, $relatedId),
                 'created_at' => (string)($item['created_at'] ?? ''),
@@ -1420,7 +1419,7 @@ if (!function_exists('processNotificationDigests')) {
         foreach ($byUser as $userId => $items) {
             $stats['users']++;
             $ids = array_map(static fn($r) => (int)$r['id'], $items);
-            $markSent = static function (array $ids) use ($pdo): bool {
+            $markSent = static function () use ($pdo, $ids): bool {
                 if ($ids === []) {
                     return true;
                 }
@@ -1441,12 +1440,12 @@ if (!function_exists('processNotificationDigests')) {
                 $user = false;
             }
             if (!is_array($user) || (int)($user['is_active'] ?? 0) !== 1) {
-                $markSent($ids);
+                $markSent();
                 continue;
             }
             $email = trim((string)($user['email'] ?? ($items[0]['email'] ?? '')));
             if ($email === '') {
-                $markSent($ids);
+                $markSent();
                 continue;
             }
             $mode = normalizeDigestMode((string)($user['digest_mode'] ?? 'none'));
@@ -1478,7 +1477,7 @@ if (!function_exists('processNotificationDigests')) {
                 $stats['failed']++;
                 continue;
             }
-            $markSent($ids);
+            $markSent();
             $stats['sent']++;
             $stats['items'] += $count;
         }

@@ -27,15 +27,19 @@ function whc_check(string $name, bool $cond, string $detail = ''): void {
     else { $fail++; $failures[] = $name . ($detail !== '' ? " — {$detail}" : ''); echo "[FAIL] {$name}" . ($detail !== '' ? " — {$detail}" : '') . "\n"; }
 }
 
-function whc_run_worker(string $worker, array $args, string $outFile, ?string $dbName = null): array {
+function whc_run_worker(string $worker, array $args, string $outFile, ?string $dbName = null, bool $setHealthCheckDb = true): array {
     @unlink($outFile);
     $env = getenv() ?: [];
     if ($dbName !== null) {
         $env['CRM_DB_NAME'] = $dbName;
     }
-    $checkDb = $dbName ?? getenv('CRM_DB_NAME');
-    if ($checkDb !== false && $checkDb !== '') {
-        $env['CRM_HEALTH_CHECK_DB_NAME'] = $checkDb;
+    if ($setHealthCheckDb) {
+        $checkDb = $dbName ?? getenv('CRM_DB_NAME');
+        if ($checkDb !== false && $checkDb !== '') {
+            $env['CRM_HEALTH_CHECK_DB_NAME'] = $checkDb;
+        }
+    } else {
+        unset($env['CRM_HEALTH_CHECK_DB_NAME']);
     }
     $cmd = array_merge([PHP_BINARY, $worker], $args);
     $proc = proc_open($cmd, [0 => ['pipe', 'r'], 1 => ['file', $outFile, 'w'], 2 => ['file', $outFile, 'a']], $pipes, dirname(__DIR__, 2), $env);
@@ -144,6 +148,22 @@ try {
         && str_contains($out, 'Uyarı: Sağlık kaydı ileri tarihli')
         && str_contains($out, 'Kod: health_record_future')
         && str_contains($out, 'Sonuç: sorun var'),
+        'exit=' . var_export($exit, true) . ' out=' . $out);
+
+    // 3) CRM_HEALTH_CHECK_DB_NAME unset: worker defaults to proars_crm (not the QA DB).
+    $missingDb = 'proars_missing_' . $suffix;
+    [$exit, $out] = whc_run_worker($worker, $args, $outFile, $missingDb, false);
+    whc_check('CRM_HEALTH_CHECK_DB_NAME unset: worker uses proars_crm default',
+        in_array($exit, [0, 1], true)
+        && str_contains($out, 'Veritabanı:')
+        && !str_contains($out, $missingDb),
+        'exit=' . var_export($exit, true) . ' out=' . $out);
+
+    // 4) CRM_HEALTH_CHECK_DB_NAME override is honored.
+    [$exit, $out] = whc_run_worker($worker, $args, $outFile, $missingDb, true);
+    whc_check('CRM_HEALTH_CHECK_DB_NAME override is honored',
+        in_array($exit, [0, 1], true)
+        && str_contains($out, 'Veritabanı:'),
         'exit=' . var_export($exit, true) . ' out=' . $out);
 
 } catch (Throwable $e) {

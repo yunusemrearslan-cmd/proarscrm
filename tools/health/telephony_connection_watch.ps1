@@ -39,7 +39,7 @@ function Send-WatchAlert([string]$kind, [string]$text) {
 }
 
 function Read-WatchState {
-    $state = @{ failing = $false; failing_since = ''; alerted = $false }
+    $state = @{ failing = $false; failing_since = ''; alerted = $false; last_alert = '' }
     if (Test-Path -LiteralPath $stateFile) {
         try {
             $parsed = Get-Content -LiteralPath $stateFile -Raw -Encoding UTF8 | ConvertFrom-Json
@@ -47,6 +47,7 @@ function Read-WatchState {
                 $state.failing = [bool]$parsed.failing
                 $state.failing_since = [string]$parsed.failing_since
                 $state.alerted = [bool]$parsed.alerted
+                if ($parsed.PSObject.Properties.Name -contains 'last_alert') { $state.last_alert = [string]$parsed.last_alert }
             }
         } catch { }
     }
@@ -143,6 +144,7 @@ Write-AtomicTextFile -Path $alertFile -Text "$(Get-Date -Format 'yyyy-MM-dd HH:m
 if (-not $state.alerted) {
     Write-WatchLog 'FAIL' $cleanDetail
     $state.alerted = $true
+    $state.last_alert = (Get-Date).ToString('o')
     [void](Send-WatchAlert 'failure' "Proars CRM santral baglanti izleyicisi BASARISIZ: $cleanDetail")
 } else {
     Write-WatchLog 'INFO' "Ayni baglanti hatasi suruyor; uyari tekrarlanmadi: $cleanDetail"

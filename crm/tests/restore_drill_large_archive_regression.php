@@ -14,6 +14,7 @@ require_once __DIR__ . '/../config/app.php';
 require_once INCLUDES_PATH . 'backup_restore_drill.php';
 require_once INCLUDES_PATH . 'backup_files.php';
 require_once INCLUDES_PATH . 'backup_encrypted_restore.php';
+require_once __DIR__ . '/restore_drill_test_helper.php';
 
 $results = ['pass' => 0, 'fail' => 0, 'failures' => []];
 
@@ -27,64 +28,6 @@ function rdla_check(string $name, bool $condition, string $detail = ''): void
         $results['fail']++;
         $results['failures'][] = $name . ($detail !== '' ? ' — ' . $detail : '');
         echo "[FAIL] {$name}" . ($detail !== '' ? " — {$detail}" : '') . "\n";
-    }
-}
-
-function rdla_run_php(array $args, array $env, string $outFile, float $timeout = 120.0): array
-{
-    @unlink($outFile);
-    $proc = proc_open(
-        array_merge([PHP_BINARY], $args),
-        [0 => ['pipe', 'r'], 1 => ['file', $outFile, 'w'], 2 => ['file', $outFile, 'a']],
-        $pipes,
-        dirname(__DIR__, 2),
-        $env
-    );
-    if (!is_resource($proc)) {
-        return [127, ''];
-    }
-    fclose($pipes[0]);
-    $exit = null;
-    $deadline = microtime(true) + $timeout;
-    while (microtime(true) < $deadline) {
-        $status = proc_get_status($proc);
-        if (!$status['running']) {
-            $exit = (int)$status['exitcode'];
-            break;
-        }
-        usleep(50000);
-    }
-    if ($exit === null) {
-        proc_terminate($proc, 9);
-        $exit = 124;
-    }
-    proc_close($proc);
-    return [$exit, is_file($outFile) ? (string)@file_get_contents($outFile) : ''];
-}
-
-function rdla_write_zip(string $zipPath, array $entries): void
-{
-    $zip = new ZipArchive();
-    if ($zip->open($zipPath, ZipArchive::CREATE | ZipArchive::OVERWRITE) !== true) {
-        throw new RuntimeException('Test zip open failed');
-    }
-    foreach ($entries as $name => $content) {
-        $zip->addFromString($name, $content);
-    }
-    $zip->close();
-}
-
-function rdla_write_dump_enc(string $path, string $sql, string $key): void
-{
-    $gzTmp = $path . '.gz.tmp';
-    $gzip = gzencode($sql, 9);
-    if ($gzip === false || file_put_contents($gzTmp, $gzip) === false) {
-        throw new RuntimeException('Test dump gzip failed');
-    }
-    try {
-        backupFilesEncryptFile($gzTmp, $path, $key);
-    } finally {
-        @unlink($gzTmp);
     }
 }
 
@@ -116,41 +59,11 @@ try {
     }
 
     // Build a SQL dump from mysqldump or fall back to committed dump.
-    $mysqldumpBin = trim((string)(getenv('CRM_MYSQLDUMP_BIN') ?: ''));
-    if ($mysqldumpBin === '' || !is_file($mysqldumpBin)) {
-        $mysqldumpBin = backupRestoreDrillBinary('mysqldump') ?? '';
-    }
-    $sql = null;
-    if ($mysqldumpBin !== '') {
-        $dbHost = defined('DB_HOST') ? (string)DB_HOST : '127.0.0.1';
-        $dbPort = defined('DB_PORT') ? (string)DB_PORT : '3306';
-        $dbUser = defined('DB_USER') ? (string)DB_USER : 'root';
-        $dbPass = defined('DB_PASS') ? (string)DB_PASS : '';
-        $dbName = (string)$pdo->query('SELECT DATABASE()')->fetchColumn();
-        $views = $pdo->query("SELECT table_name FROM information_schema.tables WHERE table_schema = DATABASE() AND table_type = 'VIEW'")->fetchAll(PDO::FETCH_COLUMN);
-        $dumpCmd = escapeshellarg($mysqldumpBin)
-            . ' --host=' . escapeshellarg($dbHost)
-            . ' --port=' . escapeshellarg($dbPort)
-            . ' --user=' . escapeshellarg($dbUser)
-            . ' --password=' . escapeshellarg($dbPass)
-            . ' --single-transaction --skip-triggers --skip-routines --no-tablespaces';
-        foreach ($views as $view) {
-            $dumpCmd .= ' ' . escapeshellarg('--ignore-table=' . $dbName . '.' . $view);
-        }
-        $dumpCmd .= ' ' . escapeshellarg($dbName) . ' 2>/dev/null';
-        $dumpOutput = @shell_exec($dumpCmd);
-        if (is_string($dumpOutput) && trim($dumpOutput) !== '') {
-            $sql = $dumpOutput;
-        }
-    }
+    $committedDump = dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'crm' . DIRECTORY_SEPARATOR . 'backup' . DIRECTORY_SEPARATOR . 'proars_crm_2026-12-29_023001.sql';
+    $sql = restoreDrillTestDatabaseDump($pdo, $committedDump);
     if ($sql === null) {
-        $committedDump = dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'crm' . DIRECTORY_SEPARATOR . 'backup' . DIRECTORY_SEPARATOR . 'proars_crm_2026-12-29_023001.sql';
-        if (is_file($committedDump)) {
-            $sql = (string)file_get_contents($committedDump);
-        } else {
-            fwrite(STDERR, "No complete database dump available.\n");
-            exit(1);
-        }
+        fwrite(STDERR, "No complete database dump available.\n");
+        exit(1);
     }
 
     // Build a multi-chunk PROARSBAK2 archive larger than 1 MiB.
@@ -158,14 +71,14 @@ try {
     $smallContent = 'small file content for verification';
     $nestedContent = 'nested content';
     $zipSource = $baseDir . DIRECTORY_SEPARATOR . 'source_files.zip';
-    rdla_write_zip($zipSource, [
+    restoreDrillTestWriteZip($zipSource, [
         'large_file.bin' => $largeContent,
         'small_file.txt' => $smallContent,
         'nested/dir/file.txt' => $nestedContent,
     ]);
     $dumpName = 'proars_crm_large_001.sql.gz.enc';
     $archiveName = 'proars_crm_large_files_001.zip.enc';
-    rdla_write_dump_enc($offsiteDir . DIRECTORY_SEPARATOR . $dumpName, $sql, $key);
+    restoreDrillTestWriteDumpEnc($offsiteDir . DIRECTORY_SEPARATOR . $dumpName, $sql, $key);
     backupFilesEncryptFile($zipSource, $offsiteDir . DIRECTORY_SEPARATOR . $archiveName, $key);
 
     // Run bin/restore_drill.php end-to-end.
@@ -179,7 +92,7 @@ try {
         'CRM_JOB_FAILURE_ALERT_THRESHOLD' => '3',
     ]);
     $repoRoot = dirname(__DIR__, 2);
-    [$cliExit, $cliOut] = rdla_run_php([$repoRoot . '/bin/restore_drill.php'], $runEnv, $outFile);
+    [$cliExit, $cliOut] = restoreDrillTestRunPhp([$repoRoot . '/bin/restore_drill.php'], $runEnv, $outFile);
     rdla_check('CLI tatbikatı başarıyla çalışır', $cliExit === 0, 'exit=' . var_export($cliExit, true) . ' out=' . $cliOut);
 
     // Independently decrypt the archive (PROARSBAK2) and compare byte-for-byte.
