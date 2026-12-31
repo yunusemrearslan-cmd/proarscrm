@@ -122,22 +122,24 @@ try {
     }
     $sql = null;
     if ($mysqldumpBin !== '') {
-        $dbHost = trim((string)(getenv('CRM_DB_HOST') ?: '127.0.0.1'));
-        $dbPort = trim((string)(getenv('CRM_DB_PORT') ?: '3306'));
-        $dbName = trim((string)(getenv('CRM_DB_NAME') ?: 'proars_crm_qa'));
-        $dbUser = trim((string)(getenv('CRM_DB_ADMIN_USER') ?: getenv('CRM_DB_USER') ?: 'root'));
-        $dbPass = trim((string)(getenv('CRM_DB_ADMIN_PASS') ?: getenv('CRM_DB_PASS') ?: ''));
+        $dbHost = defined('DB_HOST') ? (string)DB_HOST : '127.0.0.1';
+        $dbPort = defined('DB_PORT') ? (string)DB_PORT : '3306';
+        $dbUser = defined('DB_USER') ? (string)DB_USER : 'root';
+        $dbPass = defined('DB_PASS') ? (string)DB_PASS : '';
+        $dbName = (string)$pdo->query('SELECT DATABASE()')->fetchColumn();
+        $views = $pdo->query("SELECT table_name FROM information_schema.tables WHERE table_schema = DATABASE() AND table_type = 'VIEW'")->fetchAll(PDO::FETCH_COLUMN);
         $dumpCmd = escapeshellarg($mysqldumpBin)
             . ' --host=' . escapeshellarg($dbHost)
             . ' --port=' . escapeshellarg($dbPort)
             . ' --user=' . escapeshellarg($dbUser)
             . ' --password=' . escapeshellarg($dbPass)
-            . ' --single-transaction --routines --triggers --no-tablespaces'
-            . ' ' . escapeshellarg($dbName)
-            . ' 2>/dev/null';
+            . ' --single-transaction --skip-triggers --skip-routines --no-tablespaces';
+        foreach ($views as $view) {
+            $dumpCmd .= ' ' . escapeshellarg('--ignore-table=' . $dbName . '.' . $view);
+        }
+        $dumpCmd .= ' ' . escapeshellarg($dbName) . ' 2>/dev/null';
         $dumpOutput = @shell_exec($dumpCmd);
         if (is_string($dumpOutput) && trim($dumpOutput) !== '') {
-            $dumpOutput = backupEncryptedRestoreStripViewsSql($dumpOutput);
             $sql = $dumpOutput;
         }
     }

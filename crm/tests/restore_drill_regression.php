@@ -123,7 +123,10 @@ try {
 
     // Create a complete dump from the QA schema. Skip views, triggers and
     // routines so the dump has no definers and needs no post-processing.
-    $mysqldumpBin = backupRestoreDrillBinary('mysqldump') ?? '';
+    $mysqldumpBin = trim((string)(getenv('CRM_MYSQLDUMP_BIN') ?: ''));
+    if ($mysqldumpBin === '' || !is_file($mysqldumpBin)) {
+        $mysqldumpBin = backupRestoreDrillBinary('mysqldump') ?? '';
+    }
     $sql = null;
     if ($mysqldumpBin !== '') {
         $dbHost = defined('DB_HOST') ? (string)DB_HOST : '127.0.0.1';
@@ -137,7 +140,7 @@ try {
             . ' --port=' . escapeshellarg($dbPort)
             . ' --user=' . escapeshellarg($dbUser)
             . ' --password=' . escapeshellarg($dbPass)
-            . ' --single-transaction --skip-triggers --no-tablespaces';
+            . ' --single-transaction --skip-triggers --skip-routines --no-tablespaces';
         foreach ($views as $view) {
             $dumpCmd .= ' ' . escapeshellarg('--ignore-table=' . $dbName . '.' . $view);
         }

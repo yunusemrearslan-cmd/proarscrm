@@ -144,7 +144,7 @@ function qaProvisionDatabase(string $mysqlBin, string $dbHost, string $dbPort, s
     $safePass = str_replace(['\\', "'"], ['\\\\', "''"], $dbPass);
     $safeUser = str_replace(['\\', "'"], ['\\\\', "''"], $dbUser);
     $sql = "CREATE DATABASE IF NOT EXISTS `{$qaDb}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;";
-    foreach (array_values(array_unique(['localhost', $dbHost])) as $host) {
+    foreach (array_values(array_filter(array_unique(['localhost', $dbHost]))) as $host) {
         // CREATE USER IF NOT EXISTS works on MySQL 8 and MariaDB; ALTER USER
         // ensures password changes take effect for existing users.
         $safeHost = str_replace(['\\', "'"], ['\\\\', "''"], $host);
@@ -563,6 +563,16 @@ register_shutdown_function(static function () use ($mysqlBin, $dbHost, $dbPort, 
         if (is_file($tmpFile)) { @unlink($tmpFile); }
     }
     @rmdir($qaRunTmpDir);
+    // Clean fake IMAP helper files that live in the system temp dir.
+    foreach (glob(sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'fake_imap_ready_*.txt') ?: [] as $tmpFile) {
+        if (is_file($tmpFile)) { @unlink($tmpFile); }
+    }
+    foreach (glob(sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'fake_imap_state_*.json') ?: [] as $tmpFile) {
+        if (is_file($tmpFile)) { @unlink($tmpFile); }
+    }
+    foreach (glob(sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'fake_imap_*.log') ?: [] as $tmpFile) {
+        if (is_file($tmpFile)) { @unlink($tmpFile); }
+    }
 
     // Append this run to qa_test_history.json with a full_suite flag.
     if ($testsRan) {
