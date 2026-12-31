@@ -30,8 +30,8 @@ function Write-Health($status, $message) { Write-LogEntry $logFile $status $mess
 # E-posta her zaman kuyruga eklenir; masaustu bildirimi istege baglidir.
 function Send-HealthAlert([string]$kind, [string]$text) {
     $alert = Send-TelephonyAlert -Kind $kind -Text $text -NoDesktop $noDesktop -MsgExe $msgExe -PhpExe $phpExe -MailerScript $alertMailer
-    Write-Health $alert.Level $alert.Message
-    return $alert.Mailed
+    $null = Write-Health $alert.Level $alert.Message
+    return [bool]$alert.Mailed
 }
 
 function Invoke-WorkerHealthCheck([string]$php, [string]$script, [int]$timeoutSec, [int]$workerOuterSec = 0) {
@@ -261,25 +261,42 @@ if (-not $sameFailure) {
     if ($telephonyOnly) {
         Write-Health 'INFO' 'AMI/ARI baglanti hatasi; uyari baglanti izleyicisi tarafindan gonderilir.'
     } else {
-        $state.last_alert = (Get-Date).ToString('o')
-        [void](Send-HealthAlert 'failure' "Proars CRM santral saglik kontrolu BASARISIZ: $cleanDetail")
+        $mailed = Send-HealthAlert 'failure' "Proars CRM santral saglik kontrolu BASARISIZ: $cleanDetail"
+        if ($mailed) {
+            $state.last_alert = (Get-Date).ToString('o')
+        } else {
+            # Posta gonderilemedi; bir sonraki calismada yeniden denenecek.
+            $state.last_alert = ''
+            Write-Health 'WARN' 'Masaustu/e-posta uyarisi gonderilemedi; bir sonraki kontrolde yeniden denenecek.'
+        }
     }
 } elseif ($telephonyOnly) {
     Write-Health 'INFO' "Ayni hata suruyor; uyari baglanti izleyicisi tarafindan gonderilir: $cleanDetail"
 } else {
-    $remind = $true
-    if ($state.last_alert) {
+    # Daha once posta gonderilemediyse hata uyarisi hemen yeniden denenir.
+    if (-not $state.last_alert) {
+        Write-Health 'FAIL' $cleanDetail
+        $mailed = Send-HealthAlert 'failure' "Proars CRM santral saglik kontrolu BASARISIZ: $cleanDetail"
+        if ($mailed) {
+            $state.last_alert = (Get-Date).ToString('o')
+        } else {
+            Write-Health 'WARN' 'Masaustu/e-posta uyarisi gonderilemedi; bir sonraki kontrolde yeniden denenecek.'
+        }
+    } else {
+        $remind = $true
         try {
             $lastAlertAt = [DateTime]::Parse($state.last_alert, [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::RoundtripKind)
             $remind = ((Get-Date) - $lastAlertAt).TotalHours -ge 24
-        } catch { }
-    }
-    if ($remind) {
-        Write-Health 'FAIL' "Uzun sureli hata hatirlatmasi (24 saat): $cleanDetail"
-        $state.last_alert = (Get-Date).ToString('o')
-        [void](Send-HealthAlert 'reminder' "Proars CRM santral saglik kontrolu HATIRLATMA (24 saattir suruyor): $cleanDetail")
-    } else {
-        Write-Health 'INFO' "Ayni hata suruyor; masaustu uyarisi tekrar gonderilmedi: $cleanDetail"
+        } catch { $remind = $true }
+        if ($remind) {
+            Write-Health 'FAIL' "Uzun sureli hata hatirlatmasi (24 saat): $cleanDetail"
+            $mailed = Send-HealthAlert 'reminder' "Proars CRM santral saglik kontrolu HATIRLATMA (24 saattir suruyor): $cleanDetail"
+            if ($mailed) {
+                $state.last_alert = (Get-Date).ToString('o')
+            }
+        } else {
+            Write-Health 'INFO' "Ayni hata suruyor; masaustu uyarisi tekrar gonderilmedi: $cleanDetail"
+        }
     }
 }
 Save-HealthState $state

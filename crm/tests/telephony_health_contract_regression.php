@@ -1187,6 +1187,55 @@ PHP;
                 proc_close($smtpProc);
             }
         }
+        // 17) Posta gonderilemediginde hata uyarisi gonderilmemis sayilir ve sonraki calismada yeniden denenir.
+        $failOnceMailer = $tmpDir . DIRECTORY_SEPARATOR . 'proars_hcc_fail_once_mailer_' . $suffix . '.php';
+        $failMarker = $tmpDir . DIRECTORY_SEPARATOR . 'proars_hcc_fail_once_marker_' . $suffix;
+        $retryMailCapture = $tmpDir . DIRECTORY_SEPARATOR . 'proars_hcc_retry_mail_' . $suffix . '.jsonl';
+        @unlink($failMarker);
+        @unlink($retryMailCapture);
+        file_put_contents($failOnceMailer, "<?php\n"
+            . "\$m = " . var_export($failMarker, true) . ";\n"
+            . "if (!is_file(\$m)) { file_put_contents(\$m, '1'); exit(1); }\n"
+            . "file_put_contents(" . var_export($retryMailCapture, true) . ", json_encode(['kind' => \$argv[1] ?? '', 'message' => base64_decode((string)(\$argv[2] ?? ''), true) ?: ''], JSON_UNESCAPED_UNICODE) . \"\\n\", FILE_APPEND);\n"
+            . "exit(0);\n");
+        $retryBase = $tmpDir . DIRECTORY_SEPARATOR . 'proars_hcc_retry_' . $suffix;
+        $retryLog = $retryBase . '.log';
+        $retryAlert = $retryBase . '.alert';
+        $retryState = $retryBase . '.state';
+        $retryHeartbeat = $retryBase . '.heartbeat';
+        $retryOut = $retryBase . '.out';
+        $parallelWatchFiles = array_merge($parallelWatchFiles, [$failOnceMailer, $failMarker, $retryMailCapture, $retryLog, $retryAlert, $retryState, $retryHeartbeat, $retryOut]);
+        $retryEnv = $envBase;
+        $retryEnv['PROARS_TELEPHONY_WORKER'] = $fakeMulti;
+        $retryEnv['PROARS_TELEPHONY_HEALTH_LOG'] = $retryLog;
+        $retryEnv['PROARS_TELEPHONY_HEALTH_ALERT'] = $retryAlert;
+        $retryEnv['PROARS_TELEPHONY_HEALTH_STATE'] = $retryState;
+        $retryEnv['PROARS_TELEPHONY_HEALTH_HEARTBEAT'] = $retryHeartbeat;
+        $retryEnv['PROARS_TELEPHONY_ALERT_MAILER'] = $failOnceMailer;
+        [$r1Exit, $r1Out] = hcc_run($psCmd, $retryEnv, $retryOut, 40.0);
+        $state1 = hcc_read_state($retryState);
+        $r1Log = is_file($retryLog) ? (string)@file_get_contents($retryLog) : '';
+        $r1Mails = is_file($retryMailCapture) ? trim((string)@file_get_contents($retryMailCapture)) : '';
+        hcc_check('Posta gonderilemediginde hata uyarisi gonderilmemis sayilir',
+            $r1Exit === 1
+            && !empty($state1['failing'])
+            && ($state1['signature'] ?? '') !== ''
+            && ($state1['last_alert'] ?? '') === ''
+            && $r1Mails === '',
+            'exit=' . var_export($r1Exit, true) . ' state=' . json_encode($state1) . ' log=' . $r1Log);
+
+        [$r2Exit, $r2Out] = hcc_run($psCmd, $retryEnv, $retryOut, 40.0);
+        $state2 = hcc_read_state($retryState);
+        $r2Mails = is_file($retryMailCapture) ? trim((string)@file_get_contents($retryMailCapture)) : '';
+        $r2First = $r2Mails !== '' ? json_decode((string)strtok($r2Mails, "\n"), true) : null;
+        hcc_check('Posta duzelince ayni hata icin uyari yeniden gonderilir',
+            $r2Exit === 1
+            && is_array($r2First)
+            && ($r2First['kind'] ?? '') === 'failure'
+            && str_contains((string)($r2First['message'] ?? ''), 'Kilit test uyarisi')
+            && ($state2['last_alert'] ?? '') !== '',
+            'exit=' . var_export($r2Exit, true) . ' state=' . json_encode($state2) . ' mails=' . $r2Mails);
+
     } else {
         echo "[SKIP] PowerShell uyarı kanalı testleri yalnız Windows'ta çalışır.\n";
     }

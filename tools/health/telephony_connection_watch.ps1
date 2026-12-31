@@ -34,8 +34,8 @@ function Write-WatchLog($status, $message) { Write-LogEntry $logFile $status $me
 
 function Send-WatchAlert([string]$kind, [string]$text) {
     $alert = Send-TelephonyAlert -Kind $kind -Text $text -NoDesktop $noDesktop -MsgExe $msgExe -PhpExe $phpExe -MailerScript $alertMailer
-    Write-WatchLog $alert.Level $alert.Message
-    return $alert.Mailed
+    $null = Write-WatchLog $alert.Level $alert.Message
+    return [bool]$alert.Mailed
 }
 
 function Read-WatchState {
@@ -143,9 +143,13 @@ Write-AtomicTextFile -Path $alertFile -Text "$(Get-Date -Format 'yyyy-MM-dd HH:m
 
 if (-not $state.alerted) {
     Write-WatchLog 'FAIL' $cleanDetail
-    $state.alerted = $true
-    $state.last_alert = (Get-Date).ToString('o')
-    [void](Send-WatchAlert 'failure' "Proars CRM santral baglanti izleyicisi BASARISIZ: $cleanDetail")
+    $mailed = Send-WatchAlert 'failure' "Proars CRM santral baglanti izleyicisi BASARISIZ: $cleanDetail"
+    if ($mailed) {
+        $state.alerted = $true
+        $state.last_alert = (Get-Date).ToString('o')
+    } else {
+        Write-WatchLog 'WARN' 'Masaustu/e-posta uyarisi gonderilemedi; bir sonraki kontrolde yeniden denenecek.'
+    }
 } else {
     Write-WatchLog 'INFO' "Ayni baglanti hatasi suruyor; uyari tekrarlanmadi: $cleanDetail"
 }
