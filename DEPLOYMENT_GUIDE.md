@@ -278,11 +278,13 @@ sudo chown www-data:www-data /var/www/proars-crm/config/local.php
 1. It dumps the database.
 2. It restores the dump into a temporary database.
 3. It archives the application files.
-4. It writes encrypted copies of the dump and the archive to the off-PC folder.
+4. It writes one encrypted copy of the dump to the off-PC folder (or skips with a warning when no off-PC path is set).
 
-The off-PC folder is `%OneDrive%\Proars CRM Backups` on Windows. On Linux, set
-`OneDrive` to a mounted backup volume. Set `PROARS_OFFSITE_DIR` to add a second
-copy on another disk or a network share.
+The off-PC folder comes from `PROARS_OFFSITE_DIR`, or the first line of
+`~/.proars/offsite.txt`. A path on drive C: is rejected (the job fails).
+When no path is set at all, the off-PC copy is skipped with a warning and the
+job continues. On Linux, set `PROARS_OFFSITE_DIR` to a mounted backup volume
+or a network share.
 
 ```bash
 # Daily backup at 02:30
