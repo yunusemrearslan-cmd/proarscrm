@@ -201,8 +201,7 @@ function qaProvisionDatabase(string $mysqlBin, string $dbHost, string $dbPort, s
     $safePass = str_replace(['\\', "'"], ['\\\\', "''"], $dbPass);
     $safeUser = str_replace(['\\', "'"], ['\\\\', "''"], $dbUser);
     $sql = "CREATE DATABASE IF NOT EXISTS `{$qaDb}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;";
-    $hosts = array_values(array_unique(['localhost', $dbHost]));
-    foreach ($hosts as $host) {
+    foreach (array_values(array_unique(['localhost', $dbHost])) as $host) {
         // CREATE USER IF NOT EXISTS works on MySQL 8 and MariaDB; ALTER USER
         // ensures password changes take effect for existing users.
         $safeHost = str_replace(['\\', "'"], ['\\\\', "''"], $host);
@@ -210,9 +209,32 @@ function qaProvisionDatabase(string $mysqlBin, string $dbHost, string $dbPort, s
             . " ALTER USER '{$safeUser}'@'{$safeHost}' IDENTIFIED BY '{$safePass}';"
             . " GRANT ALL PRIVILEGES ON `{$qaDb}`.* TO '{$safeUser}'@'{$safeHost}';";
     }
-    [$rc, $out] = qaMysqlRun($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, '-e ' . escapeshellarg($sql));
+    // Send SQL over stdin so cmd.exe cannot expand %..% or ! in passwords.
+    $cmd = [$mysqlBin];
+    $defaults = (string)($GLOBALS['qaMysqlDefaultsFile'] ?? '');
+    $env = getenv() ?: [];
+    if ($defaults !== '' && is_file($defaults)) {
+        $cmd[] = '--defaults-extra-file=' . $defaults;
+    } else {
+        $cmd[] = '-h' . $dbHost;
+        $cmd[] = '-P' . $dbPort;
+        $cmd[] = '-u' . $adminUser;
+        $env['MYSQL_PWD'] = $adminPass;
+    }
+    $proc = proc_open($cmd, [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes, null, $env);
+    if (!is_resource($proc)) {
+        fwrite(STDERR, "QA DB provision failed: mysql could not be started\n");
+        return false;
+    }
+    fwrite($pipes[0], $sql);
+    fclose($pipes[0]);
+    $stdout = stream_get_contents($pipes[1]);
+    fclose($pipes[1]);
+    $stderr = stream_get_contents($pipes[2]);
+    fclose($pipes[2]);
+    $rc = proc_close($proc);
     if ($rc !== 0) {
-        fwrite(STDERR, "QA DB provision failed:\n" . implode("\n", $out) . "\n");
+        fwrite(STDERR, "QA DB provision failed:\n" . trim($stdout . "\n" . $stderr) . "\n");
     }
     return $rc === 0;
 }
@@ -323,7 +345,7 @@ $tests = [
     'telephony_worker_lock' => ['label' => 'Santral işçisi tek örnek kilidi: kilit doluysa süreç iş yapmadan çıkar'],
     'telephony_worker_connection_log' => ['label' => 'Santral işçisi bağlantı hatası logu: hata bir kez yazılır, tekrar basılmaz'],
     'telephony_worker_db_reconnect' => ['label' => 'Santral işçisi veritabanı kopma/yeniden bağlanma: tek log, tekrar yok, çalışmaya devam'],
-    'telephony_worker_health_check' => ['label' => 'Santral işçisi --health-check: kilit yok, bayat/ileri tarihli kayıt, veritabanı yok ve sağlıklı durum (salt okunur QA)'],
+    'telephony_worker_health_check' => ['label' => 'Santral işçisi --health-check: kilit yok, sağlık kaydı yok/bayat/ileri tarihli, sağlıklı durum ve DB seçimi'],
     'telephony_worker_stale_closes' => ['label' => 'Santral işçisi eski mock çağrı kurtarma: yalnız eski ringing mock çağrı kapatılır'],
     'runner_baseline_failure' => ['label' => 'Regresyon koşucusu baseline içe aktarma hatası: hemen sıfır dışı çıkış, sıfır hata raporu yok'],
     'runner_sharding' => ['label' => 'Regresyon koşucusu eski shard ortamını yok sayar: tam liste tek kez döner'],
@@ -336,7 +358,7 @@ $tests = [
     'telephony_connection_watch' => ['label' => 'Santral bağlantı hatası izleyici: eşik, tekrar azaltma, toparlanma ve yapılandırılmış hata imzası'],
     'telephony_combined_alert' => ['label' => 'Sağlık kontrolü + bağlantı izleyicisi: aynı AMI/ARI kesintisinde tek uyarı'],
     'telephony_health_single_instance' => ['label' => 'Santral sağlık/bağlantı izleme tek örnek kilidi ve atomik durum/uyarı yazımı'],
-    'telephony_health_contract' => ['label' => 'Santral sağlık kontrolü çıktı sözleşmesi ve uyarı kanalı: ayrı uyarılar, tekrar azaltma, toparlanma', 'script' => 'telephony_health_contract_regression.php', 'timeout' => 600],
+    'telephony_health_contract' => ['label' => 'Santral sağlık kontrolü çıktı sözleşmesi ve uyarı kanalı: ayrı uyarılar, tekrar azaltma, toparlanma', 'script' => 'telephony_health_contract_regression.php', 'timeout' => 60],
     'telephony_health_admin' => ['label' => 'Admin santral sağlık yardımcıları: worker kalp atışı ve zamanlanmış görev durumları'],
     'telephony_health_log_folder' => ['label' => 'Santral sağlık betiği log klasörü SYSTEM profilinde çözülür'],
     'log_folder_resolution' => ['label' => 'SYSTEM log klasörü çözümlenmesi: kullanıcı profili ve env önceliği'],
@@ -400,6 +422,7 @@ $tests = [
     'permission_matrix_rollback' => ['label' => 'İzin matrisi geçmiş kaydı başarısız olunca geri alma', 'script' => 'portal_permission_matrix_rollback_regression.php'],
     'jobs' => ['label' => 'Zamanlanmış iş sağlığı ve yönetici uyarısı', 'script' => 'job_health_regression.php'],
     'live_cron_health' => ['label' => 'Canlı cron ve yedek dosyası hata/gecikme uyarıları'],
+    'cron_archive_mail_outbox_old_schema' => ['label' => 'Mail outbox arşivi: eski şema (resent_at yok) uyumluluğu', 'script' => 'cron_archive_mail_outbox_old_schema_regression.php'],
     'restore_drill' => ['label' => 'Şifreli off-PC yedekten otomatik geri yükleme tatbikatı ve hata uyarısı'],
     'check_offsite_path' => ['label' => 'Off-PC yedek konumu kontrolü: env önceliği, boş dosya, eksik yol ve C: reddi', 'script' => 'check_offsite_path_regression.php', 'timeout' => 60],
     'daily_backup_offsitedir' => ['label' => 'Günlük yedek offsite dizini: PROARS_OFFSITE_DIR, offsite.txt ilk satırı, boş konum ve C: yolu reddi'],

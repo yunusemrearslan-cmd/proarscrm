@@ -68,6 +68,61 @@ if (!function_exists('restoreDrillTestWriteDumpEnc')) {
     }
 }
 
+if (!function_exists('restoreDrillTestDatabaseDump')) {
+    /**
+     * Build a SQL dump from the current QA schema with views and DEFINER comments.
+     * Triggers and routines are omitted so only view stripping is exercised.
+     */
+    function restoreDrillTestDatabaseDump(PDO $pdo): ?string
+    {
+        $mysqldumpBin = trim((string)(getenv('CRM_MYSQLDUMP_BIN') ?: ''));
+        if ($mysqldumpBin === '' || !is_file($mysqldumpBin)) {
+            $mysqlBin = trim((string)(getenv('CRM_MYSQL_BIN') ?: ''));
+            $candidate = $mysqlBin !== ''
+                ? dirname($mysqlBin) . DIRECTORY_SEPARATOR . (PHP_OS_FAMILY === 'Windows' ? 'mysqldump.exe' : 'mysqldump')
+                : '';
+            if ($candidate !== '' && is_file($candidate)) {
+                $mysqldumpBin = $candidate;
+            } else {
+                $mysqldumpBin = backupRestoreDrillBinary('mysqldump') ?? '';
+            }
+        }
+        if ($mysqldumpBin === '') {
+            return null;
+        }
+        $dbHost = defined('DB_HOST') ? (string)DB_HOST : '127.0.0.1';
+        $dbPort = defined('DB_PORT') ? (string)DB_PORT : '3306';
+        $dbUser = defined('DB_USER') ? (string)DB_USER : 'root';
+        $dbPass = defined('DB_PASS') ? (string)DB_PASS : '';
+        $dbName = (string)$pdo->query('SELECT DATABASE()')->fetchColumn();
+        $env = getenv() ?: [];
+        $env['MYSQL_PWD'] = $dbPass;
+        $cmd = [
+            $mysqldumpBin,
+            '--host=' . $dbHost,
+            '--port=' . $dbPort,
+            '--user=' . $dbUser,
+            '--single-transaction',
+            '--skip-triggers',
+            '--skip-routines',
+            '--no-tablespaces',
+            '--default-character-set=utf8mb4',
+            $dbName,
+        ];
+        $proc = proc_open($cmd, [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes, null, $env);
+        if (!is_resource($proc)) {
+            return null;
+        }
+        fclose($pipes[0]);
+        $out = stream_get_contents($pipes[1]);
+        fclose($pipes[1]);
+        stream_get_contents($pipes[2]);
+        fclose($pipes[2]);
+        $code = proc_close($proc);
+        return $code === 0 && is_string($out) && trim($out) !== '' ? $out : null;
+    }
+}
+
 if (!function_exists('restoreDrillTestBaselineDump')) {
     /**
      * Read the static complete baseline dump used by restore drill tests.

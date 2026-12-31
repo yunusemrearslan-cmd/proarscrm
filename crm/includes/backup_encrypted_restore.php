@@ -280,6 +280,15 @@ if (!function_exists('backupEncryptedRestoreOffsiteDir')) {
         return backupRestoreDrillBinary('mysql');
     }
 
+    /**
+     * Remove view definitions and DEFINER-bearing conditional comments from a SQL dump.
+     * Views are not needed for the restore drill; source DEFINER users may not exist.
+     */
+    function backupEncryptedRestoreStripViewsSql(string $sql): string
+    {
+        return preg_replace('/\h*\/\*!500\d\d.*?\*\/;?\h*\R?/s', '', $sql) ?? $sql;
+    }
+
     function backupEncryptedRestoreFinish(array $result, float $started): array
     {
         $result['duration_s'] = round(microtime(true) - $started, 2);
@@ -453,6 +462,7 @@ if (!function_exists('backupEncryptedRestoreOffsiteDir')) {
                 $result['message'] = 'Çözülen döküm okunamadı.';
                 return backupEncryptedRestoreFinish($result, $started);
             }
+            $dumpSql = backupEncryptedRestoreStripViewsSql($dumpSql);
             // Import with the MySQL CLI client. PDO::exec() with multi-statements
             // is unreliable on MySQL 8.0. stdout/stderr go to a scratch log file
             // so a full stdin pipe can never block the child process.

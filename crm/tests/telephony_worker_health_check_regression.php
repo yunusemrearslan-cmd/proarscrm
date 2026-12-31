@@ -5,9 +5,8 @@
  * Kapsam:
  *  - kilit yok (çalışan worker yok)
  *  - sağlık kaydı yok, eski (bayat) ve ileri tarihli (saat kayması)
- *  - veritabanı bağlantısı yok
  *  - kilit ve sağlık kaydı uygunken sağlıklı durum
- *  - aynı AMI/ARI kesintisi için tek uyarı satırı (geçici QA ayarları geri yüklenir)
+ *  - CRM_HEALTH_CHECK_DB_NAME varsayılanı ve QA veritabanı geçersiz kılma
  *
  * Test yalnız QA veritabanında çalışır.
  * Kullanım: CRM_DB_NAME=proars_crm_qa_... php crm/tests/telephony_worker_health_check_regression.php
