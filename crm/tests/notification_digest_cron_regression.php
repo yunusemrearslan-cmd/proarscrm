@@ -2,8 +2,8 @@
 /**
  * Proars CRM - notification_digest cron regresyon testi
  *
- * Runs cron/notification_digest.php as a subprocess and verifies that
- * queued digest items are sent (mail_outbox row) and marked sent.
+ * Verifies that queued digest items are sent (mail_outbox row)
+ * and marked sent, via processNotificationDigests() directly.
  */
 
 declare(strict_types=1);
