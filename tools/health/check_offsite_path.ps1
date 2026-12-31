@@ -5,9 +5,7 @@
 
 $profile = $env:USERPROFILE
 if ($profile) { $profile = $profile.Trim() }
-if (-not $profile) {
-    $profile = [Environment]::GetFolderPath('UserProfile')
-}
+
 $logDir = Join-Path $profile 'logs'
 if (-not (Test-Path -LiteralPath $logDir -PathType Container)) {
     New-Item -ItemType Directory -Path $logDir -Force | Out-Null
