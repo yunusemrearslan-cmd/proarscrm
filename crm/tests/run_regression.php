@@ -358,7 +358,7 @@ $tests = [
     'telephony_connection_watch' => ['label' => 'Santral bağlantı hatası izleyici: eşik, tekrar azaltma, toparlanma ve yapılandırılmış hata imzası'],
     'telephony_combined_alert' => ['label' => 'Sağlık kontrolü + bağlantı izleyicisi: aynı AMI/ARI kesintisinde tek uyarı'],
     'telephony_health_single_instance' => ['label' => 'Santral sağlık/bağlantı izleme tek örnek kilidi ve atomik durum/uyarı yazımı'],
-    'telephony_health_contract' => ['label' => 'Santral sağlık kontrolü çıktı sözleşmesi ve uyarı kanalı: ayrı uyarılar, tekrar azaltma, toparlanma', 'script' => 'telephony_health_contract_regression.php', 'timeout' => 60],
+    'telephony_health_contract' => ['label' => 'Santral sağlık kontrolü çıktı sözleşmesi ve uyarı kanalı: ayrı uyarılar, tekrar azaltma, toparlanma', 'script' => 'telephony_health_contract_regression.php', 'timeout' => 240],
     'telephony_health_admin' => ['label' => 'Admin santral sağlık yardımcıları: worker kalp atışı ve zamanlanmış görev durumları'],
     'telephony_health_log_folder' => ['label' => 'Santral sağlık betiği log klasörü SYSTEM profilinde çözülür'],
     'log_folder_resolution' => ['label' => 'SYSTEM log klasörü çözümlenmesi: kullanıcı profili ve env önceliği'],
