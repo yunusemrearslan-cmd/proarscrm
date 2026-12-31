@@ -179,15 +179,16 @@ if (!function_exists('notify')) {
             }
         // Deferred recipients (quiet hours / rate limit) are enqueued so processNotificationQueue()
         // (cron/notification_queue_process.php) sends them later. These rows are not dead markers.
+        $priority = notificationPriority($event);
         foreach ($deferredRecipients as $dr) {
-            enqueueNotification($event, $data, [$dr['r']], $dr['next'], $relId > 0 ? $relId : null);
+            enqueueNotification($event, $data, [$dr['r']], $dr['next'], $relId > 0 ? $relId : null, $priority);
         }
 
         // Failed recipients are re-queued so processNotificationQueue() retries them with backoff.
         // These rows feed the retry pipeline; they are not dead markers.
         if ($dedup && !empty($failedRecipients)) {
             $relId = (int)($data['id'] ?? 0);
-            enqueueNotification($event, $data, $failedRecipients, null, $relId > 0 ? $relId : null);
+            enqueueNotification($event, $data, $failedRecipients, null, $relId > 0 ? $relId : null, $priority);
         }
         return ['sent' => $sent, 'failed' => $failed, 'deduped' => false];
     }
@@ -274,6 +275,23 @@ if (!function_exists('isUrgentEvent')) {
     function isUrgentEvent(string $event): bool
     {
         return str_starts_with($event, 'telephony.');
+    }
+}
+
+if (!function_exists('notificationPriority')) {
+    /**
+     * Bildirim önceliği: 0=normal, 1=high, 2=urgent.
+     * Kritik olaylar (telephony, security, sla) urgent; ticket/invoice/order high.
+     */
+    function notificationPriority(string $event): int
+    {
+        if (str_starts_with($event, 'telephony.') || str_starts_with($event, 'security.') || str_starts_with($event, 'sla.')) {
+            return 2;
+        }
+        if (str_starts_with($event, 'ticket.') || str_starts_with($event, 'invoice.') || str_starts_with($event, 'order.')) {
+            return 1;
+        }
+        return 0;
     }
 }
 
@@ -606,7 +624,7 @@ if (!function_exists('userQuietHours')) {
             return null;
         }
         try {
-            $stmt = $pdo->prepare("SELECT quiet_hours_start, quiet_hours_end FROM notification_user_settings WHERE user_id = ? LIMIT 1");
+            $stmt = $pdo->prepare("SELECT quiet_hours_start, quiet_hours_end, timezone FROM notification_user_settings WHERE user_id = ? LIMIT 1");
             $stmt->execute([$userId]);
             $row = $stmt->fetch(PDO::FETCH_ASSOC);
             if (!$row) {
@@ -617,7 +635,8 @@ if (!function_exists('userQuietHours')) {
             if ($s === null || $e === null) {
                 return null;
             }
-            return [(int)$s, (int)$e];
+            $tz = $row['timezone'] ?? null;
+            return [(int)$s, (int)$e, $tz];
         } catch (Throwable $e) {
             return null;
         }
@@ -632,8 +651,8 @@ if (!function_exists('isUserQuietHours')) {
             // Fall back to global.
             return isQuietHours();
         }
-        [$start, $end] = $range;
-        $hour = (int)date('G');
+        [$start, $end, $tz] = $range;
+        $hour = (int)(new DateTime('now', new DateTimeZone($tz ?: date_default_timezone_get())))->format('G');
         if ($start > $end) {
             return $hour >= $start || $hour < $end;
         }
@@ -837,16 +856,17 @@ if (!function_exists('setNotificationPreference')) {
 }
 
 if (!function_exists('enqueueNotification')) {
-    function enqueueNotification(string $event, array $data, array $recipients, ?string $nextAttemptAt = null, ?int $relatedId = null): int
+    function enqueueNotification(string $event, array $data, array $recipients, ?string $nextAttemptAt = null, ?int $relatedId = null, int $priority = 0): int
     {
         try {
             $pdo = getDBConnection();
-            $stmt = $pdo->prepare('INSERT INTO notification_queue (event, data_json, recipients_json, related_id, next_attempt_at) VALUES (?, ?, ?, ?, COALESCE(?, CURRENT_TIMESTAMP))');
+            $stmt = $pdo->prepare('INSERT INTO notification_queue (event, data_json, recipients_json, related_id, priority, next_attempt_at) VALUES (?, ?, ?, ?, ?, COALESCE(?, CURRENT_TIMESTAMP))');
             $stmt->execute([
                 $event,
                 json_encode($data, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
                 json_encode($recipients, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
                 $relatedId,
+                $priority,
                 $nextAttemptAt,
             ]);
             return (int)$pdo->lastInsertId();
@@ -876,7 +896,7 @@ if (!function_exists('processNotificationQueue')) {
         }
         $rows = [];
         try {
-            $stmt = $pdo->prepare("SELECT * FROM notification_queue WHERE status IN ('queued','failed') AND next_attempt_at <= NOW() ORDER BY id ASC LIMIT " . (int)$limit);
+            $stmt = $pdo->prepare("SELECT * FROM notification_queue WHERE status IN ('queued','failed') AND next_attempt_at <= NOW() ORDER BY priority DESC, id ASC LIMIT " . (int)$limit);
             $stmt->execute();
             $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
         } catch (Throwable $e) {
