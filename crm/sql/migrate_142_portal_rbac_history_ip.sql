@@ -15,7 +15,7 @@ SET @prh_ip_col_exists := (
 );
 SET @prh_ip_col_ddl := IF(
     @prh_ip_col_exists = 0,
-    'ALTER TABLE `portal_rbac_history` ADD COLUMN `ip_address` VARCHAR(45) NULL DEFAULT NULL AFTER `changed_by_name`',
+    'ALTER TABLE `portal_rbac_history` ADD COLUMN `ip_address` VARCHAR(45) NULL AFTER `changed_by_name`',
     'DO 0'
 );
 PREPARE stmt_prh_ip_col FROM @prh_ip_col_ddl;
@@ -31,7 +31,7 @@ SET @prh_reverted_ip_col_exists := (
 );
 SET @prh_reverted_ip_col_ddl := IF(
     @prh_reverted_ip_col_exists = 0,
-    'ALTER TABLE `portal_rbac_history` ADD COLUMN `reverted_by_ip` VARCHAR(45) NULL DEFAULT NULL AFTER `reverted_by_name`',
+    'ALTER TABLE `portal_rbac_history` ADD COLUMN `reverted_by_ip` VARCHAR(45) NULL AFTER `reverted_by_name`',
     'DO 0'
 );
 PREPARE stmt_prh_reverted_ip_col FROM @prh_reverted_ip_col_ddl;

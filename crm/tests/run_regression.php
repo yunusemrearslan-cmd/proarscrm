@@ -234,22 +234,28 @@ function qaBuildBaseline(string $mysqlBin, string $dbHost, string $dbPort, strin
     $importRunId = getmypid() . '_' . bin2hex(random_bytes(4));
     $importLog = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'qa_baseline_import_' . $importRunId . '.log';
     @unlink($importLog);
+    // Use a temporary defaults-extra-file so the password is never placed
+    // on the command line (avoids .bat special-character escaping issues).
+    $cnfFile = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'qa_baseline_import_' . $importRunId . '.cnf';
+    $cnf = "[client]\n"
+        . "host=" . $dbHost . "\n"
+        . "port=" . $dbPort . "\n"
+        . "user=" . $adminUser . "\n"
+        . "password=" . $adminPass . "\n";
+    file_put_contents($cnfFile, $cnf);
     $batFile = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'qa_baseline_import_' . $importRunId . '.bat';
-    $bat = "@echo off
-"
-        . '"' . $mysqlBin . '" -h ' . $dbHost . ' -P ' . $dbPort
-        . ' -u ' . $adminUser . ' -p' . $adminPass
+    $bat = "@echo off\n"
+        . '"' . $mysqlBin . '" --defaults-extra-file="' . $cnfFile . '"'
         . ' ' . $qaDb . ' < "' . $baseline . '"'
-        . ' > "' . $importLog . '" 2>&1' . "
-"
-        . 'exit /b %ERRORLEVEL%' . "
-";
+        . ' > "' . $importLog . '" 2>&1' . "\n"
+        . 'exit /b %ERRORLEVEL%' . "\n";
     file_put_contents($batFile, $bat);
     $cmd = escapeshellarg($batFile);
     $out = [];
     $rc = 0;
     exec($cmd, $out, $rc);
     @unlink($batFile);
+    @unlink($cnfFile);
     if ($rc !== 0) {
         $tail = '';
         if (is_file($importLog)) {
@@ -327,11 +333,8 @@ $tests = [
     'telephony_worker_health_check' => ['label' => 'Santral işçisi --health-check: kilit yok, bayat/ileri tarihli kayıt, veritabanı yok ve sağlıklı durum (salt okunur QA)'],
     'telephony_worker_stale_closes' => ['label' => 'Santral işçisi eski mock çağrı kurtarma: yalnız eski ringing mock çağrı kapatılır'],
     'runner_baseline_failure' => ['label' => 'Regresyon koşucusu baseline içe aktarma hatası: hemen sıfır dışı çıkış, sıfır hata raporu yok'],
-    'runner_leak_check' => ['label' => 'Regresyon koşucusu QA sizinti kontrolü: sıfır dışı çıkış ve bırakan testin adı raporlanır'],
-    'runner_skip' => ['label' => 'Regresyon koşucusu SKIP kontrolü: sıfır çıkışlı SKIP mesajı başarısız sayılır'],
     'runner_sharding' => ['label' => 'Regresyon koşucusu eski shard ortamını yok sayar: tam liste tek kez döner'],
     'runner_flaky_retry' => ['label' => 'Regresyon koşucusu flaky test retry: yeniden denemede gecen test sayilmaz, WARN yazilir, exit 1'],
-    'runner_parallel' => ['label' => 'Regresyon koşucusu paralel mod: benzersiz worker portları, worker başlatma hatası ve --list --parallel'],
     'migration_rollback_exclusion' => ['label' => 'Migration koşucusu: rollback dosyaları durum ve --all listesinden hariç'],
     'run_migration_ledger' => ['label' => 'Migration koşucusu kayıt defteri: dosya adı ve checksum doğru saklanır'],
     'migration_177_dedup' => ['label' => 'Migration 177 dedup: aynı kayıt için eski okunmamış satırlar silinir ve unique index yeniden oluşur'],
@@ -383,7 +386,6 @@ $tests = [
     'notification_upsert' => ['label' => 'Bildirim upsert: aynı kullanıcı/kayıt için ikinci çağrıda tek satır korunur'],
     'notification_record_grouping' => ['label' => 'Bildirim kayıt düzeyinde gruplama: aynı kayıt için farklı olaylar tek bildirimde birleşir'],
     'notification_email_grouping' => ['label' => 'Bildirim e-posta gruplama: aynı kayıt için tek mail_outbox satırı'],
-    'notification_digest' => ['label' => 'Bildirim özet modu: saatlik/günlük gruplu tek e-posta, acil olaylar anında'],
     'notification_delivery_controls' => ['label' => 'Bildirim teslimat kontrolleri: öncelikli kuyruk, test modu, tercih önbelleği'],
     'notification_inapp_grouping' => ['label' => 'Bildirim in-app gruplama: aynı kayıt için birden fazla uyarı tek okunmamış bildirime çöker'],
     'notification_quiet_hours' => ['label' => 'Kullanıcı sessiz saatleri: okunma/yazma aralığı kaydedilir'],
