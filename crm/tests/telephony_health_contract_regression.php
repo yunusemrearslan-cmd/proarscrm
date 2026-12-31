@@ -106,28 +106,44 @@ function hcc_run_many(array $jobs): array {
     }
     $results = [];
     $timeout = cliLoadAwareTimeout(30.0, 3.0, 'PROARS_HCC_LOAD_FACTOR');
-    foreach ($running as $key => $proc) {
-        if ($proc === null) {
-            $results[$key] = [127, ''];
-            continue;
-        }
-        $exit = null;
-        $deadline = microtime(true) + $timeout;
-        while (microtime(true) < $deadline) {
+    $deadline = microtime(true) + $timeout;
+    // Poll all processes together so a single hung job cannot extend the wait for others.
+    $pending = $running;
+    while ($pending !== [] && microtime(true) < $deadline) {
+        foreach (array_keys($pending) as $key) {
+            $proc = $pending[$key];
+            if ($proc === null) {
+                $results[$key] = [127, ''];
+                unset($pending[$key]);
+                continue;
+            }
             $st = proc_get_status($proc);
             if (!$st['running']) {
                 $exit = (int)$st['exitcode'];
-                break;
+                proc_close($proc);
+                $out = $jobs[$key]['out'];
+                $results[$key] = [$exit, is_file($out) ? (string)@file_get_contents($out) : ''];
+                unset($pending[$key]);
             }
+        }
+        if ($pending !== []) {
             usleep(50000);
         }
-        if ($exit === null) {
+    }
+    // Terminate any process that exceeded the shared deadline.
+    foreach ($pending as $key => $proc) {
+        if (is_resource($proc)) {
             proc_terminate($proc, 9);
-            $exit = 124;
+            proc_close($proc);
         }
-        proc_close($proc);
         $out = $jobs[$key]['out'];
-        $results[$key] = [$exit, is_file($out) ? (string)@file_get_contents($out) : ''];
+        $results[$key] = [124, is_file($out) ? (string)@file_get_contents($out) : ''];
+    }
+    // Fill gaps for jobs that never produced a result.
+    foreach (array_keys($jobs) as $key) {
+        if (!isset($results[$key])) {
+            $results[$key] = [127, ''];
+        }
     }
     return $results;
 }

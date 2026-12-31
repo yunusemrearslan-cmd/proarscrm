@@ -161,10 +161,10 @@ try {
     $envHealth['PROARS_TELEPHONY_ALERT_MAILER'] = $fakeMailer;
 
     $p1 = tsi_start($psCmdHealth, $envHealth, $out1, $cwd);
-    usleep(250000);
-    $p2 = tsi_start($psCmdHealth, $envHealth, $out2, $cwd);
     $e1 = tsi_wait($p1, 25.0);
+    $p2 = tsi_start($psCmdHealth, $envHealth, $out2, $cwd);
     $e2 = tsi_wait($p2, 25.0);
+    usleep(200000); // Let the mailer subprocess flush its capture file.
     $healthMails = tsi_mail_rows($mailCapture);
     $healthStateData = tsi_read_json($healthState);
     $healthAlertText = is_file($healthAlert) ? (string)@file_get_contents($healthAlert) : '';
@@ -217,10 +217,10 @@ try {
     $envWatch['PROARS_TELEPHONY_ALERT_MAILER'] = $fakeMailer;
 
     $p3 = tsi_start($psCmdWatch, $envWatch, $out1, $cwd);
-    usleep(250000);
-    $p4 = tsi_start($psCmdWatch, $envWatch, $out2, $cwd);
     $e3 = tsi_wait($p3, 25.0);
+    $p4 = tsi_start($psCmdWatch, $envWatch, $out2, $cwd);
     $e4 = tsi_wait($p4, 25.0);
+    usleep(200000); // Let the mailer subprocess flush its capture file.
     $watchMails = tsi_mail_rows($mailCapture);
     $watchStateData = tsi_read_json($connState);
     $watchAlertText = is_file($connAlert) ? (string)@file_get_contents($connAlert) : '';
