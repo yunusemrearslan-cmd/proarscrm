@@ -1068,12 +1068,15 @@ foreach ($testNames as $i => $name) {
         continue;
     }
 
-    // Fail the run if leftover QA rows are found; name the test that leaked them.
+    // Fail the run if the test left tracked QA rows behind; name the leaking test.
     $leaks = qaFindLeftoverQaRows($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $qaDb);
-    if ($leaks['error'] !== '' || $leaks['total'] > 0) {
-        $detail = $leaks['error'] !== '' ? $leaks['error'] : ($leaks['detail'] ?: 'unknown table');
-        $kind = $leaks['error'] !== '' ? 'infrastructure error' : 'failed';
-        $recordFailure($name, "{$name}: QA leak check {$kind}: {$leaks['total']} leftover QA row(s) in {$detail}", microtime(true) - $testStart);
+    if ($leaks['error'] !== '') {
+        $recordFailure($name, "{$name}: QA leak check error: {$leaks['error']}", microtime(true) - $testStart);
+        continue;
+    }
+    if ($leaks['total'] > 0) {
+        $detail = $leaks['detail'] ?: 'unknown table';
+        $recordFailure($name, "{$name}: QA leak check failed: {$leaks['total']} leftover QA row(s) in {$detail}", microtime(true) - $testStart);
         continue;
     }
 
