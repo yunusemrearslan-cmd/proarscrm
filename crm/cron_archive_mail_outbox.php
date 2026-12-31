@@ -54,11 +54,13 @@ try {
     $pdo->beginTransaction();
 
     // Old-schema compatibility: only include resent_at when it exists in both tables.
+    // Value compatibility: mail_outbox allows NULL body/context and statuses beyond
+    // the archive enum (queued, test); normalize them so the insert never corrupts rows.
     $colStmt = $pdo->query("SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND COLUMN_NAME = 'resent_at' AND TABLE_NAME IN ('mail_outbox', 'mail_outbox_archive')");
     $hasResentAt = ((int)$colStmt->fetchColumn() === 2);
 
     $cols = 'id, to_emails, cc_emails, subject, body, status, error_message, context, related_type, related_id, user_id, created_at';
-    $sel = 'id, to_emails, cc_emails, subject, body, status, error_message, context, related_type, related_id, user_id, created_at';
+    $sel = "id, to_emails, cc_emails, subject, COALESCE(body, ''), CASE WHEN status IN ('sent', 'failed', 'skipped') THEN status ELSE 'skipped' END, error_message, COALESCE(context, ''), related_type, related_id, user_id, created_at";
     if ($hasResentAt) {
         $cols .= ', resent_at';
         $sel .= ', resent_at';
