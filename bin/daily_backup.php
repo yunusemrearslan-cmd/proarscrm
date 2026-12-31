@@ -230,8 +230,6 @@ $robocopyCommand = 'robocopy.exe '
     . '/XD '
     . escapeshellarg("$filesSource\\crm\\backup") . ' '
     . escapeshellarg("$filesSource\\crm\\logs") . ' '
-    . escapeshellarg("$filesSource\\crm\\tmp") . ' '
-    . escapeshellarg("$filesSource\\crm\\storage\\tmp") . ' '
     . escapeshellarg("$filesSource\\.git");
 $robocopyOutput = [];
 $robocopyExitCode = 0;
