@@ -85,20 +85,24 @@ if (!function_exists('restoreDrillTestDatabaseDump')) {
             $dbUser = defined('DB_USER') ? (string)DB_USER : 'root';
             $dbPass = defined('DB_PASS') ? (string)DB_PASS : '';
             $dbName = (string)$pdo->query('SELECT DATABASE()')->fetchColumn();
-            $views = $pdo->query("SELECT table_name FROM information_schema.tables WHERE table_schema = DATABASE() AND table_type = 'VIEW'")->fetchAll(PDO::FETCH_COLUMN);
-            $dumpCmd = escapeshellarg($mysqldumpBin)
-                . ' --host=' . escapeshellarg($dbHost)
-                . ' --port=' . escapeshellarg($dbPort)
-                . ' --user=' . escapeshellarg($dbUser)
-                . ' --password=' . escapeshellarg($dbPass)
-                . ' --single-transaction --skip-triggers --skip-routines --no-tablespaces';
-            foreach ($views as $view) {
-                $dumpCmd .= ' ' . escapeshellarg('--ignore-table=' . $dbName . '.' . $view);
-            }
-            $dumpCmd .= ' ' . escapeshellarg($dbName) . ' 2>/dev/null';
-            $dumpOutput = @shell_exec($dumpCmd);
-            if (is_string($dumpOutput) && trim($dumpOutput) !== '') {
-                return $dumpOutput;
+            $tables = $pdo->query("SELECT table_name FROM information_schema.tables WHERE table_schema = DATABASE() AND table_type = 'BASE TABLE' ORDER BY table_name")->fetchAll(PDO::FETCH_COLUMN);
+            if ($tables) {
+                // Pass only base table names so mysqldump never emits views.
+                $dumpCmd = escapeshellarg($mysqldumpBin)
+                    . ' --host=' . escapeshellarg($dbHost)
+                    . ' --port=' . escapeshellarg($dbPort)
+                    . ' --user=' . escapeshellarg($dbUser)
+                    . ' --password=' . escapeshellarg($dbPass)
+                    . ' --single-transaction --skip-triggers --skip-routines --no-tablespaces'
+                    . ' ' . escapeshellarg($dbName);
+                foreach ($tables as $table) {
+                    $dumpCmd .= ' ' . escapeshellarg((string)$table);
+                }
+                $dumpCmd .= ' 2>/dev/null';
+                $dumpOutput = @shell_exec($dumpCmd);
+                if (is_string($dumpOutput) && trim($dumpOutput) !== '') {
+                    return $dumpOutput;
+                }
             }
         }
         if (is_file($fallbackFile)) {

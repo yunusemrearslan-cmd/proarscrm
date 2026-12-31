@@ -220,9 +220,14 @@ require_once INCLUDES_PATH . 'header.php';
             return;
         }
         var all = boxes();
-        selectAll.checked = all.length > 0 && all.every(function (box) {
+        var allChecked = all.length > 0 && all.every(function (box) {
             return box.checked;
         });
+        var someChecked = all.some(function (box) {
+            return box.checked;
+        });
+        selectAll.checked = allChecked;
+        selectAll.indeterminate = someChecked && !allChecked;
     });
     form.addEventListener('submit', function (event) {
         var selected = boxes().filter(function (box) {
