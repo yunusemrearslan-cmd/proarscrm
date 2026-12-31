@@ -273,6 +273,14 @@ try {
     hcc_check('Görev bekçisi offsite konum kontrolu yapmaz (installer yok)',
         !str_contains($watchdogScriptText, "Proars CRM Ikinci Yedek Konum Kontrolu"),
         'watchdog still references offsite task');
+    hcc_check('Görev bekçisi eksik off-PC yolu için sorun kaydeder',
+        str_contains($watchdogScriptText, "off-PC konum tanimli degil")
+        && str_contains($watchdogScriptText, "$offsiteText -match 'WARN'"),
+        'watchdog missing WARN check');
+    hcc_check('Görev bekçisi C: sürücüsündeki off-PC yolu için sorun kaydeder',
+        str_contains($watchdogScriptText, "off-PC konum kontrolu basarisiz")
+        && str_contains($watchdogScriptText, "$LASTEXITCODE -ne 0"),
+        'watchdog missing exit code check');
     hcc_check('Yük çarpanı CPU ve boş belleğe göre hesaplanır',
         abs(cliLoadFactorFromMetrics(0.0, 50.0) - 1.0) < 0.0001
         && abs(cliLoadFactorFromMetrics(50.0, 50.0) - 1.5) < 0.0001
@@ -797,6 +805,7 @@ try {
         hcc_check('Görev bekçisi betiği bulunur', is_file($watchdogScript));
         $watchEnvBase = getenv() ?: [];
         $watchEnvBase['PROARS_PHP_EXE'] = PHP_BINARY;
+        $watchEnvBase['PROARS_OFFSITE_DIR'] = 'D:\backup';
         $watchEnvBase['PROARS_TELEPHONY_ALERT_MAILER'] = $fakeMailer;
         $watchEnvBase['PROARS_WATCHDOG_LOG'] = $watchLog;
         $watchEnvBase['PROARS_WATCHDOG_ALERT'] = $watchAlert;

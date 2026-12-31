@@ -860,6 +860,8 @@ foreach (array_keys($selected) as $name) {
     $testStart = microtime(true);
     $outLog = $qaRunTmpDir . DIRECTORY_SEPARATOR . 'test_' . $name . '.log';
     $testEnv = getenv() ?: [];
+    // A nested runner must pick its own port and not kill this run's server.
+    unset($testEnv['CRM_TEST_PORT']);
     $testEnv['CRM_DB_NAME'] = $qaDb;
     $testEnv['CRM_TEST_BASE_URL'] = $baseUrl;
     $testEnv['CRM_TEST_TMP_DIR'] = $qaRunTmpDir;
