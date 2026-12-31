@@ -521,24 +521,40 @@ if ($changedOnly) {
 
 }
 
-// Shard support: honor CRM_SHARD_INDEX/TOTAL and CRM_WORKER_INDEX/TOTAL so a
-// regression matrix runs disjoint subsets instead of repeating the full suite.
-$shardIndex = null;
-$shardTotal = null;
-foreach (['CRM_SHARD_INDEX' => 'CRM_SHARD_TOTAL', 'CRM_WORKER_INDEX' => 'CRM_WORKER_TOTAL'] as $idxKey => $totKey) {
-    $idx = getenv($idxKey);
-    $tot = getenv($totKey);
-    if ($idx !== false && $tot !== false && $tot !== '' && (int)$tot > 0) {
-        $shardIndex = (int)$idx;
-        $shardTotal = (int)$tot;
-        break;
+// Nested sharding: CRM_SHARD_* splits the suite into contiguous shards, then
+// CRM_WORKER_* (when set) further splits each shard by a stable hash so a
+// shard x worker matrix produces disjoint subsets instead of repeating work.
+$shardIndex = (int)(getenv('CRM_SHARD_INDEX') ?: 0);
+$shardTotal = (int)(getenv('CRM_SHARD_TOTAL') ?: 1);
+if ($shardTotal > 1) {
+    if ($shardIndex < 0 || $shardIndex >= $shardTotal) {
+        fwrite(STDERR, "Gecersiz shard indeksi: {$shardIndex} (toplam {$shardTotal})
+");
+        exit(2);
     }
-}
-if ($shardIndex !== null && $shardTotal !== null && $shardTotal > 1) {
     require_once __DIR__ . '/qa_shard.php';
-    $allNames = array_keys($selected);
-    $shardNames = qaShardNames($allNames, $shardIndex, $shardTotal);
-    $selected = array_fill_keys($shardNames, true);
+    $selected = array_fill_keys(qaShardNames(array_keys($selected), $shardIndex, $shardTotal), true);
+}
+
+$workerIndex = (int)(getenv('CRM_WORKER_INDEX') ?: 0);
+$workerTotal = (int)(getenv('CRM_WORKER_TOTAL') ?: 1);
+if ($workerTotal > 1) {
+    if ($workerIndex < 0 || $workerIndex >= $workerTotal) {
+        fwrite(STDERR, "Gecersiz worker indeksi: {$workerIndex} (toplam {$workerTotal})
+");
+        exit(2);
+    }
+    require_once __DIR__ . '/qa_shard.php';
+    $workerNames = [];
+    foreach (array_keys($selected) as $name) {
+        $hash = abs(crc32($name . '_w') % $workerTotal);
+        if ($hash === $workerIndex) {
+            $workerNames[] = $name;
+        }
+    }
+    if ($workerNames !== []) {
+        $selected = array_fill_keys($workerNames, true);
+    }
 }
 
 

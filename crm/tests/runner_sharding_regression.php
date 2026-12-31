@@ -1,10 +1,10 @@
 <?php
 /**
- * run_regression.php shard/worker environment regression test.
+ * run_regression.php nested shard/worker regression test.
  *
- * The runner honors CRM_SHARD_INDEX/CRM_SHARD_TOTAL and
- * CRM_WORKER_INDEX/CRM_WORKER_TOTAL, splitting the selected tests into
- * disjoint subsets so a matrix does not repeat the full suite.
+ * CRM_SHARD_* splits the suite into contiguous shards, then CRM_WORKER_*
+ * further splits each shard by a stable hash, so a shard x worker matrix
+ * produces disjoint subsets with full coverage.
  *
  * Calistirma: php crm/tests/runner_sharding_regression.php
  */
@@ -67,42 +67,82 @@ unset($baseEnv['CRM_WORKER_INDEX'], $baseEnv['CRM_WORKER_TOTAL']);
 rs_check('Tam test listesi okunur', $exit === 0 && count($all) >= 4, "exit={$exit} err={$err}");
 rs_check('Tam test listesinde tekrar yok', count($all) === count(array_unique($all)));
 
-foreach ([
-    'shard' => ['CRM_SHARD_INDEX', 'CRM_SHARD_TOTAL'],
-    'worker' => ['CRM_WORKER_INDEX', 'CRM_WORKER_TOTAL'],
-] as $label => [$idxKey, $totKey]) {
-    $shards = [];
-    for ($i = 0; $i < 4; $i++) {
+$shardTotal = 4;
+$workerTotal = 4;
+$shards = [];
+for ($s = 0; $s < $shardTotal; $s++) {
+    $shards[$s] = [];
+    for ($w = 0; $w < $workerTotal; $w++) {
         $env = $baseEnv;
-        $env[$idxKey] = (string)$i;
-        $env[$totKey] = '4';
+        $env['CRM_SHARD_INDEX'] = (string)$s;
+        $env['CRM_SHARD_TOTAL'] = (string)$shardTotal;
+        $env['CRM_WORKER_INDEX'] = (string)$w;
+        $env['CRM_WORKER_TOTAL'] = (string)$workerTotal;
         [$shardExit, $names, $shardErr] = rs_list($runner, $env);
         rs_check(
-            "{$label} shard {$i} okunur",
+            "shard {$s} worker {$w} okunur",
             $shardExit === 0,
             'exit=' . $shardExit . ' err=' . $shardErr
         );
-        $shards[$i] = $names;
+        $shards[$s][$w] = $names;
     }
-    $coverageErrors = qaShardCoverageErrors($all, $shards);
+}
+
+// Flatten all 16 cells and check coverage against the full list.
+$flat = [];
+foreach ($shards as $s => $workers) {
+    foreach ($workers as $w => $names) {
+        foreach ($names as $name) {
+            $flat[] = $name;
+        }
+    }
+}
+rs_check('16 hücre toplamı tam listeyi kapsar', count($flat) === count($all), 'flat=' . count($flat) . ' all=' . count($all));
+rs_check('16 hücrede tekrar yok', count($flat) === count(array_unique($flat)));
+
+// Each shard (across its workers) must equal the contiguous shard slice.
+for ($s = 0; $s < $shardTotal; $s++) {
+    $shardUnion = [];
+    foreach ($shards[$s] as $w => $names) {
+        foreach ($names as $n) {
+            $shardUnion[] = $n;
+        }
+    }
+    $expectedShard = qaShardNames($all, $s, $shardTotal);
     rs_check(
-        "{$label}: 4 shard tam ve tekrarsiz kapsam",
-        $coverageErrors === [],
-        implode('; ', $coverageErrors)
-    );
-    // Each shard must be a proper subset (not the full list) when total > 1.
-    rs_check(
-        "{$label}: shard 0 tam liste degil",
-        count($shards[0]) > 0 && count($shards[0]) < count($all)
+        "shard {$s} birleşimi beklenen dilim",
+        (function() use ($shardUnion, $expectedShard) { sort($shardUnion); $e=$expectedShard; sort($e); return $shardUnion === $e; })(),
+        'union=' . count($shardUnion) . ' expected=' . count($expectedShard)
     );
 }
 
-// Single shard / total 1 must return the full list.
+// Single dimension: shard only returns contiguous slice.
+$env = $baseEnv;
+$env['CRM_SHARD_INDEX'] = '1';
+$env['CRM_SHARD_TOTAL'] = '4';
+[$singleExit, $singleNames, $singleErr] = rs_list($runner, $env);
+$expectedSingle = qaShardNames($all, 1, 4);
+rs_check('sadece shard dilim döner', $singleExit === 0 && $singleNames === $expectedSingle, "exit={$singleExit} err={$singleErr}");
+
+// Worker only: hash subset of full list.
+$env = $baseEnv;
+$env['CRM_WORKER_INDEX'] = '2';
+$env['CRM_WORKER_TOTAL'] = '4';
+[$workerExit, $workerNames, $workerErr] = rs_list($runner, $env);
+$expectedWorker = [];
+foreach ($all as $name) {
+    if (abs(crc32($name . '_w') % 4) === 2) {
+        $expectedWorker[] = $name;
+    }
+}
+rs_check('sadece worker hash alt kümesi döner', $workerExit === 0 && $workerNames === $expectedWorker, "exit={$workerExit} err={$workerErr}");
+
+// TOTAL=1 returns full list for both.
 $env = $baseEnv;
 $env['CRM_SHARD_INDEX'] = '0';
 $env['CRM_SHARD_TOTAL'] = '1';
-[$singleExit, $singleNames, $singleErr] = rs_list($runner, $env);
-rs_check('total=1 tum listeyi dondurur', $singleExit === 0 && $singleNames === $all, "exit={$singleExit} err={$singleErr}");
+[$t1Exit, $t1Names, $t1Err] = rs_list($runner, $env);
+rs_check('shard total=1 tüm listeyi döner', $t1Exit === 0 && $t1Names === $all, "exit={$t1Exit} err={$t1Err}");
 
 $synthetic = ['a', 'b', 'c', 'd'];
 rs_check('Dogrulama: eksik test reddedilir', qaShardCoverageErrors($synthetic, [['a', 'b'], ['c']]) !== []);

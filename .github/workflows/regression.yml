@@ -10,6 +10,11 @@ on:
 jobs:
   regression:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3]
+        worker: [0, 1, 2, 3]
 
     services:
       mysql:
@@ -55,6 +60,10 @@ jobs:
           CRM_MYSQL_BIN: mysql
           CRM_TEST_MODE: "1"
           CRM_TEST_COVERAGE_MIN: "100"
+          CRM_SHARD_INDEX: ${{ matrix.shard }}
+          CRM_SHARD_TOTAL: "4"
+          CRM_WORKER_INDEX: ${{ matrix.worker }}
+          CRM_WORKER_TOTAL: "4"
           CRM_JUNIT_FILE: /tmp/proars_regression_junit.xml
           TZ: Europe/Istanbul
         run: php crm/tests/run_regression.php
@@ -63,5 +72,5 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: proars-regression-junit
+          name: proars-regression-junit-${{ matrix.shard }}-${{ matrix.worker }}
           path: /tmp/proars_regression_junit.xml
