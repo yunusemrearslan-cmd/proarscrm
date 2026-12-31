@@ -40,6 +40,17 @@ php crm/tests/run_regression.php --junit=/tmp/junit.xml
 | `--timeout=N` | Per-test timeout in seconds. Default 120. A hung test is killed and marked failed. |
 | `--junit=PATH` | Write JUnit XML to `PATH`. |
 
+### Per-test timeouts
+
+Some tests define their own timeout that overrides the default `--timeout` value.
+The per-test timeout takes precedence over the default when it is larger.
+
+| Test | Per-test timeout |
+|---|---|
+| `telephony_health_contract` | 600 seconds |
+| `daily_backup_offsite_copy` | 420 seconds |
+| `check_offsite_path` | 60 seconds |
+
 ### Usage examples
 
 ```bash
