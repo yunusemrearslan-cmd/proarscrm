@@ -70,12 +70,9 @@ try {
     if ($sql === null) {
         throw new RuntimeException('mysqldump is required for restore_drill test. Set CRM_MYSQLDUMP_BIN or install mysqldump.');
     }
-    $sourceTableCount = (int)$pdo->query(
-        "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE() AND table_type = 'BASE TABLE'"
-    )->fetchColumn();
-    $sourceViewCount = (int)$pdo->query(
-        "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = DATABASE() AND table_type = 'VIEW'"
-    )->fetchColumn();
+    [$sourceTableCount, $sourceViewCount] = array_map('intval', $pdo->query(
+        "SELECT COALESCE(SUM(table_type = 'BASE TABLE'), 0), COALESCE(SUM(table_type = 'VIEW'), 0) FROM information_schema.tables WHERE table_schema = DATABASE()"
+    )->fetch(PDO::FETCH_NUM));
     rd_check('Gerçek mysqldump dökümü view tanımları ve DEFINER içerir',
         $sourceViewCount > 0
         && preg_match('/\/\*!50001\s+(?:CREATE\s+)?(?:ALGORITHM=.*?)?VIEW/is', $sql) === 1

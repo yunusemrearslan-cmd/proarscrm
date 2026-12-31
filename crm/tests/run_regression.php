@@ -107,16 +107,25 @@ function qaClearLoginAttempts(string $mysqlBin, string $dbHost, string $dbPort, 
 }
 
 /**
- * Count leftover seeded QA rows after a test. Empty result means clean.
+ * List the tables in the QA database. Returns [tables, error].
  *
- * @return array{total:int, detail:string, error:string}
+ * @return array{0: array<int, string>, 1: string}
  */
+function qaListTables(string $mysqlBin, string $dbHost, string $dbPort, string $adminUser, string $adminPass, string $qaDb): array
+{
+    [$rc, $out] = qaMysqlRun($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, '-N -B ' . escapeshellarg($qaDb) . ' -e ' . escapeshellarg('SHOW TABLES'));
+    if ($rc !== 0) {
+        return [[], trim(implode(' ', $out))];
+    }
+    $tables = array_values(array_filter(array_map('trim', $out), static fn(string $t): bool => $t !== ''));
+    return [$tables, ''];
+}
+
 function qaCountTables(string $mysqlBin, string $dbHost, string $dbPort, string $adminUser, string $adminPass, string $qaDb, array $tables): array
 {
     $result = [];
-    $chunkSize = 15;
-    $chunks = array_chunk($tables, $chunkSize);
-    foreach ($chunks as $chunk) {
+    // Keep each UNION query below MySQL's default max_allowed_packet on wide schemas.
+    foreach (array_chunk($tables, 15) as $chunk) {
         $parts = [];
         foreach ($chunk as $t) {
             $parts[] = "SELECT '" . str_replace("'", "''", $t) . "' AS t, COUNT(*) AS c FROM `" . str_replace('`', '``', $t) . "`";
@@ -138,29 +147,22 @@ function qaCountTables(string $mysqlBin, string $dbHost, string $dbPort, string 
 
 function qaSnapshotBaselineCounts(string $mysqlBin, string $dbHost, string $dbPort, string $adminUser, string $adminPass, string $qaDb, string $file): bool
 {
-    [$rc, $tablesOut] = qaMysqlRun($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, '-N -B ' . escapeshellarg($qaDb) . ' -e ' . escapeshellarg('SHOW TABLES'));
-    if ($rc !== 0) {
-        return false;
-    }
-    $tables = [];
-    foreach ($tablesOut as $line) {
-        $t = trim($line);
-        if ($t !== '') {
-            $tables[] = $t;
-        }
-    }
-    if ($tables === []) {
+    [$tables, $error] = qaListTables($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $qaDb);
+    if ($error !== '' || $tables === []) {
         return false;
     }
     $counts = qaCountTables($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $qaDb, $tables);
     if ($counts === []) {
         return false;
     }
-    @file_put_contents($file, json_encode($counts));
-    return true;
+    return @file_put_contents($file, json_encode($counts)) !== false;
 }
 
-
+/**
+ * Count leftover QA rows compared with the clean baseline snapshot.
+ *
+ * @return array{total:int, detail:string, error:string}
+ */
 function qaFindLeftoverQaRows(string $mysqlBin, string $dbHost, string $dbPort, string $adminUser, string $adminPass, string $qaDb): array
 {
     $baselineFile = $GLOBALS['qaBaselineCountsFile'] ?? '';
@@ -172,16 +174,9 @@ function qaFindLeftoverQaRows(string $mysqlBin, string $dbHost, string $dbPort, 
         return ['total' => 0, 'detail' => '', 'error' => 'baseline count snapshot invalid'];
     }
 
-    [$rc, $tablesOut] = qaMysqlRun($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, '-N -B ' . escapeshellarg($qaDb) . ' -e ' . escapeshellarg('SHOW TABLES'));
-    if ($rc !== 0) {
-        return ['total' => 0, 'detail' => '', 'error' => trim(implode(' ', $tablesOut))];
-    }
-    $tables = [];
-    foreach ($tablesOut as $line) {
-        $t = trim($line);
-        if ($t !== '') {
-            $tables[] = $t;
-        }
+    [$tables, $error] = qaListTables($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $qaDb);
+    if ($error !== '') {
+        return ['total' => 0, 'detail' => '', 'error' => $error];
     }
     $current = qaCountTables($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $qaDb, $tables);
     if ($current === []) {
@@ -190,18 +185,15 @@ function qaFindLeftoverQaRows(string $mysqlBin, string $dbHost, string $dbPort, 
 
     $total = 0;
     $partsDetail = [];
-    foreach ($current as $t => $c) {
-        $b = (int)($baseline[$t] ?? 0);
-        if ($c > $b) {
-            $diff = $c - $b;
+    foreach ($current as $table => $count) {
+        $diff = $count - (int)($baseline[$table] ?? 0);
+        if ($diff > 0) {
             $total += $diff;
-            $partsDetail[] = $t . '=' . $diff;
+            $partsDetail[] = $table . '=' . $diff;
         }
     }
     return ['total' => $total, 'detail' => implode(', ', $partsDetail), 'error' => ''];
 }
-
-
 
 function qaProvisionDatabase(string $mysqlBin, string $dbHost, string $dbPort, string $adminUser, string $adminPass, string $dbUser, string $dbPass, string $qaDb): bool
 {
@@ -552,10 +544,8 @@ if ($parallel > 1) {
     $procs = [];
     $anyFailed = false;
     foreach ($chunks as $i => $chunk) {
-        if (!$chunk) {
-            continue;
-        }
         $env = getenv() ?: [];
+        $env['CRM_PARALLEL'] = '1';
         $env['CRM_DB_NAME'] = preg_replace('/[^A-Za-z0-9_]/', '_', (string)$requestedBaseDb) . '_p' . $i;
         $env['CRM_TEST_PORT'] = (string)($basePort + $i);
         $proc = proc_open(array_merge([PHP_BINARY, __FILE__], $chunk), [], $pipes, $projectRoot, $env);
