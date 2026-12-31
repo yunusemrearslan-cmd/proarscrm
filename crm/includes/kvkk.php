@@ -159,7 +159,7 @@ if (!function_exists('kvkkRequestTypes')) {
         if ($initialized) {
             return;
         }
-        $key = (string)(appSecrets()['encryption_key'] ?? '');
+        $key = (string)appSecret('encryption_key', '');
         if ($key !== '') {
             define('KVKK_ENC_KEY_BINARY', base64_decode($key));
         } else {
