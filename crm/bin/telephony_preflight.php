@@ -116,26 +116,11 @@ $checkTcp = static function (string $host, int $port, bool $tls) use ($timeout):
     }
     $detail = trim(preg_replace('/\s+/', ' ', $errstr !== '' ? $errstr : 'Bağlantı kurulamadı.'));
     $lower = mb_strtolower($detail, 'UTF-8');
-    $networkErrors = [
-        // ETIMEDOUT (110) ve WSAETIMEDOUT (10060); metin bazı sistemlerde yerelleşir.
-        'timeout' => [
-            'codes' => [110, 10060],
-            'needles' => ['timed out', 'timeout', 'zaman aşımı', 'süre içinde yanıt vermedi'],
-            'error' => 'TCP zaman aşımı: sağlayıcı ağı bağlantıyı engelliyor olabilir. (' . $detail . ')',
-        ],
-        'unreachable' => [
-            'codes' => [101, 113, 10051, 10065],
-            'needles' => ['unreachable', 'ulaşılamıyor'],
-            'error' => 'Ağ erişilemiyor: sağlayıcı ağı bağlantıyı engelliyor olabilir. (' . $detail . ')',
-        ],
-    ];
-    foreach ($networkErrors as $kind => $rule) {
-        $matched = in_array($errno, $rule['codes'], true);
-        foreach ($rule['needles'] as $needle) {
-            if ($matched || str_contains($lower, $needle)) { $matched = true; break; }
-        }
-        if ($matched) {
-            return ['ok' => false, 'kind' => $kind, 'error' => $rule['error']];
+    $networkCodes = [101, 110, 113, 10051, 10060, 10065];
+    $networkNeedles = ['timed out', 'timeout', 'zaman aşımı', 'süre içinde yanıt vermedi', 'unreachable', 'ulaşılamıyor'];
+    foreach ($networkNeedles as $needle) {
+        if (in_array($errno, $networkCodes, true) || str_contains($lower, $needle)) {
+            return ['ok' => false, 'kind' => 'timeout', 'error' => 'TCP zaman aşımı: sağlayıcı ağı bağlantıyı engelliyor olabilir. (' . $detail . ')'];
         }
     }
     return ['ok' => false, 'kind' => 'error', 'error' => $detail];
@@ -206,7 +191,7 @@ foreach (['ami' => $amiTcp, 'ari' => $ariTcp, 'websocket' => $wsTcp] as $key => 
     $report['tcp'][$key]['ok'] = $tcpResult['ok'];
     $report['tcp'][$key]['kind'] = $tcpResult['kind'];
     $report['tcp'][$key]['error'] = $tcpResult['error'];
-    if (in_array($tcpResult['kind'], ['timeout', 'unreachable'], true)) {
+    if ($tcpResult['kind'] === 'timeout') {
         $report['network_block'] = true;
     }
 }
