@@ -234,8 +234,11 @@ if (!function_exists('notify')) {
         // Web Push to subscribed recipients (best-effort).
         if (!empty($recipientUserIds)) {
             try {
-                sendPushNotification($subject, $inAppBody, $recipientUserIds, $data);
+                // Truncate push body to 120 chars with ellipsis (not full email body with unsubscribe links).
+                $pushBody = mb_strlen($inAppBody) > 120 ? mb_substr($inAppBody, 0, 117) . '...' : $inAppBody;
+                sendPushNotification($subject, $pushBody, $recipientUserIds, $data);
             } catch (Throwable $e) {
+                error_log('[notify] push failed: ' . $e->getMessage());
             }
         }
 
@@ -1135,22 +1138,8 @@ if (!function_exists('deadLetterAlertMaxRecipients')) {
 if (!function_exists('vapidKeys')) {
     function vapidKeys(): array
     {
-        // Read existing keys first (no side effects).
-        $pub = '';
-        $priv = '';
-        try {
-            $s = getSettings();
-            $g = $s['push'] ?? $s['notifications'] ?? [];
-            $pub = (string)($g['vapid_public_key'] ?? '');
-            $priv = (string)($g['vapid_private_key'] ?? '');
-        } catch (Throwable $e) {
-        }
-        if ($pub !== '' && $priv !== '') {
-            return ['public' => $pub, 'private' => $priv];
-        }
-
-        // Keys missing: generate lazily under an exclusive file lock so
-        // concurrent requests do not create conflicting keys.
+        // Generate lazily under an exclusive file lock so concurrent requests
+        // do not create conflicting keys.
         if (!class_exists('Minishlink\WebPush\VAPID')) {
             return ['public' => '', 'private' => ''];
         }
@@ -1165,6 +1154,8 @@ if (!function_exists('vapidKeys')) {
                 return ['public' => '', 'private' => ''];
             }
             // Re-read after acquiring lock (another process may have generated keys).
+            $pub = '';
+            $priv = '';
             try {
                 $s = getSettings();
                 $g = $s['push'] ?? $s['notifications'] ?? [];
