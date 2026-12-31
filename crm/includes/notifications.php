@@ -1135,6 +1135,7 @@ if (!function_exists('deadLetterAlertMaxRecipients')) {
 if (!function_exists('vapidKeys')) {
     function vapidKeys(): array
     {
+        // Read existing keys first (no side effects).
         $pub = '';
         $priv = '';
         try {
@@ -1144,19 +1145,47 @@ if (!function_exists('vapidKeys')) {
             $priv = (string)($g['vapid_private_key'] ?? '');
         } catch (Throwable $e) {
         }
-        if ($pub === '' || $priv === '') {
-            if (!class_exists('Minishlink\WebPush\VAPID')) {
+        if ($pub !== '' && $priv !== '') {
+            return ['public' => $pub, 'private' => $priv];
+        }
+
+        // Keys missing: generate lazily under an exclusive file lock so
+        // concurrent requests do not create conflicting keys.
+        if (!class_exists('Minishlink\WebPush\VAPID')) {
+            return ['public' => '', 'private' => ''];
+        }
+
+        $lockFile = __DIR__ . '/.vapid_keys_lock';
+        $fp = @fopen($lockFile, 'c+');
+        if (!$fp) {
+            return ['public' => '', 'private' => ''];
+        }
+        try {
+            if (!flock($fp, LOCK_EX)) {
                 return ['public' => '', 'private' => ''];
             }
+            // Re-read after acquiring lock (another process may have generated keys).
             try {
-                $keys = \Minishlink\WebPush\VAPID::createVapidKeys();
-                $pub = (string)$keys['publicKey'];
-                $priv = (string)$keys['privateKey'];
-                updateSetting('vapid_public_key', $pub, 'push');
-                updateSetting('vapid_private_key', $priv, 'push');
+                $s = getSettings();
+                $g = $s['push'] ?? $s['notifications'] ?? [];
+                $pub = (string)($g['vapid_public_key'] ?? '');
+                $priv = (string)($g['vapid_private_key'] ?? '');
             } catch (Throwable $e) {
-                error_log('[push] vapid key generation failed: ' . $e->getMessage());
             }
+            if ($pub === '' || $priv === '') {
+                try {
+                    $keys = \Minishlink\WebPush\VAPID::createVapidKeys();
+                    $pub = (string)$keys['publicKey'];
+                    $priv = (string)$keys['privateKey'];
+                    updateSetting('vapid_public_key', $pub, 'push');
+                    updateSetting('vapid_private_key', $priv, 'push');
+                } catch (Throwable $e) {
+                    error_log('[push] vapid key generation failed: ' . $e->getMessage());
+                }
+            }
+            flock($fp, LOCK_UN);
+        } finally {
+            fclose($fp);
         }
         return ['public' => $pub, 'private' => $priv];
     }
