@@ -239,7 +239,7 @@ require_once INCLUDES_PATH . 'header.php';
             return;
         }
         var status = form.querySelector('[name="bulk_status"]').value;
-        if (status === 'cancelled' && !window.confirm('Seçilen aktiviteler iptal edilip arşivlensin mi?')) {
+        if (status === 'cancelled' && !window.confirm(selected.length + ' aktivite iptal edilip arşivlensin mi?')) {
             event.preventDefault();
         }
     });
