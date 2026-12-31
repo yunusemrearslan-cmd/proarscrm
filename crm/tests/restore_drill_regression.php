@@ -121,37 +121,29 @@ try {
         $mysqlBin = backupRestoreDrillBinary('mysql') ?? 'mysql';
     }
 
-    // Create a complete dump using mysqldump with all 122 tables from the
-    // baseline schema. Fall back to the committed complete dump file when
-    // mysqldump is unavailable (e.g. local Windows).
-    $mysqldumpBin = trim((string)(getenv('CRM_MYSQLDUMP_BIN') ?: ''));
-    if ($mysqldumpBin === '' || !is_file($mysqldumpBin)) {
-        $mysqldumpBin = backupRestoreDrillBinary('mysqldump') ?? '';
-    }
-
+    // Create a complete dump from the QA schema. Skip views, triggers and
+    // routines so the dump has no definers and needs no post-processing.
+    $mysqldumpBin = backupRestoreDrillBinary('mysqldump') ?? '';
     $sql = null;
     if ($mysqldumpBin !== '') {
-        $dbHost = trim((string)(getenv('CRM_DB_HOST') ?: '127.0.0.1'));
-        $dbPort = trim((string)(getenv('CRM_DB_PORT') ?: '3306'));
-        $dbName = trim((string)(getenv('CRM_DB_NAME') ?: 'proars_crm_qa'));
-        $dbUser = trim((string)(getenv('CRM_DB_ADMIN_USER') ?: getenv('CRM_DB_USER') ?: 'root'));
-        $dbPass = trim((string)(getenv('CRM_DB_ADMIN_PASS') ?: getenv('CRM_DB_PASS') ?: ''));
+        $dbHost = defined('DB_HOST') ? (string)DB_HOST : '127.0.0.1';
+        $dbPort = defined('DB_PORT') ? (string)DB_PORT : '3306';
+        $dbUser = defined('DB_USER') ? (string)DB_USER : 'root';
+        $dbPass = defined('DB_PASS') ? (string)DB_PASS : '';
+        $dbName = (string)$pdo->query('SELECT DATABASE()')->fetchColumn();
+        $views = $pdo->query("SELECT table_name FROM information_schema.tables WHERE table_schema = DATABASE() AND table_type = 'VIEW'")->fetchAll(PDO::FETCH_COLUMN);
         $dumpCmd = escapeshellarg($mysqldumpBin)
             . ' --host=' . escapeshellarg($dbHost)
             . ' --port=' . escapeshellarg($dbPort)
             . ' --user=' . escapeshellarg($dbUser)
             . ' --password=' . escapeshellarg($dbPass)
-            . ' --single-transaction --routines --triggers --no-tablespaces'
-            . ' ' . escapeshellarg($dbName)
-            . ' 2>/dev/null';
+            . ' --single-transaction --skip-triggers --no-tablespaces';
+        foreach ($views as $view) {
+            $dumpCmd .= ' ' . escapeshellarg('--ignore-table=' . $dbName . '.' . $view);
+        }
+        $dumpCmd .= ' ' . escapeshellarg($dbName) . ' 2>/dev/null';
         $dumpOutput = @shell_exec($dumpCmd);
         if (is_string($dumpOutput) && trim($dumpOutput) !== '') {
-            // Strip view definitions: mysqldump emits views with their original
-            // definer, which may not exist in the scratch database. Views are
-            // not needed for the restore drill (only base tables are checked).
-            $dumpOutput = preg_replace('/\/\*!500[0-9]{2}.*?\*\//s', '', $dumpOutput);
-            $dumpOutput = preg_replace('/DROP (?:TABLE|VIEW) IF EXISTS `[^`]+`\s*;\s*(?=CREATE (?:ALGORITHM|VIEW))/s', '', $dumpOutput);
-            $dumpOutput = preg_replace('/CREATE (?:ALGORITHM|VIEW|OR REPLACE).*?;/s', '', $dumpOutput);
             $sql = $dumpOutput;
         }
     }

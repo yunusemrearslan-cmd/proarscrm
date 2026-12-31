@@ -60,7 +60,6 @@ if (!function_exists('backupRestoreDrillBinary')) {
             return 'Backup file could not be opened.';
         }
 
-        $firstLine = '';
         $found = false;
         $tail = '';
 
@@ -68,11 +67,6 @@ if (!function_exists('backupRestoreDrillBinary')) {
             $chunk = fread($fh, 65536);
             if ($chunk === false) {
                 break;
-            }
-            if ($firstLine === '') {
-                $trimmed = ltrim(preg_replace('/^\xEF\xBB\xBF/', '', $chunk));
-                $pos = strpos($trimmed, "\n");
-                $firstLine = trim($pos === false ? $trimmed : substr($trimmed, 0, $pos));
             }
             if (stripos($tail . $chunk, 'CREATE TABLE') !== false) {
                 $found = true;
@@ -87,20 +81,6 @@ if (!function_exists('backupRestoreDrillBinary')) {
         }
 
         return '';
-    }
-
-    /**
-     * Last lines of command output, flattened for a one-line message.
-     */
-    function backupRestoreDrillTail(array $lines, int $code): string
-    {
-        $text = trim(implode(' ', array_slice($lines, -3)));
-        if ($text === '') {
-            $text = 'mysql exit code ' . $code;
-        }
-        $text = preg_replace('/\s+/', ' ', $text);
-
-        return substr($text, 0, 300);
     }
 
     /**
