@@ -89,8 +89,15 @@ function dailyBackupOffsiteDir(): string
     if ($dir === '') {
         return '';
     }
+    // reject C: drives (existing behavior)
     if (preg_match('/^[Cc]:/', $dir)) {
         dailyBackupFail('Offsite path must not be on drive C: ' . $dir);
+    }
+    // new: if the off-PC directory does not exist, treat as if no
+    // off-PC path is set (skip with warning)
+    if (!is_dir($dir)) {
+        dailyBackupLog('WARN: Off-PC backup folder does not exist: ' . $dir . '; off-PC copy skipped.');
+        return '';
     }
     return $dir;
 }
