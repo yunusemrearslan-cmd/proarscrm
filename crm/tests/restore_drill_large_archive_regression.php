@@ -58,11 +58,10 @@ try {
         $mysqlBin = backupRestoreDrillBinary('mysql') ?? 'mysql';
     }
 
-    // Build a SQL dump from mysqldump or fall back to committed dump.
-    $committedDump = dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'crm' . DIRECTORY_SEPARATOR . 'backup' . DIRECTORY_SEPARATOR . 'proars_crm_2026-12-29_023001.sql';
-    $sql = restoreDrillTestDatabaseDump($pdo, $committedDump);
+    // Build a SQL dump with real mysqldump in every environment.
+    $sql = restoreDrillTestDatabaseDump($pdo);
     if ($sql === null) {
-        fwrite(STDERR, "No complete database dump available.\n");
+        fwrite(STDERR, "mysqldump is required for restore_drill_large_archive test. Set CRM_MYSQLDUMP_BIN or install mysqldump.\n");
         exit(1);
     }
 

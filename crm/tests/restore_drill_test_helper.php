@@ -70,47 +70,48 @@ if (!function_exists('restoreDrillTestWriteDumpEnc')) {
 
 if (!function_exists('restoreDrillTestDatabaseDump')) {
     /**
-     * Build a SQL dump from the current QA schema without views, triggers or
-     * routines so it has no definers. Fall back to a committed dump file.
+     * Build a SQL dump from the current QA schema with real mysqldump.
+     * Only base tables are passed so views, triggers and routines are excluded.
+     * Returns null when mysqldump is unavailable or produces no output.
      */
-    function restoreDrillTestDatabaseDump(PDO $pdo, string $fallbackFile): ?string
+    function restoreDrillTestDatabaseDump(PDO $pdo): ?string
     {
         $mysqldumpBin = trim((string)(getenv('CRM_MYSQLDUMP_BIN') ?: ''));
         if ($mysqldumpBin === '' || !is_file($mysqldumpBin)) {
-            $mysqldumpBin = backupRestoreDrillBinary('mysqldump') ?? '';
-        }
-        if ($mysqldumpBin !== '') {
-            $dbHost = defined('DB_HOST') ? (string)DB_HOST : '127.0.0.1';
-            $dbPort = defined('DB_PORT') ? (string)DB_PORT : '3306';
-            $dbUser = defined('DB_USER') ? (string)DB_USER : 'root';
-            $dbPass = defined('DB_PASS') ? (string)DB_PASS : '';
-            $dbName = (string)$pdo->query('SELECT DATABASE()')->fetchColumn();
-            $tables = $pdo->query("SELECT table_name FROM information_schema.tables WHERE table_schema = DATABASE() AND table_type = 'BASE TABLE' ORDER BY table_name")->fetchAll(PDO::FETCH_COLUMN);
-            if ($tables) {
-                // Pass only base table names so mysqldump never emits views.
-                $dumpCmd = escapeshellarg($mysqldumpBin)
-                    . ' --host=' . escapeshellarg($dbHost)
-                    . ' --port=' . escapeshellarg($dbPort)
-                    . ' --user=' . escapeshellarg($dbUser)
-                    . ' --password=' . escapeshellarg($dbPass)
-                    . ' --single-transaction --skip-triggers --skip-routines --no-tablespaces'
-                    . ' ' . escapeshellarg($dbName);
-                foreach ($tables as $table) {
-                    $dumpCmd .= ' ' . escapeshellarg((string)$table);
-                }
-                $dumpCmd .= ' 2>/dev/null';
-                $dumpOutput = @shell_exec($dumpCmd);
-                if (is_string($dumpOutput) && trim($dumpOutput) !== '') {
-                    return $dumpOutput;
-                }
+            $mysqlBin = trim((string)(getenv('CRM_MYSQL_BIN') ?: ''));
+            $candidate = $mysqlBin !== ''
+                ? dirname($mysqlBin) . DIRECTORY_SEPARATOR . (PHP_OS_FAMILY === 'Windows' ? 'mysqldump.exe' : 'mysqldump')
+                : '';
+            if ($candidate !== '' && is_file($candidate)) {
+                $mysqldumpBin = $candidate;
+            } else {
+                $mysqldumpBin = backupRestoreDrillBinary('mysqldump') ?? '';
             }
         }
-        if (is_file($fallbackFile)) {
-            $fallback = file_get_contents($fallbackFile);
-            if (is_string($fallback) && $fallback !== '') {
-                return $fallback;
-            }
+        if ($mysqldumpBin === '') {
+            return null;
         }
-        return null;
+        $dbHost = defined('DB_HOST') ? (string)DB_HOST : '127.0.0.1';
+        $dbPort = defined('DB_PORT') ? (string)DB_PORT : '3306';
+        $dbUser = defined('DB_USER') ? (string)DB_USER : 'root';
+        $dbPass = defined('DB_PASS') ? (string)DB_PASS : '';
+        $dbName = (string)$pdo->query('SELECT DATABASE()')->fetchColumn();
+        $tables = $pdo->query("SELECT table_name FROM information_schema.tables WHERE table_schema = DATABASE() AND table_type = 'BASE TABLE' ORDER BY table_name")->fetchAll(PDO::FETCH_COLUMN);
+        if (!$tables) {
+            return null;
+        }
+        $dumpCmd = escapeshellarg($mysqldumpBin)
+            . ' --host=' . escapeshellarg($dbHost)
+            . ' --port=' . escapeshellarg($dbPort)
+            . ' --user=' . escapeshellarg($dbUser)
+            . ' --password=' . escapeshellarg($dbPass)
+            . ' --single-transaction --skip-triggers --skip-routines --no-tablespaces'
+            . ' ' . escapeshellarg($dbName);
+        foreach ($tables as $table) {
+            $dumpCmd .= ' ' . escapeshellarg((string)$table);
+        }
+        $dumpCmd .= ' 2>/dev/null';
+        $dumpOutput = @shell_exec($dumpCmd);
+        return is_string($dumpOutput) && trim($dumpOutput) !== '' ? $dumpOutput : null;
     }
 }

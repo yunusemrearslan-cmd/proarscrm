@@ -64,12 +64,10 @@ try {
         $mysqlBin = backupRestoreDrillBinary('mysql') ?? 'mysql';
     }
 
-    // Create a complete dump from the QA schema. Skip views, triggers and
-    // routines so the dump has no definers and needs no post-processing.
-    $committedDump = dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'crm' . DIRECTORY_SEPARATOR . 'backup' . DIRECTORY_SEPARATOR . 'proars_crm_2026-12-29_023001.sql';
-    $sql = restoreDrillTestDatabaseDump($pdo, $committedDump);
+    // Create a complete dump with real mysqldump in every environment.
+    $sql = restoreDrillTestDatabaseDump($pdo);
     if ($sql === null) {
-        fwrite(STDERR, "No complete database dump available. mysqldump is required for restore_drill test.\n");
+        fwrite(STDERR, "mysqldump is required for restore_drill test. Set CRM_MYSQLDUMP_BIN or install mysqldump.\n");
         exit(1);
     }
     $dumpName = 'proars_crm_2026-12-29_023001.sql.gz.enc';
