@@ -1050,12 +1050,6 @@ foreach ($testNames as $i => $name) {
 
     if ($exitCode === 0 && str_starts_with(trim($childOut), '[SKIP]')) {
         $skipMsg = trim($childOut);
-        if (stripos($skipMsg, "Windows") !== false) {
-            echo "[SKIP] {$name}: platform sinirlamasi nedeniyle atlandi.
-
-";
-            continue;
-        }
         if (stripos($skipMsg, "IMAP") !== false || stripos($skipMsg, "baslat") !== false || stripos($skipMsg, "erisilebilir") !== false) {
             $recordFailure($name, "{$name}: IMAP/server basarisizligi (atlandi SKIP): " . $skipMsg);
             continue;
