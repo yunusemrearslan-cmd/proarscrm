@@ -78,6 +78,11 @@ function qa_http_cleanup(PDO $pdo): void
             } catch (Throwable $e) {
                 $cleanupErrors[] = 'audit_log: ' . $e->getMessage();
             }
+        // Clean mail tables for deleted QA users
+        try { qa_http_execute($pdo, "DELETE FROM mail_send_queue WHERE message_id IN (SELECT id FROM mail_messages WHERE user_id IN ($in))", $userIds); } catch (Throwable $e) {}
+        try { qa_http_execute($pdo, "DELETE FROM mail_messages WHERE user_id IN ($in)", $userIds); } catch (Throwable $e) {}
+        try { qa_http_execute($pdo, "DELETE FROM mail_outbox WHERE user_id IN ($in)", $userIds); } catch (Throwable $e) {}
+        try { qa_http_execute($pdo, "DELETE FROM mail_accounts WHERE user_id IN ($in)", $userIds); } catch (Throwable $e) {}
             qa_http_execute($pdo, "DELETE FROM users WHERE id IN ($in)", $userIds);
         }
 
@@ -92,6 +97,10 @@ function qa_http_cleanup(PDO $pdo): void
             }
         }
 
+        // Clean audit_log entries created during the test (broad cleanup)
+        try {
+            $pdo->exec("DELETE FROM audit_log WHERE table_name IN ('calls','customers','quotes','orders','tickets','users','user_module_permissions','activities')");
+        } catch (Throwable $e) {}
         // Clean login_attempts - safely handle missing table
         try {
             $pdo->query('SELECT 1 FROM login_attempts LIMIT 1');
