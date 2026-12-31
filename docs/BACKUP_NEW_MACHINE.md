@@ -170,7 +170,7 @@ A good run writes these lines:
 - `[OK] geri yukleme testi gecti` in `C:\Users\yunemar\logs\restore_drill.log`
 - `Off-PC copy verified` in `crm/backup/backup.log` when an off-PC path is set
 - `WARN: Offsite path is not set ... off-PC copy skipped.` in `crm/backup/backup.log` when no off-PC path is set
-- `File archive written` in `crm/backup/backup.log`
+- `Web files staged` in `crm/backup/backup.log`
 - a status message with no error in the output of `bin/daily_backup.php`
 
 ## 9. Schedule the tasks
@@ -214,7 +214,7 @@ Register-ScheduledTask -TaskName 'Proars CRM Daily Backup' -Action $action -Trig
 |---|---|---|
 | `mysqldump failed (exit ...)` | Wrong user, password or grant | Run the app test in step 7 |
 | `Restore test failed: ...` | The dump cannot be restored | Read the message and check the tables |
-| `File archive failed: ...` | The source folder is missing or locked | Check `PROARS_BACKUP_FILES` and rerun |
+| `File copy failed (robocopy code ...)` | The source folder is missing or locked | Check `PROARS_BACKUP_FILES` and rerun |
 | `encryption_key is missing` | `crm/config/secrets.php` has no key | Create the file from the example |
 | `Cannot create off-PC backup folder` | The off-PC folder cannot be created | Check `PROARS_OFFSITE_DIR` or the first line of `offsite.txt` |
 
