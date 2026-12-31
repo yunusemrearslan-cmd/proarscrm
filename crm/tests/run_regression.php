@@ -39,24 +39,27 @@ $requestedBaseDb = trim((string)$requestedBaseDb);
 crmRequireTestDatabaseName($requestedBaseDb, 'run_regression.php CRM_DB_NAME');
 
 // Guard the shared QA database: only one full regression run at a time.
-$qaLockFile = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'proars_crm_qa_regression.lock';
-$qaLockHandle = fopen($qaLockFile, 'c');
-if (!is_resource($qaLockHandle)) {
-    fwrite(STDERR, "QA veritabani kilidi acilamadi: {$qaLockFile}\n");
-    exit(1);
-}
-if (!flock($qaLockHandle, LOCK_EX | LOCK_NB)) {
-    fwrite(STDERR, "Baska bir regresyon kosusu QA veritabanini kullaniyor. Bekleyin veya onceki kosuyu durdurun.\n");
-    fclose($qaLockHandle);
-    exit(1);
-}
-register_shutdown_function(static function () use ($qaLockHandle, $qaLockFile): void {
-    if (is_resource($qaLockHandle)) {
-        flock($qaLockHandle, LOCK_UN);
-        fclose($qaLockHandle);
+// Tests that spawn a nested runner set CRM_TEST_SKIP_LOCK to inherit the parent lock.
+if (getenv('CRM_TEST_SKIP_LOCK') !== '1' && getenv('CRM_TEST_PORT') === false) {
+    $qaLockFile = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'proars_crm_qa_regression.lock';
+    $qaLockHandle = fopen($qaLockFile, 'c');
+    if (!is_resource($qaLockHandle)) {
+        fwrite(STDERR, "QA veritabani kilidi acilamadi: {$qaLockFile}\n");
+        exit(1);
     }
-    @unlink($qaLockFile);
-});
+    if (!flock($qaLockHandle, LOCK_EX | LOCK_NB)) {
+        fwrite(STDERR, "Baska bir regresyon kosusu QA veritabanini kullaniyor. Bekleyin veya onceki kosuyu durdurun.\n");
+        fclose($qaLockHandle);
+        exit(1);
+    }
+    register_shutdown_function(static function () use ($qaLockHandle, $qaLockFile): void {
+        if (is_resource($qaLockHandle)) {
+            flock($qaLockHandle, LOCK_UN);
+            fclose($qaLockHandle);
+        }
+        @unlink($qaLockFile);
+    });
+}
 
 function qaMysqlOptionValue(string $value): string
 {
@@ -139,16 +142,16 @@ function qaProvisionDatabase(string $mysqlBin, string $dbHost, string $dbPort, s
 {
     crmRequireTestDatabaseName($qaDb, 'provision');
     $safePass = str_replace(['\\', "'"], ['\\\\', "''"], $dbPass);
+    $safeUser = str_replace(['\\', "'"], ['\\\\', "''"], $dbUser);
     $sql = "CREATE DATABASE IF NOT EXISTS `{$qaDb}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;";
     foreach (array_values(array_unique(['localhost', $dbHost])) as $host) {
         // CREATE USER IF NOT EXISTS works on MySQL 8 and MariaDB; ALTER USER
         // ensures password changes take effect for existing users.
-        $sql .= " CREATE USER IF NOT EXISTS '{$dbUser}'@'{$host}' IDENTIFIED BY '{$safePass}';"
-            . " ALTER USER '{$dbUser}'@'{$host}' IDENTIFIED BY '{$safePass}';"
-            . " GRANT ALL PRIVILEGES ON `{$qaDb}`.* TO '{$dbUser}'@'{$host}';"
-            ;
+        $safeHost = str_replace(['\\', "'"], ['\\\\', "''"], $host);
+        $sql .= " CREATE USER IF NOT EXISTS '{$safeUser}'@'{$safeHost}' IDENTIFIED BY '{$safePass}';"
+            . " ALTER USER '{$safeUser}'@'{$safeHost}' IDENTIFIED BY '{$safePass}';"
+            . " GRANT ALL PRIVILEGES ON `{$qaDb}`.* TO '{$safeUser}'@'{$safeHost}';";
     }
-    $sql .= ' FLUSH PRIVILEGES;';
     [$rc, $out] = qaMysqlRun($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, '-e ' . escapeshellarg($sql));
     if ($rc !== 0) {
         fwrite(STDERR, "QA DB provision failed:\n" . implode("\n", $out) . "\n");
@@ -210,7 +213,7 @@ $tests = [
     'email_attachment_cleanup' => ['label' => 'E-posta ek temizliği: kalıcı silmede ek dosyaları temizlenir'],
     'email_task' => ['label' => 'E-posta görevi oluşturma yetkisi: manage oluşturur, view kart/form görmez ve POST 403', 'script' => 'email_task_permission_regression.php'],
     'email_sync' => ['label' => 'E-posta senkronizasyon regresyon testi (manuel, otomatik, tekrar kayıt, hata UI)'],
-    'email_sync_save_failure_repeat' => ['label' => 'E-posta senkron kaydetme hatası (tekrar): her koşuda uid 4 bir kez denenir, üç başarısız koşudan sonra atlanır ve imleç onun ötesine ilerler (fake IMAP sunucusu gerekir)'],
+    'email_sync_save_failure_repeat' => ['label' => 'E-posta senkron kaydetme hatası (tekrar): UID 4 üç denemede başarısız olur, ardından atlanır ve imleç onun ötesine ilerler (fake IMAP sunucusu gerekir)'],
     'email_sync_concurrency' => ['label' => 'E-posta senkron eşzamanlılığı: aynı hesap için ikinci koşu kilitlenir, mail iki kez indirilmez, UID durumu korunur (fake IMAP sunucusu gerekir)'],
     'email_sync_kill_resume' => ['label' => 'E-posta senkron yarıda kesilme: öldürülen koşudan sonra ikinci koşu yalnızca eksik mailleri içe aktarır, UID durumu korunur (fake IMAP sunucusu gerekir)'],
     'email_mime_charset' => ['label' => 'E-posta gövde okuma: eksik/geçersiz charset, UTF-8 ve JSON güvenliği'],
@@ -237,6 +240,7 @@ $tests = [
     'telephony_worker_stale_closes' => ['label' => 'Santral işçisi eski mock çağrı kurtarma: yalnız eski ringing mock çağrı kapatılır'],
     'runner_baseline_failure' => ['label' => 'Regresyon koşucusu baseline içe aktarma hatası: hemen sıfır dışı çıkış, sıfır hata raporu yok'],
     'runner_sharding' => ['label' => 'Regresyon koşucusu eski shard ortamını yok sayar: tam liste tek kez döner'],
+    'runner_flaky_retry' => ['label' => 'Regresyon koşucusu flaky test retry: yeniden denemede gecen test sayilmaz, WARN yazilir, exit 1'],
     'migration_rollback_exclusion' => ['label' => 'Migration koşucusu: rollback dosyaları durum ve --all listesinden hariç'],
     'run_migration_ledger' => ['label' => 'Migration koşucusu kayıt defteri: dosya adı ve checksum doğru saklanır'],
     'migration_177_dedup' => ['label' => 'Migration 177 dedup: aynı kayıt için eski okunmamış satırlar silinir ve unique index yeniden oluşur'],
@@ -272,6 +276,7 @@ $tests = [
     'itsm_sla' => ['label' => 'ITSM SLA motoru: süre hesabı ve ihlal kontrolleri'],
     'notification_deep_links' => ['label' => 'Bildirim derin baglantilari: ticket, invoice, order, customer, contract'],
     'notification_preferences' => ['label' => 'Bildirim tercihleri sayfasi: toggle ve sessiz saatler'],
+    'notification_digest_preferences' => ['label' => 'Digest modu tercihi: admin ve self-service kayit/yukleme'],
     'notification_admin_preferences' => ['label' => 'Admin bildirim tercihleri sayfasi: rol korumasi, kullanici listesi ve kaydetme'],
     'notification_my_page' => ['label' => 'My notifications sayfasi redirect ve yukleme'],
     'notification_recipient_routing' => ['label' => 'Bildirim alıcı yönlendirme: ticket assignee ve in-app satırlar'],
@@ -287,6 +292,7 @@ $tests = [
     'notification_record_grouping' => ['label' => 'Bildirim kayıt düzeyinde gruplama: aynı kayıt için farklı olaylar tek bildirimde birleşir'],
     'notification_email_grouping' => ['label' => 'Bildirim e-posta gruplama: aynı kayıt için tek mail_outbox satırı'],
     'notification_digest' => ['label' => 'Bildirim özet modu: saatlik/günlük gruplu tek e-posta, acil olaylar anında'],
+    'notification_digest_cron' => ['label' => 'Bildirim özet cronu: cron çalıştırılıp gönderim ve sent işaretlenmesi doğrulanır'],
     'notification_delivery_controls' => ['label' => 'Bildirim teslimat kontrolleri: öncelikli kuyruk, test modu, tercih önbelleği'],
     'notification_inapp_grouping' => ['label' => 'Bildirim in-app gruplama: aynı kayıt için birden fazla uyarı tek okunmamış bildirime çöker'],
     'notification_quiet_hours' => ['label' => 'Kullanıcı sessiz saatleri: okunma/yazma aralığı kaydedilir'],
@@ -305,6 +311,8 @@ $tests = [
     'live_cron_health' => ['label' => 'Canlı cron ve yedek dosyası hata/gecikme uyarıları'],
     'restore_drill' => ['label' => 'Şifreli off-PC yedekten otomatik geri yükleme tatbikatı ve hata uyarısı'],
     'daily_backup_offpc' => ['label' => 'Günlük yedek off-PC: konum yoksa uyarı ile devam, C: yolu reddedilir', 'script' => 'daily_backup_offpc_regression.php', 'timeout' => 360],
+    'daily_backup_offsitedir' => ['label' => 'Günlük yedek offsite dizini: PROARS_OFFSITE_DIR, offsite.txt ilk satırı, boş konum ve C: yolu reddi'],
+    'daily_backup_offsite_copy' => ['label' => 'Günlük yedek off-PC kopya: PROARS_OFFSITE_DIR ayarliysa kopya yazilir, bos ise atlanir, C: yolunda hata'],
     'portal' => ['label' => 'Müşteri portalı RBAC: admin/editor/viewer GET ve CSRF jetonlu POST/PUT/DELETE erişimleri', 'script' => 'portal_rbac_http_regression.php'],
     'portal_roles' => ['label' => 'Müşteri portalı rol seçimi, user_role geçmişi ve geri alma', 'script' => 'portal_role_history_regression.php'],
     'portal_rbac_audit_trail' => ['label' => 'Portal rol/yetki denetim izi: kim, eski/yeni değer, zaman, IP ve yönetici görünümü', 'script' => 'portal_rbac_audit_trail_http_regression.php'],
@@ -326,6 +334,7 @@ $tests = [
     'portal_profile_update_order' => ['label' => 'Portal profil güncellemede e-posta doğrulama sırası'],
     'definer_regex' => ['label' => 'Definer regex testi: trigger ve routine DEFINER yorumlari kaldirilir'],
     'restore_drill_weekly' => ['label' => 'Haftalik geri yukleme tatbikati: yedek/tablo varlik kontrolleri ve tablo eksik mesaji'],
+    'restore_drill_large_archive' => ['label' => 'End-to-end tatbikat: multi-chunk PROARSBAK2 arsivi (>1 MiB) calistirilir ve dosyalar byte-for-byte karsilastirilir'],
 ];
 $projectRoot = dirname(__DIR__, 2);
 $args = array_slice($argv, 1);
@@ -490,23 +499,6 @@ if ($adminPass === '') {
     exit(1);
 }
 
-// DB health check: fail fast if MySQL is unreachable.
-$healthOk = false;
-for ($healthAttempt = 1; $healthAttempt <= 3; $healthAttempt++) {
-    [$healthCode, $healthOut] = qaMysqlRun($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, '-N -B -e ' . escapeshellarg('SELECT 1'));
-    if ($healthCode === 0 && trim(implode('', $healthOut)) === '1') {
-        $healthOk = true;
-        break;
-    }
-    if ($healthAttempt < 3) {
-        sleep(2);
-    }
-}
-if (!$healthOk) {
-    fwrite(STDERR, "MySQL health check failed: could not connect to {$dbHost}:{$dbPort} after 3 attempts.\n");
-    exit(1);
-}
-
 $runStartedAt = microtime(true);
 
 // Each run gets a private temp folder for logs, sessions and the MySQL option file.
@@ -532,6 +524,29 @@ if (file_put_contents($qaMysqlDefaultsFile, $qaMysqlDefaults) === false) {
 @chmod($qaMysqlDefaultsFile, 0600);
 $GLOBALS['qaMysqlDefaultsFile'] = $qaMysqlDefaultsFile;
 putenv('CRM_TEST_TMP_DIR=' . $qaRunTmpDir);
+
+// DB health check: fail fast if MySQL is unreachable. Runs after the option
+// file exists so passwords with special characters work on every platform.
+$healthOk = false;
+$healthDetail = '';
+for ($healthAttempt = 1; $healthAttempt <= 3; $healthAttempt++) {
+    [$healthCode, $healthOut] = qaMysqlRun($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, '-N -B -e ' . escapeshellarg('SELECT 1'));
+    $healthDetail = trim(implode(' ', $healthOut));
+    if ($healthCode === 0 && $healthDetail === '1') {
+        $healthOk = true;
+        break;
+    }
+    if ($healthAttempt < 3) {
+        sleep(2);
+    }
+}
+if (!$healthOk) {
+    fwrite(STDERR, "MySQL health check failed: could not connect to {$dbHost}:{$dbPort} after 3 attempts."
+        . ($healthDetail !== '' ? " Last error: {$healthDetail}" : '') . "\n");
+    @unlink($qaMysqlDefaultsFile);
+    @rmdir($qaRunTmpDir);
+    exit(1);
+}
 
 // Register cleanup + history persistence on shutdown so they survive early exits.
 register_shutdown_function(static function () use ($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass, $dbUser, $dbPass, $qaDb, $runStartedAt, $qaRunTmpDir, $fullSuite, &$fakeImapProc, &$serverProc): void {

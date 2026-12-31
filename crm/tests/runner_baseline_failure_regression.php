@@ -68,6 +68,7 @@ $runRunner = static function (string $mode, string $junitFile) use ($runner, $wr
     $env['CRM_MYSQL_BIN'] = $wrapper;
     $env['CRM_JUNIT_FILE'] = $junitFile;
     $env['FAKE_MYSQL_MODE'] = $mode;
+    $env['CRM_TEST_SKIP_LOCK'] = '1';
     $log = $junitFile . '.log';
     $proc = proc_open([PHP_BINARY, $runner, 'secrets'], [0 => ['pipe', 'r'], 1 => ['file', $log, 'w'], 2 => ['file', $log, 'a']], $pipes, dirname(__DIR__, 2), $env);
     $out = '';
@@ -92,7 +93,7 @@ $runRunner = static function (string $mode, string $junitFile) use ($runner, $wr
 
 try {
     foreach ([
-        'hata kodu' => ['rc', $junitFailRc, 'provision'],
+        'hata kodu' => ['rc', $junitFailRc, 'mysql import exited'],
         'sessiz boş içe aktarma' => ['empty', $junitEmpty, 'baseline schema missing'],
     ] as $label => [$mode, $junitFile, $expected]) {
         [$exit, $out] = $runRunner($mode, $junitFile);
