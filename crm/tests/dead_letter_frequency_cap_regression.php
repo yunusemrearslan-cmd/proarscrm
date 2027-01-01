@@ -18,8 +18,9 @@ require_once __DIR__ . '/qa_http_helper.php';
 
 $pdo = getDBConnection();
 $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
+$createdAdminId = 0;
 
-register_shutdown_function(static function () use ($pdo): void {
+register_shutdown_function(static function () use ($pdo, &$createdAdminId): void {
     try {
         $pdo->exec("DELETE FROM notification_queue WHERE event = 'qa.dead_letter_cap_test'");
     } catch (Throwable $e) {
@@ -31,6 +32,9 @@ register_shutdown_function(static function () use ($pdo): void {
     try {
         $pdo->exec("DELETE FROM mail_outbox WHERE context = 'notification_dead_letter'");
     } catch (Throwable $e) {
+    }
+    if ($createdAdminId > 0) {
+        try { $pdo->exec("DELETE FROM users WHERE id = " . (int)$createdAdminId); } catch (Throwable $e) {}
     }
     qa_cleanup_qa_rows($pdo);
 });
@@ -50,6 +54,15 @@ function check(string $name, bool $cond, string $detail = ''): void
         $failures[] = $name . ($detail !== '' ? " — {$detail}" : '');
         echo "[FAIL] {$name}" . ($detail !== '' ? " — {$detail}" : '') . "\n";
     }
+}
+
+// Ensure at least one active admin exists for the cron recipient lookup.
+$adminCount = (int)$pdo->query("SELECT COUNT(*) FROM users WHERE is_active = 1 AND role IN ('admin','manager') AND email <> ''")->fetchColumn();
+if ($adminCount === 0) {
+    $suffix = bin2hex(random_bytes(3));
+    $stmt = $pdo->prepare("INSERT INTO users (username, email, password, full_name, role, is_active, created_at, updated_at) VALUES (?, ?, ?, ?, 'admin', 1, NOW(), NOW())");
+    $stmt->execute(['qa_dlcap_' . $suffix, 'qa_dlcap_' . $suffix . '@example.invalid', 'x', 'QA DeadLetter Admin']);
+    $createdAdminId = (int)$pdo->lastInsertId();
 }
 
 // Insert one dead queue row.
