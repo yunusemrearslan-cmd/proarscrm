@@ -11,7 +11,6 @@
 require_once __DIR__ . '/imap_client.php';
 require_once __DIR__ . '/ticket_notifications.php';
 require_once INCLUDES_PATH . 'integrations.php';
-require_once INCLUDES_PATH . 'notifications.php';
 
 /**
  * RFC 2047 kodlanmış başlıkları çözer (=?UTF-8?B?...?= / ?Q?).
@@ -326,7 +325,6 @@ function mailProcessMessage(PDO $pdo, array $account, string $raw): array
             $newStatus = 'in_progress';
             $pdo->prepare("UPDATE tickets SET status = 'in_progress', resolved_at = NULL, closed_at = NULL, updated_at = NOW() WHERE id = ?")
                 ->execute([$ticketId]);
-            unresolveNotifications($pdo, 'ticket', (int)$ticketId);
         } elseif ($ticket['status'] === 'waiting_customer') {
             $newStatus = 'in_progress';
             $pdo->prepare("UPDATE tickets SET status = 'in_progress', updated_at = NOW() WHERE id = ?")->execute([$ticketId]);

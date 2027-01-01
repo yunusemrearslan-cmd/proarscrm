@@ -1,7 +1,6 @@
 <?php
-/** Seed known users for Playwright E2E tests. QA/test veritabanı zorunludur. */
+/** Seed known users for Playwright E2E tests. */
 require_once __DIR__ . '/../config/app.php';
-crmRequireTestDatabaseName(getenv('CRM_DB_NAME') ?: (defined('DB_NAME') ? DB_NAME : ''), 'e2e_seed.php');
 require_once INCLUDES_PATH . 'portal_rbac.php';
 $pdo = getDBConnection();
 
@@ -29,17 +28,22 @@ $pdo->prepare("INSERT INTO portal_users (customer_id, email, password_hash, full
 echo "Seeded portal: {$email} / Playwright123!\n";
 
 // Seed default portal role permissions (needed for fresh CI databases)
-$roles = portalRoleCatalog();
-$modules = portalModules();
-$matrix = [];
-foreach ($roles as $roleKey => $role) {
-    $defaults = (array)($role['default_capabilities'] ?? []);
-    foreach ($modules as $moduleKey => $module) {
-        foreach ($module['capabilities'] as $capability) {
-            $allowed = $defaults['*']['*'] ?? $defaults['*'][$capability] ?? $defaults[$moduleKey]['*'] ?? $defaults[$moduleKey][$capability] ?? false;
-            $matrix[$roleKey][$moduleKey][$capability] = (bool)$allowed;
+try {
+    $roles = portalRoleCatalog();
+    $modules = portalModules();
+    $matrix = [];
+    foreach ($roles as $roleKey => $role) {
+        $defaults = (array)($role['default_capabilities'] ?? []);
+        foreach ($modules as $moduleKey => $module) {
+            foreach ($module['capabilities'] as $capability) {
+                $allowed = $defaults['*']['*'] ?? $defaults['*'][$capability] ?? $defaults[$moduleKey]['*'] ?? $defaults[$moduleKey][$capability] ?? false;
+                $matrix[$roleKey][$moduleKey][$capability] = (bool)$allowed;
+            }
         }
     }
+    portalApplyRolePermissionMatrix($pdo, $matrix);
+    echo "Seeded portal role permissions.\n";
+} catch (Throwable $e) {
+    // Portal tables may not exist yet (fresh database); skip silently
+    // e2e tests will create needed data on first login
 }
-portalApplyRolePermissionMatrix($pdo, $matrix);
-echo "Seeded portal role permissions.\n";

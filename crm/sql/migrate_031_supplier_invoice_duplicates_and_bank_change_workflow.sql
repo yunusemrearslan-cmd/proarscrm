@@ -26,7 +26,7 @@ SET NAMES utf8mb4;
 -- ------------------------------------------------------------
 DROP TABLE IF EXISTS vendor_bank_change_requests;
 
-CREATE TABLE vendor_bank_change_requests (
+CREATE TABLE IF NOT EXISTS vendor_bank_change_requests (
     id              INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
 
     -- Tedarikçi (customers.id üzerinden)

@@ -28,7 +28,7 @@ function t_check(string $name, bool $cond, string $detail = ''): void {
 
 // Mock AMI server'i ayrı proses başlat
 $port = random_int(20000, 40000);
-$outputFile = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'proars_ami_output_' . getmypid() . '_' . bin2hex(random_bytes(4)) . '.txt';
+$outputFile = __DIR__ . '/ami_output.txt';
 $serverScript = __DIR__ . '/ami_mock_server.php';
 
 // Eski output dosyasını temizle
@@ -47,7 +47,6 @@ if (!is_resource($process)) {
     exit(1);
 }
 
-try {
 // Server'in başlaması için bekle
 usleep(500000); // 0.5 saniye
 
@@ -97,11 +96,8 @@ foreach ($expectedVars as $expected) {
     t_check("Variable: $expected", in_array('Variable: ' . $expected, $variableLines), implode(' | ', $variableLines));
 }
 
-} finally {
-    if (file_exists($outputFile)) {
-        @unlink($outputFile);
-    }
-}
+// Temizlik
+if (file_exists($outputFile)) unlink($outputFile);
 
 // Test summary
 echo "\nSonuç: {$pass} geçti, {$fail} başarısız.\n";

@@ -203,6 +203,33 @@ function crm_migration_files(): array
     // Rollback dosyaları ileri migration değildir; status ve --all bunları çalıştırmaz.
     $files = array_values(array_filter($files, static fn(string $f): bool => !str_ends_with(basename($f), '.rollback.sql')));
     sort($files, SORT_NATURAL);
+
+    // Filename order is not always dependency order:
+    // 026_email_snooze changes mail_messages, created by 111_email_module;
+    // folder_before_trash is added by 119_outlook_mail_client. Run it after 119.
+    $deferredAfter = [
+        'migrate_026_email_snooze.sql' => 'migrate_119_outlook_mail_client.sql',
+        'migrate_070_purchase_demo_seed.sql' => 'migrate_070_remove_demo_seed.sql',
+    ];
+    foreach ($deferredAfter as $name => $afterName) {
+        $from = null;
+        $after = null;
+        foreach ($files as $i => $f) {
+            $base = basename($f);
+            if ($base === $name) { $from = $i; }
+            if ($base === $afterName) { $after = $i; }
+        }
+        if ($from === null || $after === null) {
+            continue;
+        }
+        $moved = $files[$from];
+        array_splice($files, $from, 1);
+        if ($from < $after) {
+            $after--;
+        }
+        array_splice($files, $after + 1, 0, [$moved]);
+    }
+
     return $files;
 }
 

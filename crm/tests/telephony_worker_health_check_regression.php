@@ -1,19 +1,13 @@
 <?php
-/
-// Clean up any previous QA test rows to ensure clean state
-try {
-    $pdo->exec("DELETE FROM users WHERE username LIKE 'qa_%' OR email LIKE 'qa_%'");
-} catch (Throwable $e) {
-    // Ignore cleanup errors
-}
-**
+/**
  * Proars CRM - Santral işçisi --health-check odaklı regresyon testi
  *
  * Kapsam:
  *  - kilit yok (çalışan worker yok)
  *  - sağlık kaydı yok, eski (bayat) ve ileri tarihli (saat kayması)
+ *  - veritabanı bağlantısı yok
  *  - kilit ve sağlık kaydı uygunken sağlıklı durum
- *  - CRM_HEALTH_CHECK_DB_NAME varsayılanı ve QA veritabanı geçersiz kılma
+ *  - aynı AMI/ARI kesintisi için tek uyarı satırı (geçici QA ayarları geri yüklenir)
  *
  * Test yalnız QA veritabanında çalışır.
  * Kullanım: CRM_DB_NAME=proars_crm_qa_... php crm/tests/telephony_worker_health_check_regression.php
@@ -33,19 +27,15 @@ function whc_check(string $name, bool $cond, string $detail = ''): void {
     else { $fail++; $failures[] = $name . ($detail !== '' ? " — {$detail}" : ''); echo "[FAIL] {$name}" . ($detail !== '' ? " — {$detail}" : '') . "\n"; }
 }
 
-function whc_run_worker(string $worker, array $args, string $outFile, ?string $dbName = null, bool $setHealthCheckDb = true): array {
+function whc_run_worker(string $worker, array $args, string $outFile, ?string $dbName = null): array {
     @unlink($outFile);
     $env = getenv() ?: [];
     if ($dbName !== null) {
         $env['CRM_DB_NAME'] = $dbName;
     }
-    if ($setHealthCheckDb) {
-        $checkDb = $dbName ?? getenv('CRM_DB_NAME');
-        if ($checkDb !== false && $checkDb !== '') {
-            $env['CRM_HEALTH_CHECK_DB_NAME'] = $checkDb;
-        }
-    } else {
-        unset($env['CRM_HEALTH_CHECK_DB_NAME']);
+    $checkDb = $dbName ?? getenv('CRM_DB_NAME');
+    if ($checkDb !== false && $checkDb !== '') {
+        $env['CRM_HEALTH_CHECK_DB_NAME'] = $checkDb;
     }
     $cmd = array_merge([PHP_BINARY, $worker], $args);
     $proc = proc_open($cmd, [0 => ['pipe', 'r'], 1 => ['file', $outFile, 'w'], 2 => ['file', $outFile, 'a']], $pipes, dirname(__DIR__, 2), $env);
@@ -74,6 +64,7 @@ function whc_run_worker(string $worker, array $args, string $outFile, ?string $d
     return [$exit, $out];
 }
 
+$pdo = getDBConnection();
 $worker = __DIR__ . '/../bin/telephony_worker.php';
 $suffix = bin2hex(random_bytes(4));
 $lockFile = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'proars_health_check_' . $suffix . '.lock';
@@ -81,6 +72,15 @@ $healthFile = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'proars_health_check_' 
 $outFile = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'proars_health_check_' . $suffix . '.log';
 $args = ['--health-check', '--lock-file=' . $lockFile, '--health-file=' . $healthFile];
 $lockFp = null;
+$savedSettings = [];
+$settingKeys = [
+    'telephony_provider' => 'asterisk',
+    'telephony_enabled' => '1',
+    'telephony_ami_host' => '127.0.0.1',
+    'telephony_ami_port' => '1',
+    'telephony_ari_url' => 'http://127.0.0.1:1',
+    'telephony_ws_url' => 'ws://127.0.0.1:1/ws',
+];
 $writeFreshHealth = static function (int $updatedTs = 0) use ($healthFile): void {
     $ts = $updatedTs > 0 ? $updatedTs : time();
     file_put_contents($healthFile, json_encode([
@@ -156,22 +156,46 @@ try {
         && str_contains($out, 'Sonuç: sorun var'),
         'exit=' . var_export($exit, true) . ' out=' . $out);
 
-    // 3) CRM_HEALTH_CHECK_DB_NAME unset: worker defaults to proars_crm (not the QA DB).
-    $missingDb = 'proars_missing_' . $suffix;
-    [$exit, $out] = whc_run_worker($worker, $args, $outFile, $missingDb, false);
-    whc_check('CRM_HEALTH_CHECK_DB_NAME unset: worker uses proars_crm default',
-        in_array($exit, [0, 1], true)
-        && str_contains($out, 'Veritabanı:')
-        && !str_contains($out, $missingDb),
+    // 3) Veritabanı yokken uyarı verilmeli; kilit ve sağlık kaydı uygun kalır.
+    $writeFreshHealth();
+    [$exit, $out] = whc_run_worker($worker, $args, $outFile, 'proars_missing_' . $suffix);
+    whc_check('Veritabanı yokken sağlık kontrolü uyarı verir ve hata koduyla çıkar',
+        $exit === 1
+        && str_contains($out, 'Uyarı: Veritabanı bağlantısı kurulamadı:')
+        && str_contains($out, 'Kod: db_unavailable')
+        && !str_contains($out, 'kilit boş')
+        && str_contains($out, 'Sonuç: sorun var'),
         'exit=' . var_export($exit, true) . ' out=' . $out);
 
-    // 4) CRM_HEALTH_CHECK_DB_NAME override is honored.
-    [$exit, $out] = whc_run_worker($worker, $args, $outFile, $missingDb, true);
-    whc_check('CRM_HEALTH_CHECK_DB_NAME override is honored',
-        in_array($exit, [0, 1], true)
-        && str_contains($out, 'Veritabanı:'),
-        'exit=' . var_export($exit, true) . ' out=' . $out);
-
+    // 4) Sağlık kaydındaki ve canlı kontroldeki aynı AMI/ARI kesintisi tek uyarı üretir.
+    $sel = $pdo->prepare('SELECT setting_value, setting_group FROM settings WHERE setting_key = ?');
+    $upsert = $pdo->prepare("INSERT INTO settings (setting_key, setting_value, setting_group, updated_at) VALUES (?, ?, 'telephony', NOW()) ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value), setting_group = 'telephony'");
+    foreach ($settingKeys as $key => $value) {
+        $sel->execute([$key]);
+        $row = $sel->fetch(PDO::FETCH_ASSOC);
+        $savedSettings[$key] = $row !== false ? $row : null;
+        $upsert->execute([$key, $value]);
+    }
+    file_put_contents($healthFile, json_encode([
+        'status' => 'warning',
+        'pid' => getmypid(),
+        'interval_seconds' => 3,
+        'issues' => [[
+            'code' => 'telephony',
+            'message' => 'AMI/ARI erişimi başarısız: AMI bağlantısı kurulamadı (127.0.0.1:1). ARI olay bağlantısı kurulamadı (ws://127.0.0.1:1/ws).',
+        ]],
+        'updated_at' => date('c'),
+        'updated_ts' => time(),
+    ]));
+    [$exit, $out] = whc_run_worker($worker, $args, $outFile);
+    $telephonyWarningCount = substr_count($out, 'Uyarı: AMI/ARI erişimi başarısız:');
+    whc_check('Aynı AMI/ARI kesintisi tek uyarı satırı üretir',
+        $exit === 1
+        && $telephonyWarningCount === 1
+        && substr_count($out, 'Kod: telephony_unavailable') === 1
+        && str_contains($out, 'AMI/ARI: asterisk — hata —')
+        && str_contains($out, 'Sonuç: sorun var'),
+        'exit=' . var_export($exit, true) . ' uyari=' . $telephonyWarningCount . ' out=' . $out);
 } catch (Throwable $e) {
     whc_check('Test istisnası', false, $e->getMessage());
 } finally {
@@ -179,6 +203,22 @@ try {
         flock($lockFp, LOCK_UN);
         fclose($lockFp);
     }
+    $restoreOk = false;
+    try {
+        $upd = $pdo->prepare('UPDATE settings SET setting_value = ?, setting_group = ? WHERE setting_key = ?');
+        $del = $pdo->prepare('DELETE FROM settings WHERE setting_key = ?');
+        foreach ($savedSettings as $key => $row) {
+            if (is_array($row)) {
+                $upd->execute([(string)($row['setting_value'] ?? ''), (string)($row['setting_group'] ?? 'general'), $key]);
+            } else {
+                $del->execute([$key]);
+            }
+        }
+        $restoreOk = true;
+    } catch (Throwable $e) {
+        fwrite(STDERR, 'Ayar geri yükleme hatası: ' . $e->getMessage() . "\n");
+    }
+    whc_check('Telefon ayarları test öncesi haline geri yüklendi', $restoreOk);
     foreach ([$lockFile, $healthFile, $outFile] as $file) {
         if (is_file($file)) { @unlink($file); }
     }

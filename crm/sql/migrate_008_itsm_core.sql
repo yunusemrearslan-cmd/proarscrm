@@ -2,7 +2,7 @@
 -- Same pattern as migrate_002: information_schema guard + PREPARE/EXECUTE
 
 -- 1) Rol: yönetici (manager) rolü eklenir
--- Kolon zaten tanımlıysa ALTER'i atlar (MySQL 8 ADD COLUMN desteklemez)
+-- Kolon zaten tanımlıysa ALTER'i atlar (MySQL 8 ADD COLUMN IF NOT EXISTS desteklemez)
 SET @role_col_exists := (
     SELECT COUNT(*)
     FROM information_schema.COLUMNS
@@ -22,7 +22,7 @@ EXECUTE stmt_modify_role;
 DEALLOCATE PREPARE stmt_modify_role;
 
 -- 2) Modül kataloğu (Admin Kontrol bu tablodan yönetir)
-CREATE TABLE `app_modules` (
+CREATE TABLE IF NOT EXISTS `app_modules` (
     `module_key` VARCHAR(50) NOT NULL PRIMARY KEY,
     `label` VARCHAR(100) NOT NULL,
     `scope` ENUM('crm','itsm') NOT NULL DEFAULT 'crm',
@@ -45,7 +45,7 @@ INSERT IGNORE INTO `app_modules` (`module_key`, `label`, `scope`, `sort_order`) 
 ('itsm.reports',    'IT SM · Servis Raporları',  'itsm', 130);
 
 -- 3) Kullanıcı bazlı modül yetkileri
-CREATE TABLE `user_module_permissions` (
+CREATE TABLE IF NOT EXISTS `user_module_permissions` (
     `user_id` INT UNSIGNED NOT NULL,
     `module_key` VARCHAR(50) NOT NULL,
     `access` ENUM('none','view','manage') NOT NULL DEFAULT 'view',
@@ -55,7 +55,7 @@ CREATE TABLE `user_module_permissions` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_turkish_ci;
 
 -- 4) Çağrı kategorileri + SLA politikaları
-CREATE TABLE `ticket_categories` (
+CREATE TABLE IF NOT EXISTS `ticket_categories` (
     `id` INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
     `name` VARCHAR(100) NOT NULL,
     `sort_order` INT NOT NULL DEFAULT 0,

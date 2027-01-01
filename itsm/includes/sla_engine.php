@@ -304,9 +304,10 @@ if (!function_exists('itsmMatrixImpactLabels')) {
     {
         $pdo = getDBConnection();
         // Breached ticketteleri önceden bul (UPDATE öncesi) - notification için
-        $breachedStmt = $pdo->prepare("SELECT t.id, t.assigned_user_id, t.created_by, u.email AS assignee_email, NULL AS manager_email
+        $breachedStmt = $pdo->prepare("SELECT t.id, u.email AS assignee_email, mgr.email AS manager_email
             FROM tickets t
             LEFT JOIN users u ON u.id = t.assigned_user_id
+            LEFT JOIN users mgr ON mgr.id = u.manager_id
             WHERE t.sla_breached = 0 AND t.resolve_due_at IS NOT NULL AND t.resolve_due_at < NOW()
               AND t.sla_paused_at IS NULL AND t.status NOT IN ('resolved','closed','cancelled')
               AND t.deleted_at IS NULL");
@@ -325,25 +326,13 @@ if (!function_exists('itsmMatrixImpactLabels')) {
 
         // E-postaları kuyruğa al (zamanlanmış işçici tarafından gönderilecek)
         foreach ($breachedTickets as $ticket) {
-            // Uygulama içi bildirim (CRM personeline) — e-posta itsmQueueSLAEmail ile kuyruğa alınır, tekrar gönderilmez.
-            if (is_file(__DIR__ . '/../../crm/includes/notifications.php')) {
-                require_once __DIR__ . '/../../crm/includes/notifications.php';
-                if (function_exists('notify')) {
-                    try {
-                        $adminIds = [];
-                        try {
-                            $rows = $pdo->query("SELECT id FROM users WHERE is_active = 1 AND role IN ('admin','manager')")->fetchAll(PDO::FETCH_COLUMN);
-                            $adminIds = array_map('intval', $rows ?: []);
-                        } catch (Throwable $e) {
-                        }
-                    notify('sla.breached', ['id' => (int)$ticket['id'], 'recipient_ids' => array_merge($adminIds, [(int)($ticket['assigned_user_id'] ?? 0)])], []);
-                    } catch (Throwable $e) {
-                    }
-                }
-            }
             // Atanan kullanıcıya bildirim kuyruğa al
             if (!empty($ticket['assignee_email'])) {
                 itsmQueueSLAEmail($pdo, $ticket['id'], 'breach', 'assignee', $ticket['assignee_email']);
+            }
+            // Yöneticisine bildirim kuyruğa al (varsa)
+            if (!empty($ticket['manager_email'])) {
+                itsmQueueSLAEmail($pdo, $ticket['id'], 'breach', 'manager', $ticket['manager_email']);
             }
         }
     }

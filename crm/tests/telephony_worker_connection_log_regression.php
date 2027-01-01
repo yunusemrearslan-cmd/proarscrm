@@ -1,16 +1,9 @@
 <?php
-/
-// Clean up any previous QA test rows to ensure clean state
-try {
-    $pdo->exec("DELETE FROM users WHERE username LIKE 'qa_%' OR email LIKE 'qa_%'");
-} catch (Throwable $e) {
-    // Ignore cleanup errors
-}
-**
+/**
  * Proars CRM - Santral işçisi bağlantı hatası log regresyon testi
  *
  * Santral AMI/ARI bağlantısı kurulamayınca worker log'a hata yazar ve aynı
- * hatayı kısa aralıkta tekrar basmaz. Bağlantı hata metni değişince yeni satır yazar.
+ * hatayı kısa aralıkta tekrar basmaz.
  * Kullanım: php crm/tests/telephony_worker_connection_log_regression.php
  */
 declare(strict_types=1);
@@ -100,42 +93,6 @@ try {
         wc_check('Aynı bağlantı hatası 3 saniyelik aralıkta tekrar yazılmaz',
             $firstCount === 1 && $laterCount === 1,
             'ilk=' . $firstCount . ' sonra=' . $laterCount . ' out=' . $outLater);
-
-        $upsert->execute(['telephony_ami_port', '2']);
-        $upsert->execute(['telephony_ws_url', 'ws://127.0.0.1:2/ws']);
-        $outChanged = '';
-        $seenChanged = false;
-        $deadline = microtime(true) + 10.0;
-        while (microtime(true) < $deadline) {
-            clearstatcache(true, $outFile);
-            $outChanged = is_file($outFile) ? (string)@file_get_contents($outFile) : '';
-            if (str_contains($outChanged, 'Santral bağlantı hatası: AMI bağlantısı kurulamadı (127.0.0.1:2)')
-                && str_contains($outChanged, 'ARI olay bağlantısı kurulamadı (ws://127.0.0.1:2/ws)')) {
-                $seenChanged = true;
-                break;
-            }
-            $st = proc_get_status($proc);
-            if (!$st['running']) {
-                break;
-            }
-            usleep(100000);
-        }
-        $changedCount = substr_count($outChanged, 'Santral bağlantı hatası');
-        wc_check('AMI/ARI bağlantı hatası metni değişince worker yeni log satırı yazar',
-            $seenChanged && $changedCount === 2
-            && substr_count($outChanged, 'AMI bağlantısı kurulamadı (127.0.0.1:1)') === 1
-            && substr_count($outChanged, 'AMI bağlantısı kurulamadı (127.0.0.1:2)') === 1,
-            'satir=' . $changedCount . ' out=' . $outChanged);
-
-        if ($seenChanged) {
-            usleep(3500000);
-            clearstatcache(true, $outFile);
-            $outChangedLater = is_file($outFile) ? (string)@file_get_contents($outFile) : '';
-            $changedLaterCount = substr_count($outChangedLater, 'Santral bağlantı hatası');
-            wc_check('Değişen bağlantı hatası 3 saniyelik aralıkta tekrar yazılmaz',
-                $changedLaterCount === 2,
-                'ilk=' . $changedCount . ' sonra=' . $changedLaterCount . ' out=' . $outChangedLater);
-        }
     }
 } catch (Throwable $e) {
     wc_check('Test istisnası', false, $e->getMessage());

@@ -5,11 +5,9 @@
  * Steps:
  *   1. Dump the database to crm/backup/proars_crm_<timestamp>.sql
  *   2. Restore the dump into a temporary database and verify core tables
- *   3. Copy the application files with robocopy to the staging folder (retained under .work)
- *   4. Encrypt the dump and copy it to the off-PC folder, or skip with a warning
- *      when no off-PC path is set (PROARS_OFFSITE_DIR, else the first line of
- *      ~/.proars/offsite.txt)
- *   5. Apply retention to local and off-PC dump files
+ *   3. Copy the web files (C:/xampp/htdocs/crm) to crm/backup/web
+ *   4. Encrypt the compressed dump and copy it to the OneDrive folder
+ *   5. Apply retention to local and off-PC files
  *
  * Usage:
  *   php bin/daily_backup.php
@@ -22,10 +20,7 @@ if (PHP_SAPI !== 'cli') {
 }
 
 require_once __DIR__ . '/../crm/config/app.php';
-require_once __DIR__ . '/../crm/includes/restore_seed.php';
 require_once __DIR__ . '/../crm/includes/backup_restore_drill.php';
-require_once __DIR__ . '/../crm/includes/backup_encrypted_restore.php';
-require_once __DIR__ . '/../crm/includes/backup_files.php';
 require_once __DIR__ . '/../crm/includes/job_status.php';
 $jobStatusStartedAt = date('Y-m-d H:i:s');
 $jobStatusStartTime = microtime(true);
@@ -83,25 +78,6 @@ function dailyBackupPrune(string $dir, string $pattern, int $days): int
     return $removed;
 }
 
-function dailyBackupOffsiteDir(): string
-{
-    $dir = backupEncryptedRestoreOffsiteDir();
-    if ($dir === '') {
-        dailyBackupLog('WARN: Offsite path is not set (set PROARS_OFFSITE_DIR or the first line of ~/.proars/offsite.txt); off-PC copy skipped.');
-        return '';
-    }
-    // reject C: drives (existing behavior)
-    if (preg_match('/^[Cc]:/', $dir)) {
-        dailyBackupFail('Offsite path must not be on drive C: ' . $dir);
-    }
-    // if the off-PC directory does not exist, skip with warning
-    if (!is_dir($dir)) {
-        dailyBackupLog('WARN: Off-PC backup folder does not exist: ' . $dir . '; off-PC copy skipped.');
-        return '';
-    }
-    return $dir;
-}
-
 try {
     $pdo = getDBConnection();
 } catch (Throwable $e) {
@@ -121,22 +97,6 @@ $dbName = (string)(defined('DB_NAME') ? DB_NAME : '');
 if ($dbName === '') {
     $dbName = (string)$pdo->query('SELECT DATABASE()')->fetchColumn();
 }
-
-// Keep core reference data in the backup source before dumping.
-try {
-    $seedResult = restoreSeedDatabase($pdo);
-} catch (Throwable $e) {
-    dailyBackupFail('Reference data seed failed: ' . $e->getMessage());
-}
-$seedTotals = $seedResult['totals'];
-if ($seedTotals['app_modules'] < 1 || $seedTotals['quote_statuses'] < 1
-    || $seedTotals['settings'] < 1 || $seedTotals['active_admins'] < 1) {
-    dailyBackupFail('Backup source is missing core reference data.');
-}
-dailyBackupLog('Reference data ensured: app_modules=' . $seedTotals['app_modules']
-    . ', quote_statuses=' . $seedTotals['quote_statuses']
-    . ', settings=' . $seedTotals['settings']
-    . ', active_admins=' . $seedTotals['active_admins']);
 
 $stamp = date('Y-m-d_His');
 $dumpFile = $backupDir . '/proars_crm_' . $stamp . '.sql';
@@ -176,36 +136,15 @@ dailyBackupLog("Dump written: " . basename($dumpFile) . " ($dumpSize bytes)");
 
 // Drop root DEFINER clauses so the limited app user can restore the dump.
 // Trigger and view clauses differ, but one pattern removes both.
-// Stream the file line by line to avoid loading the whole dump into memory.
-$tmpSanitized = $dumpFile . '.sanitized';
-$in = @fopen($dumpFile, 'r');
-$out = @fopen($tmpSanitized, 'w');
-if ($in === false || $out === false) {
-    if (is_resource($in)) { fclose($in); }
-    if (is_resource($out)) { fclose($out); }
-    @unlink($tmpSanitized);
-    dailyBackupFail('Could not open the dump for sanitizing.');
+$sql = file_get_contents($dumpFile);
+if ($sql === false) {
+    dailyBackupFail('Could not read the dump for sanitizing.');
 }
-$definers = 0;
-while (($line = fgets($in)) !== false) {
-    $cleaned = preg_replace('/\/\*!5001[37] DEFINER=`[^`]*`@`[^`]*`(?: SQL SECURITY DEFINER )?\*\//', '', $line, -1, $count);
-    if ($cleaned === null) {
-        fclose($in);
-        fclose($out);
-        @unlink($tmpSanitized);
-        dailyBackupFail('Could not sanitize DEFINER clauses in the dump.');
-    }
-    $definers += $count;
-    fwrite($out, $cleaned);
+$sanitized = preg_replace('/\/\*!5001[37] DEFINER=`[^`]*`@`[^`]*`(?: SQL SECURITY DEFINER )?\*\//', '', $sql, -1, $definers);
+if ($sanitized === null || file_put_contents($dumpFile, $sanitized, LOCK_EX) === false) {
+    dailyBackupFail('Could not sanitize DEFINER clauses in the dump.');
 }
-fclose($in);
-fclose($out);
-if (!@rename($tmpSanitized, $dumpFile)) {
-    @unlink($tmpSanitized);
-    dailyBackupFail('Could not replace the sanitized dump.');
-}
-$dumpSize = (int)filesize($dumpFile);
-dailyBackupLog('Dump sanitized: definer=' . (int)$definers . " ($dumpSize bytes)");
+dailyBackupLog('Dump sanitized: definer=' . (int)$definers);
 
 // Restore test into a temporary database, then remove the temporary database.
 $drill = backupRestoreDrill($pdo, [
@@ -221,140 +160,79 @@ if (empty($drill['ok'])) {
 }
 dailyBackupLog('Restore test passed: ' . $drill['message']);
 
-$filesSource = backupFilesDefaultSource();
-
-// Copy the web files with robocopy into the staging folder first.
-$robocopyRoot = getenv('PROARS_BACKUP_STAGE_ROOT') ?: 'C:\Users\yunemar\backups\crm_daily';
-$robocopyStage = $robocopyRoot . DIRECTORY_SEPARATOR . '.work' . DIRECTORY_SEPARATOR . date('Ymd-His');
-$robocopyDest = $robocopyStage . DIRECTORY_SEPARATOR . 'files';
-if (!is_dir($robocopyStage) && !mkdir($robocopyStage, 0755, true) && !is_dir($robocopyStage)) {
-    dailyBackupFail('Cannot create robocopy stage directory: ' . $robocopyStage);
+// Web file copy: robocopy the web root (C:/xampp/htdocs/crm) into crm/backup/web.
+// logs, tmp and storage/tmp are excluded.
+$webSrc = 'C:/xampp/htdocs/crm';
+$webDir = $backupDir . '/web';
+if (!is_dir($webDir) && !mkdir($webDir, 0775, true) && !is_dir($webDir)) {
+    dailyBackupFail('Cannot create web copy folder: ' . $webDir);
 }
-// Robocopy excludes 3 folders to prevent recursion and protect system folders.
-// Excluded: crm/backup, crm/logs, .git
-// These are always excluded; other folders (crm/tmp, crm/storage/tmp) are handled separately.
-// Build robocopy command from parts.
-$cmdParts = [
-    'robocopy.exe',
-    escapeshellarg($filesSource),
-    escapeshellarg($robocopyDest),
-    '/E /R:1 /W:1 /NFL /NDL /NJH /NJS /NP',
-    '/XD',
-    escapeshellarg("$filesSource\\crm\\backup"),
-    escapeshellarg("$filesSource\\crm\\logs"),
-    escapeshellarg("$filesSource\\.git")
-];
-$robocopyCommand = implode(' ', $cmdParts);
-$robocopyOutput = [];
-$robocopyExitCode = 0;
-exec($robocopyCommand, $robocopyOutput, $robocopyExitCode);
-if ($robocopyExitCode >= 8) {
-    dailyBackupFail('File copy failed (robocopy code ' . $robocopyExitCode . ').');
+$robocopy = 'Robocopy.exe';
+if (!is_file($robocopy)) {
+    dailyBackupFail('robocopy binary was not found.');
 }
-if (!is_dir($robocopyDest)) {
-    dailyBackupFail('Robocopy staging folder is missing: ' . $robocopyDest);
+$webArgs = array(
+    $robocopy,
+    $webSrc,
+    $webDir,
+    '/E', '/R:1', '/W:1', '/NFL', '/NDL', '/NJH', '/NJS', '/NP',
+    '/XD', ($webSrc . '/logs'),
+    '/XD', ($webSrc . '/tmp'),
+    '/XD', ($webSrc . '/storage/tmp')
+);
+$webCmd = implode(' ', array_map('escapeshellarg', $webArgs));
+exec($webCmd, $webOutput, $webExitCode);
+if ($webExitCode >= 8) {
+    dailyBackupFail('Web file copy failed (robocopy exit ' . $webExitCode . ').');
 }
+dailyBackupLog('Web file copy completed: ' . $webDir);
 
-// Web files are kept in the robocopy staging folder for retention.
-dailyBackupLog('Web files staged: ' . $robocopyDest);
-
-// Retention: keep the newest .work copy and the current stamp; remove older ones.
-$workRoot = $robocopyRoot . DIRECTORY_SEPARATOR . '.work';
-if (is_dir($workRoot)) {
-    $entries = glob($workRoot . DIRECTORY_SEPARATOR . '*', GLOB_ONLYDIR) ?: [];
-    // Sort by directory name descending so the newest (highest timestamp) comes first.
-    rsort($entries, SORT_STRING);
-    $currentStamp = basename($robocopyStage);
-    $kept = 0;
-    foreach ($entries as $entry) {
-        $name = basename($entry);
-        // Always keep the current stamp and the newest entry.
-        if ($name === $currentStamp || $kept === 0) {
-            $kept++;
-            continue;
-        }
-        $rmCmd = PHP_OS_FAMILY === 'Windows'
-            ? 'rmdir /s /q "' . $entry . '"'
-            : 'rm -rf ' . escapeshellarg($entry);
-        exec($rmCmd);
-    }
+// Off-PC copy: compress, encrypt with the app encryption key, then copy to OneDrive.
+$encKey = (string)appSecret('encryption_key', '');
+if ($encKey === '') {
+    dailyBackupFail('encryption_key is missing in config/secrets.php.');
 }
 
-// Off-PC copy: skip the whole step with a warning when no off-PC path is set.
-$offsiteDir = dailyBackupOffsiteDir();
-$offsiteName = '';
-$expectedHash = '';
-$offsiteSkipped = false;
-if ($offsiteDir === '') {
-    $offsiteSkipped = true;
-} elseif (!is_writable($offsiteDir)) {
-    dailyBackupLog('WARN: Off-PC backup folder is not writable: ' . $offsiteDir . '; off-PC copy skipped.');
-    $offsiteSkipped = true;
+$gzipData = gzencode($sanitized, 9);
+if ($gzipData === false) {
+    dailyBackupFail('Could not compress the SQL dump.');
 }
-
-if (!$offsiteSkipped) {
-    $encKey = (string)appSecret('encryption_key', '');
-    if ($encKey === '') {
-        dailyBackupFail('encryption_key is missing (set ENCRYPTION_KEY or config/secrets.php).');
-    }
-
-    // Stream: gzip the sanitized dump to a temp file, then encrypt with
-    // chunked AES-256-GCM (PROARSBAK2) so large dumps do not fill memory.
-    $gzFile = $dumpFile . '.gz.tmp';
-    $src = @fopen($dumpFile, 'r');
-    $gz = @gzopen($gzFile, 'wb9');
-    if ($src === false || $gz === false) {
-        if (is_resource($src)) { fclose($src); }
-        if ($gz !== false) { gzclose($gz); }
-        @unlink($gzFile);
-        dailyBackupFail('Could not open streams for gzip compression.');
-    }
-    while (!feof($src)) {
-        $chunk = fread($src, 1048576);
-        if ($chunk === false) {
-            fclose($src);
-            gzclose($gz);
-            @unlink($gzFile);
-            dailyBackupFail('Could not read the dump for compression.');
-        }
-        if (gzwrite($gz, $chunk) === false) {
-            fclose($src);
-            gzclose($gz);
-            @unlink($gzFile);
-            dailyBackupFail('Could not compress the SQL dump.');
-        }
-    }
-    fclose($src);
-    gzclose($gz);
-
-    $offsiteName = basename($dumpFile) . '.gz.enc';
-    $offsitePath = $offsiteDir . DIRECTORY_SEPARATOR . $offsiteName;
-    $offsiteTmp = $offsitePath . '.tmp';
-    try {
-        $expectedHash = backupFilesEncryptFile($gzFile, $offsiteTmp, $encKey);
-    } catch (Throwable $e) {
-        @unlink($gzFile);
-        @unlink($offsiteTmp);
-        dailyBackupFail('Could not encrypt the backup for the off-PC copy: ' . $e->getMessage());
-    }
-    @unlink($gzFile);
-    try {
-        backupFilesPublish($offsiteTmp, $offsitePath, $expectedHash);
-    } catch (Throwable $e) {
-        dailyBackupFail('Off-PC backup copy failed: ' . $e->getMessage());
-    }
-    dailyBackupLog('Off-PC copy verified: ' . $offsiteName . ' (' . (int)filesize($offsitePath) . ' bytes)');
-
+$key = hash('sha256', $encKey, true);
+$iv = random_bytes(12);
+$tag = '';
+$cipher = openssl_encrypt($gzipData, 'aes-256-gcm', $key, OPENSSL_RAW_DATA, $iv, $tag);
+if ($cipher === false) {
+    dailyBackupFail('Could not encrypt the backup for the off-PC copy.');
 }
+$encrypted = 'PROARSBAK1' . $iv . $tag . $cipher;
 
-// Retention: 14 days local, for the dump only.
+$oneDriveRoot = getenv('OneDrive') ?: (getenv('USERPROFILE') . DIRECTORY_SEPARATOR . 'OneDrive');
+$offsiteDir = $oneDriveRoot . DIRECTORY_SEPARATOR . 'Proars CRM Backups';
+if (!is_dir($offsiteDir) && !mkdir($offsiteDir, 0775, true) && !is_dir($offsiteDir)) {
+    dailyBackupFail('Cannot create off-PC backup folder: ' . $offsiteDir);
+}
+$offsiteName = basename($dumpFile) . '.gz.enc';
+$offsitePath = $offsiteDir . DIRECTORY_SEPARATOR . $offsiteName;
+$offsiteTmp = $offsitePath . '.tmp';
+$written = file_put_contents($offsiteTmp, $encrypted, LOCK_EX);
+if ($written !== strlen($encrypted)) {
+    @unlink($offsiteTmp);
+    dailyBackupFail('Could not write off-PC backup copy.');
+}
+if (!@rename($offsiteTmp, $offsitePath)) {
+    @unlink($offsiteTmp);
+    dailyBackupFail('Could not finalize off-PC backup copy.');
+}
+$expectedHash = hash('sha256', $encrypted);
+$actualHash = hash_file('sha256', $offsitePath);
+if ($actualHash === false || !hash_equals($expectedHash, $actualHash)) {
+    dailyBackupFail('Off-PC backup copy checksum mismatch.');
+}
+dailyBackupLog('Off-PC copy verified: ' . $offsiteName . ' (' . strlen($encrypted) . ' bytes)');
+
+// Retention: 14 days local, 30 days off-PC.
 $removedLocal = dailyBackupPrune($backupDir, 'proars_crm_*.sql', 14);
-
-// Retention: 30 days off-PC, for the dump only.
-$removedOffsite = 0;
-if (!$offsiteSkipped) {
-    $removedOffsite = dailyBackupPrune($offsiteDir, 'proars_crm_*.sql.gz.enc', 30);
-}
+$removedOffsite = dailyBackupPrune($offsiteDir, 'proars_crm_*.sql.gz.enc', 30);
 if ($removedLocal > 0 || $removedOffsite > 0) {
     dailyBackupLog("Retention removed: local=$removedLocal offsite=$removedOffsite");
 }
@@ -368,7 +246,6 @@ try {
         'restore_message' => $drill['message'] ?? '',
         'offsite_file' => $offsiteName,
         'offsite_sha256' => $expectedHash,
-        'offsite_skipped' => $offsiteSkipped,
         'ran_at' => date('Y-m-d H:i:s'),
     ];
     $stmt = $pdo->prepare(
@@ -388,10 +265,8 @@ jobStatusRecord('daily_backup', [
     'finished_at' => date('Y-m-d H:i:s'),
     'duration_s' => round(microtime(true) - $jobStatusStartTime, 2),
     'exit_code' => 0,
-    'message' => 'Yedek alındı (veritabanı + dosyalar), geri yükleme testi geçti ve '
-        . ($offsiteSkipped ? 'offsite kopyası atlandı.' : 'offsite kopyaları doğrulandı.'),
+    'message' => 'Yedek alındı, geri yükleme testi geçti ve OneDrive kopyası doğrulandı.',
     'error' => '',
-    'output' => 'Restore test: ' . ($drill['message'] ?? '')
-        . ' | Off-PC: ' . ($offsiteSkipped ? 'atlandı' : $offsiteName),
+    'output' => 'Restore test: ' . ($drill['message'] ?? '') . ' | Off-PC: ' . $offsiteName,
 ]);
 exit(0);

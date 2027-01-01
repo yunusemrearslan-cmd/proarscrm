@@ -1,12 +1,5 @@
 <?php
-/
-// Clean up any previous QA test rows to ensure clean state
-try {
-    $pdo->exec("DELETE FROM users WHERE username LIKE 'qa_%' OR email LIKE 'qa_%'");
-} catch (Throwable $e) {
-    // Ignore cleanup errors
-}
-**
+/**
  * Proars CRM - E-posta güvenlik regresyon testi (yetki, veri görünürlüğü, CSRF)
  *
  * Kullanım (tek komut):
@@ -33,10 +26,19 @@ if (!function_exists('curl_init')) {
 }
 
 $pdo = getDBConnection();
-$seeded = qa_seed_qa_rows($pdo);
-$userId = $seeded['user_id'];
-$customerId = $seeded['customer_id'];
-$quoteId = $seeded['quote_id'];
+$userId = qa_seed_admin($pdo);
+$customerId = (int)$pdo->query("SELECT id FROM customers WHERE email = 'qa1@example.invalid' LIMIT 1")->fetchColumn();
+if ($customerId === 0) {
+    $stmt = $pdo->prepare("INSERT INTO customers (customer_type, first_name, last_name, email, phone, is_active, created_at, updated_at) VALUES ('individual', 'QA', 'Customer1', 'qa1@example.invalid', '05320000001', 1, NOW(), NOW())");
+    $stmt->execute();
+    $customerId = (int)$pdo->lastInsertId();
+}
+$quoteId = (int)$pdo->query("SELECT id FROM quotes WHERE quote_no = 'QA-QUOTE-1' LIMIT 1")->fetchColumn();
+if ($quoteId === 0) {
+    $stmt = $pdo->prepare("INSERT INTO quotes (quote_no, customer_id, user_id, status, grand_total, created_at, updated_at) VALUES ('QA-QUOTE-1', ?, ?, 'draft', 100.00, NOW(), NOW())");
+    $stmt->execute([$customerId, $userId]);
+    $quoteId = (int)$pdo->lastInsertId();
+}
 $suffix = bin2hex(random_bytes(4));
 $createdUserIds = [];
 $createdUsernames = [];
@@ -232,9 +234,6 @@ function qa_mail_cleanup(PDO $pdo): void
         $accountIds = array_values(array_filter(array_map('intval', $createdAccountIds)));
         if ($accountIds) {
             $inA = qa_http_in_list($accountIds);
-            try { $pdo->prepare("DELETE FROM mail_send_queue WHERE account_id IN ($inA)")->execute($accountIds); } catch (Throwable $e) {}
-            try { $pdo->prepare("DELETE FROM mail_outbox WHERE user_id IN ($in)")->execute($userIds); } catch (Throwable $e) {}
-            try { $pdo->prepare("DELETE FROM mail_sync_runs WHERE account_id IN ($inA)")->execute($accountIds); } catch (Throwable $e) {}
             $pdo->prepare("UPDATE mail_messages SET account_id = NULL WHERE account_id IN ($inA)")->execute($accountIds);
             $pdo->prepare("DELETE FROM mail_accounts WHERE id IN ($inA)")->execute($accountIds);
         }
@@ -726,7 +725,7 @@ try {
     ]);
     // 2. faz: gönderim 8 sn geri al süresiyle kuyruğa alınır; testte süreyi geçirip gönder.
     $pdo->exec("UPDATE mail_send_queue SET send_after = DATE_SUB(NOW(), INTERVAL 1 MINUTE) WHERE status = 'queued'");
-    emailProcessSendQueue($pdo, 10);
+    $dbg = emailProcessSendQueue($pdo, 10); error_log('DBG_QUEUE=' . json_encode($dbg));
     $newSentId = 0;
     if (preg_match('/[?&](?:id|open)=(\d+)/', (string)$res['location'], $m)) {
         $newSentId = (int)$m[1];

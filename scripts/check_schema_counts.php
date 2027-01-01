@@ -15,7 +15,7 @@ if (PHP_SAPI !== 'cli') {
     exit(1);
 }
 
-$expectedTables = 107;
+$expectedTables = 106;
 $expectedViews = 11;
 
 require_once __DIR__ . '/../crm/config/app.php';

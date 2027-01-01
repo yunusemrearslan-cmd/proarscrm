@@ -20,6 +20,8 @@
  *     tanımlı değilse kayıt 'skipped' olarak düşer, iş akışı durmaz.
  */
 
+use PHPMailer\PHPMailer\PHPMailer;
+
 if (!function_exists('itsmSlaPolicy')) {
     require_once dirname(__DIR__, 2) . '/itsm/includes/sla_engine.php';
 }
@@ -27,7 +29,6 @@ if (!function_exists('itsmSlaPolicy')) {
 // Ortak gönderim yolu (mail_outbox kaydı dahil).
 require_once __DIR__ . '/mailer.php';
 require_once INCLUDES_PATH . 'functions.php';
-require_once INCLUDES_PATH . 'notifications.php';
 
 if (!function_exists('itsmLogEvent')) {
     require_once dirname(__DIR__, 2) . '/itsm/includes/helpers.php';
@@ -456,25 +457,40 @@ function itsmEscalationRecipients(PDO $pdo, array $level, array $ticket): array
 }
 
 /**
+ * Mail altyapısı hazır mı? Değilse eskalasyon kaydı yazılmaz ki SMTP
+ * tamamlandığında seviyeler kaçırılmasın.
+ */
+function itsmEscalationMailReady(): bool
+{
+    if (!class_exists(PHPMailer::class)) {
+        return false;
+    }
+
+    $settings = getSettings();
+    return (string)($settings['smtp_host'] ?? '') !== ''
+        && (string)($settings['smtp_username'] ?? '') !== ''
+        && mailSmtpPassword((string)($settings['smtp_password'] ?? '')) !== '';
+}
+
+/**
  * Eskalasyon mailini gönderir. Başarılıysa null, aksi halde hata metni döner.
  */
 function itsmEscalationSendMail(PDO $pdo, array $ticket, array $level, array $recipient): ?string
 {
-    if (!class_exists(\PHPMailer\PHPMailer\PHPMailer::class)) {
+    if (!class_exists(PHPMailer::class)) {
         return 'PHPMailer bulunamadı.';
     }
 
     $settings = getSettings();
-    $mail = $settings['mail'] ?? $settings['general'] ?? $settings;
-    $host = (string)($mail['smtp_host'] ?? $settings['smtp_host'] ?? '');
-    $username = (string)($mail['smtp_username'] ?? $settings['smtp_username'] ?? '');
-    $password = mailSmtpPassword((string)($mail['smtp_password'] ?? $settings['smtp_password'] ?? ''));
+    $host = (string)($settings['smtp_host'] ?? '');
+    $username = (string)($settings['smtp_username'] ?? '');
+    $password = mailSmtpPassword((string)($settings['smtp_password'] ?? ''));
     if ($host === '' || $username === '' || $password === '') {
         return 'SMTP yapılandırılmadı.';
     }
 
-    $fromEmail = (string)($mail['mail_from_email'] ?? $settings['mail_from_email'] ?? $username);
-    $fromName = (string)($mail['mail_from_name'] ?? $settings['mail_from_name'] ?? ($settings['company_name'] ?? APP_NAME));
+    $fromEmail = (string)($settings['mail_from_email'] ?? $username);
+    $fromName = (string)($settings['mail_from_name'] ?? ($settings['company_name'] ?? APP_NAME));
 
     $statusLabels = itsmStatusLabels();
     $priorityLabels = itsmPriorityLabels();
@@ -560,6 +576,10 @@ function itsmEscalationRun(PDO $pdo, bool $force = false): array
         }
     }
 
+    // SMTP hazır değilse kayıt düşülmez: yapılandırma tamamlanınca aynı seviyeler gönderilir.
+    if (!itsmEscalationMailReady()) {
+        return $summary;
+    }
 
     $statuses = function_exists('itsmOpenStatuses')
         ? itsmOpenStatuses()
@@ -615,7 +635,6 @@ function itsmEscalationRun(PDO $pdo, bool $force = false): array
             $emails = [];
             $note = '';
             $recipientUserId = null;
-            $recipientUserIds = [];
 
             if (!$recipients) {
                 // Daha önce alıcı yokluğundan atlanmış kaydı her turda yeniden yazma.
@@ -631,9 +650,6 @@ function itsmEscalationRun(PDO $pdo, bool $force = false): array
             } else {
                 $errors = [];
                 foreach ($recipients as $recipient) {
-                    if (!empty($recipient['user_id'])) {
-                        $recipientUserIds[] = (int)$recipient['user_id'];
-                    }
                     $error = itsmEscalationSendMail($pdo, $ticket, $level, $recipient);
                     if ($error === null) {
                         $emails[] = $recipient['email'];
@@ -647,18 +663,6 @@ function itsmEscalationRun(PDO $pdo, bool $force = false): array
                 } else {
                     $status = 'failed';
                     $note = mb_substr(implode(' | ', $errors), 0, 255);
-                }
-            }
-
-            if (!empty($recipientUserIds)) {
-                try {
-                    $inAppTitle = 'SLA ihlali: #' . (int)($ticket['id'] ?? 0);
-                    $inAppBody = 'SLA eşiği aşıldı: ' . ($level['label'] ?? '') . ' seviyesi.';
-                    foreach (array_unique($recipientUserIds) as $uid) {
-                        createInAppNotification($pdo, (int)$uid, 'sla.breached', $inAppTitle, $inAppBody, 'ticket', (int)($ticket['id'] ?? 0));
-                    }
-                } catch (Throwable $e) {
-                    error_log('[sla_escalation] in-app notification failed: ' . $e->getMessage());
                 }
             }
 

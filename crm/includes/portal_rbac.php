@@ -222,7 +222,6 @@ if (!function_exists('portalModules')) {
             }
         } catch (Throwable $e) {
             // DB hatası durumunda güvenli varsayılanlarla devam et
-            error_log('[portalRolePermissions] DB exception: ' . $e->getMessage());
         }
 
         // Panel görüntüleme her rolde zorunludur (giriş sonrası kilitlenmeyi önler)
@@ -296,12 +295,7 @@ if (!function_exists('portalModules')) {
             header('Location: index.php');
             exit;
         }
-        $user = null;
-        try {
-            $user = portalSessionUser(getDBConnection(), $userId);
-        } catch (Throwable $e) {
-            error_log('[portalRequireAccess] portalSessionUser exception: ' . $e->getMessage());
-        }
+        $user = portalSessionUser(getDBConnection(), $userId);
         if (!$user) {
             // Silinmiş veya pasif hesabın eski oturumu 403'e takılmasın; oturumu temizle.
             unset($_SESSION['portal_user_id'], $_SESSION['portal_customer_id'], $_SESSION['portal_name']);
@@ -311,18 +305,9 @@ if (!function_exists('portalModules')) {
             header('Location: index.php');
             exit;
         }
-        $hasAccess = true;
-        try {
-            $hasAccess = portalCan($moduleKey, $capabilityKey);
-        } catch (Throwable $e) {
-            error_log('[portalRequireAccess] portalCan exception: ' . $e->getMessage());
-            $hasAccess = false;
-        }
-        if (!$hasAccess) {
-            if (!headers_sent()) {
-                header('Content-Type: text/html; charset=UTF-8');
-                http_response_code(403);
-            }
+        if (!portalCan($moduleKey, $capabilityKey)) {
+            header('Content-Type: text/html; charset=UTF-8');
+            http_response_code(403);
             echo '<!DOCTYPE html><html lang="tr"><head><meta charset="UTF-8"><title>Yetkisiz Erişim | Proars CRM</title>'
                 . '<link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">'
                 . '<link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">'

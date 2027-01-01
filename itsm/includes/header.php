@@ -43,6 +43,15 @@ try {
             --app-primary-ring: <?= e($primaryColor) ?>2e;
             --app-bg: <?= e($bgColor) ?>;
         }
+        .itsm-scope-badge {
+            font-size: 0.66rem;
+            letter-spacing: 0.08em;
+            text-transform: uppercase;
+            background: rgba(255,255,255,0.18);
+            border: 1px solid rgba(255,255,255,0.35);
+            padding: 0.15rem 0.45rem;
+            border-radius: 999px;
+        }
     </style>
 </head>
 <body>

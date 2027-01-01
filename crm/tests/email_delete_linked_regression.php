@@ -1,12 +1,5 @@
 <?php
-/
-// Clean up any previous QA test rows to ensure clean state
-try {
-    $pdo->exec("DELETE FROM users WHERE username LIKE 'qa_%' OR email LIKE 'qa_%'");
-} catch (Throwable $e) {
-    // Ignore cleanup errors
-}
-**
+/**
  * Bagli maili silme uctan uca testi: mail -> bagli kayda kopyalanir -> cop kutusuna tasinir.
  * Calisan bir yerel sunucu ve gercek veritabani ister. Test kayitlarini temizler.
  *
@@ -22,39 +15,14 @@ require_once __DIR__ . '/qa_http_helper.php';
 $baseUrl = rtrim($argv[1] ?? (getenv('CRM_TEST_BASE_URL') ?: 'http://127.0.0.1:8010/crm/'), '/') . '/';
 $pdo = getDBConnection();
 $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
-// Clear any leftover qa_admin from previous runs.
-try { qa_cleanup_qa_rows($pdo); } catch (Throwable $e) { }
-// Guarantee cleanup runs even on fatal errors.
-register_shutdown_function(static function () use ($pdo, &$userId, &$copyId, &$messageId, &$createdCustomerId, &$attachmentFile): void {
-    try {
-        if (isset($copyId) && $copyId > 0) {
-            $rows = $pdo->query('SELECT file_path FROM mail_copy_attachments WHERE copy_id = ' . (int)$copyId)->fetchAll(PDO::FETCH_ASSOC);
-            foreach ($rows as $r) emailDeleteAttachmentFile($r['file_path'] ?? null);
-            $pdo->exec('DELETE FROM mail_copy_attachments WHERE copy_id = ' . (int)$copyId);
-            $pdo->exec('DELETE FROM mail_copies WHERE id = ' . (int)$copyId);
-        }
-        if (isset($messageId) && $messageId > 0) {
-            emailDeleteAttachments($pdo, $messageId);
-            $pdo->exec('DELETE FROM mail_links WHERE message_id = ' . (int)$messageId);
-            $pdo->exec('DELETE FROM mail_messages WHERE id = ' . (int)$messageId);
-        }
-        if (isset($createdCustomerId) && $createdCustomerId > 0) {
-            $pdo->exec('DELETE FROM customers WHERE id = ' . (int)$createdCustomerId);
-        }
-        if ($pdo->inTransaction()) { $pdo->commit(); }
-        $pdo->exec('SET FOREIGN_KEY_CHECKS = 0');
-        if (isset($userId) && $userId > 0) {
-            $pdo->exec('DELETE FROM users WHERE id = ' . (int)$userId);
-        }
-        $pdo->exec("DELETE FROM users WHERE username = 'qa_admin' OR email = 'qa_admin@example.invalid'");
-        $pdo->exec('SET FOREIGN_KEY_CHECKS = 1');
-        qa_cleanup_qa_rows($pdo);
-    } catch (Throwable $e) {
-    }
-});
 $results = ['pass' => 0, 'fail' => 0, 'failures' => []];
 
-$userId = qa_seed_admin($pdo);
+$userId = (int)$pdo->query("SELECT id FROM users ORDER BY id ASC LIMIT 1")->fetchColumn();
+if ($userId <= 0) {
+    $pdo->prepare("INSERT INTO users (username, email, password, full_name, role, is_active, created_at, updated_at) VALUES (?, ?, 'x', 'QA Delete Linked', 'admin', 1, NOW(), NOW())")
+        ->execute(['qa-delete-linked-' . bin2hex(random_bytes(3)), 'qa-delete-linked@example.invalid']);
+    $userId = (int)$pdo->lastInsertId();
+}
 $customerId = 0;
 $createdCustomerId = 0;
 
@@ -155,20 +123,6 @@ try {
         }
     } catch (Throwable $e) {
         echo "[WARN] Temizlik: " . $e->getMessage() . "\n";
-    }
-    try {
-        if ($pdo->inTransaction()) {
-            $pdo->commit();
-        }
-        $pdo->exec('SET FOREIGN_KEY_CHECKS = 0');
-        if ($userId > 0) {
-            $pdo->exec('DELETE FROM users WHERE id = ' . (int)$userId);
-        }
-        $pdo->exec("DELETE FROM users WHERE username = 'qa_admin' OR email = 'qa_admin@example.invalid'");
-        $pdo->exec('SET FOREIGN_KEY_CHECKS = 1');
-        qa_cleanup_qa_rows($pdo);
-    } catch (Throwable $e) {
-        echo "[WARN] QA temizlik: " . $e->getMessage() . "\n";
     }
     $sessionFile = rtrim((string)session_save_path(), ';') ?: sys_get_temp_dir();
     @unlink(rtrim($sessionFile, '/\\') . DIRECTORY_SEPARATOR . 'sess_' . $sid);

@@ -1,12 +1,5 @@
 <?php
-/
-// Clean up any previous QA test rows to ensure clean state
-try {
-    $pdo->exec("DELETE FROM users WHERE username LIKE 'qa_%' OR email LIKE 'qa_%'");
-} catch (Throwable $e) {
-    // Ignore cleanup errors
-}
-**
+/**
  * Proars CRM - E-posta kuyruk retry / backoff / stuck recovery regresyon testi
  *
  * Test edilenler:
@@ -32,8 +25,8 @@ $pdo = getDBConnection();
 register_shutdown_function(static function () use ($pdo): void {
     qa_cleanup_qa_rows($pdo);
 });
-// Seed only the QA user referenced by the queue fixtures.
-$userId = qa_seed_qa_rows($pdo, withCustomer: false, withQuote: false)['user_id'];
+// Seed the user referenced by the queue fixtures.
+$userId = qa_seed_admin($pdo);
 $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
 
 $pass = 0;
@@ -226,15 +219,18 @@ try {
     $check('Test execution error', false, $e->getMessage() . ' @ ' . $e->getFile() . ':' . $e->getLine());
 } finally {
     // Cleanup
-    foreach ($createdQueueIds as $qid) {
-        try { $pdo->prepare("DELETE FROM mail_send_queue WHERE id = ?")->execute([$qid]); } catch (Throwable $e) {}
+    try {
+        foreach ($createdQueueIds as $qid) {
+            $pdo->prepare("DELETE FROM mail_send_queue WHERE id = ?")->execute([$qid]);
+        }
+        foreach ($createdMessageIds as $mid) {
+            $pdo->prepare("DELETE FROM mail_messages WHERE id = ?")->execute([$mid]);
+        }
+        // Remove the seeded QA fixtures so they do not leak between runs.
+        qa_cleanup_qa_rows($pdo);
+    } catch (Throwable $e) {
+        fwrite(STDERR, "Cleanup error: " . $e->getMessage() . "\n");
     }
-    foreach ($createdMessageIds as $mid) {
-        try { $pdo->prepare("DELETE FROM mail_messages WHERE id = ?")->execute([$mid]); } catch (Throwable $e) {}
-    }
-    try { $pdo->prepare("DELETE FROM mail_outbox WHERE user_id = ?")->execute([$userId]); } catch (Throwable $e) {}
-    try { $pdo->prepare("DELETE FROM mail_send_queue WHERE user_id = ?")->execute([$userId]); } catch (Throwable $e) {}
-    try { $pdo->prepare("DELETE FROM mail_messages WHERE user_id = ?")->execute([$userId]); } catch (Throwable $e) {}
 }
 
 echo "\nSonuç: {$pass} geçti, {$fail} başarısız.\n";

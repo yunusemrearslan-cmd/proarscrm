@@ -1,12 +1,5 @@
 <?php
-/
-// Clean up any previous QA test rows to ensure clean state
-try {
-    $pdo->exec("DELETE FROM users WHERE username LIKE 'qa_%' OR email LIKE 'qa_%'");
-} catch (Throwable $e) {
-    // Ignore cleanup errors
-}
-**
+/**
  * Zamanlanmış iş sağlık paneli ve ardışık hata uyarısı regresyon testi.
  *
  * Geçici status dizini, geçici QA yönetici kullanıcısı ve sahte bir uyarı

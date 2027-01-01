@@ -68,15 +68,9 @@ jobs:
         env:
           CRM_DB_ADMIN_USER: root
           CRM_DB_ADMIN_PASS: root
-          CRM_DB_NAME: proars_crm
-          CRM_DB_HOST: 127.0.0.1
-          CRM_DB_PORT: 3307
-          CRM_DB_USER: proars_app
-          CRM_DB_PASS: proars_app
         run: |
           mysql -h 127.0.0.1 -P 3307 -u ${{ env.CRM_DB_ADMIN_USER }} -p'${{ env.CRM_DB_ADMIN_PASS }}' proars_crm < crm/sql/proars_crm_schema_fresh.sql
-          php crm/sql/run_migration.php --all \
-            --skip=migrate_026_email_snooze.sql
+          php crm/sql/run_migration.php --all
 
       - name: Create backup (dump)
         run: mysqldump -h 127.0.0.1 -P 3307 -u root -proot proars_crm > /tmp/proars_crm_backup.sql
@@ -135,15 +129,9 @@ jobs:
         env:
           CRM_DB_ADMIN_USER: root
           CRM_DB_ADMIN_PASS: root
-          CRM_DB_NAME: proars_crm
-          CRM_DB_HOST: 127.0.0.1
-          CRM_DB_PORT: 3307
-          CRM_DB_USER: proars_app
-          CRM_DB_PASS: proars_app
         run: |
           mysql -h 127.0.0.1 -P 3307 -u ${{ env.CRM_DB_ADMIN_USER }} -p'${{ env.CRM_DB_ADMIN_PASS }}' proars_crm < crm/sql/proars_crm_schema_fresh.sql
-          php crm/sql/run_migration.php --all \
-            --skip=migrate_026_email_snooze.sql
+          php crm/sql/run_migration.php --all
 
       - name: Cache Playwright browsers
         uses: actions/cache@v4
@@ -165,10 +153,7 @@ jobs:
           CRM_DB_PASS: proars_app
         run: |
           php -S 127.0.0.1:8080 -t . > /tmp/server.log 2>&1 &
-          for i in $(seq 1 30); do
-            if php -r "exit(@fsockopen('127.0.0.1', 8080) ? 0 : 1);" 2>/dev/null; then break; fi
-            sleep 0.5
-          done
+          sleep 2
 
       - name: Run E2E smoke tests
         env:
@@ -228,8 +213,7 @@ jobs:
           CRM_DB_USER: proars_app
           CRM_DB_PASS: proars_app
         run: |
-          php crm/sql/run_migration.php --all \
-            --skip=migrate_026_email_snooze.sql
+          php crm/sql/run_migration.php --all
 
       - name: Assert table and view counts
         env:

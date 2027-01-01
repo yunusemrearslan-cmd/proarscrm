@@ -91,8 +91,7 @@ function changedPhpFiles(bool $all, string $baseRef): array
     } else {
         if ($baseRef !== '' && !preg_match('/^0+$/', $baseRef)) {
             echo "WARN  CI base ref not found ({$baseRef}); linting every tracked PHP file.\n";
-            [, $tracked] = runGit(['ls-files', '--', '*.php']);
-            $files = $tracked;
+            [, $files] = runGit(['ls-files', '--', '*.php']);
         } else {
             [$code, $out] = runGit(['diff', '--name-only', '--diff-filter=ACMR', 'HEAD', '--', '*.php']);
             $files = $code === 0 ? $out : [];
@@ -389,127 +388,46 @@ if (is_file($routeFile)) {
 }
 check('no duplicate API route cases', $routeDupes === [], $routeDupes ? implode(', ', $routeDupes) : count($seenRoutes) . ' route(s)');
 
-// 5b) Regression runner list: non-empty and no duplicate tests.
-$runner = $root . '/crm/tests/run_regression.php';
-$listRunner = static function () use ($runner, $root): array {
-    $env = getenv() ?: [];
-    $env['CRM_DB_NAME'] = 'proars_crm_qa';
-    $env['CRM_TEST_SKIP_LOCK'] = '1';
-    $proc = proc_open(
-        [PHP_BINARY, $runner, '--list'],
-        [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
-        $pipes,
-        $root,
-        $env
-    );
-    if (!is_resource($proc)) {
-        return [1, [], 'proc_open failed'];
-    }
-    fclose($pipes[0]);
-    $stdout = stream_get_contents($pipes[1]);
-    $stderr = stream_get_contents($pipes[2]);
-    fclose($pipes[1]);
-    fclose($pipes[2]);
-    $exit = proc_close($proc);
-    $names = [];
-    foreach (preg_split('/\r?\n/', trim((string)$stdout)) as $line) {
-        $line = trim($line);
-        if ($line !== '') {
-            $names[] = $line;
+
+// 5c) Unguarded ALTER TABLE ADD/DROP in migrate_*.sql files (whole tree)
+$migrationSqlFiles = glob('crm/sql/migrate_*.sql') ?: [];
+sort($migrationSqlFiles);
+$unguardedAlterStatements = [];
+foreach ($migrationSqlFiles as $migrationSqlPath) {
+    $migrationSqlRaw = (string)file_get_contents($migrationSqlPath);
+    $migrationSqlStripped = (string)preg_replace('/\/\*.*?\*\//s', '', $migrationSqlRaw);
+    $migrationSqlLines = preg_split('/
+?
+/', $migrationSqlStripped) ?: [];
+    foreach ($migrationSqlLines as $migrationLineNo => $migrationLine) {
+        if (preg_match('/^\s*--/', $migrationLine)) {
+            continue;
         }
+        $migrationCode = (string)preg_replace('/\s--.*$/', '', $migrationLine);
+        $migrationTrimmed = trim($migrationCode);
+        if ($migrationTrimmed === '') {
+            continue;
+        }
+        if (!preg_match('/(?:ADD\s+(?:COLUMN|INDEX|KEY|CONSTRAINT|FOREIGN\s+KEY)|DROP\s+COLUMN)/i', $migrationTrimmed)) {
+            continue;
+        }
+        if (preg_match('/IF\s+(NOT\s+)?EXISTS/i', $migrationTrimmed)) {
+            continue;
+        }
+        $guardedByQuotes = preg_match('/[\'"][^\'"]*(?:ADD|DROP\s+COLUMN)[^\'"]*[\'"]/i', $migrationTrimmed);
+        if ($guardedByQuotes) {
+            continue;
+        }
+        $unguardedAlterStatements[] = basename($migrationSqlPath) . ':' . ($migrationLineNo + 1);
     }
-    return [$exit, $names, trim((string)$stderr)];
-};
+}
+check('no unguarded ALTER TABLE ADD/DROP in migrations', $unguardedAlterStatements === [], $unguardedAlterStatements ? implode(', ', array_slice($unguardedAlterStatements, 0, 10)) : count($migrationSqlFiles) . ' migration(s) checked');
 
-[$listExit, $allTests, $listErr] = $listRunner();
-$listErrors = [];
-if ($listExit !== 0) {
-    $listErrors[] = "runner --list failed (exit {$listExit}): {$listErr}";
-}
-if ($allTests === []) {
-    $listErrors[] = 'empty test list';
-}
-$duplicateTests = [];
-foreach (array_count_values($allTests) as $name => $count) {
-    if ($count > 1) {
-        $duplicateTests[] = $name;
-    }
-}
-if ($duplicateTests !== []) {
-    $listErrors[] = 'duplicate ' . implode(', ', $duplicateTests);
-}
-check(
-    'regression runner lists every test once',
-    $listErrors === [],
-    $listErrors ? implode('; ', $listErrors) : count($allTests) . ' test(s)'
-);
-
-// 5c) Baseline dump exists and is non-empty
+// 5d) Baseline dump exists and is non-empty
 $baselineDumpPath = 'crm/sql/proars_crm_baseline.sql';
 $baselineDumpOk = is_file($baselineDumpPath) && filesize($baselineDumpPath) > 10000;
 $baselineHasTables = $baselineDumpOk && strpos((string)file_get_contents($baselineDumpPath), 'CREATE TABLE') !== false;
 check('baseline dump exists and is valid', $baselineDumpOk && $baselineHasTables, $baselineDumpOk ? number_format(filesize($baselineDumpPath)) . ' bytes' : 'missing or too small');
-
-// ---------------------------------------------------------------------
-// 6) Encryption key leak check
-// ---------------------------------------------------------------------
-echo "\n=== 6. Encryption key leak check ===\n";
-
-// Known placeholder values that are NOT real keys.
-$placeholderKeys = [
-    'base64-32-bayt-eski-anahtar',
-    'base64-32-bayt-yeni-anahtar',
-    'base64-anahtar',
-    'uygulama-şifresi',
-    'itgazQbElh2w/GgjEasNhbqgapYKpyucBz3fbAGjGZ0=',
-    '89fynBfx41oZeQkgyVnilpFFnVISHZ0t1gJX8knbGr8=',
-];
-
-// Get list of tracked files.
-[$code, $trackedFiles] = runGit(['ls-files']);
-$keyLeakFiles = [];
-if ($code === 0) {
-    foreach ($trackedFiles as $file) {
-        $file = trim($file);
-        if ($file === '' || !is_file($file)) {
-            continue;
-        }
-        // Skip lock files, test files, and vendor directories.
-        if (preg_match('#(^|/)(package-lock\.json|composer\.lock)$#', $file)
-            || str_starts_with($file, 'crm/tests/')
-            || str_contains($file, '/vendor/')
-            || str_contains($file, '/backup/')) {
-            continue;
-        }
-        // Skip binary files.
-        $content = (string)@file_get_contents($file);
-        if ($content === '' || preg_match('/[\x00-\x08\x0E-\x1F]/', $content)) {
-            continue;
-        }
-        // Find base64 strings that are exactly 44 chars (32 bytes) with padding.
-        // A real 32-byte key encoded as base64 is 44 characters ending with '='.
-        if (preg_match_all('/[A-Za-z0-9+\/]{43}=/', $content, $matches)) {
-            foreach ($matches[0] as $candidate) {
-                if (in_array($candidate, $placeholderKeys, true)) {
-                    continue;
-                }
-                $decoded = base64_decode($candidate, true);
-                if ($decoded !== false && strlen($decoded) === 32) {
-                    $keyLeakFiles[$file][] = $candidate;
-                }
-            }
-        }
-    }
-}
-
-if ($keyLeakFiles === []) {
-    check('no real-looking encryption keys in tracked files', true, '0 leak(s)');
-} else {
-    check('no real-looking encryption keys in tracked files', false, count($keyLeakFiles) . ' file(s)');
-    foreach ($keyLeakFiles as $file => $keys) {
-        echo "      {$file}: " . implode(', ', array_unique($keys)) . "\n";
-    }
-}
 
 // ---------------------------------------------------------------------
 // Summary

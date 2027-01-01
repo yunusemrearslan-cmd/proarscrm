@@ -1,12 +1,5 @@
 <?php
-/
-// Clean up any previous QA test rows to ensure clean state
-try {
-    $pdo->exec("DELETE FROM users WHERE username LIKE 'qa_%' OR email LIKE 'qa_%'");
-} catch (Throwable $e) {
-    // Ignore cleanup errors
-}
-**
+/**
  * Proars CRM - Çağrı penceresi JS davranış regresyonu (Node ile calls.js çalıştırılır).
  * Kullanım: php crm/tests/calls_widget_js_regression.php
  */

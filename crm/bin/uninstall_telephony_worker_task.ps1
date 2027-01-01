@@ -14,7 +14,7 @@
 [CmdletBinding()]
 param(
     [string]$TaskName = 'Proars CRM Telephony Worker',
-    [string]$CrmRoot = 'C:\xampp\htdocs\crm'
+    [string]$CrmRoot = 'C:\Users\yunemar\Documents\Proars CRM'
 )
 
 $ErrorActionPreference = 'Stop'

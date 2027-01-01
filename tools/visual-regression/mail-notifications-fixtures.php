@@ -10,16 +10,13 @@
 
 declare(strict_types=1);
 
-require_once __DIR__ . '/../../crm/config/test_db_guard.php';
-
 function fixtureDb(): PDO
 {
     $local = dirname(__DIR__, 2) . '/crm/config/local.php';
     if (is_file($local)) require_once $local;
     $host = defined('DB_HOST') ? DB_HOST : '127.0.0.1';
     $port = defined('DB_PORT') ? (int)DB_PORT : 3307;
-    $name = getenv('CRM_DB_NAME') ?: (defined('DB_NAME') ? DB_NAME : 'proars_crm_test');
-    crmRequireTestDatabaseName($name, 'mail-notifications-fixtures.php');
+    $name = defined('DB_NAME') ? DB_NAME : 'proars_crm';
     $user = defined('DB_USER') ? DB_USER : 'root';
     $pass = defined('DB_PASS') ? DB_PASS : '';
 

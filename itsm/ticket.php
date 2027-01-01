@@ -109,19 +109,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $statusLabels[$oldStatus] ?? $oldStatus, $statusLabels[$newStatus]);
             $pdo->commit();
 
-            // Portal kullanıcılarına bildirim (bilet durumu değiştiğinde)
-            require_once CRM_PATH . 'includes/notifications.php';
-            $custStmt = $pdo->prepare('SELECT customer_id FROM tickets WHERE id = ? LIMIT 1');
-            $custStmt->execute([$id]);
-            $customerId = (int)$custStmt->fetchColumn();
-            if ($customerId > 0) {
-                $recipients = portalRecipientsForCustomer($pdo, $customerId);
-                notify('ticket.updated', [
-                    'id' => $id,
-                    'status' => $statusLabels[$newStatus] ?? $newStatus,
-                ], $recipients);
-            }
-
             // Audit log
             auditLog('itsm.tickets', 'tickets', (int)$id, 'status_change',
                 ['new_status' => $newStatus, 'old_status' => $oldStatus, 'resolution' => $resolution],
@@ -146,21 +133,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             ]);
         }
 
-        $wasResolved = in_array($oldStatus, ['resolved', 'closed', 'cancelled'], true);
-        $isResolved = in_array($newStatus, ['resolved', 'closed', 'cancelled'], true);
+        $wasResolved = in_array($oldStatus, ['resolved', 'closed'], true);
+        $isResolved = in_array($newStatus, ['resolved', 'closed'], true);
         if (!$wasResolved && $isResolved) {
-            if (in_array($newStatus, ['resolved', 'closed'], true)) {
-                itsmTicketNotify($pdo, $id, 'resolved', [
-                    'resolution' => $resolution,
-                    'old_status' => $oldStatus,
-                    'new_status' => $newStatus,
-                    'actor_user_id' => (int)($_SESSION['user_id'] ?? 0),
-                ]);
-            }
-            require_once CRM_PATH . 'includes/notifications.php';
-            if (function_exists('resolveNotifications')) {
-                resolveNotifications($pdo, 'ticket', (int)$id);
-            }
+            itsmTicketNotify($pdo, $id, 'resolved', [
+                'resolution' => $resolution,
+                'old_status' => $oldStatus,
+                'new_status' => $newStatus,
+                'actor_user_id' => (int)($_SESSION['user_id'] ?? 0),
+            ]);
         }
 
         setFlashMessage('Çağrı durumu güncellendi: ' . $statusLabels[$newStatus], 'success');

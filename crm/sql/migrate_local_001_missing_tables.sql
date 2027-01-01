@@ -9,10 +9,10 @@
 -- ============================================================
 
 -- ---------- QUOTES: sonradan eklenen sütunlar ----------
-ALTER TABLE `quotes` ADD COLUMN `frontpage_id` INT UNSIGNED NULL DEFAULT NULL;
-ALTER TABLE `quotes` ADD COLUMN `content` VARCHAR(255) NULL DEFAULT NULL;
-ALTER TABLE `quotes` ADD COLUMN `total_discount` DECIMAL(14,2) NOT NULL DEFAULT 0.00;
-ALTER TABLE `quotes` ADD COLUMN `reminder_sent_at` DATETIME NULL DEFAULT NULL;
+ALTER TABLE `quotes` ADD COLUMN IF NOT EXISTS `frontpage_id` INT UNSIGNED NULL DEFAULT NULL;
+ALTER TABLE `quotes` ADD COLUMN IF NOT EXISTS `content` VARCHAR(255) NULL DEFAULT NULL;
+ALTER TABLE `quotes` ADD COLUMN IF NOT EXISTS `total_discount` DECIMAL(14,2) NOT NULL DEFAULT 0.00;
+ALTER TABLE `quotes` ADD COLUMN IF NOT EXISTS `reminder_sent_at` DATETIME NULL DEFAULT NULL;
 
 -- status alanı: kod tablosu dinamik (örn. sözlü_onay_alındı) olduğu için
 -- ENUM yerine VARCHAR yapılır. Mevcut ENUM değerleri korunur.
@@ -20,14 +20,14 @@ ALTER TABLE `quotes` ADD COLUMN `reminder_sent_at` DATETIME NULL DEFAULT NULL;
 -- ALTER TABLE `quotes` MODIFY COLUMN `status` VARCHAR(50) NOT NULL DEFAULT 'pending';
 
 -- ---------- PRODUCTS: maliyet fiyatı ----------
-ALTER TABLE `products` ADD COLUMN `cost_price` DECIMAL(12,2) NOT NULL DEFAULT 0.00;
+ALTER TABLE `products` ADD COLUMN IF NOT EXISTS `cost_price` DECIMAL(12,2) NOT NULL DEFAULT 0.00;
 
 -- ---------- QUOTE_ITEMS: iskontolu kaydetme (save.php + kâr JOIN'i kullanır) ----------
-ALTER TABLE `quote_items` ADD COLUMN `discount_rate` DECIMAL(5,2) NOT NULL DEFAULT 0.00;
-ALTER TABLE `quote_items` ADD COLUMN `discount_amount` DECIMAL(14,2) NOT NULL DEFAULT 0.00;
+ALTER TABLE `quote_items` ADD COLUMN IF NOT EXISTS `discount_rate` DECIMAL(5,2) NOT NULL DEFAULT 0.00;
+ALTER TABLE `quote_items` ADD COLUMN IF NOT EXISTS `discount_amount` DECIMAL(14,2) NOT NULL DEFAULT 0.00;
 
 -- ---------- Teklif durumları (dinamik) ----------
-CREATE TABLE `quote_statuses` (
+CREATE TABLE IF NOT EXISTS `quote_statuses` (
     `id` INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
     `code` VARCHAR(50) NOT NULL UNIQUE,
     `label` VARCHAR(100) NOT NULL,
@@ -44,7 +44,7 @@ INSERT IGNORE INTO `quote_statuses` (`code`, `label`, `badge`, `icon`, `sort_ord
 ('cancelled', 'İptal', 'secondary', 'bi-slash-circle', 5);
 
 -- ---------- Dipnotlar ----------
-CREATE TABLE `footnotes` (
+CREATE TABLE IF NOT EXISTS `footnotes` (
     `id` INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
     `title` VARCHAR(255) NOT NULL,
     `content` TEXT NULL,
@@ -53,7 +53,7 @@ CREATE TABLE `footnotes` (
     `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_turkish_ci;
 
-CREATE TABLE `quote_footnotes` (
+CREATE TABLE IF NOT EXISTS `quote_footnotes` (
     `quote_id` INT UNSIGNED NOT NULL,
     `footnote_id` INT UNSIGNED NOT NULL,
     PRIMARY KEY (`quote_id`, `footnote_id`),
@@ -62,7 +62,7 @@ CREATE TABLE `quote_footnotes` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_turkish_ci;
 
 -- ---------- Önsayfalar (kapak) ----------
-CREATE TABLE `frontpages` (
+CREATE TABLE IF NOT EXISTS `frontpages` (
     `id` INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
     `title` VARCHAR(255) NOT NULL,
     `content` TEXT NULL,
@@ -73,7 +73,7 @@ CREATE TABLE `frontpages` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_turkish_ci;
 
 -- ---------- Belgelerim ----------
-CREATE TABLE `documents` (
+CREATE TABLE IF NOT EXISTS `documents` (
     `id` INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
     `title` VARCHAR(255) NOT NULL,
     `description` TEXT NULL,
@@ -82,7 +82,7 @@ CREATE TABLE `documents` (
     `updated_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_turkish_ci;
 
-CREATE TABLE `quote_documents` (
+CREATE TABLE IF NOT EXISTS `quote_documents` (
     `quote_id` INT UNSIGNED NOT NULL,
     `document_id` INT UNSIGNED NOT NULL,
     PRIMARY KEY (`quote_id`, `document_id`),
@@ -91,7 +91,7 @@ CREATE TABLE `quote_documents` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_turkish_ci;
 
 -- ---------- Banka hesapları ----------
-CREATE TABLE `bank_accounts` (
+CREATE TABLE IF NOT EXISTS `bank_accounts` (
     `id` INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
     `bank_name` VARCHAR(255) NOT NULL DEFAULT '',
     `branch` VARCHAR(255) NULL,
@@ -101,7 +101,7 @@ CREATE TABLE `bank_accounts` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_turkish_ci;
 
 -- ---------- Müşteri yetkilileri ----------
-CREATE TABLE `customer_contacts` (
+CREATE TABLE IF NOT EXISTS `customer_contacts` (
     `id` INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
     `customer_id` INT UNSIGNED NOT NULL,
     `name_surname` VARCHAR(150) NOT NULL,
@@ -112,7 +112,7 @@ CREATE TABLE `customer_contacts` (
     CONSTRAINT `fk_cc_customer` FOREIGN KEY (`customer_id`) REFERENCES `customers`(`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_turkish_ci;
 
-CREATE TABLE `quote_contacts` (
+CREATE TABLE IF NOT EXISTS `quote_contacts` (
     `quote_id` INT UNSIGNED NOT NULL,
     `contact_id` INT UNSIGNED NOT NULL,
     PRIMARY KEY (`quote_id`, `contact_id`),
@@ -121,7 +121,7 @@ CREATE TABLE `quote_contacts` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_turkish_ci;
 
 -- ---------- Demo takibi ----------
-CREATE TABLE `demo_tracking` (
+CREATE TABLE IF NOT EXISTS `demo_tracking` (
     `id` INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
     `quote_id` INT UNSIGNED NOT NULL,
     `user_id` INT UNSIGNED NOT NULL,
@@ -133,7 +133,7 @@ CREATE TABLE `demo_tracking` (
     CONSTRAINT `fk_demo_quote` FOREIGN KEY (`quote_id`) REFERENCES `quotes`(`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_turkish_ci;
 
-CREATE TABLE `demo_tracking_items` (
+CREATE TABLE IF NOT EXISTS `demo_tracking_items` (
     `id` INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
     `demo_tracking_id` INT UNSIGNED NOT NULL,
     `quote_item_id` INT UNSIGNED NULL,
@@ -144,7 +144,7 @@ CREATE TABLE `demo_tracking_items` (
     CONSTRAINT `fk_dti_demo` FOREIGN KEY (`demo_tracking_id`) REFERENCES `demo_tracking`(`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_turkish_ci;
 
-CREATE TABLE `demo_tracking_item_serials` (
+CREATE TABLE IF NOT EXISTS `demo_tracking_item_serials` (
     `id` INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
     `demo_tracking_item_id` INT UNSIGNED NOT NULL,
     `serial_no` VARCHAR(100) NOT NULL,
@@ -152,7 +152,7 @@ CREATE TABLE `demo_tracking_item_serials` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_turkish_ci;
 
 -- ---------- Mail logları (update_db.php ile aynı) ----------
-CREATE TABLE `quote_email_logs` (
+CREATE TABLE IF NOT EXISTS `quote_email_logs` (
     `id` INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
     `quote_id` INT UNSIGNED NOT NULL,
     `user_id` INT UNSIGNED NOT NULL,

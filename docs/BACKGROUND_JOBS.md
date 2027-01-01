@@ -72,7 +72,7 @@ Job keys are defined in `crm/includes/job_status.php`:
 Example on this deployment:
 
 ```bash
-php "bin/run_job.php" email_sync
+C:\tools\php83\php.exe "C:\Users\yunemar\Documents\Proars CRM\bin\run_job.php" email_sync
 ```
 
 The wrapper prints the job output and exits with the job script's exit code. With no valid job key it prints usage and exits with code 1.
@@ -85,14 +85,14 @@ For the automatic mail sync task used on this deployment:
 |---|---|
 | Task name | Trigger | Program | Arguments | Start in | Run whether the user is signed in or not |
 |---|---|---|---|---|---|
-| `Proars CRM Email Sync` | Every 5 minutes | `<php>` | `"<repo-root>\bin\run_job.php" email_sync` | `<repo-root>` | Yes (S4U logon type, no stored password) |
-| `Proars CRM Mail Outbox` | Every 2 minutes | `<php>` | `"<repo-root>\bin\run_job.php" mail_outbox` | `<repo-root>` | Yes (S4U logon type, no stored password) |
-| `Proars CRM SLA Escalations` | Every 15 minutes | `<php>` | `"<repo-root>\bin\run_job.php" sla_escalations` | `<repo-root>` | Yes (S4U logon type, no stored password) |
-| `Proars CRM Activity Reminders` | Every 15 minutes | `<php>` | `"<repo-root>\bin\run_job.php" activity_reminders` | `<repo-root>` | Yes (S4U logon type, no stored password) |
-| `Proars CRM Mail Fetch` | Every 10 minutes | `<php>` | `"<repo-root>\bin\run_job.php" mail_fetch` | `<repo-root>` | Yes (S4U logon type, no stored password) |
-| `Proars CRM Three-Way Match` | Every 30 minutes | `<php>` | `"<repo-root>\bin\run_job.php" three_way_match` | `<repo-root>` | Yes (S4U logon type, no stored password) |
-| `Proars CRM Duplicate Invoice Check` | Daily 03:00 | `<php>` | `"<repo-root>\bin\run_job.php" duplicate_invoice_check` | `<repo-root>` | Yes (S4U logon type, no stored password) |
-| `Proars CRM Daily Backup` | Daily 02:30 | `<php>` | `"<repo-root>\bin\run_job.php" daily_backup` | `<repo-root>` | Yes (S4U logon type, no stored password) |
+| `Proars CRM Email Sync` | Every 5 minutes | `C:\tools\php83\php.exe` | `"C:\Users\yunemar\Documents\Proars CRM\bin\run_job.php" email_sync` | `C:\Users\yunemar\Documents\Proars CRM` | Yes (S4U logon type, no stored password) |
+| `Proars CRM Mail Outbox` | Every 2 minutes | `C:\tools\php83\php.exe` | `"C:\Users\yunemar\Documents\Proars CRM\bin\run_job.php" mail_outbox` | `C:\Users\yunemar\Documents\Proars CRM` | Yes (S4U logon type, no stored password) |
+| `Proars CRM SLA Escalations` | Every 15 minutes | `C:\tools\php83\php.exe` | `"C:\Users\yunemar\Documents\Proars CRM\bin\run_job.php" sla_escalations` | `C:\Users\yunemar\Documents\Proars CRM` | Yes (S4U logon type, no stored password) |
+| `Proars CRM Activity Reminders` | Every 15 minutes | `C:\tools\php83\php.exe` | `"C:\Users\yunemar\Documents\Proars CRM\bin\run_job.php" activity_reminders` | `C:\Users\yunemar\Documents\Proars CRM` | Yes (S4U logon type, no stored password) |
+| `Proars CRM Mail Fetch` | Every 10 minutes | `C:\tools\php83\php.exe` | `"C:\Users\yunemar\Documents\Proars CRM\bin\run_job.php" mail_fetch` | `C:\Users\yunemar\Documents\Proars CRM` | Yes (S4U logon type, no stored password) |
+| `Proars CRM Three-Way Match` | Every 30 minutes | `C:\tools\php83\php.exe` | `"C:\Users\yunemar\Documents\Proars CRM\bin\run_job.php" three_way_match` | `C:\Users\yunemar\Documents\Proars CRM` | Yes (S4U logon type, no stored password) |
+| `Proars CRM Duplicate Invoice Check` | Daily 03:00 | `C:\tools\php83\php.exe` | `"C:\Users\yunemar\Documents\Proars CRM\bin\run_job.php" duplicate_invoice_check` | `C:\Users\yunemar\Documents\Proars CRM` | Yes (S4U logon type, no stored password) |
+| `Proars CRM Daily Backup` | Daily 02:30 | `C:\tools\php83\php.exe` | `"C:\Users\yunemar\Documents\Proars CRM\bin\run_job.php" daily_backup` | `C:\Users\yunemar\Documents\Proars CRM` | Yes (S4U logon type, no stored password) |
 
 All tasks use an S4U principal so they run while the Windows user is signed out. S4U does not store a password; the tasks have access to local resources. The repository helper `Windows_Scheduler_Setup.bat` creates or updates **one** task at a time using the current `CRM_JOB_KEY` value. Run it once for each task you want to schedule. Use `--dry-run` to check paths and print the command without changing any task:
 
@@ -106,14 +106,14 @@ It accepts optional environment overrides: `CRM_PHP`, `CRM_DEPLOY_ROOT`, `CRM_TA
 Equivalent manual command (`/NP` sets the S4U logon type so all tasks also run while the user is signed out):
 
 ```cmd
-schtasks /Create /TN "Proars CRM Email Sync" /SC MINUTE /MO 5 /TR "\"<php>\" \"<repo-root>\bin\run_job.php\" email_sync" /RU "%USERNAME%" /NP /F
-schtasks /Create /TN "Proars CRM Mail Outbox" /SC MINUTE /MO 2 /TR "\"<php>\" \"<repo-root>\bin\run_job.php\" mail_outbox" /RU "%USERNAME%" /NP /F
-schtasks /Create /TN "Proars CRM SLA Escalations" /SC MINUTE /MO 15 /TR "\"<php>\" \"<repo-root>\bin\run_job.php\" sla_escalations" /RU "%USERNAME%" /NP /F
-schtasks /Create /TN "Proars CRM Activity Reminders" /SC MINUTE /MO 15 /TR "\"<php>\" \"<repo-root>\bin\run_job.php\" activity_reminders" /RU "%USERNAME%" /NP /F
-schtasks /Create /TN "Proars CRM Mail Fetch" /SC MINUTE /MO 10 /TR "\"<php>\" \"<repo-root>\bin\run_job.php\" mail_fetch" /RU "%USERNAME%" /NP /F
-schtasks /Create /TN "Proars CRM Three-Way Match" /SC MINUTE /MO 30 /TR "\"<php>\" \"<repo-root>\bin\run_job.php\" three_way_match" /RU "%USERNAME%" /NP /F
-schtasks /Create /TN "Proars CRM Duplicate Invoice Check" /SC DAILY /ST 03:00 /TR "\"<php>\" \"<repo-root>\bin\run_job.php\" duplicate_invoice_check" /RU "%USERNAME%" /NP /F
-schtasks /Create /TN "Proars CRM Daily Backup" /SC DAILY /ST 02:30 /TR "\"<php>\" \"<repo-root>\bin\run_job.php\" daily_backup" /RU "%USERNAME%" /NP /F
+schtasks /Create /TN "Proars CRM Email Sync" /SC MINUTE /MO 5 /TR "\"C:\\tools\\php83\\php.exe\" \"C:\\Users\\yunemar\\Documents\\Proars CRM\\bin\\run_job.php\" email_sync" /RU "%USERNAME%" /NP /F
+schtasks /Create /TN "Proars CRM Mail Outbox" /SC MINUTE /MO 2 /TR "\"C:\\tools\\php83\\php.exe\" \"C:\\Users\\yunemar\\Documents\\Proars CRM\\bin\\run_job.php\" mail_outbox" /RU "%USERNAME%" /NP /F
+schtasks /Create /TN "Proars CRM SLA Escalations" /SC MINUTE /MO 15 /TR "\"C:\\tools\\php83\\php.exe\" \"C:\\Users\\yunemar\\Documents\\Proars CRM\\bin\\run_job.php\" sla_escalations" /RU "%USERNAME%" /NP /F
+schtasks /Create /TN "Proars CRM Activity Reminders" /SC MINUTE /MO 15 /TR "\"C:\\tools\\php83\\php.exe\" \"C:\\Users\\yunemar\\Documents\\Proars CRM\\bin\\run_job.php\" activity_reminders" /RU "%USERNAME%" /NP /F
+schtasks /Create /TN "Proars CRM Mail Fetch" /SC MINUTE /MO 10 /TR "\"C:\\tools\\php83\\php.exe\" \"C:\\Users\\yunemar\\Documents\\Proars CRM\\bin\\run_job.php\" mail_fetch" /RU "%USERNAME%" /NP /F
+schtasks /Create /TN "Proars CRM Three-Way Match" /SC MINUTE /MO 30 /TR "\"C:\\tools\\php83\\php.exe\" \"C:\\Users\\yunemar\\Documents\\Proars CRM\\bin\\run_job.php\" three_way_match" /RU "%USERNAME%" /NP /F
+schtasks /Create /TN "Proars CRM Duplicate Invoice Check" /SC DAILY /ST 03:00 /TR "\"C:\\tools\\php83\\php.exe\" \"C:\\Users\\yunemar\\Documents\\Proars CRM\\bin\\run_job.php\" duplicate_invoice_check" /RU "%USERNAME%" /NP /F
+schtasks /Create /TN "Proars CRM Daily Backup" /SC DAILY /ST 02:30 /TR "\"C:\\tools\\php83\\php.exe\" \"C:\\Users\\yunemar\\Documents\\Proars CRM\\bin\\run_job.php\" daily_backup" /RU "%USERNAME%" /NP /F
 ```
 
 Run them immediately:
@@ -181,7 +181,7 @@ Windows_Scheduler_Setup.bat
 Run it by hand:
 
 ```cmd
-php "bin/run_job.php" mail_outbox
+C:\tools\php83\php.exe "C:\Users\yunemar\Documents\Proars CRM\bin\run_job.php" mail_outbox
 ```
 
 **Fallback:** opening the mail page still calls `emailProcessSendQueueOnPageLoad($pdo, 1, 5)`.
@@ -248,10 +248,10 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File crm\bin\uninstall_teleph
 Get-ScheduledTask -TaskName 'Proars CRM Telephony Worker' | Select-Object TaskName, State, @{n='LogonType';e={$_.Principal.LogonType}}
 
 # Lock file (single process)
-Get-Content '<repo-root>\crm\logs\telephony_worker.lock'
+Get-Content 'C:\xampp\htdocs\crm\crm\logs\telephony_worker.lock'
 
 # Recent log lines
-Get-Content '<repo-root>\crm\logs\telephony_worker.log' -Tail 10
+Get-Content 'C:\xampp\htdocs\crm\crm\logs\telephony_worker.log' -Tail 10
 ```
 
 Expected: State `Ready` or `Running`, LogonType `S4U`, lock file shows one PID, log shows start and loop lines.
@@ -261,8 +261,8 @@ Expected: State `Ready` or `Running`, LogonType `S4U`, lock file shows one PID, 
 | Parameter | Default | Description |
 |---|---|---|
 | `-TaskName` | `Proars CRM Telephony Worker` | Scheduled task name |
-| `-PhpPath` | `$env:PROARS_PHP_EXE` or `php` from PATH | PHP binary path |
-| `-CrmRoot` | `$env:PROARS_CRM_ROOT` or repository root | Deploy root |
+| `-PhpPath` | `C:\xampp\php\php.exe` | PHP binary path |
+| `-CrmRoot` | `C:\xampp\htdocs\crm` | Deploy root |
 | `-IntervalSeconds` | `3` | Poll interval (1-60) |
 | `-UserId` | current user | S4U principal user |
 
@@ -272,25 +272,17 @@ Expected: State `Ready` or `Running`, LogonType `S4U`, lock file shows one PID, 
 - It uses S4U logon (no stored password) and runs while the user is signed out.
 - Only one instance runs at a time (`IgnoreNew`).
 - On crash, it restarts after 1 minute (up to 999 times).
-- Log output goes to `crm/logs/telephony_worker.log`. Repeated connection errors with the same text are logged once; a changed error text logs a new line.
-
-### Stale Call Recovery
-
-The worker closes stale open calls once their last start or update is older than 60 seconds. Each closed call gets a `recovered` event.
-
-- **Asterisk calls:** recovery needs a successful AMI/ARI active-channel lookup (`listActive`). If the lookup fails, Asterisk calls stay open, because the worker cannot tell which channels are still active on the PBX.
-- **Mock calls:** only calls that are still `ringing` are closed. Answered and held mock calls stay open.
-- **Offline and mock mode:** recovery works without a PBX connection. `php crm/bin/telephony_worker.php --once --offline` closes stale ringing mock calls on a restored QA database. The `telephony_worker_stale_closes` regression test covers this.
+- Log output goes to `crm/logs/telephony_worker.log`.
 
 ### Health Check (`--health-check`)
 
 Run the CLI health check to inspect the running worker, database and PBX connection:
 
 ```powershell
-php "crm/bin/telephony_worker.php" --health-check
+C:\xampp\php\php.exe C:\xampp\htdocs\crm\crm\bin\telephony_worker.php --health-check
 ```
 
-The command prints one `Uyarı: ...` line and one `Kod: <error_code>` line per issue: a free lock (worker not running), a missing or stale health record, an unreachable database, or failed AMI/ARI access. It exits `0` when healthy and `1` when any issue exists.
+The command prints `Uyarı: ...` lines for a free lock (worker not running), a missing or stale health record, an unreachable database, or failed AMI/ARI access. It exits `0` when healthy and `1` when any issue exists.
 
 The worker writes its heartbeat to `crm/logs/telephony_worker_health.json` (PID, interval, database/telephony status, issues, `updated_at`). Use `--health-file=PATH` and `--lock-file=PATH` for test isolation.
 
@@ -298,36 +290,27 @@ The worker writes its heartbeat to `crm/logs/telephony_worker_health.json` (PID,
 
 `tools/health/install_telephony_health_task.ps1` registers the `Proars CRM Santral Saglik Kontrolu` task. It runs `tools/health/telephony_health_check.ps1` every 15 minutes as SYSTEM.
 
-The script runs `telephony_worker.php --health-check` with a 30-second timeout. If the check hangs, the script stops the worker check and writes a timeout alert. The worker health-check command also has its own outer timeout (25 seconds by default) and exits with code `124` and `Kod: health_timeout` when it expires. Use `--outer-timeout=SN` or `PROARS_TELEPHONY_HEALTH_OUTER_TIMEOUT_SEC` to change it. On failure it logs to `$env:PROARS_LOG_DIR\telephony_health.log`, writes the detailed warning to `$env:PROARS_LOG_DIR\telephony_health_alert.txt`, and sends a desktop warning with `msg.exe` when desktop alerts are enabled. The alert file is removed when the check is healthy. When `PROARS_LOG_DIR` is not set, the default folder is `%USERPROFILE%\logs` on Windows or `$HOME/logs`. If the repository is under a user profile such as `C:\Users\<name>\Documents\Proars CRM`, the default stays in that visible profile's `logs` folder even when the task runs as `SYSTEM`; `PROARS_LOG_DIR` overrides it.
+The script runs `telephony_worker.php --health-check`. On failure it logs to `C:\Users\yunemar\logs\telephony_health.log`, writes the detailed warning to `C:\Users\yunemar\logs\telephony_health_alert.txt`, and sends a desktop warning with `msg.exe`. The alert file is removed when the check is healthy.
 
-- Every failure, 24-hour reminder, and recovery alert calls `crm/bin/telephony_health_alert_mail.php`. It queues an email to active admin/manager users and `mail_admin_email` through `mail_outbox` (`context=telephony_health`). The SLA queue cron sends queued telephony emails. This email alert runs even when desktop alerts are disabled or `msg.exe` fails.
-- The same failure does not send another alert or `FAIL` log line. Later checks update the log and the alert file with the current detail.
-- When AMI/ARI connection failure is the only problem, the connection watcher sends the alert and recovery notice; the health check does not send a second alert.
-- The failure signature is built from the structured `Kod:` error codes (sorted and unique), not from display text. Variable durations in timeout and age messages (for example `3012 milliseconds` or `12 sn`) therefore do not repeat the alert. Script-level failures use codes such as `php_missing`, `worker_missing`, `health_start_failed`, `health_timeout`, or `health_unclassified`.
-- If the same failure lasts 24 hours since the last alert, one reminder is sent and the reminder time is reset, so repeats happen at most once every 24 hours.
-- A changed failure signature sends a new warning, even during an AMI/ARI outage.
-- A healthy check after a failure sends a `TOPARLANDI` message, removes the alert file, and logs the recovery.
-- State is kept in `$env:PROARS_LOG_DIR\telephony_health_state.json` (failing flag, structured error-code signature, last check, last alert).
-- Each run writes a heartbeat to `$env:PROARS_LOG_DIR\telephony_health_heartbeat.json` (last run time, status, exit code).
-- Configuration and test overrides: `PROARS_PHP_EXE`, `PROARS_TELEPHONY_WORKER`, `PROARS_TELEPHONY_ALERT_MAILER`, `PROARS_LOG_DIR`, `PROARS_TELEPHONY_HEALTH_LOG`, `PROARS_TELEPHONY_HEALTH_ALERT`, `PROARS_TELEPHONY_HEALTH_STATE`, `PROARS_TELEPHONY_HEALTH_HEARTBEAT`, `PROARS_TELEPHONY_HEALTH_NO_MSG=1`, `PROARS_TELEPHONY_HEALTH_MSG_EXE`, and `PROARS_TELEPHONY_HEALTH_TIMEOUT_SEC`.
+- The same failure text does not send another desktop warning or `FAIL` log line. Later checks update the log and the alert file.
+- If the same failure lasts 24 hours since the last alert, one desktop reminder is sent and the reminder time is reset, so repeats happen at most once every 24 hours.
+- A changed failure text sends a new warning, even during an AMI/ARI outage.
+- A healthy check after a failure sends a `TOPARLANDI` desktop message, removes the alert file, and logs the recovery.
+- State is kept in `C:\Users\yunemar\logs\telephony_health_state.json`.
+- Test overrides: `PROARS_TELEPHONY_HEALTH_LOG`, `PROARS_TELEPHONY_HEALTH_ALERT`, `PROARS_TELEPHONY_HEALTH_STATE`, and `PROARS_TELEPHONY_HEALTH_NO_MSG=1`.
 
-The daily task watchdog (`task_watchdog.ps1`) checks the `Proars CRM Santral Saglik Kontrolu` task and the `Proars CRM Telephony Worker` task. It reports a problem when a task is missing, disabled, stopped (`Ready` worker or an unknown task state), has a non-zero result (health check), has not run within its limit, or does not point to its expected repository script (`tools/health/telephony_health_check.ps1` or `crm/bin/telephony_worker.php`). For the telephony health task it also acts as a dead-man check: it warns when the last health run is older than 45 minutes, when a scheduled next run is more than 15 minutes overdue, or when the heartbeat file is older than 45 minutes. It queues an email through `crm/bin/telephony_health_alert_mail.php` independently of the desktop, then tries the desktop message if enabled. If the queue call fails, it falls back to direct SMTP using the project SMTP setting names `smtp_host`, `smtp_port`, `smtp_username`, `smtp_password` (or `SMTP_PASSWORD`), `smtp_encryption`, `mail_from_email`, `mail_from_name`, and `mail_admin_email`. These values can be set as environment variables; missing values are read from the CRM mail settings, which also supply active admin/manager recipients when `mail_admin_email` is not set. The SMTP password resolves in the same order as the app: `SMTP_PASSWORD` env var, `crm/config/secrets.php`, then `settings.smtp_password`. If both channels fail, the watchdog logs a WARN line. `crm/bin/task_watchdog_mail_settings.php` reads the database settings for the fallback. The admin health page also shows the telephony health task as `Gecikmis` when its last run is older than 45 minutes.
-
-Watchdog configuration and test overrides: `PROARS_PHP_EXE`, `PROARS_TELEPHONY_ALERT_MAILER`, `PROARS_LOG_DIR`, `PROARS_WATCHDOG_LOG`, `PROARS_WATCHDOG_ALERT`, `PROARS_WATCHDOG_TASKS_FILE`, `PROARS_WATCHDOG_NO_MSG=1`, `PROARS_TELEPHONY_HEALTH_HEARTBEAT`, and `PROARS_TELEPHONY_HEALTH_DEADMAN_MINUTES`.
-
-The admin health page (`modules/admin/health.php`) shows the telephony chain: the worker heartbeat age and issues from `telephony_worker_health.json`, plus the Windows scheduled task state and last run result for both telephony tasks. Test overrides: `PROARS_HEALTH_WORKER_HEALTH_FILE` and `PROARS_HEALTH_TASK_STATE_JSON`.
+The daily task watchdog (`task_watchdog.ps1`) also checks that the `Proars CRM Santral Saglik Kontrolu` task exists and ran within the last hour. It ignores the task exit code, because a PBX outage makes the task exit `1` by design.
 
 ### Read-Only Preflight (`telephony_preflight.php`)
 
 `crm/bin/telephony_preflight.php` is a read-only CLI check for live PBX access. It reads the saved telephony settings and measures DNS, TCP/TLS, AMI login (only `Login` with `Events: off`), one ARI `GET` request, and WebSocket TCP/TLS reachability. It does not change any setting.
 
 ```powershell
-php "crm/bin/telephony_preflight.php"
-php "crm/bin/telephony_preflight.php" --json --timeout=3
-php "crm/bin/telephony_preflight.php" --timeout=3 --outer-timeout=20
+C:\xampp\php\php.exe C:\xampp\htdocs\crm\crm\bin\telephony_preflight.php
+C:\xampp\php\php.exe C:\xampp\htdocs\crm\crm\bin\telephony_preflight.php --json --timeout=3
 ```
 
-Exit code is `0` when all checks pass and `1` when any check fails. Secrets and URL user information are masked in the report. The whole command has an outer timeout (`--outer-timeout=SN` or `PROARS_TELEPHONY_PREFLIGHT_OUTER_TIMEOUT_SEC`; default is based on `--timeout`, about 34 seconds for `--timeout=3`). If it expires, the child process tree is stopped, the command writes a timeout message with `Kod: preflight_timeout`, and exits with code `124`.
+Exit code is `0` when all checks pass and `1` when any check fails. Secrets and URL user information are masked in the report.
 
 ### Trunk Check Script (`telephony_trunk_check.php`)
 
@@ -346,16 +329,16 @@ Secrets are decrypted only for the connection. The script does not print them to
 
 ```powershell
 # Use trunk_name from the CRM settings
-php "crm/bin/telephony_trunk_check.php"
+C:\xampp\php\php.exe C:\xampp\htdocs\crm\crm\bin\telephony_trunk_check.php
 
 # Override the trunk endpoint name
-php "crm/bin/telephony_trunk_check.php" --trunk=proars-trunk
+C:\xampp\php\php.exe C:\xampp\htdocs\crm\crm\bin\telephony_trunk_check.php --trunk=proars-trunk
 
 # Machine-readable report
-php "crm/bin/telephony_trunk_check.php" --json
+C:\xampp\php\php.exe C:\xampp\htdocs\crm\crm\bin\telephony_trunk_check.php --json
 
 # Show usage
-php "crm/bin/telephony_trunk_check.php" --help
+C:\xampp\php\php.exe C:\xampp\htdocs\crm\crm\bin\telephony_trunk_check.php --help
 ```
 
 From the repository root the path is `crm/bin/telephony_trunk_check.php`.
@@ -402,4 +385,4 @@ The text report starts with `Proars CRM - Trunk Kontrol Raporu`. It shows the tr
 
 AMI checks run these actions: `PJSIPShowEndpoints`, `PJSIPShowEndpoint`, `PJSIPShowRegistrationsOutbound`, and `PJSIPShowContacts`. ARI checks `GET /ari/endpoints/PJSIP/<trunk>` with Basic auth. Fields that look like secrets (`secret`, `password`, `token`, `authorization`) are not copied into the report.
 
-Regression checks: `php crm/tests/run_regression.php telephony_trunk_check` uses a fake AMI TCP server and a fake ARI HTTP server. `telephony_trunk_check_failure` covers AMI/ARI authentication failures, timeouts, broken JSON, and secret masking. `telephony_health_contract` covers the health output contract, alert repeat reduction, recovery notice, and task watchdog checks. `telephony_worker_db_reconnect` kills the worker database connection and checks one reconnect and one log line.
+Regression checks: `php crm/tests/run_regression.php telephony_trunk_check` uses a fake AMI TCP server and a fake ARI HTTP server. `telephony_trunk_check_failure` covers AMI/ARI authentication failures, timeouts, broken JSON, and secret masking. `telephony_health_contract` covers the health output contract, alert repeat reduction, and recovery notice. `telephony_worker_db_reconnect` kills the worker database connection and checks one reconnect and one log line.

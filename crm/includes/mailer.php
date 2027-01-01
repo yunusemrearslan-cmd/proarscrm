@@ -61,26 +61,19 @@ function mailLastError(): string
 }
 
 /**
- * Test mode: log the mail as status 'test' without contacting SMTP.
- * Enabled with CRM_NOTIFICATION_TEST_MODE=1.
- */
-function mailNotificationTestMode(): bool
-{
-    $v = getenv('CRM_NOTIFICATION_TEST_MODE');
-    if ($v === false || trim((string)$v) === '') {
-        return false;
-    }
-    return filter_var((string)$v, FILTER_VALIDATE_BOOLEAN);
-}
-
-/**
  * SMTP bağlantı/komut zaman aşımı (saniye). CRM_SMTP_TIMEOUT ile değişir.
- * Varsayılan 5 sn: SMTP yavaş veya kapalıyken istek uzun süre beklemez.
+ * Varsayılan 10 sn: SMTP yavaş veya kapalıyken istek uzun süre beklemez.
  */
 function mailSmtpTimeoutSeconds(): int
 {
-    $env = trim((string)(getenv('CRM_SMTP_TIMEOUT') ?: ''));
-    return $env !== '' && is_numeric($env) ? max(3, min(60, (int)$env)) : 5;
+    $env = getenv('CRM_SMTP_TIMEOUT');
+    if (is_string($env) && trim($env) !== '' && is_numeric(trim($env))) {
+        return max(3, min(60, (int)trim($env)));
+    }
+    // Sayfa açılışı 5 saniyelik bütçesini aşmamak için varsayılan 5 saniye.
+    // Ardışık görev (90sn bütçeli) her zaman açık bütçe geçer, bu yüzden
+    // varsayılan timeout yalnızca bütçe geçilmemiş çağrılarda kullanılır.
+    return 5;
 }
 
 /**
@@ -96,9 +89,9 @@ function mailOutboxLog(PDO $db, array $record): void
     )));
 
     $toList = $addressList($record['to'] ?? []);
-    // Şema sent/failed/skipped/test kabul eder; bilinmeyen değer failed olur.
+    // Şema yalnızca sent/failed/skipped kabul eder; bilinmeyen değer failed olur.
     $rawStatus = (string)($record['status'] ?? '');
-    $status = in_array($rawStatus, ['sent', 'failed', 'skipped', 'test'], true) ? $rawStatus : 'failed';
+    $status = in_array($rawStatus, ['sent', 'failed', 'skipped'], true) ? $rawStatus : 'failed';
 
     // Parola sıfırlama e-postalarının gövdesi (token içerir) veritabanına
     // yazılmaz; audit alanları (alıcı, konu, durum, zaman) korunur.
@@ -128,6 +121,7 @@ function mailOutboxLog(PDO $db, array $record): void
     } catch (Throwable $e) {
         error_log('[mailer] mail_outbox kaydi yazilamadi: ' . $e->getMessage());
     }
+
 }
 
 /**
@@ -136,40 +130,20 @@ function mailOutboxLog(PDO $db, array $record): void
  */
 function mailOutboxUpdateResult(PDO $db, int $outboxId, array $record): void
 {
-    $status = in_array($record['status'] ?? '', ['sent', 'failed', 'skipped', 'test'], true)
+    $status = in_array($record['status'] ?? '', ['sent', 'failed', 'skipped'], true)
         ? $record['status']
         : 'failed';
-    $error = ($record['error'] ?? '') !== '' ? (string)$record['error'] : '';
-
-    // bounce tespiti: SMTP 5xx hata kodu veya bilinen bounce kalıpları
-    $bouncedAt = null;
-    $errLower = strtolower($error);
-    if (preg_match('/^5\d{2}/', $errLower)
-        || str_contains($errLower, 'user unknown')
-        || str_contains($errLower, 'bounce')
-        || str_contains($errLower, 'mailbox full')
-        || str_contains($errLower, 'over quota')) {
-        $bouncedAt = date('Y-m-d H:i:s');
-    }
 
     try {
-        $stmt = $db->prepare('UPDATE mail_outbox SET status = ?, error_message = ?, bounced_at = ?, resent_at = NOW() WHERE id = ?');
-        $stmt->execute([$status, $error !== '' ? $error : null, $bouncedAt, $outboxId]);
+        $stmt = $db->prepare('UPDATE mail_outbox SET status = ?, error_message = ?, resent_at = NOW() WHERE id = ?');
+        $stmt->execute([
+            $status,
+            ($record['error'] ?? '') !== '' ? (string)$record['error'] : null,
+            $outboxId,
+        ]);
     } catch (Throwable $e) {
         error_log('[mailer] mail_outbox guncellenemedi: ' . $e->getMessage());
     }
-}
-
-/**
- * Write or update one outbox row for a send attempt.
- */
-function mailOutboxStore(PDO $db, array $record, int $resendOutboxId = 0): void
-{
-    if ($resendOutboxId > 0) {
-        mailOutboxUpdateResult($db, $resendOutboxId, $record);
-        return;
-    }
-    mailOutboxLog($db, $record);
 }
 
 /**
@@ -181,14 +155,24 @@ function mailSkip(PDO $db, array $logBase, string $message, int $resendOutboxId 
 {
     $GLOBALS['__mailer_last_error'] = $message;
     error_log('[mailer] ' . $message);
-    mailOutboxStore($db, $logBase + ['status' => 'skipped', 'error' => $message], $resendOutboxId);
+    $record = $logBase + ['status' => 'skipped', 'error' => $message];
+
+    if ($resendOutboxId > 0) {
+        mailOutboxUpdateResult($db, $resendOutboxId, $record);
+    } else {
+        mailOutboxLog($db, $record);
+    }
 
     return false;
 }
 
 /**
+ * SMTP ayarlarını settings tablosundan okur (istek başına önbellekli).
+ */
+/**
  * Password source: environment > config/secrets.php > encrypted settings.
- * This fallback keeps the mailer usable in a CLI or partial deployment.
+ * This fallback also keeps the mailer usable when the full functions.php
+ * helper set is not available in a CLI or partial deployment.
  */
 function mailSmtpPassword(string $dbValue = ''): string
 {
@@ -231,8 +215,10 @@ function mailSmtpEncryption(string $raw, int $port): string
     return '';
 }
 
+
 function getSmtpSettings(PDO $db): array
 {
+    // Her gönderimde taze okunur: ayar düzeltmesi aynı istekte de görünür.
     try {
         $rows = $db->query("SELECT setting_key, setting_value FROM settings ORDER BY id")
             ->fetchAll(PDO::FETCH_KEY_PAIR);
@@ -311,12 +297,6 @@ function sendMailWithSettings(PDO $db, array $opts): bool
 
     if (!$to) {
         return mailSkip($db, $logBase, 'Alici adresi bos.', $resendOutboxId);
-    }
-
-    if (mailNotificationTestMode()) {
-        $GLOBALS['__mailer_last_error'] = '';
-        mailOutboxStore($db, $logBase + ['status' => 'test', 'error' => ''], $resendOutboxId);
-        return true;
     }
 
     if (!class_exists('PHPMailer\PHPMailer\PHPMailer')) {
@@ -473,7 +453,11 @@ function sendMailWithSettings(PDO $db, array $opts): bool
         $mail->send();
 
         error_log('[mailer] E-posta gonderildi: ' . $subject . ' -> ' . implode(', ', $to));
-        mailOutboxStore($db, $logBase + ['status' => 'sent'], $resendOutboxId);
+        if ($resendOutboxId > 0) {
+            mailOutboxUpdateResult($db, $resendOutboxId, $logBase + ['status' => 'sent']);
+        } else {
+            mailOutboxLog($db, $logBase + ['status' => 'sent']);
+        }
 
         return true;
 
@@ -486,7 +470,11 @@ function sendMailWithSettings(PDO $db, array $opts): bool
         $GLOBALS['__mailer_last_error'] = $error;
         error_log('[mailer] E-posta gonderilemedi. Hata: ' . $error
             . ' Konu: ' . $subject . ' Alicilar: ' . implode(', ', $to));
-        mailOutboxStore($db, $logBase + ['status' => 'failed', 'error' => $error], $resendOutboxId);
+        if ($resendOutboxId > 0) {
+            mailOutboxUpdateResult($db, $resendOutboxId, $logBase + ['status' => 'failed', 'error' => $error]);
+        } else {
+            mailOutboxLog($db, $logBase + ['status' => 'failed', 'error' => $error]);
+        }
 
         return false;
     }

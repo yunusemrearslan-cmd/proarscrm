@@ -2,7 +2,19 @@
 </main>
 
 <!-- Footer -->
-<?php require INCLUDES_PATH . 'app_footer.php'; ?>
+<footer class="app-footer">
+    <div class="container-fluid px-3 px-lg-4">
+        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2">
+            <span class="text-muted small">
+                &copy; <?= date('Y') ?> <?= e(APP_BRAND) ?>
+                <span class="chip muted ms-1" style="font-size:0.68rem;">v<?= APP_VERSION ?></span>
+            </span>
+            <span class="text-muted small d-none d-md-inline">
+                <i class="bi bi-shield-check me-1 text-primary"></i>Güvenli oturum
+            </span>
+        </div>
+    </div>
+</footer>
 
 <!-- jQuery -->
 <script src="https://cdn.jsdelivr.net/npm/jquery@3.7.1/dist/jquery.min.js"></script>
@@ -38,23 +50,5 @@ require INCLUDES_PATH . 'calls_widget.php';
 ?>
 <?php endif; ?>
 
-<script>
-// Mobil tablolarda her hücreye başlık etiketi ekle (yatay kaydırma yerine kart görünümü)
-(function() {
-    if (window.innerWidth > 768) return;
-    document.querySelectorAll('.table-responsive').forEach(function(wrap) {
-        var table = wrap.querySelector('table');
-        if (!table) return;
-        var headers = Array.from(table.querySelectorAll('thead th')).map(function(th) { return th.textContent.trim(); });
-        table.querySelectorAll('tbody tr').forEach(function(row) {
-            Array.from(row.querySelectorAll('td')).forEach(function(td, i) {
-                if (headers[i] && !td.getAttribute('data-label')) {
-                    td.setAttribute('data-label', headers[i]);
-                }
-            });
-        });
-    });
-})();
-</script>
 </body>
 </html>

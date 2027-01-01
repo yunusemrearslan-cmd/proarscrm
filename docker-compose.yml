@@ -1,25 +1,23 @@
-version: "3.8"
 services:
   mysql:
     image: mariadb:10.11
+    restart: unless-stopped
     environment:
-      MYSQL_ROOT_PASSWORD: root
-      MYSQL_DATABASE: proars_crm
-      MYSQL_USER: proars_app
-      MYSQL_PASSWORD: proars_app
+      MARIADB_ROOT_PASSWORD: root
+      MARIADB_DATABASE: proars_crm
+      MARIADB_USER: proars_app
+      MARIADB_PASSWORD: proars_app
     ports:
-      - "3308:3306"
-    command: >
-      --skip-name-resolve
-      --skip-log-bin
+      - "3307:3306"
+    command: --skip-name-resolve
     healthcheck:
-      test: ["CMD", "mysqladmin", "ping", "-h", "localhost"]
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
       interval: 10s
       timeout: 5s
       retries: 5
+      start_period: 30s
     volumes:
       - mysql_data:/var/lib/mysql
-      - ./docker/mysql/init.sql:/docker-entrypoint-initdb.d/init.sql
-      - ./crm/sql/proars_crm_baseline.sql:/tmp/proars_schema.sql
+
 volumes:
   mysql_data:

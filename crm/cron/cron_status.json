@@ -1,7 +1,7 @@
 {
-    "started_at": "2026-12-30 11:43:43",
-    "finished_at": "2026-12-30 11:43:43",
-    "dry_run": false,
+    "started_at": "2026-12-21 06:55:14",
+    "finished_at": "2026-12-21 06:55:14",
+    "dry_run": true,
     "success_count": 0,
     "fail_count": 0,
     "errors": []

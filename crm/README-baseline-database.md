@@ -31,13 +31,14 @@ FLUSH PRIVILEGES;
 
 ### 2. Import Baseline Schema
 ```bash
-mysql -h 127.0.0.1 -P 3307 -u root -proot proars_crm < crm/sql/proars_crm_baseline.sql
+mysql -h 127.0.0.1 -P 3307 -u root -proot proars_crm < crm/sql/proars_crm_schema_fresh.sql
 ```
 
-### 3. Run Migrations (not needed for the regression baseline)
-
-The baseline dump (`crm/sql/proars_crm_baseline.sql`) already includes the migrated schema.
-Run migrations only when you build a database from `crm/sql/proars_crm_schema_fresh.sql` instead.
+### 3. Run Migrations
+```bash
+php crm/sql/run_migration.php --all \
+  --skip=migrate_local_001_missing_tables.sql
+```
 
 ### 4. Verify Database State
 Run the verification query from `scripts/check_schema_counts.php`:
@@ -55,18 +56,17 @@ Run the verification query from `scripts/check_schema_counts.php`:
 ### 2. Schema import fails
 - **Cause**: Missing `DEFINER` stripping or file corruption
 - **Solution**: Ensure `proars_crm_schema_fresh.sql` is readable and not truncated
-- **Solution**: Use `scripts/migrate_check.sh`; it strips DEFINER comments before importing the fresh schema
+- **Solution**: The runner automatically strips DEFINER comments during import
 
 ### 3. Migration errors
 - **Cause**: Skipped migrations need manual resolution
-- **Skipped migrations and reasons**:
-  - `migrate_026_email_snooze.sql`: Requires specific mail configuration
-- **Solution**: Remove `--skip=` flags if issues are resolved
+- **Skipped migration**: `migrate_local_001_missing_tables.sql` is a local-only completion script and stays skipped for baseline/QA setup.
+- **Note**: `run_migration.php` orders `migrate_026_email_snooze.sql` after 111/119 (`mail_messages`, `folder_before_trash`). `migrate_070_purchase_demo_seed.sql` then runs before `migrate_070_remove_demo_seed.sql` and does not need `invoices.payment_method`.
 
 ### 4. "Table already exists" errors
 - **Cause**: Running setup on database that already has data
 - **Solution**: Use `DROP DATABASE IF EXISTS proars_crm; CREATE DATABASE proars_crm;` for fresh start
-- **Solution**: Or let `run_regression.php` rebuild the QA database from the baseline before each test.
+- **Solution**: Or let `run_tests.sh` rebuild the QA database from the baseline before each test.
 
 ### 5. Character encoding issues
 - **Cause**: Incorrect collation or character set mismatches
@@ -83,23 +83,23 @@ Run the verification query from `scripts/check_schema_counts.php`:
 
 | Variable | Required | Default | Description |
 |----------|----------|---------|-------------|
-| `CRM_DB_NAME` | Yes | `proars_crm_qa_<pid>` | QA database name (runner appends the shell PID) |
+| `CRM_DB_NAME` | Yes | `proars_crm` | QA database name |
 | `CRM_DB_HOST` | Yes | `127.0.0.1` | Database host |
 | `CRM_DB_PORT` | Yes | `3307` | Database port |
 | `CRM_DB_USER` | Yes | `proars_app` | Database user |
-| `CRM_DB_PASS` | Yes | (empty) | Database password |
+| `CRM_DB_PASS` | Yes | varies | Database password |
 | `CRM_DB_ADMIN_USER` | Yes | `root` | Admin user for provisioning |
-| `CRM_DB_ADMIN_PASS` | Yes | (empty) | Admin password |
-| `CRM_TEST_BASE_URL` | No | (set by runner) | Set automatically by `run_regression.php`; do not pass it to the runner |
+| `CRM_DB_ADMIN_PASS` | Yes | varies | Admin password |
+| `CRM_TEST_BASE_URL` | Yes | `http://localhost:8080/crm/` | Base URL for HTTP tests |
 
 ## Regression Runner Steps (internal)
 
-The `run_regression.php` performs these steps automatically:
+The `run_tests.sh` performs these steps automatically:
 
-1. **Baseline**: Build the QA database from `crm/sql/proars_crm_baseline.sql`.
-2. **Per-test reset**: Before each test, rebuild the QA database from the committed baseline.
+1. **Template**: Build a template database once from `crm/sql/proars_crm_baseline.sql`, or from `crm/sql/proars_crm_schema_fresh.sql` + migrations when run with `--fresh-template` (or `CRM_TEMPLATE_SOURCE=fresh`). The migration runner orders `migrate_026_email_snooze.sql` after 111/119 (mail_messages); the fresh build applies migrations in that order and skips the local-only completion script.
+2. **Per-test reset**: Before each test, copy all template tables into the QA database.
 3. **Run**: Execute the test PHP file against the QA database.
-4. **Cleanup**: Drop the QA database on exit.
+4. **Cleanup**: Drop the QA and template databases on exit.
 
 ## Quick Start Commands
 
@@ -112,9 +112,11 @@ mysql -h 127.0.0.1 -P 3307 -u root -proot -e "
 "
 
 # Import baseline schema
-mysql -h 127.0.0.1 -P 3307 -u root -proot proars_crm < crm/sql/proars_crm_baseline.sql
+mysql -h 127.0.0.1 -P 3307 -u root -proot proars_crm < crm/sql/proars_crm_schema_fresh.sql
 
-# (Migrations are already applied in the baseline dump.)
+# Run migrations (skip the local-only completion script)
+php crm/sql/run_migration.php --all \
+  --skip=migrate_local_001_missing_tables.sql
 
 # Run the regression suite
 CRM_DB_NAME=proars_crm_qa \
@@ -124,7 +126,7 @@ CRM_DB_USER=proars_app \
 CRM_DB_PASS=<password> \
 CRM_DB_ADMIN_USER=root \
 CRM_DB_ADMIN_PASS=<admin_password> \
-php crm/tests/run_regression.php
+bash crm/tests/run_tests.sh
 ```
 
 ## Maintenance
@@ -141,7 +143,6 @@ php crm/tests/run_regression.php
 
 ## Related Files
 - `crm/sql/proars_crm_schema_fresh.sql` - Fresh schema used by `scripts/migrate_check.sh` (106 base tables, 11 views after migrations)
-- `crm/sql/proars_crm_baseline.sql` - Baseline dump imported before each regression test
-- `scripts/regenerate_baseline.sh` - Rebuilds the baseline through the fresh schema + migration flow
-- `crm/tests/run_regression.php` - PHP regression runner that resets the QA database before each test
+- `crm/sql/proars_crm_baseline.sql` - Dumped baseline imported by `run_tests.sh`
+- `crm/tests/run_tests.sh` - Shell runner with `build_template()` and `reset_db()`
 - `crm/config/local.php` - Local development settings (DB_PASS, MYSQL_ROOT_PASS)

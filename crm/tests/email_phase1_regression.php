@@ -1,12 +1,5 @@
 <?php
-/
-// Clean up any previous QA test rows to ensure clean state
-try {
-    $pdo->exec("DELETE FROM users WHERE username LIKE 'qa_%' OR email LIKE 'qa_%'");
-} catch (Throwable $e) {
-    // Ignore cleanup errors
-}
-**
+/**
  * E-posta 1. faz regresyon testi (eklerin diskte tutulmasi, kopya, IMAP bayrak yardimcilari).
  * IMAP sunucusuna ihtiyac duymaz. Test kayitlarini temizler.
  *
@@ -35,12 +28,17 @@ $check = static function (string $name, bool $ok, string $detail = '') use (&$pa
 
 $createdMessageIds = [];
 $createdCopyIds = [];
-$createdUserIds = [];
+$userId = (int)$pdo->query('SELECT id FROM users ORDER BY id ASC LIMIT 1')->fetchColumn();
+if ($userId <= 0) {
+    $pdo->prepare("INSERT INTO users (username, email, password, full_name, role, is_active, created_at, updated_at) VALUES (?, ?, 'x', 'QA Phase1', 'admin', 1, NOW(), NOW())")
+        ->execute(['qa-phase1-' . bin2hex(random_bytes(3)), 'qa-phase1@example.invalid']);
+    $userId = (int)$pdo->lastInsertId();
+}
+
 $suffix = bin2hex(random_bytes(4));
 $stmt = $pdo->prepare("INSERT INTO users (username, email, password, full_name, role, is_active, created_at, updated_at) VALUES (?, ?, ?, 'QA Phase1', 'admin', 1, NOW(), NOW())");
 $stmt->execute(['qa_phase1_' . $suffix, 'qa_phase1_' . $suffix . '@example.invalid', '$2y$10$4kwRATZITaTr1CvZmR4DZetQr6udGeP4XihlZ/iA9DLQ58KJ8AW7a']);
 $userId = (int)$pdo->lastInsertId();
-$createdUserIds[] = $userId;
 
 try {
     // 1. Buyuk ek diske yazilir, DB'de yol tutulur.
@@ -123,10 +121,6 @@ try {
     }
     // Yetim ek dosyalarini da temizle
     try { emailCleanupOrphanAttachments($pdo); } catch (Throwable $e) {}
-    if ($createdUserIds) {
-        $in = implode(',', array_map('intval', $createdUserIds));
-        try { $pdo->exec("DELETE FROM users WHERE id IN ($in)"); } catch (Throwable $e) {}
-    }
 }
 
 echo "\nSonuc: {$pass} basarili, {$fail} hatali\n";

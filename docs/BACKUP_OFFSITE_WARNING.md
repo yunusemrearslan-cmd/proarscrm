@@ -1,18 +1,43 @@
-# Açık risk: off-PC kopya yalnız off-PC klasörü ile
+# Açık risk: ikinci yedek kopyası hâlâ C: diskinde
 
-**Durum:** AÇIK (2026-12-26)
-**Önem:** Orta
-**Etki:** Verilen off-PC klasörü kaybolursa disk dışında kopya kalmaz.
+**Durum:** AÇIK (2026-12-23)
+**Önem:** Yüksek
+**Etki:** Disk arızasında hem canlı veri hem yedekler kaybolur.
 
 ## Mevcut görünüm
 
 | Konum | Yol | Disk arızasına dayanır mı |
 |---|---|---|
-| Yerel veritabanı dökümü | `crm/backup` | Hayır |
-| Şifreli DB kopyası | off-PC klasörü (PROARS_OFFSITE_DIR veya offsite.txt ilk satırı) | Hayır |
+| Yerel arşiv | `C:\Users\yunemar\backups\crm_daily` | Hayır |
+| İkinci kopya (zip) | `C:\Users\yunemar\Documents\Proars CRM & ITSM\backups` (offsite.txt) | Hayır |
+| Şifreli DB kopyası | `C:\Users\yunemar\OneDrive\Proars CRM Backups` | Evet (bulut eşitlemesi) |
 
-`bin/daily_backup.php` günlük görev olarak veritabanı dökümü şifreli kopyasını off-PC klasörüne yazar. `.proars\offsite.txt` dosyasının ilk satırı C: sürücüsü dışında bir klasör veya ağ paylaşımı gösteriyorsa o klasöre yazar. PROARS_OFFSITE_DIR boşsa bu dosyanın ilk satırı kullanılır. C: sürücüsündeki yol reddedilir. SHA-256 ile doğrulanır. A C: offsite path ise `tools/health/check_offsite_path.ps1` FAIL loglar ve exit 1 yapar.
+Zip arşivlerinin ikinci kopyası aynı diskte. Yalnız `bin/daily_backup.php` şifreli
+veritabanı kopyasını OneDrive'a yazıyor; 90 MB'lık dosya arşivi buluta gitmiyor.
+
+## Neden kapatılamadı
+
+2026-12-23 tarihinde makinede uygun hedef yoktu:
+
+- Harici disk veya USB takılı değil. `X:` boş kart okuyucu.
+- Bağlı ağ paylaşımı yok (`net use` listesi boş).
+- Bu makinede paylaşım açmak disk arızasına karşı koruma sağlamaz.
 
 ## Kapatmak için gereken tek adım
 
-- **Ağ paylaşımı:** `\\sunucu\paylasim\proars` gibi bir UNC yolu verin.
+Gerçek bir hedef yolu verin. İki seçenek:
+
+1. **Harici disk / USB:** takın, sürücü harfini söyleyin (ör. `E:\ProarsYedek`).
+2. **Ağ paylaşımı:** `\\sunucu\paylasim\proars` gibi bir UNC yolu verin.
+
+Sonra:
+
+```powershell
+Set-Content 'C:\Users\yunemar\.proars\offsite.txt' '<yeni yol>' -Encoding ASCII
+# tools/backup/crm_backup.ps1 kaldırıldı
+```
+
+Son koşuda log `Ikinci konuma kopyalandi` satırı yazmalı ve `C: uzerinde` uyarısı
+kaybolmalı.
+
+Bu dosya, risk kapandığında silinmeli veya "KAPANDI" olarak güncellenmelidir.

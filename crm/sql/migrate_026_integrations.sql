@@ -5,7 +5,7 @@
 -- geçmiş bozulmadan kalır. Entegrasyon silinince geçmişi de silinir.
 -- ============================================================
 
-CREATE TABLE `integrations` (
+CREATE TABLE IF NOT EXISTS `integrations` (
     `id`           INT UNSIGNED NOT NULL AUTO_INCREMENT,
     `name`         VARCHAR(100) NOT NULL,
     `type`         ENUM('webhook','slack','teams') NOT NULL DEFAULT 'webhook',
@@ -21,7 +21,7 @@ CREATE TABLE `integrations` (
     KEY `idx_integrations_active` (`is_active`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
-CREATE TABLE `integration_deliveries` (
+CREATE TABLE IF NOT EXISTS `integration_deliveries` (
     `id`             INT UNSIGNED NOT NULL AUTO_INCREMENT,
     `integration_id` INT UNSIGNED NOT NULL,
     `event`          VARCHAR(60) NOT NULL,

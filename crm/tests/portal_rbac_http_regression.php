@@ -1,12 +1,5 @@
 <?php
-/
-// Clean up any previous QA test rows to ensure clean state
-try {
-    $pdo->exec("DELETE FROM users WHERE username LIKE 'qa_%' OR email LIKE 'qa_%'");
-} catch (Throwable $e) {
-    // Ignore cleanup errors
-}
-**
+/**
  * Proars CRM - Müşteri Portalı RBAC HTTP regresyon testi
  *
  * Portal kullanıcılarıyla (admin, editor, viewer) gerçek oturum açar;
@@ -46,10 +39,13 @@ if (!function_exists('curl_init')) {
 }
 
 $pdo = getDBConnection();
-$seeded = qa_seed_qa_rows($pdo);
-$userId = $seeded['user_id'];
-$customerId = $seeded['customer_id'];
-$quoteId = $seeded['quote_id'];
+$userId = qa_seed_admin($pdo);
+$stmt = $pdo->prepare("INSERT INTO customers (customer_type, company_name, first_name, last_name, email, phone, is_active, created_at, updated_at) VALUES ('individual', NULL, 'QA', 'Customer1', 'qa1@example.invalid', '05320000001', 1, NOW(), NOW())");
+$stmt->execute();
+$customerId = (int)$pdo->lastInsertId();
+$stmt = $pdo->prepare("INSERT INTO quotes (quote_no, customer_id, user_id, status, grand_total, created_at, updated_at) VALUES ('QA-QUOTE-1', ?, ?, 'draft', 100.00, NOW(), NOW())");
+$stmt->execute([$customerId, $userId]);
+$quoteId = (int)$pdo->lastInsertId();
 $suffix = bin2hex(random_bytes(4));
 $createdCustomerIds = [];
 $tempRoleKeys = [];
@@ -102,7 +98,6 @@ function qa_portal_cleanup(PDO $pdo): void
 
 register_shutdown_function(static function () use ($pdo): void {
     qa_portal_cleanup($pdo);
-    try { qa_cleanup_qa_rows($pdo); } catch (Throwable $e) { }
 });
 
 
@@ -293,7 +288,7 @@ $viewer = $clients['viewer'];
 $fx = $fixtures['viewer'];
 
 $profilePage = $viewer->request('GET', 'profile.php');
-$viewerToken = $viewer->csrf($profilePage['body']);
+$viewerToken = $viewer->csrfFrom($profilePage['body']);
 qa_http_check('[viewer] profile.php formundan CSRF jetonu alındı', $viewerToken !== '');
 
 $res = $viewer->request('POST', 'ticket_new.php', [
@@ -352,7 +347,7 @@ foreach (['admin', 'editor'] as $role) {
     $client = $clients[$role];
 
     $page = $client->request('GET', 'ticket_new.php');
-    $token = $client->csrf($page['body']);
+    $token = $client->csrfFrom($page['body']);
     $subject = "QA portal ticket {$role} {$suffix}";
     $res = $client->request('POST', 'ticket_new.php', [
         'csrf_token' => $token,
@@ -381,7 +376,7 @@ foreach (['admin', 'editor'] as $role) {
         $noteMessage = "QA portal note {$role} {$suffix}";
         if ($role === 'admin') {
             // tickets.php listesinde form/CSRF alanı yoktur; jeton ticket_detail formundan alınır
-            $noteToken = $client->csrf($detail['body']);
+            $noteToken = $client->csrfFrom($detail['body']);
             $resNote = $client->request('POST', 'tickets.php', [
                 'csrf_token' => $noteToken,
                 'action' => 'add_note',
@@ -390,7 +385,7 @@ foreach (['admin', 'editor'] as $role) {
             ]);
         } else {
             $detailPage = $client->request('GET', 'ticket_detail.php?id=' . $createdId);
-            $noteToken = $client->csrf($detailPage['body']);
+            $noteToken = $client->csrfFrom($detailPage['body']);
             $resNote = $client->request('POST', 'ticket_detail.php?id=' . $createdId, [
                 'csrf_token' => $noteToken,
                 'action' => 'add_note',
@@ -433,7 +428,7 @@ foreach (['admin', 'editor'] as $role) {
 
     // Profil güncelleme
     $profilePage = $client->request('GET', 'profile.php');
-    $token = $client->csrf($profilePage['body']);
+    $token = $client->csrfFrom($profilePage['body']);
     $newName = "QA Portal {$role} Updated {$suffix}";
     $res = $client->request('POST', 'profile.php', [
         'csrf_token' => $token,
@@ -451,7 +446,7 @@ foreach (['admin', 'editor'] as $role) {
     qa_http_check("[{$role}] POST profile.php güncelleme + CSRF -> 302, isim güncellendi", $profileOk, 'status=' . $res['status'] . ' name=' . $storedName);
 
     // 2FA POST: CSRF geçerli, 2FA kapalı olduğu için kod doğrulanamaz
-    $token = $client->csrf($client->request('GET', 'profile.php')['body']);
+    $token = $client->csrfFrom($client->request('GET', 'profile.php')['body']);
     $res = $client->request('POST', '2fa_setup.php', [
         'csrf_token' => $token,
         'action' => 'disable',
@@ -483,7 +478,7 @@ foreach (['PUT', 'DELETE'] as $method) {
         $fx = $fixtures[$role];
         $client = $clients[$role];
         $canWrite = in_array($role, ['admin', 'editor'], true);
-        $token = $client->csrf($client->request('GET', 'profile.php')['body']);
+        $token = $client->csrfFrom($client->request('GET', 'profile.php')['body']);
         $before = $stateFor($pdo, $fx);
 
         $noteMsg = "QA {$method} note should not be added {$role}";

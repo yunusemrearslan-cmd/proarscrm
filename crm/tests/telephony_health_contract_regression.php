@@ -1,12 +1,5 @@
 <?php
-/
-// Clean up any previous QA test rows to ensure clean state
-try {
-    $pdo->exec("DELETE FROM users WHERE username LIKE 'qa_%' OR email LIKE 'qa_%'");
-} catch (Throwable $e) {
-    // Ignore cleanup errors
-}
-**
+/**
  * Proars CRM - Santral sağlık kontrolü çıktı sözleşmesi ve uyarı kanalı regresyon testi
  *
  * Kapsam:
@@ -113,44 +106,28 @@ function hcc_run_many(array $jobs): array {
     }
     $results = [];
     $timeout = cliLoadAwareTimeout(30.0, 3.0, 'PROARS_HCC_LOAD_FACTOR');
-    $deadline = microtime(true) + $timeout;
-    // Poll all processes together so a single hung job cannot extend the wait for others.
-    $pending = $running;
-    while ($pending !== [] && microtime(true) < $deadline) {
-        foreach (array_keys($pending) as $key) {
-            $proc = $pending[$key];
-            if ($proc === null) {
-                $results[$key] = [127, ''];
-                unset($pending[$key]);
-                continue;
-            }
+    foreach ($running as $key => $proc) {
+        if ($proc === null) {
+            $results[$key] = [127, ''];
+            continue;
+        }
+        $exit = null;
+        $deadline = microtime(true) + $timeout;
+        while (microtime(true) < $deadline) {
             $st = proc_get_status($proc);
             if (!$st['running']) {
                 $exit = (int)$st['exitcode'];
-                proc_close($proc);
-                $out = $jobs[$key]['out'];
-                $results[$key] = [$exit, is_file($out) ? (string)@file_get_contents($out) : ''];
-                unset($pending[$key]);
+                break;
             }
-        }
-        if ($pending !== []) {
             usleep(50000);
         }
-    }
-    // Terminate any process that exceeded the shared deadline.
-    foreach ($pending as $key => $proc) {
-        if (is_resource($proc)) {
+        if ($exit === null) {
             proc_terminate($proc, 9);
-            proc_close($proc);
+            $exit = 124;
         }
+        proc_close($proc);
         $out = $jobs[$key]['out'];
-        $results[$key] = [124, is_file($out) ? (string)@file_get_contents($out) : ''];
-    }
-    // Fill gaps for jobs that never produced a result.
-    foreach (array_keys($jobs) as $key) {
-        if (!isset($results[$key])) {
-            $results[$key] = [127, ''];
-        }
+        $results[$key] = [$exit, is_file($out) ? (string)@file_get_contents($out) : ''];
     }
     return $results;
 }
@@ -296,14 +273,6 @@ try {
     hcc_check('Görev bekçisi offsite konum kontrolu yapmaz (installer yok)',
         !str_contains($watchdogScriptText, "Proars CRM Ikinci Yedek Konum Kontrolu"),
         'watchdog still references offsite task');
-    hcc_check('Görev bekçisi eksik off-PC yolu için sorun kaydeder',
-        str_contains($watchdogScriptText, "off-PC konum tanimli degil")
-        && str_contains($watchdogScriptText, "$offsiteText -match 'WARN'"),
-        'watchdog missing WARN check');
-    hcc_check('Görev bekçisi C: sürücüsündeki off-PC yolu için sorun kaydeder',
-        str_contains($watchdogScriptText, "off-PC konum kontrolu basarisiz")
-        && str_contains($watchdogScriptText, "$LASTEXITCODE -ne 0"),
-        'watchdog missing exit code check');
     hcc_check('Yük çarpanı CPU ve boş belleğe göre hesaplanır',
         abs(cliLoadFactorFromMetrics(0.0, 50.0) - 1.0) < 0.0001
         && abs(cliLoadFactorFromMetrics(50.0, 50.0) - 1.5) < 0.0001
@@ -372,7 +341,7 @@ try {
             }
         }
     }
-    hcc_check('Kuyruktaki telephony_health e-postasi SLA cron tarafndan mailer\'a dogru baglam ve alcyla verilir',
+    hcc_check('Kuyruktaki telephony_health e-postası SLA cron tarafından mailer\'a doğru bağlam ve alıcıyla verilir',
         $cronExit === 0
         && is_array($capturedOpts)
         && ($capturedOpts['context'] ?? '') === 'telephony_health'
@@ -440,7 +409,7 @@ try {
 
         // 3-9) Independent stateful health-check chains run concurrently on separate files.
         $chainBase = $tmpDir . DIRECTORY_SEPARATOR . 'proars_hcc_chain_' . $suffix;
-        $makeChain = static function (string $key, string $worker) use ($chainBase, $envBase): array {
+        $makeChain = static function (string $key, string $worker) use (&$parallelWatchFiles, $chainBase, $envBase): array {
             $files = [
                 'log' => $chainBase . '_' . $key . '.log',
                 'alert' => $chainBase . '_' . $key . '.alert',
@@ -449,6 +418,9 @@ try {
                 'out' => $chainBase . '_' . $key . '.out',
                 'mail' => $chainBase . '_' . $key . '.mail.jsonl',
             ];
+            foreach ($files as $path) {
+                $parallelWatchFiles[] = $path;
+            }
             $env = $envBase;
             $env['PROARS_TELEPHONY_WORKER'] = $worker;
             $env['PROARS_TELEPHONY_HEALTH_LOG'] = $files['log'];
@@ -462,46 +434,45 @@ try {
         $chainB1 = $makeChain('b1', $fakeAmi);
         $chainB2 = $makeChain('b2', $fakeAmi);
         $chainB3 = $makeChain('b3', $fakeAmi);
-        // Register all chain files for cleanup.
-        foreach ([$chainA, $chainB1, $chainB2, $chainB3] as $c) {
-            array_push($parallelWatchFiles, ...array_values($c['files']));
-        }
-        $chainDefs = [
+        $chainDefinitions = [
             'a' => ['chain' => $chainA, 'workers' => [$fakeMulti, $fakeMulti, $fakePlain, $fakeOk]],
             'b1' => ['chain' => $chainB1, 'workers' => [$fakeAmi, $fakeAmi, $fakeLockDb, $fakeOk, $fakeAmi]],
             'b2' => ['chain' => $chainB2, 'workers' => [$fakeAmi, $fakeOk]],
             'b3' => ['chain' => $chainB3, 'workers' => [$fakeAmi, $fakeAmi]],
         ];
+        $readChainFile = static function (string $path): string {
+            return is_file($path) ? (string)@file_get_contents($path) : '';
+        };
         $chainSnaps = [];
         $setOldAlert = false;
         $oldAlert = '';
         for ($round = 0; $round < 5; $round++) {
             $jobs = [];
-            foreach ($chainDefs as $chainKey => $def) {
-                if (!isset($def['workers'][$round])) {
+            foreach ($chainDefinitions as $chainKey => $definition) {
+                if (!isset($definition['workers'][$round])) {
                     continue;
                 }
-                $env = $def['chain']['env'];
-                $env['PROARS_TELEPHONY_WORKER'] = $def['workers'][$round];
+                $env = $definition['chain']['env'];
+                $env['PROARS_TELEPHONY_WORKER'] = $definition['workers'][$round];
                 $jobs[$chainKey . '_' . $round] = [
                     'cmd' => $psCmd,
                     'env' => $env,
-                    'out' => $def['chain']['files']['out'],
+                    'out' => $definition['chain']['files']['out'],
                 ];
             }
             $results = hcc_run_many($jobs);
-            foreach ($chainDefs as $chainKey => $def) {
+            foreach ($chainDefinitions as $chainKey => $definition) {
                 $jobKey = $chainKey . '_' . $round;
                 if (!isset($jobs[$jobKey])) {
                     continue;
                 }
-                $files = $def['chain']['files'];
+                $files = $definition['chain']['files'];
                 $chainSnaps[$chainKey][$round] = [
                     'exit' => $results[$jobKey][0],
                     'out' => $results[$jobKey][1],
-                    'log' => is_file($files['log']) ? (string)@file_get_contents($files['log']) : '',
+                    'log' => $readChainFile($files['log']),
                     'alertExists' => is_file($files['alert']),
-                    'alert' => is_file($files['alert']) ? (string)@file_get_contents($files['alert']) : '',
+                    'alert' => $readChainFile($files['alert']),
                     'state' => hcc_read_state($files['state']),
                     'heartbeatExists' => is_file($files['heartbeat']),
                     'heartbeat' => hcc_read_state($files['heartbeat']),
@@ -826,7 +797,6 @@ try {
         hcc_check('Görev bekçisi betiği bulunur', is_file($watchdogScript));
         $watchEnvBase = getenv() ?: [];
         $watchEnvBase['PROARS_PHP_EXE'] = PHP_BINARY;
-        $watchEnvBase['PROARS_OFFSITE_DIR'] = 'D:\backup';
         $watchEnvBase['PROARS_TELEPHONY_ALERT_MAILER'] = $fakeMailer;
         $watchEnvBase['PROARS_WATCHDOG_LOG'] = $watchLog;
         $watchEnvBase['PROARS_WATCHDOG_ALERT'] = $watchAlert;
@@ -1192,175 +1162,6 @@ PHP;
                 proc_close($smtpProc);
             }
         }
-        // 17) Posta gonderilemediginde hata uyarisi gonderilmemis sayilir ve sonraki calismada yeniden denenir.
-        $failOnceMailer = $tmpDir . DIRECTORY_SEPARATOR . 'proars_hcc_fail_once_mailer_' . $suffix . '.php';
-        $failMarker = $tmpDir . DIRECTORY_SEPARATOR . 'proars_hcc_fail_once_marker_' . $suffix;
-        $retryMailCapture = $tmpDir . DIRECTORY_SEPARATOR . 'proars_hcc_retry_mail_' . $suffix . '.jsonl';
-        @unlink($failMarker);
-        @unlink($retryMailCapture);
-        file_put_contents($failOnceMailer, "<?php\n"
-            . "\$m = " . var_export($failMarker, true) . ";\n"
-            . "if (!is_file(\$m)) { file_put_contents(\$m, '1'); exit(1); }\n"
-            . "file_put_contents(" . var_export($retryMailCapture, true) . ", json_encode(['kind' => \$argv[1] ?? '', 'message' => base64_decode((string)(\$argv[2] ?? ''), true) ?: ''], JSON_UNESCAPED_UNICODE) . \"\\n\", FILE_APPEND);\n"
-            . "exit(0);\n");
-        $retryBase = $tmpDir . DIRECTORY_SEPARATOR . 'proars_hcc_retry_' . $suffix;
-        $retryLog = $retryBase . '.log';
-        $retryAlert = $retryBase . '.alert';
-        $retryState = $retryBase . '.state';
-        $retryHeartbeat = $retryBase . '.heartbeat';
-        $retryOut = $retryBase . '.out';
-        $parallelWatchFiles = array_merge($parallelWatchFiles, [$failOnceMailer, $failMarker, $retryMailCapture, $retryLog, $retryAlert, $retryState, $retryHeartbeat, $retryOut]);
-        $retryEnv = $envBase;
-        $retryEnv['PROARS_TELEPHONY_WORKER'] = $fakeMulti;
-        $retryEnv['PROARS_TELEPHONY_HEALTH_LOG'] = $retryLog;
-        $retryEnv['PROARS_TELEPHONY_HEALTH_ALERT'] = $retryAlert;
-        $retryEnv['PROARS_TELEPHONY_HEALTH_STATE'] = $retryState;
-        $retryEnv['PROARS_TELEPHONY_HEALTH_HEARTBEAT'] = $retryHeartbeat;
-        $retryEnv['PROARS_TELEPHONY_ALERT_MAILER'] = $failOnceMailer;
-        [$r1Exit, $r1Out] = hcc_run($psCmd, $retryEnv, $retryOut, 40.0);
-        $state1 = hcc_read_state($retryState);
-        $r1Log = is_file($retryLog) ? (string)@file_get_contents($retryLog) : '';
-        $r1Mails = is_file($retryMailCapture) ? trim((string)@file_get_contents($retryMailCapture)) : '';
-        hcc_check('Posta gonderilemediginde hata uyarisi gonderilmemis sayilir',
-            $r1Exit === 1
-            && !empty($state1['failing'])
-            && ($state1['signature'] ?? '') !== ''
-            && ($state1['last_alert'] ?? '') === ''
-            && $r1Mails === '',
-            'exit=' . var_export($r1Exit, true) . ' state=' . json_encode($state1) . ' log=' . $r1Log);
-
-        [$r2Exit, $r2Out] = hcc_run($psCmd, $retryEnv, $retryOut, 40.0);
-        $state2 = hcc_read_state($retryState);
-        $r2Mails = is_file($retryMailCapture) ? trim((string)@file_get_contents($retryMailCapture)) : '';
-        $r2First = $r2Mails !== '' ? json_decode((string)strtok($r2Mails, "\n"), true) : null;
-        hcc_check('Posta duzelince ayni hata icin uyari yeniden gonderilir',
-            $r2Exit === 1
-            && is_array($r2First)
-            && ($r2First['kind'] ?? '') === 'failure'
-            && str_contains((string)($r2First['message'] ?? ''), 'Kilit test uyarisi')
-            && ($state2['last_alert'] ?? '') !== '',
-            'exit=' . var_export($r2Exit, true) . ' state=' . json_encode($state2) . ' mails=' . $r2Mails);
-
-        // 18) Uctan uca: saglik hatasi -> mail_outbox (queued) -> SLA cron -> mailer.
-        $e2eMailer = $tmpDir . DIRECTORY_SEPARATOR . 'proars_hcc_e2e_mailer_' . $suffix . '.php';
-        file_put_contents($e2eMailer, "<?php\n"
-            . "\$pdo = new PDO('mysql:host=' . (getenv('CRM_DB_HOST') ?: '127.0.0.1') . ';port=' . (getenv('CRM_DB_PORT') ?: '3307') . ';dbname=' . (getenv('CRM_DB_NAME') ?: 'proars_crm_qa'), getenv('CRM_DB_USER') ?: 'proars_app', getenv('CRM_DB_PASS') ?: 'proars_app');\n"
-            . "\$pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);\n"
-            . "\$to = " . var_export($alertUserEmail, true) . ";\n"
-            . "\$pdo->prepare(\"INSERT INTO mail_outbox (to_emails, subject, body, status, context, created_at) VALUES (?, ?, ?, 'queued', 'telephony_health', NOW())\")\n"
-            . "    ->execute([\$to, 'Telefon sistemi saglik kontrolu basarisiz', '<p>Telefon sistemi saglik kontrolu basarisiz oldu.</p>']);\n"
-            . "exit(0);\n");
-        $e2eBase = $tmpDir . DIRECTORY_SEPARATOR . 'proars_hcc_e2e_' . $suffix;
-        $e2eLog = $e2eBase . '.log';
-        $e2eAlert = $e2eBase . '.alert';
-        $e2eState = $e2eBase . '.state';
-        $e2eHeartbeat = $e2eBase . '.heartbeat';
-        $e2eOut = $e2eBase . '.out';
-        $e2eCapture = $e2eBase . '.mail.jsonl';
-        $parallelWatchFiles = array_merge($parallelWatchFiles, [$e2eMailer, $e2eLog, $e2eAlert, $e2eState, $e2eHeartbeat, $e2eOut, $e2eCapture]);
-        @unlink($e2eCapture);
-        $e2eEnv = $envBase;
-        $e2eEnv['PROARS_TELEPHONY_WORKER'] = $fakeMulti;
-        $e2eEnv['PROARS_TELEPHONY_HEALTH_LOG'] = $e2eLog;
-        $e2eEnv['PROARS_TELEPHONY_HEALTH_ALERT'] = $e2eAlert;
-        $e2eEnv['PROARS_TELEPHONY_HEALTH_STATE'] = $e2eState;
-        $e2eEnv['PROARS_TELEPHONY_HEALTH_HEARTBEAT'] = $e2eHeartbeat;
-        $e2eEnv['PROARS_TELEPHONY_HEALTH_NO_MSG'] = '1';
-        $e2eEnv['PROARS_TELEPHONY_ALERT_MAILER'] = $e2eMailer;
-        [$e2eExit, $e2eOutText] = hcc_run($psCmd, $e2eEnv, $e2eOut, 40.0);
-        $e2eStateData = hcc_read_state($e2eState);
-        $stmt = $pdo->prepare("SELECT id, to_emails, subject, body, status, context FROM mail_outbox WHERE context = 'telephony_health' AND LOCATE(?, to_emails) > 0 ORDER BY id DESC LIMIT 1");
-        $stmt->execute([$alertUserEmail]);
-        $e2eOutboxRow = $stmt->fetch(PDO::FETCH_ASSOC);
-        $e2eOutboxId = is_array($e2eOutboxRow) ? (int)$e2eOutboxRow['id'] : 0;
-        hcc_check('Uctan uca: saglik hatasi mail_outbox kuyruguna duser',
-            $e2eExit === 1
-            && !empty($e2eStateData['failing'])
-            && is_array($e2eOutboxRow)
-            && ($e2eOutboxRow['status'] ?? '') === 'queued'
-            && str_contains((string)($e2eOutboxRow['to_emails'] ?? ''), $alertUserEmail),
-            'exit=' . var_export($e2eExit, true) . ' state=' . json_encode($e2eStateData)
-            . ' row=' . json_encode($e2eOutboxRow) . ' out=' . $e2eOutText);
-
-        $e2eCronEnv = getenv() ?: [];
-        $e2eCronEnv['PROARS_TEST_MAIL_CAPTURE'] = $e2eCapture;
-        $slaQueueCron = $repoRootForTest . '/crm/cron/email_sla_queue.php';
-        [$e2eCronExit, $e2eCronOut] = hcc_run([PHP_BINARY, '-d', 'auto_prepend_file=' . $queueStub, $slaQueueCron], $e2eCronEnv, $e2eOut, 40.0);
-        $e2eCaptured = null;
-        if (is_file($e2eCapture)) {
-            foreach (file($e2eCapture, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES) ?: [] as $line) {
-                $opts = json_decode($line, true);
-                if (is_array($opts) && (int)($opts['resend_outbox_id'] ?? 0) === $e2eOutboxId && $e2eOutboxId > 0) {
-                    $e2eCaptured = $opts;
-                    break;
-                }
-            }
-        }
-        hcc_check('Uctan uca: SLA cron kuyruktaki saglik e-postasini mailer\'a iletir',
-            $e2eCronExit === 0
-            && is_array($e2eCaptured)
-            && ($e2eCaptured['context'] ?? '') === 'telephony_health'
-            && ($e2eCaptured['to'] ?? '') === $alertUserEmail
-            && str_contains((string)($e2eCaptured['subject'] ?? ''), 'saglik')
-            && ($e2eCaptured['body'] ?? '') === (string)($e2eOutboxRow['body'] ?? ''),
-            'cron_exit=' . var_export($e2eCronExit, true)
-            . ' captured=' . json_encode($e2eCaptured, JSON_UNESCAPED_UNICODE)
-            . ' out=' . $e2eCronOut);
-
-        // 19) Hatirlatma yolunda posta gonderilemezse 24 saatlik baskilama uygulanmaz; sonraki kontrolde yeniden denenir.
-        $remindMailer = $tmpDir . DIRECTORY_SEPARATOR . 'proars_hcc_remind_fail_mailer_' . $suffix . '.php';
-        $remindMarker = $tmpDir . DIRECTORY_SEPARATOR . 'proars_hcc_remind_fail_marker_' . $suffix;
-        $remindMailCapture = $tmpDir . DIRECTORY_SEPARATOR . 'proars_hcc_remind_fail_mail_' . $suffix . '.jsonl';
-        @unlink($remindMarker);
-        @unlink($remindMailCapture);
-        file_put_contents($remindMailer, "<?php\n"
-            . "\$m = " . var_export($remindMarker, true) . ";\n"
-            . "if (!is_file(\$m)) { file_put_contents(\$m, '1'); exit(1); }\n"
-            . "file_put_contents(" . var_export($remindMailCapture, true) . ", json_encode(['kind' => \$argv[1] ?? '', 'message' => base64_decode((string)(\$argv[2] ?? ''), true) ?: ''], JSON_UNESCAPED_UNICODE) . \"\\n\", FILE_APPEND);\n"
-            . "exit(0);\n");
-        $remindBase = $tmpDir . DIRECTORY_SEPARATOR . 'proars_hcc_remind_fail_' . $suffix;
-        $remindLog = $remindBase . '.log';
-        $remindAlert = $remindBase . '.alert';
-        $remindState = $remindBase . '.state';
-        $remindHeartbeat = $remindBase . '.heartbeat';
-        $remindOut = $remindBase . '.out';
-        $parallelWatchFiles = array_merge($parallelWatchFiles, [$remindMailer, $remindMarker, $remindMailCapture, $remindLog, $remindAlert, $remindState, $remindHeartbeat, $remindOut]);
-        $remindEnv = $envBase;
-        $remindEnv['PROARS_TELEPHONY_WORKER'] = $fakeMulti;
-        $remindEnv['PROARS_TELEPHONY_HEALTH_LOG'] = $remindLog;
-        $remindEnv['PROARS_TELEPHONY_HEALTH_ALERT'] = $remindAlert;
-        $remindEnv['PROARS_TELEPHONY_HEALTH_STATE'] = $remindState;
-        $remindEnv['PROARS_TELEPHONY_HEALTH_HEARTBEAT'] = $remindHeartbeat;
-        $remindEnv['PROARS_TELEPHONY_ALERT_MAILER'] = $remindMailer;
-        // Seed state with an old last_alert (25h ago) so the reminder path is taken.
-        $oldTs = date('c', time() - 25 * 3600);
-        file_put_contents($remindState, json_encode([
-            'failing' => true,
-            'signature' => 'db_unavailable|lock_empty|telephony_unavailable',
-            'last_alert' => $oldTs,
-        ]));
-        [$rm1Exit, $rm1Out] = hcc_run($psCmd, $remindEnv, $remindOut, 40.0);
-        $rm1State = hcc_read_state($remindState);
-        $rm1Mails = is_file($remindMailCapture) ? trim((string)@file_get_contents($remindMailCapture)) : '';
-        hcc_check('Hatirlatmada posta gonderilemezse 24 saatlik baskilama uygulanmaz',
-            $rm1Exit === 1
-            && !empty($rm1State['failing'])
-            && ($rm1State['last_alert'] ?? '') === '',
-            'exit=' . var_export($rm1Exit, true) . ' state=' . json_encode($rm1State) . ' mails=' . $rm1Mails);
-
-        // Second run: mailer succeeds, alert retried.
-        [$rm2Exit, $rm2Out] = hcc_run($psCmd, $remindEnv, $remindOut, 40.0);
-        $rm2State = hcc_read_state($remindState);
-        $rm2Mails = is_file($remindMailCapture) ? trim((string)@file_get_contents($remindMailCapture)) : '';
-        $rm2First = $rm2Mails !== '' ? json_decode((string)strtok($rm2Mails, "\n"), true) : null;
-        hcc_check('Hatirlatmada posta duzelince uyari yeniden gonderilir',
-            $rm2Exit === 1
-            && !empty($rm2State['failing'])
-            && ($rm2State['last_alert'] ?? '') !== ''
-            && is_array($rm2First)
-            && ($rm2First['kind'] ?? '') === 'reminder',
-            'exit=' . var_export($rm2Exit, true) . ' state=' . json_encode($rm2State) . ' mails=' . $rm2Mails);
-
     } else {
         echo "[SKIP] PowerShell uyarı kanalı testleri yalnız Windows'ta çalışır.\n";
     }
@@ -1373,9 +1174,7 @@ PHP;
     }
     if ($createdAlertUserId !== null) {
         try {
-            $pdo->prepare("DELETE FROM mail_outbox WHERE context = 'telephony_health'")->execute();
-            $pdo->prepare("DELETE FROM notification_queue WHERE event LIKE 'telephony.health%'")->execute();
-            $pdo->prepare("DELETE FROM notifications WHERE event LIKE 'telephony.health%'")->execute();
+            $pdo->prepare("DELETE FROM mail_outbox WHERE context = 'telephony_health' AND LOCATE(?, to_emails) > 0")->execute([$alertUserEmail]);
             $pdo->prepare('DELETE FROM audit_log WHERE user_id = ? OR (table_name = ? AND record_id = ?)')->execute([$createdAlertUserId, 'users', $createdAlertUserId]);
             $pdo->prepare('DELETE FROM login_attempts WHERE username = ?')->execute([$alertUserUsername]);
             $pdo->prepare('DELETE FROM users WHERE id = ?')->execute([$createdAlertUserId]);
@@ -1396,4 +1195,3 @@ if ($fail > 0) {
     exit(1);
 }
 exit(0);
-

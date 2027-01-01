@@ -55,16 +55,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && !validateCSRFToken()) {
                 logLoginFailure($pdo, $loginIp, $throttleName);
                 $error = 'Hesabınız devre dışı bırakılmıştır.';
                 auditLog('crm.auth', 'users', (int)$user['id'], 'login_blocked', ['username' => $user['username']], null, (int)$user['id']);
-                if (is_file(INCLUDES_PATH . 'notifications.php')) {
-                    require_once INCLUDES_PATH . 'notifications.php';
-                    // notify admins
-                    try {
-                        $admins = getDBConnection()->query("SELECT id, email, full_name FROM users WHERE role='admin' AND is_active=1")->fetchAll(PDO::FETCH_ASSOC);
-                        $recs = array_map(fn($a) => ['email' => $a['email'], 'name' => $a['full_name']], $admins);
-                        $adminIds = array_map(fn($a) => (int)$a['id'], $admins);
-                        if ($recs) notify('security.login_blocked', ['username' => $user['username'], 'recipient_ids' => $adminIds], $recs);
-                    } catch (Throwable $e) {}
-                }
             } else {
                 clearLoginFailures($pdo, $loginIp, $throttleName);
 
@@ -94,15 +84,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && !validateCSRFToken()) {
                 ? loginLockoutMessage($throttle['retry_minutes'])
                 : 'Kullanıcı adı veya şifre hatalı.';
             auditLog('crm.auth', 'users', 0, 'login_failed', ['username' => $username]);
-            if (is_file(INCLUDES_PATH . 'notifications.php')) {
-                require_once INCLUDES_PATH . 'notifications.php';
-                try {
-                    $admins = getDBConnection()->query("SELECT id, email, full_name FROM users WHERE role='admin' AND is_active=1")->fetchAll(PDO::FETCH_ASSOC);
-                    $recs = array_map(fn($a) => ['email' => $a['email'], 'name' => $a['full_name']], $admins);
-                    $adminIds = array_map(fn($a) => (int)$a['id'], $admins);
-                    if ($recs) notify('security.login_failed', ['username' => $username, 'recipient_ids' => $adminIds], $recs);
-                } catch (Throwable $e) {}
-            }
         }
     }
 }

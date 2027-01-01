@@ -1,12 +1,5 @@
 <?php
-/
-// Clean up any previous QA test rows to ensure clean state
-try {
-    $pdo->exec("DELETE FROM users WHERE username LIKE 'qa_%' OR email LIKE 'qa_%'");
-} catch (Throwable $e) {
-    // Ignore cleanup errors
-}
-**
+/**
  * Proars CRM - Soft-delete işleyicileri için HTTP yetki/CSRF/success regresyon testi
  *
  * Kapsam: calls, customers, quotes, orders (CRM) ve tickets (ITSM) için
@@ -25,11 +18,6 @@ if (PHP_SAPI !== 'cli') {
     echo "CLI only.\n";
     exit(1);
 }
-
-set_exception_handler(static function (Throwable $e): void {
-    fwrite(STDERR, "TEST HATA: " . $e->getMessage() . "\n");
-    exit(1);
-});
 
 require_once __DIR__ . '/qa_bootstrap.php';
 
@@ -85,8 +73,8 @@ $csrf = static function (QaHttpClient $h, string $path): string {
     return $h->csrf($page['body']);
 };
 
-// Helper: check HTTP status result
-$checkStatus = static function (string $label, array $res, int $expectedCode = 302): void {
+// Helper: check redirect (302) result
+$checkRedirect = static function (string $label, array $res, int $expectedCode = 302): void {
     global $results;
     if ($res['status'] === $expectedCode) {
         $results['pass']++;
@@ -111,8 +99,8 @@ $pdo->prepare("INSERT INTO customers (first_name, last_name, email, created_at) 
     ->execute(["QA", "SD Customer {$suffix}", "qa_sd_cust_{$suffix}@example.invalid"]);
 $custId = (int)$pdo->lastInsertId();
 
-$pdo->prepare("INSERT INTO quotes (quote_no, customer_id, user_id, quote_date, status, grand_total, created_at) VALUES (?,?,?,?,?,0,NOW())")
-    ->execute(["Q-SD-{$suffix}", $custId, $manageCrm['id'], date('Y-m-d'), 'draft']);
+$pdo->prepare("INSERT INTO quotes (quote_no, customer_id, user_id, status, grand_total, created_at) VALUES (?,?,?,?,0,NOW())")
+    ->execute(["Q-SD-{$suffix}", $custId, $manageCrm['id'], 'draft']);
 $quoteId = (int)$pdo->lastInsertId();
 
 $pdo->prepare("INSERT INTO orders (order_no, quote_id, customer_id, status, created_at) VALUES (?,?,?,?,NOW())")
@@ -127,7 +115,7 @@ $callId = (int)$pdo->lastInsertId();
 
 // itsm ticket
 $pdo->prepare("INSERT INTO tickets (ticket_no, customer_id, subject, status, priority, created_at) VALUES (?,?,?,?,?,NOW())")
-    ->execute(["T-SD-{$suffix}", $custId, "QA SD Ticket {$suffix}", 'new', 'low']);
+    ->execute(["T-SD-{$suffix}", $custId, "QA SD Ticket {$suffix}", 'open', 'low']);
 $ticketId = (int)$pdo->lastInsertId();
 
 // HTTP clients
@@ -142,23 +130,23 @@ $callDelPath = 'modules/calls/index.php';
 $callDelUrl = 'modules/calls/delete.php';
 // no session
 $res = (new QaHttpClient($baseUrl))->request('POST', $callDelUrl, ['id' => $callId, 'csrf_token' => 'bad']);
-$checkStatus('calls delete: oturumsuz', $res);
+$checkRedirect('calls delete: oturumsuz', $res);
 // no manage (view) — but view user has no crm.calls manage; still logged in
 $tok = $hvCrm->csrf($hvCrm->request('GET', $callDelPath)['body']);
 $res = $hvCrm->request('POST', $callDelUrl, ['id' => $callId, 'csrf_token' => $tok]);
-$checkStatus('calls delete: view yetkisiz', $res);
+$checkRedirect('calls delete: view yetkisiz', $res);
 $st = $pdo->prepare('SELECT deleted_at FROM calls WHERE id = ?'); $st->execute([$callId]);
 $checkOk('calls delete: view yetkisiz no-op', $st->fetchColumn() === null);
 // wrong CSRF
 $tok = $hmCrm->csrf($hmCrm->request('GET', $callDelPath)['body']);
 $res = $hmCrm->request('POST', $callDelUrl, ['id' => $callId, 'csrf_token' => 'wrongtoken123']);
-$checkStatus('calls delete: yanlış CSRF', $res);
+$checkRedirect('calls delete: yanlış CSRF', $res);
 $st = $pdo->prepare('SELECT deleted_at FROM calls WHERE id = ?'); $st->execute([$callId]);
 $checkOk('calls delete: yanlış CSRF no-op', $st->fetchColumn() === null);
 // valid
 $tok = $hmCrm->csrf($hmCrm->request('GET', $callDelPath)['body']);
 $res = $hmCrm->request('POST', $callDelUrl, ['id' => $callId, 'csrf_token' => $tok]);
-$checkStatus('calls delete: geçerli', $res);
+$checkRedirect('calls delete: geçerli', $res);
 $st = $pdo->prepare('SELECT deleted_at FROM calls WHERE id = ?');
 $st->execute([$callId]);
 $checkOk('calls delete: deleted_at set', $st->fetchColumn() !== null);
@@ -168,19 +156,19 @@ $callRestoreUrl = 'modules/calls/restore.php';
 $pdo->prepare('UPDATE calls SET deleted_at = NOW() WHERE id = ?')->execute([$callId]);
 $tok = $hvCrm->csrf($hvCrm->request('GET', 'modules/calls/index.php?deleted=1')['body']);
 $res = $hvCrm->request('POST', $callRestoreUrl, ['id' => $callId, 'csrf_token' => $tok]);
-$checkStatus('calls restore: view yetkisiz', $res);
+$checkRedirect('calls restore: view yetkisiz', $res);
 $st = $pdo->prepare('SELECT deleted_at FROM calls WHERE id = ?'); $st->execute([$callId]);
 $checkOk('calls restore: view yetkisiz no-op', $st->fetchColumn() !== null);
 $res = (new QaHttpClient($baseUrl))->request('POST', $callRestoreUrl, ['id' => $callId, 'csrf_token' => 'bad']);
-$checkStatus('calls restore: oturumsuz', $res);
+$checkRedirect('calls restore: oturumsuz', $res);
 $tok = $hmCrm->csrf($hmCrm->request('GET', 'modules/calls/index.php?deleted=1')['body']);
 $res = $hmCrm->request('POST', $callRestoreUrl, ['id' => $callId, 'csrf_token' => 'wrongtoken123']);
-$checkStatus('calls restore: yanlış CSRF', $res);
+$checkRedirect('calls restore: yanlış CSRF', $res);
 $st = $pdo->prepare('SELECT deleted_at FROM calls WHERE id = ?'); $st->execute([$callId]);
 $checkOk('calls restore: yanlış CSRF no-op', $st->fetchColumn() !== null);
 $tok = $hmCrm->csrf($hmCrm->request('GET', 'modules/calls/index.php?deleted=1')['body']);
 $res = $hmCrm->request('POST', $callRestoreUrl, ['id' => $callId, 'csrf_token' => $tok]);
-$checkStatus('calls restore: geçerli', $res);
+$checkRedirect('calls restore: geçerli', $res);
 $st = $pdo->prepare('SELECT deleted_at FROM calls WHERE id = ?');
 $st->execute([$callId]);
 $checkOk('calls restore: deleted_at cleared', $st->fetchColumn() === null);
@@ -190,14 +178,14 @@ $custDelUrl = 'modules/customers/delete.php';
 $custIndex = 'modules/customers/index.php';
 $tok = $hvCrm->csrf($hvCrm->request('GET', $custIndex)['body']);
 $res = $hvCrm->request('POST', $custDelUrl, ['id' => $custId, 'csrf_token' => $tok]);
-$checkStatus('customers delete: view yetkisiz', $res, 403);
+$checkRedirect('customers delete: view yetkisiz', $res);
 $st = $pdo->prepare('SELECT deleted_at FROM customers WHERE id = ?'); $st->execute([$custId]);
 $checkOk('customers delete: view yetkisiz no-op', $st->fetchColumn() === null);
 $res = (new QaHttpClient($baseUrl))->request('POST', $custDelUrl, ['id' => $custId, 'csrf_token' => 'bad']);
-$checkStatus('customers delete: oturumsuz', $res);
+$checkRedirect('customers delete: oturumsuz', $res);
 $tok = $hmCrm->csrf($hmCrm->request('GET', $custIndex)['body']);
 $res = $hmCrm->request('POST', $custDelUrl, ['id' => $custId, 'csrf_token' => 'wrongtoken123']);
-$checkStatus('customers delete: yanlış CSRF', $res);
+$checkRedirect('customers delete: yanlış CSRF', $res);
 $st = $pdo->prepare('SELECT deleted_at FROM customers WHERE id = ?'); $st->execute([$custId]);
 $checkOk('customers delete: yanlış CSRF no-op', $st->fetchColumn() === null);
 // valid: need no quotes. quote exists, so create a quote-free customer
@@ -206,7 +194,7 @@ $pdo->prepare("INSERT INTO customers (first_name, last_name, email, created_at) 
 $custId2 = (int)$pdo->lastInsertId();
 $tok = $hmCrm->csrf($hmCrm->request('GET', $custIndex)['body']);
 $res = $hmCrm->request('POST', $custDelUrl, ['id' => $custId2, 'csrf_token' => $tok]);
-$checkStatus('customers delete: geçerli', $res);
+$checkRedirect('customers delete: geçerli', $res);
 $st = $pdo->prepare('SELECT deleted_at FROM customers WHERE id = ?');
 $st->execute([$custId2]);
 $checkOk('customers delete: deleted_at set', $st->fetchColumn() !== null);
@@ -216,19 +204,19 @@ $custRestoreUrl = 'modules/customers/restore.php';
 $pdo->prepare('UPDATE customers SET deleted_at = NOW() WHERE id = ?')->execute([$custId2]);
 $tok = $hvCrm->csrf($hvCrm->request('GET', 'modules/customers/index.php?deleted=1')['body']);
 $res = $hvCrm->request('POST', $custRestoreUrl, ['id' => $custId2, 'csrf_token' => $tok]);
-$checkStatus('customers restore: view yetkisiz', $res, 403);
+$checkRedirect('customers restore: view yetkisiz', $res);
 $st = $pdo->prepare('SELECT deleted_at FROM customers WHERE id = ?'); $st->execute([$custId2]);
 $checkOk('customers restore: view yetkisiz no-op', $st->fetchColumn() !== null);
 $res = (new QaHttpClient($baseUrl))->request('POST', $custRestoreUrl, ['id' => $custId2, 'csrf_token' => 'bad']);
-$checkStatus('customers restore: oturumsuz', $res);
+$checkRedirect('customers restore: oturumsuz', $res);
 $tok = $hmCrm->csrf($hmCrm->request('GET', 'modules/customers/index.php?deleted=1')['body']);
 $res = $hmCrm->request('POST', $custRestoreUrl, ['id' => $custId2, 'csrf_token' => 'wrongtoken123']);
-$checkStatus('customers restore: yanlış CSRF', $res);
+$checkRedirect('customers restore: yanlış CSRF', $res);
 $st = $pdo->prepare('SELECT deleted_at FROM customers WHERE id = ?'); $st->execute([$custId2]);
 $checkOk('customers restore: yanlış CSRF no-op', $st->fetchColumn() !== null);
 $tok = $hmCrm->csrf($hmCrm->request('GET', 'modules/customers/index.php?deleted=1')['body']);
 $res = $hmCrm->request('POST', $custRestoreUrl, ['id' => $custId2, 'csrf_token' => $tok]);
-$checkStatus('customers restore: geçerli', $res);
+$checkRedirect('customers restore: geçerli', $res);
 $st = $pdo->prepare('SELECT deleted_at FROM customers WHERE id = ?');
 $st->execute([$custId2]);
 $checkOk('customers restore: deleted_at cleared', $st->fetchColumn() === null);
@@ -238,19 +226,19 @@ $quoteDelUrl = 'modules/quotes/delete.php';
 $quoteIndex = 'modules/quotes/index.php';
 $tok = $hvCrm->csrf($hvCrm->request('GET', $quoteIndex)['body']);
 $res = $hvCrm->request('POST', $quoteDelUrl, ['id' => $quoteId, 'csrf_token' => $tok]);
-$checkStatus('quotes delete: view yetkisiz', $res, 403);
+$checkRedirect('quotes delete: view yetkisiz', $res);
 $st = $pdo->prepare('SELECT deleted_at FROM quotes WHERE id = ?'); $st->execute([$quoteId]);
 $checkOk('quotes delete: view yetkisiz no-op', $st->fetchColumn() === null);
 $res = (new QaHttpClient($baseUrl))->request('POST', $quoteDelUrl, ['id' => $quoteId, 'csrf_token' => 'bad']);
-$checkStatus('quotes delete: oturumsuz', $res);
+$checkRedirect('quotes delete: oturumsuz', $res);
 $tok = $hmCrm->csrf($hmCrm->request('GET', $quoteIndex)['body']);
 $res = $hmCrm->request('POST', $quoteDelUrl, ['id' => $quoteId, 'csrf_token' => 'wrongtoken123']);
-$checkStatus('quotes delete: yanlış CSRF', $res);
+$checkRedirect('quotes delete: yanlış CSRF', $res);
 $st = $pdo->prepare('SELECT deleted_at FROM quotes WHERE id = ?'); $st->execute([$quoteId]);
 $checkOk('quotes delete: yanlış CSRF no-op', $st->fetchColumn() === null);
 $tok = $hmCrm->csrf($hmCrm->request('GET', $quoteIndex)['body']);
 $res = $hmCrm->request('POST', $quoteDelUrl, ['id' => $quoteId, 'csrf_token' => $tok]);
-$checkStatus('quotes delete: geçerli', $res);
+$checkRedirect('quotes delete: geçerli', $res);
 $st = $pdo->prepare('SELECT deleted_at FROM quotes WHERE id = ?');
 $st->execute([$quoteId]);
 $checkOk('quotes delete: deleted_at set', $st->fetchColumn() !== null);
@@ -260,19 +248,19 @@ $quoteRestoreUrl = 'modules/quotes/restore.php';
 $pdo->prepare('UPDATE quotes SET deleted_at = NOW() WHERE id = ?')->execute([$quoteId]);
 $tok = $hvCrm->csrf($hvCrm->request('GET', 'modules/quotes/index.php?deleted=1')['body']);
 $res = $hvCrm->request('POST', $quoteRestoreUrl, ['id' => $quoteId, 'csrf_token' => $tok]);
-$checkStatus('quotes restore: view yetkisiz', $res, 403);
+$checkRedirect('quotes restore: view yetkisiz', $res);
 $st = $pdo->prepare('SELECT deleted_at FROM quotes WHERE id = ?'); $st->execute([$quoteId]);
 $checkOk('quotes restore: view yetkisiz no-op', $st->fetchColumn() !== null);
 $res = (new QaHttpClient($baseUrl))->request('POST', $quoteRestoreUrl, ['id' => $quoteId, 'csrf_token' => 'bad']);
-$checkStatus('quotes restore: oturumsuz', $res);
+$checkRedirect('quotes restore: oturumsuz', $res);
 $tok = $hmCrm->csrf($hmCrm->request('GET', 'modules/quotes/index.php?deleted=1')['body']);
 $res = $hmCrm->request('POST', $quoteRestoreUrl, ['id' => $quoteId, 'csrf_token' => 'wrongtoken123']);
-$checkStatus('quotes restore: yanlış CSRF', $res);
+$checkRedirect('quotes restore: yanlış CSRF', $res);
 $st = $pdo->prepare('SELECT deleted_at FROM quotes WHERE id = ?'); $st->execute([$quoteId]);
 $checkOk('quotes restore: yanlış CSRF no-op', $st->fetchColumn() !== null);
 $tok = $hmCrm->csrf($hmCrm->request('GET', 'modules/quotes/index.php?deleted=1')['body']);
 $res = $hmCrm->request('POST', $quoteRestoreUrl, ['id' => $quoteId, 'csrf_token' => $tok]);
-$checkStatus('quotes restore: geçerli', $res);
+$checkRedirect('quotes restore: geçerli', $res);
 $st = $pdo->prepare('SELECT deleted_at FROM quotes WHERE id = ?');
 $st->execute([$quoteId]);
 $checkOk('quotes restore: deleted_at cleared', $st->fetchColumn() === null);
@@ -281,19 +269,19 @@ $checkOk('quotes restore: deleted_at cleared', $st->fetchColumn() === null);
 $orderRestoreUrl = 'modules/orders/restore.php';
 $tok = $hvCrm->csrf($hvCrm->request('GET', 'modules/customers/index.php')['body']);
 $res = $hvCrm->request('POST', $orderRestoreUrl, ['id' => $orderId, 'csrf_token' => $tok]);
-$checkStatus('orders restore: view yetkisiz', $res, 403);
+$checkRedirect('orders restore: view yetkisiz', $res);
 $st = $pdo->prepare('SELECT deleted_at FROM orders WHERE id = ?'); $st->execute([$orderId]);
 $checkOk('orders restore: view yetkisiz no-op', $st->fetchColumn() !== null);
 $res = (new QaHttpClient($baseUrl))->request('POST', $orderRestoreUrl, ['id' => $orderId, 'csrf_token' => 'bad']);
-$checkStatus('orders restore: oturumsuz', $res);
+$checkRedirect('orders restore: oturumsuz', $res);
 $tok = $hmCrm->csrf($hmCrm->request('GET', 'modules/customers/index.php')['body']);
 $res = $hmCrm->request('POST', $orderRestoreUrl, ['id' => $orderId, 'csrf_token' => 'wrongtoken123']);
-$checkStatus('orders restore: yanlış CSRF', $res);
+$checkRedirect('orders restore: yanlış CSRF', $res);
 $st = $pdo->prepare('SELECT deleted_at FROM orders WHERE id = ?'); $st->execute([$orderId]);
 $checkOk('orders restore: yanlış CSRF no-op', $st->fetchColumn() !== null);
 $tok = $hmCrm->csrf($hmCrm->request('GET', 'modules/customers/index.php')['body']);
 $res = $hmCrm->request('POST', $orderRestoreUrl, ['id' => $orderId, 'csrf_token' => $tok]);
-$checkStatus('orders restore: geçerli', $res);
+$checkRedirect('orders restore: geçerli', $res);
 $st = $pdo->prepare('SELECT deleted_at FROM orders WHERE id = ?');
 $st->execute([$orderId]);
 $checkOk('orders restore: deleted_at cleared', $st->fetchColumn() === null);
@@ -305,19 +293,19 @@ $itsmIndexUrl = $itsmBase . 'tickets.php';
 $itsmDelUrl = $itsmBase . 'delete.php';
 $tok = $hvCrm->csrf($hvCrm->request('GET', $itsmIndexUrl)['body']);
 $res = $hvCrm->request('POST', $itsmDelUrl, ['id' => $ticketId, 'csrf_token' => $tok]);
-$checkStatus('tickets delete: view yetkisiz', $res);
+$checkRedirect('tickets delete: view yetkisiz', $res);
 $st = $pdo->prepare('SELECT deleted_at FROM tickets WHERE id = ?'); $st->execute([$ticketId]);
 $checkOk('tickets delete: view yetkisiz no-op', $st->fetchColumn() === null);
 $res = (new QaHttpClient($baseUrl))->request('POST', $itsmDelUrl, ['id' => $ticketId, 'csrf_token' => 'bad']);
-$checkStatus('tickets delete: oturumsuz', $res);
+$checkRedirect('tickets delete: oturumsuz', $res);
 $tok = $hmCrm->csrf($hmCrm->request('GET', $itsmIndexUrl)['body']);
 $res = $hmCrm->request('POST', $itsmDelUrl, ['id' => $ticketId, 'csrf_token' => 'wrongtoken123']);
-$checkStatus('tickets delete: yanlış CSRF', $res);
+$checkRedirect('tickets delete: yanlış CSRF', $res);
 $st = $pdo->prepare('SELECT deleted_at FROM tickets WHERE id = ?'); $st->execute([$ticketId]);
 $checkOk('tickets delete: yanlış CSRF no-op', $st->fetchColumn() === null);
 $tok = $hmCrm->csrf($hmCrm->request('GET', $itsmIndexUrl)['body']);
 $res = $hmCrm->request('POST', $itsmDelUrl, ['id' => $ticketId, 'csrf_token' => $tok]);
-$checkStatus('tickets delete: geçerli', $res);
+$checkRedirect('tickets delete: geçerli', $res);
 $st = $pdo->prepare('SELECT deleted_at FROM tickets WHERE id = ?');
 $st->execute([$ticketId]);
 $checkOk('tickets delete: deleted_at set', $st->fetchColumn() !== null);
@@ -329,19 +317,19 @@ $itsmRestoreUrl = $itsmBase . 'restore.php';
 $itsmDeletedIndex = $itsmBase . 'tickets.php?deleted=1';
 $tok = $hvCrm->csrf($hvCrm->request('GET', $itsmDeletedIndex)['body']);
 $res = $hvCrm->request('POST', $itsmRestoreUrl, ['id' => $ticketId, 'csrf_token' => $tok]);
-$checkStatus('tickets restore: view yetkisiz', $res, 403);
+$checkRedirect('tickets restore: view yetkisiz', $res);
 $st = $pdo->prepare('SELECT deleted_at FROM tickets WHERE id = ?'); $st->execute([$ticketId]);
 $checkOk('tickets restore: view yetkisiz no-op', $st->fetchColumn() !== null);
 $res = (new QaHttpClient($baseUrl))->request('POST', $itsmRestoreUrl, ['id' => $ticketId, 'csrf_token' => 'bad']);
-$checkStatus('tickets restore: oturumsuz', $res);
+$checkRedirect('tickets restore: oturumsuz', $res);
 $tok = $hmCrm->csrf($hmCrm->request('GET', $itsmDeletedIndex)['body']);
 $res = $hmCrm->request('POST', $itsmRestoreUrl, ['id' => $ticketId, 'csrf_token' => 'wrongtoken123']);
-$checkStatus('tickets restore: yanlış CSRF', $res);
+$checkRedirect('tickets restore: yanlış CSRF', $res);
 $st = $pdo->prepare('SELECT deleted_at FROM tickets WHERE id = ?'); $st->execute([$ticketId]);
 $checkOk('tickets restore: yanlış CSRF no-op', $st->fetchColumn() !== null);
 $tok = $hmCrm->csrf($hmCrm->request('GET', $itsmDeletedIndex)['body']);
 $res = $hmCrm->request('POST', $itsmRestoreUrl, ['id' => $ticketId, 'csrf_token' => $tok]);
-$checkStatus('tickets restore: geçerli', $res);
+$checkRedirect('tickets restore: geçerli', $res);
 $st = $pdo->prepare('SELECT deleted_at FROM tickets WHERE id = ?');
 $st->execute([$ticketId]);
 $checkOk('tickets restore: deleted_at cleared', $st->fetchColumn() === null);

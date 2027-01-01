@@ -61,6 +61,7 @@ if (!function_exists('appModules')) {
         }
 
         $isItsm = str_starts_with($moduleKey, 'itsm.');
+        $isCalls = in_array($moduleKey, ['crm.calls', 'itsm.calls'], true);
         $adminOnly = in_array($moduleKey, ['crm.reports', 'crm.users', 'crm.settings', 'crm.audit', 'crm.integrations', 'crm.commission', 'crm.kvkk'], true);
 
         if ($role === 'manager') {
@@ -78,7 +79,7 @@ if (!function_exists('appModules')) {
         // user: IT SM ve çağrı merkezi varsayılan olarak kapalıdır; IT destek
         // teknisyenlerine kullanıcı bazlı yetki kaydı (user_module_permissions)
         // ile açılır.
-        if ($isItsm || $adminOnly || in_array($moduleKey, ['crm.calls', 'itsm.calls'], true)) {
+        if ($isItsm || $adminOnly || $isCalls) {
             return 'none';
         }
         return 'view';
@@ -160,8 +161,7 @@ if (!function_exists('appModules')) {
     }
 
     /**
-     * POST + CSRF + modül yetkisi kontrolü. Yetkisiz erişimde 403 döner,
-     * CSRF hatası veya POST olmayan istekte redirect eder.
+     * POST + CSRF + modül yetkisi kontrolü. Başarısızsa redirect eder.
      */
     function requirePostModuleAccess(string $moduleKey, string $redirectUrl, string $required = 'manage'): void
     {
@@ -172,7 +172,10 @@ if (!function_exists('appModules')) {
             setFlashMessage('Güvenlik doğrulaması başarısız.', 'danger');
             redirect($redirectUrl);
         }
-        requireModuleAccess($moduleKey, $required);
+        if (!canAccessModule($moduleKey, $required)) {
+            setFlashMessage('Bu işlem için yetkiniz yok.', 'danger');
+            redirect($redirectUrl);
+        }
     }
 
     /**

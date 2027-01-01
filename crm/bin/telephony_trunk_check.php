@@ -260,10 +260,7 @@ if ($trunk === '') {
 if ($trunk !== '') {
     $conn = null;
     try {
-        if ($provider !== 'asterisk') {
-            $report['ami']['error'] = 'Sağlayıcı mock modda; AMI kontrolü atlandı.';
-            $report['ari']['error'] = 'Sağlayıcı mock modda; ARI kontrolü atlandı.';
-        } elseif ($amiUser === '' || $amiSecret === '') {
+        if ($amiUser === '' || $amiSecret === '') {
             $report['ami']['error'] = 'AMI kullanıcı veya şifresi tanımlı değil.';
         } else {
             $login = telephonyTrunkCheckAmiLogin(new SocketAmiConnector(), $amiHost, $amiPort, $amiUser, $amiSecret);

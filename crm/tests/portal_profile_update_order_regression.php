@@ -1,12 +1,5 @@
 <?php
-/
-// Clean up any previous QA test rows to ensure clean state
-try {
-    $pdo->exec("DELETE FROM users WHERE username LIKE 'qa_%' OR email LIKE 'qa_%'");
-} catch (Throwable $e) {
-    // Ignore cleanup errors
-}
-**
+/**
  * Proars CRM - Portal profil güncellemesinde e-posta doğrulama sırası regresyon testi
  *
  * Geçersiz e-posta durumunda isim/firma alanlarının veritabanına
@@ -67,11 +60,6 @@ function qa_profile_order_cleanup(PDO $pdo, int &$portalUserId, int &$customerId
                 $pdo->prepare('DELETE FROM portal_users WHERE id = ?')->execute([$id]);
             }
         }
-        foreach ([$portalUserId, $conflictPortalUserId, $customerId, $conflictCustomerId] as $id) {
-            if ($id > 0) {
-                try { $pdo->prepare("DELETE FROM audit_log WHERE record_id = ? AND table_name IN ('portal_users','customers','users')")->execute([$id]); } catch (Throwable $e) {}
-            }
-        }
         foreach ([$customerId, $conflictCustomerId] as $id) {
             if ($id > 0) {
                 $pdo->prepare('DELETE FROM customers WHERE id = ?')->execute([$id]);
@@ -119,7 +107,7 @@ try {
     $profile = $client->request('GET', 'profile.php');
     $profileStatus = $profile['status'];
     $profileBody = $profile['body'];
-    $csrf = $client->csrf($profileBody);
+    $csrf = $client->csrfFrom($profileBody);
     qa_http_check('Profil sayfası ve CSRF jetonu alındı', $profileStatus === 200 && $csrf !== '', 'status=' . $profileStatus);
     qa_http_check('Profil formu portal giriş e-postasını gösterir',
         str_contains($profileBody, 'value="' . $email . '"'));
@@ -144,7 +132,7 @@ try {
 
     // Başka portal kullanıcısının e-postasıyla çakışan güncelleme DB'ye yazılmamalı.
     $conflictForm = $client->request('GET', 'profile.php')['body'];
-    $csrfConflict = $client->csrf($conflictForm);
+    $csrfConflict = $client->csrfFrom($conflictForm);
     $conflict = $client->request('POST', 'profile.php', [
         'csrf_token' => $csrfConflict,
         'full_name' => 'Çakışma İsmi ' . $suffix,
@@ -168,7 +156,7 @@ try {
 
     // Geçerli e-posta ile güncelleme yapılmalı.
     $profileBody2 = $client->request('GET', 'profile.php')['body'];
-    $csrf2 = $client->csrf($profileBody2);
+    $csrf2 = $client->csrfFrom($profileBody2);
     $newEmail = "qa_profile_order_new_{$suffix}@example.test";
     $client->request('POST', 'profile.php', [
         'csrf_token' => $csrf2,

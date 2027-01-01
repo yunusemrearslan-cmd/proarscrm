@@ -1,12 +1,5 @@
 <?php
-/
-// Clean up any previous QA test rows to ensure clean state
-try {
-    $pdo->exec("DELETE FROM users WHERE username LIKE 'qa_%' OR email LIKE 'qa_%'");
-} catch (Throwable $e) {
-    // Ignore cleanup errors
-}
-**
+/**
  * Proars CRM - Portal yetki matrisi eşzamanlı kaydetme (optimistic concurrency) regresyon testi
  *
  * İki ayrı yönetici oturumu ile portal yetki matrisini kaydeder; ikinci oturum
@@ -95,7 +88,7 @@ try {
         $client = new QaHttpClient($baseUrl);
         $page = $client->request('GET', 'index.php');
         $res = $client->request('POST', 'index.php', [
-            'csrf_token' => $client->csrf($page['body']),
+            'csrf_token' => $client->csrfFrom($page['body']),
             'username' => $adminUsername,
             'password' => $adminPassword,
         ]);
@@ -140,7 +133,7 @@ try {
     $permB['viewer']['tickets']['view'] = 1;
 
     $postA = $clientA->request('POST', 'modules/settings/portal_roles.php', [
-        'csrf_token' => $clientA->csrf($pageA['body']),
+        'csrf_token' => $clientA->csrfFrom($pageA['body']),
         'action' => 'save',
         'matrix_version' => $versionA,
         'perm' => $permA,
@@ -151,7 +144,7 @@ try {
     qa_http_check('Yönetici A değişikliği uygulandı (viewer tickets view kapalı)', (int)$afterA === 0, 'allowed=' . $afterA);
 
     $postB = $clientB->request('POST', 'modules/settings/portal_roles.php', [
-        'csrf_token' => $clientB->csrf($pageB['body']),
+        'csrf_token' => $clientB->csrfFrom($pageB['body']),
         'action' => 'save',
         'matrix_version' => $versionB,
         'perm' => $permB,

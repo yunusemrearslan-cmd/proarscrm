@@ -2,7 +2,7 @@
 -- Failed logins are counted per IP in a short window.
 -- CREATE  makes this file safe to run again.
 
-CREATE TABLE `login_attempts` (
+CREATE TABLE IF NOT EXISTS `login_attempts` (
     `id` INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
     `ip_address` VARCHAR(45) DEFAULT NULL,
     `username` VARCHAR(255) DEFAULT NULL,

@@ -1,12 +1,5 @@
 <?php
-/
-// Clean up any previous QA test rows to ensure clean state
-try {
-    $pdo->exec("DELETE FROM users WHERE username LIKE 'qa_%' OR email LIKE 'qa_%'");
-} catch (Throwable $e) {
-    // Ignore cleanup errors
-}
-**
+/**
  * Proars CRM - Santral işçisi veritabanı kopma/yeniden bağlanma regresyon testi
  *
  * QA veritabanında worker'ı --offline --interval=1 ile başlatır. Worker'ın MySQL

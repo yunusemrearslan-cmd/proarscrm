@@ -1,12 +1,5 @@
 <?php
-d
-// Clean up any previous QA test rows to ensure clean state
-try {
-    $pdo->exec("DELETE FROM users WHERE username LIKE 'qa_%' OR email LIKE 'qa_%'");
-} catch (Throwable $e) {
-    // Ignore cleanup errors
-}
-eclare(strict_types=1);
+declare(strict_types=1);
 
 if (PHP_SAPI !== 'cli') {
     http_response_code(403);

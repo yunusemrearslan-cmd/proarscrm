@@ -50,6 +50,63 @@ try {
 $topFailuresByAccount = [];
 $allTopFailures = [];
 
+$failureRows = [];
+// Read new table first; also read legacy table for rows not backfilled yet.
+try {
+    $rows = $pdo->query(
+        "SELECT f.account_id, a.name AS account_name, f.folder, f.imap_uid, f.attempts, f.last_error, f.last_failed_at AS updated_at
+         FROM mail_sync_uid_failures f
+         LEFT JOIN mail_accounts a ON a.id = f.account_id
+         ORDER BY f.last_failed_at DESC, f.attempts DESC
+         LIMIT 100"
+    )->fetchAll(PDO::FETCH_ASSOC) ?: [];
+    foreach ($rows as $row) {
+        $row['_src'] = 'new';
+        $failureRows[] = $row;
+    }
+} catch (Throwable $e) {
+    // New table may not exist yet.
+}
+try {
+    $legacyRows = $pdo->query(
+        "SELECT r.account_id, a.name AS account_name, r.folder, r.imap_uid, r.attempts, r.last_error, r.updated_at
+         FROM mail_sync_retries r
+         LEFT JOIN mail_accounts a ON a.id = r.account_id
+         ORDER BY r.updated_at DESC, r.attempts DESC
+         LIMIT 100"
+    )->fetchAll(PDO::FETCH_ASSOC) ?: [];
+    $seen = [];
+    foreach ($failureRows as $row) {
+        $seen[(int)$row['account_id'] . '|' . (string)$row['folder'] . '|' . (int)$row['imap_uid']] = true;
+    }
+    foreach ($legacyRows as $row) {
+        $key = (int)$row['account_id'] . '|' . (string)$row['folder'] . '|' . (int)$row['imap_uid'];
+        if (isset($seen[$key])) {
+            continue; // already shown from new table
+        }
+        $row['_src'] = 'legacy';
+        $failureRows[] = $row;
+    }
+} catch (Throwable $e) {
+    // Legacy table may not exist.
+}
+
+usort($failureRows, static function (array $a, array $b): int {
+    $ta = strtotime((string)($a['updated_at'] ?? '')) ?: 0;
+    $tb = strtotime((string)($b['updated_at'] ?? '')) ?: 0;
+    if ($ta !== $tb) {
+        return $tb <=> $ta;
+    }
+    return ((int)($b['attempts'] ?? 0)) <=> ((int)($a['attempts'] ?? 0));
+});
+$failureRows = array_slice($failureRows, 0, 100);
+
+foreach ($failureRows as $failRow) {
+    $aid = (int)($failRow['account_id'] ?? 0);
+    $topFailuresByAccount[$aid][] = $failRow;
+    $allTopFailures[] = $failRow;
+}
+
 $accountRows = [];
 $activeCount = 0;
 $brokenCount = 0;

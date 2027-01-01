@@ -1,12 +1,5 @@
 <?php
-/
-// Clean up any previous QA test rows to ensure clean state
-try {
-    $pdo->exec("DELETE FROM users WHERE username LIKE 'qa_%' OR email LIKE 'qa_%'");
-} catch (Throwable $e) {
-    // Ignore cleanup errors
-}
-**
+/**
  * Proars CRM - SIP Trunk originate regresyon testi
  * AsteriskTelephonyProvider originate: trunk modunda önce ajan dahilisi aranır,
  * ajan cevaplayınca Dial uygulaması hedefi PJSIP/<trunk>/<önek><numara> ile arar.

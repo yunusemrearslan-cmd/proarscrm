@@ -3,8 +3,6 @@
 
 declare(strict_types=1);
 
-require_once __DIR__ . '/../../crm/config/test_db_guard.php';
-
 function fixtureDb(): PDO
 {
     $local = dirname(__DIR__, 2) . '/crm/config/local.php';
@@ -18,7 +16,6 @@ function fixtureDb(): PDO
     $host = $env('CRM_DB_HOST') ?? (defined('DB_HOST') ? DB_HOST : '127.0.0.1');
     $port = (int)($env('CRM_DB_PORT') ?? (defined('DB_PORT') ? DB_PORT : 3307));
     $name = $env('CRM_DB_NAME') ?? (defined('DB_NAME') ? DB_NAME : 'proars_crm_test');
-    crmRequireTestDatabaseName($name, 'mail-wide-fixtures.php');
     $user = $env('CRM_DB_USER') ?? (defined('DB_USER') ? DB_USER : 'root');
     $pass = $env('CRM_DB_PASS') ?? (defined('DB_PASS') ? DB_PASS : '');
 

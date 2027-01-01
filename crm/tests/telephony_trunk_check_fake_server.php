@@ -30,28 +30,18 @@ if ($kind === 'ami') {
     $failMode = (string)($argv[6] ?? 'ok');
 }
 
-if (!in_array($kind, ['ami', 'ari'], true) || $port < 0 || $port > 65535 || $outFile === '' || $readyFile === '') {
+if (!in_array($kind, ['ami', 'ari'], true) || $port <= 0 || $port > 65535 || $outFile === '' || $readyFile === '') {
     fwrite(STDERR, "Usage: telephony_trunk_check_fake_server.php <ami|ari> <port> <out_file> <ready_file> [trunk] [mode]\n");
     exit(1);
 }
-if ($port === 0) {
-    $bindPort = 0;
-} else {
-    $bindPort = $port;
-}
-$server = @stream_socket_server("tcp://127.0.0.1:{$bindPort}", $errno, $errstr);
+
+$server = @stream_socket_server("tcp://127.0.0.1:{$port}", $errno, $errstr);
 if (!$server) {
     @file_put_contents($readyFile, 'ERROR:' . $errstr);
-    fwrite(STDERR, "Fake server could not bind 127.0.0.1:{$bindPort}: {$errstr}\n");
+    fwrite(STDERR, "Fake server could not bind 127.0.0.1:{$port}: {$errstr}\n");
     exit(1);
 }
-$name = @stream_socket_get_name($server, false);
-$boundPort = $port;
-if ($name !== false) {
-    $colon = strrpos($name, ':');
-    if ($colon !== false) { $boundPort = (int)substr($name, $colon + 1); }
-}
-@file_put_contents($readyFile, (string)$boundPort);
+@file_put_contents($readyFile, 'ready');
 
 /**
  * @param array<string,string> $fields

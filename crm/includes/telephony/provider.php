@@ -94,18 +94,6 @@ if (!function_exists('telephonySettings')) {
         } catch (Throwable $e) {
             $values = [];
         }
-        // Environment variable overrides for local testing.
-        $envOverrides = [
-            'CRM_AMI_HOST' => 'telephony_ami_host',
-            'CRM_ARI_URL'  => 'telephony_ari_url',
-            'CRM_WS_URL'   => 'telephony_ws_url',
-        ];
-        foreach ($envOverrides as $envKey => $settingsKey) {
-            $val = getenv($envKey);
-            if (is_string($val) && $val !== '') {
-                $values[$settingsKey] = $val;
-            }
-        }
         $out = [];
         foreach ($defaults as $key => $default) {
             $out[$key] = array_key_exists('telephony_' . $key, $values) && $values['telephony_' . $key] !== ''

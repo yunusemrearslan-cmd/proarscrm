@@ -1,12 +1,5 @@
 <?php
-d
-// Clean up any previous QA test rows to ensure clean state
-try {
-    $pdo->exec("DELETE FROM users WHERE username LIKE 'qa_%' OR email LIKE 'qa_%'");
-} catch (Throwable $e) {
-    // Ignore cleanup errors
-}
-eclare(strict_types=1);
+declare(strict_types=1);
 
 require_once __DIR__ . '/../config/app.php';
 require_once __DIR__ . '/qa_http_helper.php';
@@ -97,20 +90,20 @@ if ($iid > 0) {
 }
 
 // Find a call
-$cStmt = $pdo->prepare("SELECT id FROM calls WHERE customer_id = ? AND deleted_at IS NULL LIMIT 1");
+$cStmt = $pdo->prepare("SELECT id FROM calls WHERE customer_id = ? LIMIT 1");
 $cStmt->execute([$customerId]);
 $cid = (int)($cStmt->fetchColumn() ?: 0);
 if ($cid > 0) {
-    $vs = $client->request('GET', "modules/calls/detail.php?id={$cid}")['status'];
+    $vs = $client->request('GET', "modules/calls/view.php?id={$cid}")['status'];
     qa_http_check('Çağrı deep link çözümlenir (calls/view)', $vs === 200, "status={$vs}");
 }
 
 // Find an activity
-$aStmt = $pdo->prepare("SELECT id FROM activities WHERE customer_id = ? AND (deleted_at IS NULL OR deleted_at = '0000-00-00 00:00:00') LIMIT 1");
+$aStmt = $pdo->prepare("SELECT id FROM activities WHERE customer_id = ? LIMIT 1");
 $aStmt->execute([$customerId]);
 $aid = (int)($aStmt->fetchColumn() ?: 0);
 if ($aid > 0) {
-    $vs = $client->request('GET', "modules/activities/detail.php?id={$aid}")['status'];
+    $vs = $client->request('GET', "modules/activities/view.php?id={$aid}")['status'];
     qa_http_check('Aktivite deep link çözümlenir (activities/view)', $vs === 200, "status={$vs}");
 }
 

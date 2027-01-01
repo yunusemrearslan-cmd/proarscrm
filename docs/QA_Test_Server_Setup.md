@@ -97,7 +97,7 @@ php -S 127.0.0.1:8095 -t crm/
 
 ### PHP Server Notes
 - Works with PHP 8.2 from `.localphp/php82/php.exe`
-- PHP's built-in server does not process `.htaccess`; use Apache if you need rewrite rules
+- Routes all non-existent files/directories to `index.php` via `.htaccess`
 - **Cannot use `0.0.0.0`** — must bind to `127.0.0.1`
 - Server logs appear in terminal; errors write to `crm/logs/application_error_log`
 
@@ -180,8 +180,9 @@ Farklı sunucu adresi için:
 ### Git Bash (doğrudan)
 
 ```bash
+CRM_TEST_BASE_URL="http://localhost:8080/crm/" \
   .localphp/php82/php.exe -c .localphp/php82/php.ini \
-  crm/tests/run_regression.php email
+  crm/tests/run_tests.sh email
 ```
 
 ### Composer (Composer ve doğru PHP PATH'teyse)
@@ -201,7 +202,7 @@ Tests use a separate database (`proars_crm_qa`) to avoid touching live data.
 ### Start PHP Server with QA Database
 
 ```bash
-# Git Bash (document root must be the project root, not crm/)
+# Git Bash
 CRM_DB_NAME=proars_crm_qa php -S 127.0.0.1:8091 -t "C:/dev/Proars CRM"
 
 # Or with process manager
@@ -211,26 +212,11 @@ CRM_DB_NAME=proars_crm_qa php -S 127.0.0.1:8091 -t "C:/dev/Proars CRM" > /tmp/ph
 ### Run Regression Suite
 
 ```bash
-CRM_DB_HOST=127.0.0.1 CRM_DB_PORT=3307 CRM_DB_NAME=proars_crm_qa CRM_DB_USER=proars_app CRM_DB_PASS=<app_password> CRM_DB_ADMIN_USER=root CRM_DB_ADMIN_PASS=<admin_password> php crm/tests/run_regression.php
-```
-
-### CLI Flags
-
-| Flag | Description |
-|------|-------------|
-| `--list` | List the selected tests without running them. |
-| `--changed` | Run only tests whose source files changed since the last git commit. |
-| `--timeout=N` | Per-test timeout in seconds. Default 120. A hung test is killed and marked failed. |
-| `--junit=PATH` | Write JUnit XML to `PATH`. |
-
-```bash
-# Run only changed tests
-php crm/tests/run_regression.php --changed
+CRM_TEST_BASE_URL=http://127.0.0.1:8091/crm/ CRM_DB_NAME=proars_crm_qa php crm/tests/run_tests.sh
 ```
 
 ### Notes
-- `run_regression.php` imports `crm/sql/proars_crm_baseline.sql` into a per-run QA database and rebuilds the QA database before each test.
-- The default `CRM_DB_NAME` is `proars_crm_qa_<shell_pid>`; set it explicitly to reuse a fixed name.
-- The PHP server must use the same `CRM_DB_NAME` as the runner (via env var).
-- `CRM_DB_PASS` and `CRM_DB_ADMIN_PASS` default to empty; set them when the DB requires a password.
-- `app_modules` flips (crm.calls, itsm.calls) now happen on the QA database only.
+- `run_tests.sh` defaults `CRM_DB_NAME` to `proars_crm_qa` if not set
+- The PHP server must also have `CRM_DB_NAME=proars_crm_qa` set (via env var)
+- `app_modules` flips (crm.calls, itsm.calls) now happen on the QA database only
+- The QA database was cloned from `proars_crm` schema; data is not shared

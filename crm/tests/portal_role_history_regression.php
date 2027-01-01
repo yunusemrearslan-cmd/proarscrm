@@ -1,12 +1,5 @@
 <?php
-/
-// Clean up any previous QA test rows to ensure clean state
-try {
-    $pdo->exec("DELETE FROM users WHERE username LIKE 'qa_%' OR email LIKE 'qa_%'");
-} catch (Throwable $e) {
-    // Ignore cleanup errors
-}
-**
+/**
  * Proars CRM - Portal rol seçimi ve user_role geçmişi HTTP regresyon testi
  *
  * CRM yöneticisi ile müşteri portal hesabı sayfasından rol seçimini kaydeder,
@@ -141,7 +134,7 @@ try {
     $cookieFiles[] = $client->cookieFile;
     $loginPage = $client->request('GET', 'index.php');
     $loginRes = $client->request('POST', 'index.php', [
-        'csrf_token' => $client->csrf($loginPage['body']),
+        'csrf_token' => $client->csrfFrom($loginPage['body']),
         'username' => $adminUsername,
         'password' => $adminPassword,
     ]);
@@ -159,7 +152,7 @@ try {
 
 
     $page = $client->request('GET', $portalPath);
-    $csrf = $client->csrf($page['body']);
+    $csrf = $client->csrfFrom($page['body']);
     $noCsrf = $client->request('POST', $portalPath, [
         'customer_id' => $customerId,
         'action' => 'save',
@@ -215,7 +208,7 @@ try {
     $historyCountAfterSave = (int)$pdo->query('SELECT COUNT(*) FROM portal_rbac_history WHERE portal_user_id = ' . $portalUserId)->fetchColumn();
 
     $page = $client->request('GET', $portalPath);
-    $csrf = $client->csrf($page['body']);
+    $csrf = $client->csrfFrom($page['body']);
     $invalid = $client->request('POST', $portalPath, [
         'csrf_token' => $csrf,
         'customer_id' => $customerId,
@@ -247,7 +240,7 @@ try {
     qa_http_check('Portal Rolleri sayfası user_role kaydını ve Geri al formunu gösterir', $historyVisible,
         'status=' . $rolesPage['status'] . ' history_id=' . $historyId);
 
-    $csrf = $client->csrf($rolesPage['body']);
+    $csrf = $client->csrfFrom($rolesPage['body']);
     $revert = $client->request('POST', 'modules/settings/portal_roles.php', [
         'csrf_token' => $csrf,
         'action' => 'revert',
@@ -279,7 +272,7 @@ try {
     }
 
     $rolesPage = $client->request('GET', 'modules/settings/portal_roles.php');
-    $csrf = $client->csrf($rolesPage['body']);
+    $csrf = $client->csrfFrom($rolesPage['body']);
     $savePermissions = $client->request('POST', 'modules/settings/portal_roles.php', [
         'csrf_token' => $csrf,
         'action' => 'save',
@@ -313,7 +306,7 @@ try {
     qa_http_check('Portal Rolleri sayfası permissions geçmiş kaydını ve Geri al formunu gösterir', $permissionHistoryVisible,
         'status=' . $rolesPage['status'] . ' history_id=' . $permissionHistoryId);
 
-    $csrf = $client->csrf($rolesPage['body']);
+    $csrf = $client->csrfFrom($rolesPage['body']);
     $revertPermissions = $client->request('POST', 'modules/settings/portal_roles.php', [
         'csrf_token' => $csrf,
         'action' => 'revert',
@@ -337,7 +330,7 @@ try {
         $staleMatrix['editor']['tickets']['manage'] = empty($staleMatrix['editor']['tickets']['manage']);
     }
     $rolesPage = $client->request('GET', 'modules/settings/portal_roles.php');
-    $csrf = $client->csrf($rolesPage['body']);
+    $csrf = $client->csrfFrom($rolesPage['body']);
     $client->request('POST', 'modules/settings/portal_roles.php', [
         'csrf_token' => $csrf,
         'action' => 'save',
@@ -352,7 +345,7 @@ try {
         $newerMatrix['editor']['quotes']['view'] = empty($newerMatrix['editor']['quotes']['view']);
     }
     $rolesPage = $client->request('GET', 'modules/settings/portal_roles.php');
-    $csrf = $client->csrf($rolesPage['body']);
+    $csrf = $client->csrfFrom($rolesPage['body']);
     $client->request('POST', 'modules/settings/portal_roles.php', [
         'csrf_token' => $csrf,
         'action' => 'save',
@@ -361,7 +354,7 @@ try {
     ], true);
 
     $rolesPage = $client->request('GET', 'modules/settings/portal_roles.php');
-    $csrf = $client->csrf($rolesPage['body']);
+    $csrf = $client->csrfFrom($rolesPage['body']);
     $staleRevert = $client->request('POST', 'modules/settings/portal_roles.php', [
         'csrf_token' => $csrf,
         'action' => 'revert',
@@ -375,7 +368,7 @@ try {
     // restore original matrix
     $latestHistoryId = (int)$pdo->query("SELECT id FROM portal_rbac_history WHERE event_type = 'permissions' AND changed_by = " . (int)$adminId . " ORDER BY id DESC LIMIT 1")->fetchColumn();
     $rolesPage = $client->request('GET', 'modules/settings/portal_roles.php');
-    $csrf = $client->csrf($rolesPage['body']);
+    $csrf = $client->csrfFrom($rolesPage['body']);
     $client->request('POST', 'modules/settings/portal_roles.php', [
         'csrf_token' => $csrf,
         'action' => 'revert',
@@ -385,7 +378,7 @@ try {
     /* İki yönetici aynı matrisi açar; ilk kayıt sonrası eski form reddedilir */
     portalApplyRolePermissionMatrix($pdo, $originalPermissionMatrix);
     $pageA = $client->request('GET', 'modules/settings/portal_roles.php');
-    $csrfA = $client->csrf($pageA['body']);
+    $csrfA = $client->csrfFrom($pageA['body']);
     $versionA = $matrixVersionFrom($pageA['body']);
     $matrixA = $originalPermissionMatrix;
     $matrixA['viewer']['tickets']['create'] = empty($matrixA['viewer']['tickets']['create']);
@@ -401,7 +394,7 @@ try {
     $matrixB = $originalPermissionMatrix;
     $matrixB['viewer']['tickets']['view'] = empty($matrixB['viewer']['tickets']['view']);
     $pageB = $client->request('GET', 'modules/settings/portal_roles.php');
-    $csrfB = $client->csrf($pageB['body']);
+    $csrfB = $client->csrfFrom($pageB['body']);
     $saveB = $client->request('POST', 'modules/settings/portal_roles.php', [
         'csrf_token' => $csrfB,
         'action' => 'save',

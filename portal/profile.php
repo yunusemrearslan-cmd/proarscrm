@@ -10,7 +10,6 @@
  */
 
 require_once __DIR__ . '/includes/bootstrap.php';
-require_once INCLUDES_PATH . 'audit.php';
 
 $user = portalRequireAccess('profile', 'view');
 $pdo = getDBConnection();
@@ -141,13 +140,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['ticket_action'])) {
             } while ($checkNo->fetchColumn());
             $stmt = $pdo->prepare('INSERT INTO tickets (ticket_no, customer_id, subject, description, channel, priority, status, assigned_user_id, created_by) VALUES (?, ?, ?, ?, "phone", "normal", "new", null, ?)');
             $stmt->execute([$ticketNo, $customerId, $subject, $description, (int)$user['id']]);
-
-            $ticketId = (int)$pdo->lastInsertId();
-            auditLog('portal.tickets', 'tickets', $ticketId, 'create', [
-                'ticket_no' => $ticketNo,
-                'subject' => $subject,
-                'customer_id' => $customerId,
-            ], null, (int)$user['id']);
 
             setFlashMessage('Yeni ticket oluşturuldu: ' . $ticketNo, 'success');
         }

@@ -78,30 +78,9 @@ function qa_http_cleanup(PDO $pdo): void
             } catch (Throwable $e) {
                 $cleanupErrors[] = 'audit_log: ' . $e->getMessage();
             }
-        // Clean mail tables for deleted QA users
-        try { qa_http_execute($pdo, "DELETE FROM mail_send_queue WHERE user_id IN ($in) OR message_id IN (SELECT id FROM mail_messages WHERE user_id IN ($in)) OR account_id IN (SELECT id FROM mail_accounts WHERE user_id IN ($in))", $userIds); } catch (Throwable $e) {}
-        try { qa_http_execute($pdo, "DELETE FROM mail_sync_runs WHERE account_id IN (SELECT id FROM mail_accounts WHERE user_id IN ($in))", $userIds); } catch (Throwable $e) {}
-        try { qa_http_execute($pdo, "DELETE FROM mail_messages WHERE user_id IN ($in)", $userIds); } catch (Throwable $e) {}
-        try { qa_http_execute($pdo, "DELETE FROM mail_outbox WHERE user_id IN ($in)", $userIds); } catch (Throwable $e) {}
-        try { qa_http_execute($pdo, "DELETE FROM mail_accounts WHERE user_id IN ($in)", $userIds); } catch (Throwable $e) {}
             qa_http_execute($pdo, "DELETE FROM users WHERE id IN ($in)", $userIds);
         }
 
-        // Clean notification_preferences for deleted QA users
-        if ($userIds) {
-            try {
-                $pdo->query('SELECT 1 FROM notification_preferences LIMIT 1');
-                $in = qa_http_in_list($userIds);
-                qa_http_execute($pdo, "DELETE FROM notification_preferences WHERE user_id IN ($in)", $userIds);
-            } catch (Throwable $e) {
-                // Table may not exist - ignore gracefully
-            }
-        }
-
-        // Clean audit_log entries created during the test (broad cleanup)
-        try {
-            $pdo->exec("DELETE FROM audit_log WHERE table_name IN ('calls','customers','quotes','orders','tickets','users','user_module_permissions','activities')");
-        } catch (Throwable $e) {}
         // Clean login_attempts - safely handle missing table
         try {
             $pdo->query('SELECT 1 FROM login_attempts LIMIT 1');
@@ -219,6 +198,11 @@ final class QaHttpClient
         return '';
     }
 
+    public function csrfFrom(string $html): string
+    {
+        return $this->csrf($html);
+    }
+
     public function callsCsrf(string $html): string
     {
         // Cagri sayfasi jetonu JS degiskeni olarak basar: var token = "...".
@@ -263,72 +247,22 @@ function qa_seed_admin(PDO $pdo): int
     $userId = (int)$pdo->query("SELECT id FROM users WHERE username = 'qa_admin' LIMIT 1")->fetchColumn();
     if ($userId === 0) {
         $stmt = $pdo->prepare("INSERT INTO users (username, email, password, full_name, role, is_active, created_at, updated_at) VALUES ('qa_admin', 'qa_admin@example.invalid', ?, 'QA Admin', 'admin', 1, NOW(), NOW())");
-        $stmt->execute(['$2y$10$0ONIIQgoKL5FiliH6qjKAOnk0WYrzk7YeEzzWUoDmtplrlKcs7gfW']);
+        $stmt->execute(['$2y$10$4kwRATZITaTr1CvZmR4DZetQr6udGeP4XihlZ/iA9DLQ58KJ8AW7a']);
         $userId = (int)$pdo->lastInsertId();
-    } else {
-        $pdo->prepare("UPDATE users SET password = ? WHERE id = ?")
-            ->execute(['$2y$10$0ONIIQgoKL5FiliH6qjKAOnk0WYrzk7YeEzzWUoDmtplrlKcs7gfW', $userId]);
     }
     return $userId;
-}
-
-/**
- * QA satirlarini hazirlar. Her test yalniz ihtiyac duydugu satiri ister.
- * Eklenmeyen satir icin 0 doner. Var olan satirlari tekrar eklemez.
- *
- * @return array{user_id:int,customer_id:int,quote_id:int}
- */
-function qa_seed_qa_rows(PDO $pdo, bool $withCustomer = true, bool $withQuote = true): array
-{
-    $userId = qa_seed_admin($pdo);
-    $customerId = 0;
-    $quoteId = 0;
-
-    // Teklif musterisiz olamaz; teklif istenirse musteri de hazirlanir.
-    if ($withQuote) {
-        $withCustomer = true;
-    }
-
-    if ($withCustomer) {
-        $customerId = (int)$pdo->query("SELECT id FROM customers WHERE email = 'qa1@example.invalid' LIMIT 1")->fetchColumn();
-        if ($customerId === 0) {
-            $stmt = $pdo->prepare("INSERT INTO customers (customer_type, first_name, last_name, email, phone, is_active, created_at, updated_at) VALUES ('individual', 'QA', 'Customer1', 'qa1@example.invalid', '05320000001', 1, NOW(), NOW())");
-            $stmt->execute();
-            $customerId = (int)$pdo->lastInsertId();
-        }
-    }
-
-    if ($withQuote) {
-        $quoteId = (int)$pdo->query("SELECT id FROM quotes WHERE quote_no = 'QA-QUOTE-1' LIMIT 1")->fetchColumn();
-        if ($quoteId === 0) {
-            $stmt = $pdo->prepare("INSERT INTO quotes (quote_no, customer_id, user_id, quote_date, status, grand_total, created_at, updated_at) VALUES ('QA-QUOTE-1', ?, ?, CURDATE(), 'draft', 100.00, NOW(), NOW())");
-            $stmt->execute([$customerId, $userId]);
-            $quoteId = (int)$pdo->lastInsertId();
-        }
-    }
-
-    return ['user_id' => $userId, 'customer_id' => $customerId, 'quote_id' => $quoteId];
 }
 
 function qa_cleanup_qa_rows(PDO $pdo): void
 {
     try {
-        if ($pdo->inTransaction()) {
-            $pdo->commit();
-        }
         $pdo->exec('SET FOREIGN_KEY_CHECKS = 0');
         $pdo->prepare("DELETE FROM quotes WHERE quote_no = 'QA-QUOTE-1'")->execute();
         $pdo->prepare("DELETE FROM customers WHERE email = 'qa1@example.invalid'")->execute();
-        $pdo->prepare("DELETE FROM users WHERE username = 'qa_admin' OR email = 'qa_admin@example.invalid'")->execute();
+        $pdo->prepare("DELETE FROM users WHERE username = 'qa_admin'")->execute();
+        $pdo->exec('SET FOREIGN_KEY_CHECKS = 1');
     } catch (Throwable $e) {
         fwrite(STDERR, "Cleanup error: " . $e->getMessage() . "
 ");
-    } finally {
-        try {
-            $pdo->exec('SET FOREIGN_KEY_CHECKS = 1');
-        } catch (Throwable $e) {
-            fwrite(STDERR, "Cleanup error: " . $e->getMessage() . "
-");
-        }
     }
 }

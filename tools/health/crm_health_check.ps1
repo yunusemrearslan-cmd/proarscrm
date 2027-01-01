@@ -13,7 +13,7 @@ $dbName   = 'proars_crm'
 $credFile = if ($env:PROARS_APP_CNF) { $env:PROARS_APP_CNF } else { 'C:\Users\yunemar\.proars\crm-app.cnf' }
 $alertFile = 'C:\Users\yunemar\logs\crm_health_alert.txt'
 
-. "$PSScriptRoot\..\common\log.ps1"
+Import-LogHelper $PSScriptRoot
 
 function Write-Health($status, $message) { Write-LogEntry $logFile $status $message }
 
@@ -24,7 +24,8 @@ function Ensure-Service($name) {
     if ($svc.Status -eq 'Running') { return $null }
     Write-Health 'WARN' "$name calismiyor, baslatiliyor"
     Start-Service -Name $name -ErrorAction SilentlyContinue
-    try { $svc.WaitForStatus('Running', '00:00:45') } catch { return "$name baslamadi" }
+    try { $svc.WaitForStatus('Running', '00:00:45') }
+    catch { return "$name baslamadi" }
     return $null
 }
 
@@ -36,7 +37,7 @@ function Test-Db {
     $out = & $mysqlExe "--defaults-extra-file=$credFile" -N -e $sql 2>$null
     if ($LASTEXITCODE -ne 0) { return $null }
     $text = (($out | Select-Object -First 1) -as [string]).Trim()
-    if ($text -match '^\d+\s') { return $text }
+    if ($text -match '^[1-9][0-9]*\s') { return $text }
     return $null
 }
 

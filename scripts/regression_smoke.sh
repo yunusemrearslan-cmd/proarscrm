@@ -4,7 +4,7 @@ set -euo pipefail
 
 export CRM_TEST_PORT="${CRM_TEST_PORT:-8105}"
 
-php crm/tests/run_regression.php secrets
+bash crm/tests/run_tests.sh secrets
 rc=$?
 
 if [ "$rc" -ne 0 ]; then

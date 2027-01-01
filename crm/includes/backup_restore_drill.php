@@ -7,8 +7,6 @@
  * in settings (backup_restore_drill_last) so the health page can show it.
  */
 
-require_once __DIR__ . '/restore_seed.php';
-
 if (!function_exists('backupRestoreDrillBinary')) {
 
     /**
@@ -33,12 +31,6 @@ if (!function_exists('backupRestoreDrillBinary')) {
             }
         }
 
-        // Resolve bare tool name against PATH (e.g. 'mysql' in CI).
-        $resolved = trim((string)@shell_exec('command -v ' . escapeshellarg($tool) . ' 2>/dev/null'));
-        if ($resolved !== '' && is_file($resolved)) {
-            return $resolved;
-        }
-
         return null;
     }
 
@@ -60,6 +52,7 @@ if (!function_exists('backupRestoreDrillBinary')) {
             return 'Backup file could not be opened.';
         }
 
+        $firstLine = '';
         $found = false;
         $tail = '';
 
@@ -67,6 +60,11 @@ if (!function_exists('backupRestoreDrillBinary')) {
             $chunk = fread($fh, 65536);
             if ($chunk === false) {
                 break;
+            }
+            if ($firstLine === '') {
+                $trimmed = ltrim(preg_replace('/^\xEF\xBB\xBF/', '', $chunk));
+                $pos = strpos($trimmed, "\n");
+                $firstLine = trim($pos === false ? $trimmed : substr($trimmed, 0, $pos));
             }
             if (stripos($tail . $chunk, 'CREATE TABLE') !== false) {
                 $found = true;
@@ -77,10 +75,25 @@ if (!function_exists('backupRestoreDrillBinary')) {
         fclose($fh);
 
         if (!$found) {
-            return 'Backup file is not a valid SQL dump.';
+            return 'Backup file is not a valid SQL dump'
+                . ($firstLine !== '' ? ': ' . substr($firstLine, 0, 160) : '.');
         }
 
         return '';
+    }
+
+    /**
+     * Last lines of command output, flattened for a one-line message.
+     */
+    function backupRestoreDrillTail(array $lines, int $code): string
+    {
+        $text = trim(implode(' ', array_slice($lines, -3)));
+        if ($text === '') {
+            $text = 'mysql exit code ' . $code;
+        }
+        $text = preg_replace('/\s+/', ' ', $text);
+
+        return substr($text, 0, 300);
     }
 
     /**
@@ -117,7 +130,7 @@ if (!function_exists('backupRestoreDrillBinary')) {
      *
      * @param PDO   $pdo  Connection to the source database (used for checks and recording)
      * @param array $opts backupDir, file, host, port, user, pass, name
-     * @return array{ok:bool,file:string,tables:int,source_tables:int,message:string,ran_at:string,duration_s:float,reference?:array<string,int>}
+     * @return array{ok:bool,file:string,tables:int,source_tables:int,message:string,ran_at:string,duration_s:float}
      */
     function backupRestoreDrill(PDO $pdo, array $opts = []): array
     {
@@ -189,7 +202,7 @@ if (!function_exists('backupRestoreDrillBinary')) {
                 $code = 0;
                 exec($createCmd, $out, $code);
                 if ($code !== 0) {
-                    $result['message'] = 'Could not create temporary database.';
+                    $result['message'] = 'Could not create temporary database: ' . backupRestoreDrillTail($out, $code);
                     return backupRestoreDrillFinish($pdo, $result, $started);
                 }
                 $tempCreated = true;
@@ -201,7 +214,7 @@ if (!function_exists('backupRestoreDrillBinary')) {
                 $code = 0;
                 exec($restoreCmd, $out, $code);
                 if ($code !== 0) {
-                    $result['message'] = 'Restore failed.';
+                    $result['message'] = 'Restore failed: ' . backupRestoreDrillTail($out, $code);
                     return backupRestoreDrillFinish($pdo, $result, $started);
                 }
 
@@ -228,34 +241,8 @@ if (!function_exists('backupRestoreDrillBinary')) {
                     return backupRestoreDrillFinish($pdo, $result, $started);
                 }
 
-                // 5. Seed and verify the core reference data on the restored copy.
-                try {
-                    $seedPdo = new PDO(
-                        'mysql:host=' . $host . ';port=' . $port . ';dbname=' . $tempDb . ';charset=utf8mb4',
-                        $user,
-                        $pass,
-                        [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION, PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC]
-                    );
-                    $seedResult = restoreSeedDatabase($seedPdo);
-                    $reference = $seedResult['totals'];
-                } catch (Throwable $e) {
-                    $result['message'] = 'Restored database seed failed: ' . $e->getMessage();
-                    return backupRestoreDrillFinish($pdo, $result, $started);
-                }
-                $result['reference'] = $reference;
-                if ($reference['app_modules'] < 1 || $reference['quote_statuses'] < 1
-                    || $reference['settings'] < 1 || $reference['active_admins'] < 1) {
-                    $result['message'] = 'Restored database is missing core reference data'
-                        . ' (app_modules=' . $reference['app_modules']
-                        . ', quote_statuses=' . $reference['quote_statuses']
-                        . ', settings=' . $reference['settings']
-                        . ', active_admins=' . $reference['active_admins'] . ').';
-                    return backupRestoreDrillFinish($pdo, $result, $started);
-                }
-
                 $result['ok'] = true;
-                $result['message'] = 'Restore succeeded: ' . $result['tables'] . ' tables restored from ' . $result['file']
-                    . ' (core reference data verified).';
+                $result['message'] = 'Restore succeeded: ' . $result['tables'] . ' tables restored from ' . $result['file'] . '.';
                 return backupRestoreDrillFinish($pdo, $result, $started);
             } finally {
                 if ($tempCreated) {

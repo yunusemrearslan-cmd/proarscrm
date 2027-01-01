@@ -1,12 +1,7 @@
 <?php
-/
-// Clean up any previous QA test rows to ensure clean state
-try {
-    $pdo->exec("DELETE FROM users WHERE username LIKE 'qa_%' OR email LIKE 'qa_%'");
-} catch (Throwable $e) {
-    // Ignore cleanup errors
-}
-** Proars CRM - IMAP senkron: başarılı retry (hata giderildikten sonra UID kaydedilir, tekrar engelleme)
+declare(strict_types=1);
+/*
+ * Proars CRM - IMAP senkron: başarılı retry (hata giderildikten sonra UID kaydedilir, tekrar engelleme)
  *
  * Test amacı: Bir UID önceden hata ile atlandıysa, hata koşulu giderildiğinde
  * (CHECK kısıtı kaldırıldığında) sonraki senkron çalışmasında başarıyla kaydedilir

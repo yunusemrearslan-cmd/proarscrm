@@ -1,12 +1,5 @@
 <?php
-/
-// Clean up any previous QA test rows to ensure clean state
-try {
-    $pdo->exec("DELETE FROM users WHERE username LIKE 'qa_%' OR email LIKE 'qa_%'");
-} catch (Throwable $e) {
-    // Ignore cleanup errors
-}
-** Proars CRM - Portal yetki değişikliği anında etkili olur (eski önbellek yok) */
+/** Proars CRM - Portal yetki değişikliği anında etkili olur (eski önbellek yok) */
 
 declare(strict_types=1);
 

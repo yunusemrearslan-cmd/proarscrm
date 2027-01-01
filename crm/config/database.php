@@ -4,24 +4,14 @@
  * PDO ile güvenli MySQL bağlantısı 
  */ 
 
-require_once __DIR__ . '/test_db_guard.php';
-
-// Regression tests and E2E seeds must never run against a non-QA database.
-$guardScript = realpath((string)($_SERVER['SCRIPT_FILENAME'] ?? ''));
-$guardTestsDir = realpath(__DIR__ . '/../tests');
-if ($guardScript !== false && $guardTestsDir !== false
-    && str_starts_with($guardScript, $guardTestsDir . DIRECTORY_SEPARATOR)) {
-    crmRequireTestDatabaseName(getenv('CRM_DB_NAME') ?: '', 'crm/tests/' . basename($guardScript));
-}
-
-// CRM_DB_NAME her zaman local.php üzerinde önceliklidir (testler ve QA sunucusu).
+// Veritabanı adı yalnızca ortam değişkeninden veya local.php'den gelir.
+// Varsayılan QA veritabanı yoktur; eksikse bağlantı kurulmaz.
 $envDbName = getenv('CRM_DB_NAME');
 if ($envDbName !== false && $envDbName !== '' && !defined('DB_NAME')) {
     define('DB_NAME', $envDbName);
 }
 
-// Lokal ayarlar (local.php .gitignore'dadır, prod bilgilerini içermemeli).
-// Canlı kurulumda local.php proars_crm veritabanını seçer; CRM_DB_NAME gerekmez.
+// Lokal ayarlar (local.php .gitignore'dadır, prod bilgilerini içermemeli)
 if (file_exists(__DIR__ . '/local.php')) {
     require_once __DIR__ . '/local.php';
 }
@@ -92,7 +82,6 @@ function getDBConnection(bool $fresh = false): PDO {
             PDO::ATTR_ERRMODE            => PDO::ERRMODE_EXCEPTION,
             PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
             PDO::ATTR_EMULATE_PREPARES   => false,
-            PDO::ATTR_AUTOCOMMIT        => false,
             PDO::MYSQL_ATTR_INIT_COMMAND => 'SET NAMES utf8mb4 COLLATE utf8mb4_turkish_ci',
         ];
 

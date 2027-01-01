@@ -122,13 +122,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             itsmLogEvent($ticketId, 'assign', 'Çağrı oluşturulurken atandı.', null, (string)$form['assigned_user_id']);
         }
 
-        require_once INCLUDES_PATH . 'notifications.php';
-        $recipients = portalRecipientsForCustomer($pdo, (int)$form['customer_id']);
-        notify('ticket.created', [
-            'id' => $ticketId,
-            'subject' => $form['subject'],
-        ], $recipients);
-
         require_once INCLUDES_PATH . 'integrations.php';
         integrationDispatch('ticket.created', [
             'ticket_no' => $ticketNo,

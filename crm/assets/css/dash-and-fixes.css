@@ -8,7 +8,6 @@
 /* ---------- Dashboard kart düzeni (dash-*) ---------- */
 .dash-unit { position: relative; }
 .dash-hidden { display: none !important; }
-body.dash-editing .dash-hidden { display: block !important; opacity: 0.45; }
 .dash-controls {
     display: none;
     position: absolute;
@@ -58,18 +57,6 @@ body.dash-editing .dash-unit.dash-dragging { opacity: 0.7; }
 .dash-btn-x:hover { background: #fef2f2; border-color: #fca5a5; color: #dc2626; }
 .kpi-grid.dash-solo { grid-template-columns: 1fr; }
 .row.dash-solo > .dash-unit { flex: 0 0 100%; max-width: 100%; width: 100%; }
-
-/* Dashboard grafik ve tablo yardımcıları */
-.dash-chart-box { position: relative; width: 100%; height: 320px; }
-.dash-chart-box.is-status { height: 240px; }
-.dash-chart-center { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; pointer-events: none; }
-.dash-chart-total { font-size: 1.45rem; font-weight: 700; letter-spacing: -0.04em; color: #0f172a; }
-.dash-chart-label { font-size: 12px; color: #64748b; text-transform: uppercase; letter-spacing: 0.06em; }
-.dash-chart-count { font-variant-numeric: tabular-nums; }
-.legend-dot.is-amount { background: linear-gradient(135deg, #60a5fa, #2563eb); }
-.legend-dot.is-count { background: #0ea5e9; border-radius: 50%; }
-.chip.is-success { background: #ecfdf5; color: #047857; border-color: rgba(5, 150, 105, 0.16); }
-.dash-recent-table tbody td { font-size: 0.8rem; }
 
 /* ---------- Okunabilirlik: en küçük yazı 12px ---------- */
 small,

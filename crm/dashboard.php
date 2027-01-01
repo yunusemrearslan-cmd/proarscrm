@@ -276,7 +276,7 @@ require_once INCLUDES_PATH . 'header.php';
     <div class="kpi-card dash-unit" data-dash-card="kpi-approved">
         <div class="kpi-top">
             <span class="kpi-icon is-green"><i class="bi bi-check2-circle"></i></span>
-            <span class="chip is-success">
+            <span class="chip" style="background:#ecfdf5;color:#047857;border-color:rgba(5,150,105,0.16);">
                 <i class="bi bi-trophy"></i> %<?= $stats['win_rate'] ?>
             </span>
         </div>
@@ -297,7 +297,7 @@ require_once INCLUDES_PATH . 'header.php';
                 <?php $firstRev = $stats['monthly_revenue'][0]; ?>
                 <?= formatMoney((float)$firstRev['total'], $firstRev['currency']) ?>
                 <?php if (count($stats['monthly_revenue']) > 1): ?>
-                    <span class="text-muted small ms-1">+<?= count($stats['monthly_revenue']) - 1 ?> döviz</span>
+                    <span class="text-muted" style="font-size:0.78rem;">+<?= count($stats['monthly_revenue']) - 1 ?> döviz</span>
                 <?php endif; ?>
             <?php endif; ?>
         </div>
@@ -366,13 +366,13 @@ require_once INCLUDES_PATH . 'header.php';
                 <span class="chip"><i class="bi bi-activity"></i> Canlı veri</span>
             </div>
             <div class="chart-body">
-                <div class="dash-chart-box">
+                <div style="position: relative; height: 320px; width: 100%;">
                     <canvas id="volumeChart" aria-label="Aylık teklif tutarı ve adedi grafiği" role="img"></canvas>
                 </div>
             </div>
             <div class="chart-legend">
-                <span><span class="legend-dot is-amount"></span>Teklif tutarı (<?= e($defaultCurrency) ?>)</span>
-                <span><span class="legend-dot is-count"></span>Teklif adedi</span>
+                <span><span class="legend-dot" style="background:linear-gradient(135deg,#60a5fa,#2563eb);"></span>Teklif tutarı (<?= e($defaultCurrency) ?>)</span>
+                <span><span class="legend-dot" style="background:#0ea5e9;border-radius:50%;"></span>Teklif adedi</span>
             </div>
         </div>
     </div>
@@ -386,20 +386,20 @@ require_once INCLUDES_PATH . 'header.php';
                 </div>
             </div>
             <div class="chart-body">
-                <div class="dash-chart-box is-status">
+                <div style="position: relative; height: 240px; width: 100%;">
                     <canvas id="statusChart" aria-label="Teklif durum dağılımı" role="img"></canvas>
-                    <div id="statusChartCenter" class="dash-chart-center">
-                        <div class="dash-chart-total"><?= number_format($stats['total_quotes'], 0, ',', '.') ?></div>
-                        <div class="dash-chart-label">teklif</div>
+                    <div id="statusChartCenter" style="position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center; pointer-events:none;">
+                        <div style="font-size:1.45rem; font-weight:700; letter-spacing:-0.04em; color:#0f172a;"><?= number_format($stats['total_quotes'], 0, ',', '.') ?></div>
+                        <div style="font-size:12px; color:#64748b; text-transform:uppercase; letter-spacing:0.06em;">teklif</div>
                     </div>
                 </div>
             </div>
-            <div class="chart-legend flex-column gap-2 pt-0">
+            <div class="chart-legend flex-column gap-2" style="padding-top:0;">
                 <?php foreach (QUOTE_STATUSES as $code => $info): ?>
                     <span class="d-flex align-items-center w-100">
                         <span class="legend-dot" style="background: var(--status-<?= $code ?>);"></span>
                         <?= e($info['label']) ?>
-                        <strong class="ms-auto dash-chart-count"><?= (int)($statusCounts[$code] ?? 0) ?></strong>
+                        <strong class="ms-auto" style="font-variant-numeric:tabular-nums;"><?= (int)($statusCounts[$code] ?? 0) ?></strong>
                     </span>
                 <?php endforeach; ?>
             </div>
@@ -426,7 +426,7 @@ require_once INCLUDES_PATH . 'header.php';
                     <ul class="list-clean">
                         <?php foreach ($topCustomers as $i => $tc): ?>
                         <li class="list-row">
-                            <span class="avatar-soft fw-bold"><?= $i + 1 ?></span>
+                            <span class="avatar-soft" style="font-weight:700;"><?= $i + 1 ?></span>
                             <div class="list-main">
                                 <div class="list-title"><?= e(getCustomerDisplayName($tc)) ?></div>
                                 <div class="list-meta"><?= (int)$tc['quote_count'] ?> onaylı teklif</div>
@@ -512,8 +512,11 @@ require_once INCLUDES_PATH . 'header.php';
                 <p>İlk teklifinizi oluşturmak için "Yeni Teklif" butonuna tıklayın.</p>
             </div>
         <?php else: ?>
+            <style>
+                #recentQuotesTable th, #recentQuotesTable td { font-size: 0.8rem; }
+            </style>
             <div class="table-responsive">
-                <table class="table table-app mb-0 dash-recent-table" id="recentQuotesTable">
+                <table class="table table-app mb-0" id="recentQuotesTable">
                     <thead>
                         <tr>
                             <th>Teklif No</th>
@@ -577,7 +580,7 @@ document.addEventListener('DOMContentLoaded', function () {
     if (typeof Chart === 'undefined') return;
 
     Chart.defaults.font.family = "'Inter', -apple-system, sans-serif";
-    Chart.defaults.font.size = 12;
+    Chart.defaults.font.size = 11.5;
     Chart.defaults.color = '#64748b';
     Chart.defaults.animation.duration = 900;
     Chart.defaults.animation.easing = 'easeOutQuart';

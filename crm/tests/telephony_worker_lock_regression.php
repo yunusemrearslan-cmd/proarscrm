@@ -1,12 +1,5 @@
 <?php
-/
-// Clean up any previous QA test rows to ensure clean state
-try {
-    $pdo->exec("DELETE FROM users WHERE username LIKE 'qa_%' OR email LIKE 'qa_%'");
-} catch (Throwable $e) {
-    // Ignore cleanup errors
-}
-**
+/**
  * Proars CRM - Santral işçisi tek örnek kilidi regresyon testi
  *
  * Test süreci kilit dosyasını kendisi tutar; gerçek worker süreci kilidi
@@ -126,8 +119,6 @@ try {
             if ($aid > 0) { $pdo->prepare('DELETE FROM activities WHERE id = ?')->execute([$aid]); }
             $pdo->prepare('DELETE FROM calls WHERE id = ?')->execute([$callId]);
         }
-        try { $pdo->exec("DELETE FROM audit_log WHERE table_name = 'calls'"); } catch (Throwable $e) {}
-        try { $pdo->exec("DELETE FROM audit_log WHERE table_name = 'activities'"); } catch (Throwable $e) {}
     } catch (Throwable $e) {
         fwrite(STDERR, 'Temizlik hatası: ' . $e->getMessage() . "\n");
     }

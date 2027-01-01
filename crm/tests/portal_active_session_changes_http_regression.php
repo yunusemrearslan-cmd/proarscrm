@@ -1,12 +1,5 @@
 <?php
-/
-// Clean up any previous QA test rows to ensure clean state
-try {
-    $pdo->exec("DELETE FROM users WHERE username LIKE 'qa_%' OR email LIKE 'qa_%'");
-} catch (Throwable $e) {
-    // Ignore cleanup errors
-}
-**
+/**
  * Proars CRM - Portal aktif oturum anında yansıma testi
  *
  * Portal rolü değişince, rol yetkileri düzenlenince ve portal hesabı devre
@@ -167,7 +160,7 @@ try {
     $cookieFiles[] = $adminClient->cookieFile;
     $adminLoginPage = $adminClient->request('GET', 'index.php');
     $adminLogin = $adminClient->request('POST', 'index.php', [
-        'csrf_token' => $adminClient->csrf($adminLoginPage['body']),
+        'csrf_token' => $adminClient->csrfFrom($adminLoginPage['body']),
         'username' => $adminUsername,
         'password' => $adminPassword,
     ]);
@@ -181,7 +174,7 @@ try {
     $customerPortalPath = 'modules/customers/portal.php?customer_id=' . $customerId;
     $page = $adminClient->request('GET', $customerPortalPath);
     $roleSave = $adminClient->request('POST', $customerPortalPath, [
-        'csrf_token' => $adminClient->csrf($page['body']),
+        'csrf_token' => $adminClient->csrfFrom($page['body']),
         'customer_id' => $customerId,
         'action' => 'save',
         'email' => $portalEmail,
@@ -199,7 +192,7 @@ try {
     // 2. Rol viewer yapılınca aynı aktif oturum anında erişimi kaybeder.
     $page = $adminClient->request('GET', $customerPortalPath);
     $roleSaveBack = $adminClient->request('POST', $customerPortalPath, [
-        'csrf_token' => $adminClient->csrf($page['body']),
+        'csrf_token' => $adminClient->csrfFrom($page['body']),
         'customer_id' => $customerId,
         'action' => 'save',
         'email' => $portalEmail,
@@ -219,7 +212,7 @@ try {
     $allowedMatrix['viewer']['tickets']['create'] = true;
     $rolesPage = $adminClient->request('GET', 'modules/settings/portal_roles.php');
     $saveAllowed = $adminClient->request('POST', 'modules/settings/portal_roles.php', array_merge([
-        'csrf_token' => $adminClient->csrf($rolesPage['body']),
+        'csrf_token' => $adminClient->csrfFrom($rolesPage['body']),
         'action' => 'save',
         'matrix_version' => qa_active_matrix_version($rolesPage['body']),
     ], qa_matrix_form($allowedMatrix)), true);
@@ -234,7 +227,7 @@ try {
 
     $rolesPage = $adminClient->request('GET', 'modules/settings/portal_roles.php');
     $saveDenied = $adminClient->request('POST', 'modules/settings/portal_roles.php', array_merge([
-        'csrf_token' => $adminClient->csrf($rolesPage['body']),
+        'csrf_token' => $adminClient->csrfFrom($rolesPage['body']),
         'action' => 'save',
         'matrix_version' => qa_active_matrix_version($rolesPage['body']),
     ], qa_matrix_form($baselineMatrix)), true);
@@ -248,7 +241,7 @@ try {
     // 4. Portal hesabı devre dışı bırakılınca aktif oturum anında kapatılır.
     $page = $adminClient->request('GET', $customerPortalPath);
     $disableRes = $adminClient->request('POST', $customerPortalPath, [
-        'csrf_token' => $adminClient->csrf($page['body']),
+        'csrf_token' => $adminClient->csrfFrom($page['body']),
         'customer_id' => $customerId,
         'action' => 'toggle',
     ]);

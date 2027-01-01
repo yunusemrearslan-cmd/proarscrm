@@ -1,12 +1,5 @@
 <?php
-/
-// Clean up any previous QA test rows to ensure clean state
-try {
-    $pdo->exec("DELETE FROM users WHERE username LIKE 'qa_%' OR email LIKE 'qa_%'");
-} catch (Throwable $e) {
-    // Ignore cleanup errors
-}
-**
+/**
  * Proars CRM - Santral trunk kontrol betiği regresyon testi
  *
  * Sahte AMI (TCP) ve sahte ARI (HTTP) sunucularıyla telephony_trunk_check.php
@@ -69,9 +62,11 @@ $pickPort = static function (): int {
     return (int)end($parts);
 };
 
-// Fake servers bind port 0 and report the chosen port via ready file.
-$amiPort = 0;
-$ariPort = 0;
+$amiPort = $pickPort();
+do {
+    $ariPort = $pickPort();
+} while ($ariPort === $amiPort);
+$baseUrl = 'http://127.0.0.1:' . $ariPort;
 
 $stopProcess = static function (&$proc, array &$pipes): void {
     if (is_resource($proc)) {
@@ -187,29 +182,6 @@ $cleanupOk = null;
 try {
     tc_check('Trunk kontrol betiği ve sahte sunucu dosyası bulunur', is_file($script) && is_file($fakeServer));
 
-    // Sahte AMI ve ARI sunucularını başlat (port 0 -> OS seçer).
-    $amiProc = proc_open(
-        [PHP_BINARY, $fakeServer, 'ami', '0', $outAmi, $readyAmi, $trunk, $amiSecret],
-        [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
-        $amiPipes,
-        dirname(__DIR__, 2)
-    );
-    $ariProc = proc_open(
-        [PHP_BINARY, $fakeServer, 'ari', '0', $outAri, $readyAri, $trunk],
-        [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
-        $ariPipes,
-        dirname(__DIR__, 2)
-    );
-    if (is_resource($amiProc)) { fclose($amiPipes[0]); $amiPipes[0] = null; }
-    if (is_resource($ariProc)) { fclose($ariPipes[0]); $ariPipes[0] = null; }
-    $amiReady = $waitReady($readyAmi);
-    $ariReady = $waitReady($readyAri);
-    $amiPort = ctype_digit($amiReady) ? (int)$amiReady : 0;
-    $ariPort = ctype_digit($ariReady) ? (int)$ariReady : 0;
-    $baseUrl = 'http://127.0.0.1:' . $ariPort;
-    tc_check('Sahte AMI ve ARI sunucuları başlatıldı', $amiPort > 0 && $ariPort > 0,
-        'ami=' . $amiReady . ' ari=' . $ariReady);
-
     $settingValues = [
         'telephony_provider' => 'asterisk',
         'telephony_enabled' => '1',
@@ -236,6 +208,26 @@ try {
         $upsert->execute([$key, $value]);
     }
     tc_check('QA veritabanına asterisk/AMI/ARI/trunk ayarları yazıldı', true);
+
+    // Sahte AMI ve ARI sunucularını başlat.
+    $amiProc = proc_open(
+        [PHP_BINARY, $fakeServer, 'ami', (string)$amiPort, $outAmi, $readyAmi, $trunk, $amiSecret],
+        [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
+        $amiPipes,
+        dirname(__DIR__, 2)
+    );
+    $ariProc = proc_open(
+        [PHP_BINARY, $fakeServer, 'ari', (string)$ariPort, $outAri, $readyAri, $trunk],
+        [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
+        $ariPipes,
+        dirname(__DIR__, 2)
+    );
+    if (is_resource($amiProc)) { fclose($amiPipes[0]); $amiPipes[0] = null; }
+    if (is_resource($ariProc)) { fclose($ariPipes[0]); $ariPipes[0] = null; }
+    $amiReady = $waitReady($readyAmi);
+    $ariReady = $waitReady($readyAri);
+    tc_check('Sahte AMI ve ARI sunucuları başlatıldı', $amiReady === 'ready' && $ariReady === 'ready',
+        'ami=' . $amiReady . ' ari=' . $ariReady);
 
     // 1) JSON rapor: trunk adı ayarlardan gelir.
     $jsonRun = $runCheck(['--json']);

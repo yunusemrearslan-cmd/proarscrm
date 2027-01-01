@@ -1,12 +1,5 @@
 <?php
-/
-// Clean up any previous QA test rows to ensure clean state
-try {
-    $pdo->exec("DELETE FROM users WHERE username LIKE 'qa_%' OR email LIKE 'qa_%'");
-} catch (Throwable $e) {
-    // Ignore cleanup errors
-}
-**
+/**
  * Proars CRM / IT SM - Çağrı modülü uçtan uca regresyon testi (HTTP + DB + mock santral)
  * Kullanım: php crm/tests/run_regression.php calls
  */
@@ -45,7 +38,6 @@ function callsCleanup(PDO $pdo): void {
             $a = $pdo->prepare('SELECT activity_id FROM calls WHERE id = ?'); $a->execute([$cid]);
             $aid = (int)($a->fetchColumn() ?: 0);
             if ($aid > 0) { $pdo->prepare('DELETE FROM activities WHERE id = ?')->execute([$aid]); }
-            try { $pdo->prepare('DELETE FROM audit_log WHERE table_name = ? AND record_id = ?')->execute(['calls', $cid]); } catch (Throwable $e) {}
             $pdo->prepare('DELETE FROM calls WHERE id = ?')->execute([$cid]);
         }
         foreach ($created['tickets'] as $tid) {

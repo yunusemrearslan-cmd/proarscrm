@@ -1,12 +1,5 @@
 <?php
-/
-// Clean up any previous QA test rows to ensure clean state
-try {
-    $pdo->exec("DELETE FROM users WHERE username LIKE 'qa_%' OR email LIKE 'qa_%'");
-} catch (Throwable $e) {
-    // Ignore cleanup errors
-}
-** Proars CRM - Portal viewer ticket nesne erişimi regresyon testi */
+/** Proars CRM - Portal viewer ticket nesne erişimi regresyon testi */
 
 declare(strict_types=1);
 
@@ -96,7 +89,7 @@ try {
     $clientViewer = new QaHttpClient($portalBaseUrl);
     $cookieFiles[] = $clientViewer->cookieFile;
     $loginPage = $clientViewer->request('GET', 'index.php');
-    $token = $clientViewer->csrf($loginPage['body']);
+    $token = $clientViewer->csrfFrom($loginPage['body']);
     $loginRes = $clientViewer->request('POST', 'index.php', [
         'csrf_token' => $token,
         'email' => $emailViewer,
@@ -118,7 +111,7 @@ try {
 
     // 2. Viewer başka ticket'a not ekleyemez.
     $ticketsPage = $clientViewer->request('GET', 'tickets.php');
-    $token = $clientViewer->csrf($ticketsPage['body']);
+    $token = $clientViewer->csrfFrom($ticketsPage['body']);
     $res = $clientViewer->request('POST', 'tickets.php', [
         'csrf_token' => $token,
         'action' => 'add_note',

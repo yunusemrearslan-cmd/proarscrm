@@ -5,6 +5,7 @@
  * Kapsam:
  *  - manage kullanıcı aktiviteler listesinde toplu işlem formunu görür.
  *  - manage kullanıcı tümünü seç kutusunu ve satır seçim kutularını görür.
+ *  - Satır seçim kutuları ids[] ve form="activitiesBulkForm" ile forma bağlanır.
  *  - view kullanıcı toplu işlem formunu ve seçim kutularını görmez.
  *
  * Kullanım:
@@ -90,23 +91,35 @@ try {
 
     $page = $httpManage->request('GET', 'modules/activities/index.php');
     $body = $page['body'];
+    qa_http_check('manage kullanıcı aktiviteler listesini açar',
+        $page['status'] === 200 && str_contains($body, $title1) && str_contains($body, $title2),
+        'durum=' . $page['status']);
 
     $formTag = '';
     if (preg_match('/<form\b[^>]*id="activitiesBulkForm"[^>]*>/i', $body, $formMatch)) {
         $formTag = $formMatch[0];
     }
-    qa_http_check('manage kullanıcı toplu işlem formunu görür',
-        $page['status'] === 200
-        && str_contains($body, $title1)
-        && $formTag !== ''
+    qa_http_check('Toplu işlem formu save.php adresine POST eder',
+        $formTag !== ''
         && preg_match('/\bmethod="post"/i', $formTag) === 1
-        && preg_match('/\baction="[^"]*modules\/activities\/save\.php"/i', $formTag) === 1,
-        'durum=' . $page['status'] . ' ' . $formTag);
+        && preg_match('/\baction="[^"]*modules\/activities\/save\.php"/i', $formTag) === 1
+        && str_contains($body, 'name="module" value="activities"')
+        && str_contains($body, 'name="action" value="bulk"')
+        && $httpManage->csrf($body) !== ''
+        && str_contains($body, 'id="bulk_status"')
+        && str_contains($body, 'Seçilenlere uygula'),
+        $formTag);
 
     $selectAllTag = '';
     if (preg_match('/<input\b[^>]*id="activitiesSelectAll"[^>]*>/i', $body, $selectAllMatch)) {
         $selectAllTag = $selectAllMatch[0];
     }
+    qa_http_check('manage kullanıcı tümünü seç kutusunu görür',
+        $selectAllTag !== ''
+        && str_contains($selectAllTag, 'type="checkbox"')
+        && str_contains($selectAllTag, 'aria-label="Tümünü seç"'),
+        $selectAllTag);
+
     $rowTags = [];
     if (preg_match_all('/<input\b[^>]*name="ids\[\]"[^>]*>/i', $body, $rowMatches)) {
         foreach ($rowMatches[0] as $tag) {
@@ -118,22 +131,22 @@ try {
     $rowWired = static function (int $id) use ($rowTags): bool {
         $tag = $rowTags[$id] ?? '';
         return $tag !== ''
-            && preg_match('/\btype="checkbox"/i', $tag) === 1
             && preg_match('/\bform="activitiesBulkForm"/i', $tag) === 1
-            && preg_match('/\bclass="[^"]*\bactivity-select\b[^"]*"/i', $tag) === 1;
+            && str_contains($tag, 'activity-select');
     };
-    qa_http_check('manage kullanıcı toplu seçim kutularını görür ve satırlar forma bağlıdır',
-        $selectAllTag !== ''
-        && preg_match('/\btype="checkbox"/i', $selectAllTag) === 1
-        && $rowWired($id1) && $rowWired($id2),
+    qa_http_check('manage kullanıcı satır seçim kutularını görür ve bunlar forma bağlıdır',
+        $rowWired($id1) && $rowWired($id2),
         json_encode(array_keys($rowTags)));
 
     $viewPage = $httpView->request('GET', 'modules/activities/index.php');
-    $viewBody = $viewPage['body'];
     qa_http_check('view kullanıcı toplu formu ve seçim kutularını görmez',
         $viewPage['status'] === 200
-        && str_contains($viewBody, $title1)
-        && !preg_match('/id="activitiesBulkForm"|id="activitiesSelectAll"|name="ids\[\]"/', $viewBody),
+        && str_contains($viewPage['body'], $title1)
+        && !str_contains($viewPage['body'], 'id="activitiesBulkForm"')
+        && !str_contains($viewPage['body'], 'id="activitiesSelectAll"')
+        && !str_contains($viewPage['body'], 'name="ids[]"')
+        && !str_contains($viewPage['body'], 'activity-select')
+        && !str_contains($viewPage['body'], 'Seçilenlere uygula'),
         'durum=' . $viewPage['status']);
 } catch (Throwable $e) {
     qa_http_check('Test çalıştırma hatası', false, $e->getMessage());
@@ -160,9 +173,10 @@ foreach ($leftChecks as [$table, $where, $params]) {
     $left += qa_http_count($pdo, "SELECT COUNT(*) FROM {$table} WHERE {$where}", $params);
 }
 $cookieLeft = count(array_filter($cookieFiles, 'is_file'));
-qa_http_check('Geçici QA verileri, çerezler ve temizlik hatası kalmadı',
-    $left === 0 && $cookieLeft === 0 && $cleanupErrors === [],
-    'kalan kayıt=' . $left . ' çerez=' . $cookieLeft . ' hata=' . implode('; ', array_slice($cleanupErrors, 0, 3)));
+qa_http_check('Geçici QA kullanıcı, aktivite ve çerezler temizlendi',
+    $left === 0 && $cookieLeft === 0,
+    'kalan kayıt=' . $left . ' çerez=' . $cookieLeft);
+qa_http_check('Temizlik hatasız tamamlandı', $cleanupErrors === [], implode('; ', array_slice($cleanupErrors, 0, 3)));
 
 echo "\nSonuç: {$results['pass']} geçti, {$results['fail']} başarısız.\n";
 if ($results['fail'] > 0) {

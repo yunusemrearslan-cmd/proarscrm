@@ -1,10 +1,8 @@
-# Yedek veritabanı kullanıcısı kurulumu (proars_backup ve db-backup.cnf)
+# Yedek veritabanı kullanıcısı kurulumu (proars_backup)
 
-Günlük yedek `bin/daily_backup.php` uygulama kullanıcısıyla (`DB_USER`,
-`crm/config/local.php`) çalışır. Root ile bağlanmaz.
-
-`proars_backup` kullanıcısı ve `db-backup.cnf` yeniden gerekli. Bu not,
-`bin/daily_backup.php` için adımları korur.
+Bu betik kaldırıldı; yedekleme artık bin/daily_backup.php ile yapılır.
+Yalnız okuma yetkisi olan `proars_backup` kullanıcısını kullanır.
+Bu not, yeni bir makinede yedeğin çalışması için gereken adımları verir.
 
 ## 1. Kullanıcıyı oluştur
 
@@ -66,41 +64,18 @@ Sayaç dönerse bağlantı hazır. Hata `Access denied` ise parola veya yetki ek
 ## 5. Yedeği çalıştır
 
 ```powershell
-C:\tools\php83\php.exe bin\daily_backup.php
+# tools/backup/crm_backup.ps1 kaldırıldı
 ```
 
-Günlük dosya: `crm/backup/backup.log`.
-Günlük görev, veritabanı dökümünü alır ve web dosyalarını robocopy ile
-`C:\Users\yunemar\backups\crm_daily\.work\<stamp>\files` klasörüne kopyalar.
-Off-PC klasörü tanımlıysa tek şifreli dosya yazılır: `proars_crm_<stamp>.sql.gz.enc`.
-Başarılı koşuda şu satırlar yazılır:
-
-- `Dump written: ...`
-- `Restore test passed: ...`
-- `Off-PC copy verified: ...` (off-PC yolu tanımlıysa)
-- `SUCCESS: daily backup and restore test completed.`
-
-Off-PC klasörü önce `PROARS_OFFSITE_DIR` ortam değişkeninden alınır. Bu değişken
-boşsa `~/.proars/offsite.txt` (`.proars\offsite.txt`) dosyasının ilk satırı kullanılır.
-C: sürücüsündeki bir yol reddedilir (görev hata ile sonlanır). Hiçbir yol
-tanımlı değilse off-PC kopyası uyarı ile atlanır ve görev devam eder.
-
-Bu makineye şu anda harici disk veya ağ paylaşımı yoktur, bu yüzden günlük
-makine onarım görevleri off-PC kopyası yazmaz. Hedef olursa `PROARS_OFFSITE_DIR=D:\Proars Backups`
-veya `C:\Users\yunemar\.proars\offsite.txt` içine `\\sunucu\paylasim\proars` koyun.
-
-İki değer de boşsa günlük görev uyarı yazar ve off-PC kopyayı atlar:
-`WARN: Offsite path is not set ... off-PC copy skipped.` Bu durumda yalnız yerel
-yedekler oluşur.
+Başarılı koşuda log şunu yazar: `Yedek alindi: <tarih>.zip`.
+Kimlik dosyası yoksa betik şu iletiyle durur: `Kimlik dosyasi bulunamadi: <yol>`.
 
 ## 6. İsteğe bağlı ayarlar
 
 | Ortam değişkeni | Anlamı |
 |---|---|
-| `PROARS_BACKUP_FILES` | Arşivlenecek klasör (varsayılan depo kökü: `C:\Users\yunemar\Documents\Proars CRM`) |
-| `PROARS_OFFSITE_DIR` | Off-PC klasörü; tanımlıysa `~/.proars/offsite.txt` ilk satırı yerine kullanılır |
-
-`PROARS_DB_CNF` artık gerekmez.
+| `PROARS_DB_CNF` | Başka bir kimlik dosyası yolu |
+| `PROARS_OFFSITE_DIR` | İkinci kopya klasörü |
 
 ## İlgili not
 

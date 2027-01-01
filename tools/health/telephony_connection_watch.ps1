@@ -7,8 +7,13 @@
 
 $repoRoot  = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 $crmDir    = Join-Path $repoRoot 'crm'
-. "$PSScriptRoot\..\common\log.ps1"
-$logDir    = Get-ProarsLogDir -RepoRoot $repoRoot
+$profileCandidate = Split-Path -Parent (Split-Path -Parent $repoRoot)
+$visibleUserProfile = (Test-Path -LiteralPath $profileCandidate -PathType Container) -and (
+    (Test-Path -LiteralPath (Join-Path $profileCandidate '.proars')) -or
+    ((Split-Path -Leaf (Split-Path -Parent $profileCandidate)) -ieq 'Users')
+)
+$userHome  = if ($env:PROARS_USER_HOME) { $env:PROARS_USER_HOME } elseif ($visibleUserProfile) { $profileCandidate } elseif ($HOME) { $HOME } else { [Environment]::GetFolderPath('UserProfile') }
+$logDir    = if ($env:PROARS_LOG_DIR) { $env:PROARS_LOG_DIR } else { Join-Path $userHome 'logs' }
 $logFile   = if ($env:PROARS_TELEPHONY_CONNECTION_LOG) { $env:PROARS_TELEPHONY_CONNECTION_LOG } else { Join-Path $logDir 'telephony_connection.log' }
 $alertFile = if ($env:PROARS_TELEPHONY_CONNECTION_ALERT) { $env:PROARS_TELEPHONY_CONNECTION_ALERT } else { Join-Path $logDir 'telephony_connection_alert.txt' }
 $stateFile = if ($env:PROARS_TELEPHONY_CONNECTION_STATE) { $env:PROARS_TELEPHONY_CONNECTION_STATE } else { Join-Path $logDir 'telephony_connection_state.json' }
@@ -26,6 +31,8 @@ $phpExe    = if ($env:PROARS_PHP_EXE) { $env:PROARS_PHP_EXE } elseif ($phpComman
 $alertMailer = if ($env:PROARS_TELEPHONY_ALERT_MAILER) { $env:PROARS_TELEPHONY_ALERT_MAILER } else { Join-Path $crmDir 'bin\telephony_health_alert_mail.php' }
 $msgExe    = if ($env:PROARS_TELEPHONY_CONNECTION_MSG_EXE) { $env:PROARS_TELEPHONY_CONNECTION_MSG_EXE } elseif ($env:PROARS_TELEPHONY_HEALTH_MSG_EXE) { $env:PROARS_TELEPHONY_HEALTH_MSG_EXE } else { 'msg.exe' }
 
+. "$PSScriptRoot\..\common\log.ps1"
+
 foreach ($dir in @((Split-Path -Parent $logFile), (Split-Path -Parent $alertFile), (Split-Path -Parent $stateFile))) {
     if ($dir -and -not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
 }
@@ -34,12 +41,12 @@ function Write-WatchLog($status, $message) { Write-LogEntry $logFile $status $me
 
 function Send-WatchAlert([string]$kind, [string]$text) {
     $alert = Send-TelephonyAlert -Kind $kind -Text $text -NoDesktop $noDesktop -MsgExe $msgExe -PhpExe $phpExe -MailerScript $alertMailer
-    $null = Write-WatchLog $alert.Level $alert.Message
-    return [bool]$alert.Mailed
+    Write-WatchLog $alert.Level $alert.Message
+    return $alert.Mailed
 }
 
 function Read-WatchState {
-    $state = @{ failing = $false; failing_since = ''; alerted = $false; last_alert = '' }
+    $state = @{ failing = $false; failing_since = ''; alerted = $false }
     if (Test-Path -LiteralPath $stateFile) {
         try {
             $parsed = Get-Content -LiteralPath $stateFile -Raw -Encoding UTF8 | ConvertFrom-Json
@@ -47,7 +54,6 @@ function Read-WatchState {
                 $state.failing = [bool]$parsed.failing
                 $state.failing_since = [string]$parsed.failing_since
                 $state.alerted = [bool]$parsed.alerted
-                if ($parsed.PSObject.Properties.Name -contains 'last_alert') { $state.last_alert = [string]$parsed.last_alert }
             }
         } catch { }
     }
@@ -56,7 +62,7 @@ function Read-WatchState {
 
 function Save-WatchState($state) {
     try {
-        Write-AtomicTextFile -Path $stateFile -Text ($state | ConvertTo-Json -Depth 4)
+        Set-Content -LiteralPath $stateFile -Value ($state | ConvertTo-Json -Depth 4) -Encoding UTF8
     } catch { }
 }
 
@@ -71,12 +77,6 @@ function ConvertTo-UnixSeconds([string]$value) {
     return 0
 }
 
-$lock = Enter-FileLock -Path $stateFile -TimeoutMs 10000
-if (-not $lock.Acquired) {
-    Write-WatchLog 'INFO' 'Baska bir santral baglanti izleyicisi calisiyor; bu calisma atlandi.'
-    exit 0
-}
-try {
 $state = Read-WatchState
 $now = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
 
@@ -139,23 +139,15 @@ if ($elapsed -le $threshold) {
 }
 
 $cleanDetail = "Santral baglanti hatasi ${elapsed} sn'dir suruyor (esik ${threshold} sn): $errorText"
-Write-AtomicTextFile -Path $alertFile -Text "$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss') $cleanDetail"
+Set-Content -LiteralPath $alertFile -Value "$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss') $cleanDetail" -Encoding UTF8
 
 if (-not $state.alerted) {
     Write-WatchLog 'FAIL' $cleanDetail
-    $mailed = Send-WatchAlert 'failure' "Proars CRM santral baglanti izleyicisi BASARISIZ: $cleanDetail"
-    if ($mailed) {
-        $state.alerted = $true
-        $state.last_alert = (Get-Date).ToString('o')
-    } else {
-        Write-WatchLog 'WARN' 'Masaustu/e-posta uyarisi gonderilemedi; bir sonraki kontrolde yeniden denenecek.'
-    }
+    $state.alerted = $true
+    [void](Send-WatchAlert 'failure' "Proars CRM santral baglanti izleyicisi BASARISIZ: $cleanDetail")
 } else {
     Write-WatchLog 'INFO' "Ayni baglanti hatasi suruyor; uyari tekrarlanmadi: $cleanDetail"
 }
 Save-WatchState $state
 Trim-LogFile $logFile
 exit 1
-} finally {
-    Exit-FileLock $lock
-}

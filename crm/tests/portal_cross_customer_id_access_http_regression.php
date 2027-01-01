@@ -1,12 +1,5 @@
 <?php
-/
-// Clean up any previous QA test rows to ensure clean state
-try {
-    $pdo->exec("DELETE FROM users WHERE username LIKE 'qa_%' OR email LIKE 'qa_%'");
-} catch (Throwable $e) {
-    // Ignore cleanup errors
-}
-**
+/**
  * Proars CRM - Portal müşteriler arası ID erişimi regresyon testi
  *
  * Başka müşterinin portal ticket, sipariş, teklif, sözleşme ve eklerine
@@ -42,8 +35,8 @@ if (!function_exists('curl_init')) {
 }
 
 $pdo = getDBConnection();
-// Seed only the QA user; the test creates its own customers and quotes.
-$existingAdmin = qa_seed_qa_rows($pdo, withCustomer: false, withQuote: false)['user_id'];
+// Seed one CRM user; the test creates its own customers and quotes.
+$existingAdmin = qa_seed_admin($pdo);
 $suffix = bin2hex(random_bytes(4));
 $password = 'PortalCross!' . bin2hex(random_bytes(5));
 $fixtures = ['customers' => [], 'portal_users' => [], 'tickets' => [], 'quotes' => [], 'documents' => []];
@@ -111,7 +104,6 @@ function qa_cross_cleanup(PDO $pdo): void
 
 register_shutdown_function(static function () use ($pdo): void {
     qa_cross_cleanup($pdo);
-    try { qa_cleanup_qa_rows($pdo); } catch (Throwable $e) { }
 });
 
 try {
@@ -231,7 +223,7 @@ try {
         'status=' . $ownQuote['status']
     );
     $profilePage = $clientA->request('GET', 'profile.php');
-    $token = $clientA->csrf($profilePage['body']);
+    $token = $clientA->csrfFrom($profilePage['body']);
 
     /* ---------------- Ticket ---------------- */
     $res = $clientA->request('GET', 'ticket_detail.php?id=' . $ticketB);

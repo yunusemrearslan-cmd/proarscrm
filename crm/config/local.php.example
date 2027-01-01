@@ -1,0 +1,21 @@
+<?php
+/**
+ * Proars CRM - LOKAL GELİŞTİRME AYARI (örnek)
+ *
+ * Kullanım:
+ *   1) Bu dosyayı kopyalayın:  config/local.php.example -> config/local.php
+ *   2) Aşağıdaki 4 satırı kendi bilgisayarınızdaki MySQL bilgilerine göre doldurun.
+ *   3) config/local.php dosyası git'e eklenmez (yerelde kalır, canlıyı etkilemez).
+ *
+ * Not: config/database.php önce bu dosyayı yükler. Burada tanımlı sabitler
+ *      prod varsayılanlarını ezer. Tanımlamazsanız ortam değişkenleri
+ *      (CRM_DB_HOST / CRM_DB_NAME / CRM_DB_USER / CRM_DB_PASS) kullanılır.
+ *
+ * Varsayılan DB adı canlı sunucudaki mevcut adıdır (proarsc1_myteklif).
+ * Yeni adı (ör. proars_crm) kullanmak için burada veya CRM_DB_NAME ile belirtin.
+ */
+
+define('DB_HOST', '127.0.0.1');
+define('DB_NAME', 'proars_crm_local');
+define('DB_USER', 'root');
+define('DB_PASS', ''); // XAMPP varsayılanı boştur; sizde şifreliyse buraya yazın

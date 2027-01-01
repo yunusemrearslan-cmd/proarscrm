@@ -19,7 +19,7 @@ if (PHP_SAPI !== 'cli') {
 $historyFile = null;
 $runMode = in_array('--run', $argv, true);
 
-foreach (array_slice($argv, 1) as $arg) {
+foreach ($argv as $idx => $arg) {
     if ($arg === '--run') { continue; }
     if (strpos($arg, '--') === 0) { continue; }
     if (is_file($arg) && $historyFile === null) {
@@ -37,10 +37,7 @@ if ($runMode) {
         fwrite(STDERR, "Runner not found: $runner\n");
         exit(1);
     }
-    // The runner writes its own history record; point it at this file.
-    $env = getenv() ?: [];
-    $env['CRM_TEST_HISTORY_FILE'] = $historyFile;
-    $proc = proc_open([PHP_BINARY, $runner], [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes, null, $env);
+    $proc = proc_open([PHP_BINARY, $runner], [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
     if (!is_resource($proc)) {
         fwrite(STDERR, "Could not start runner.\n");
         exit(1);
@@ -59,12 +56,6 @@ if ($runMode) {
     $passed = 0;
     $failed = 0;
     $failedNames = [];
-    $retriedTests = [];
-    // Parse from output for retried tests
-    if (preg_match_all('/\[WARN\]\s+(\S+)\s+testi/', $output, $matches)) {
-        $retriedTests = $matches[1];
-    }
-
     // Parse passed/failed from summary
     if (preg_match('/Geçen test dosyası:\s*(\d+)/', $output, $m)) {
         $passed = (int)$m[1];
@@ -73,8 +64,22 @@ if ($runMode) {
         $failed = (int)$m[1];
     }
 
-    // The runner already appended its record (failed_tests, leak_count).
-    echo "\nHistory: $historyFile\n";
+    // Persist to history
+    $history = is_file($historyFile) ? (json_decode(file_get_contents($historyFile), true) ?: []) : [];
+    if (!is_array($history)) { $history = []; }
+    $history[] = [
+        'failed_tests' => $failedNames,
+        'duration_ms' => 0,
+        'passed' => $passed,
+        'failed' => $failed,
+        'timestamp' => date('c'),
+        'leak_count' => null,
+        'shard' => getenv('CRM_SHARD_INDEX') ?? '0',
+        'shard_total' => getenv('CRM_SHARD_TOTAL') ?? '4',
+    ];
+    @file_put_contents($historyFile, json_encode($history, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE), LOCK_EX);
+
+    echo "\nHistory persisted to: $historyFile\n";
     exit($exitCode);
 }
 
@@ -91,92 +96,35 @@ if (!is_array($history) || count($history) === 0) {
 }
 
 $testCounts = [];
-$fullSuiteCount = 0;
 foreach ($history as $run) {
-    if (!is_array($run)) { continue; }
-    $fullSuite = !empty($run['full_suite']);
-    $ranTests = isset($run['ran_tests']) && is_array($run['ran_tests']) ? $run['ran_tests'] : [];
-    $failedTests = isset($run['failed_tests']) && is_array($run['failed_tests']) ? $run['failed_tests'] : [];
-    if (!$fullSuite) {
-        // Single-test run: only count the selected test.
-        foreach ($ranTests as $test) {
+    if (is_array($run) && isset($run["failed_tests"]) && is_array($run["failed_tests"])) {
+        foreach ($run["failed_tests"] as $test) {
             if (!isset($testCounts[$test])) {
-                $testCounts[$test] = ['failures' => 0, 'total' => 0, 'full_suite_runs' => 0];
+                $testCounts[$test] = ["failures" => 0, "total" => 0];
             }
-            $testCounts[$test]['total']++;
-            if (in_array($test, $failedTests, true)) {
-                $testCounts[$test]['failures']++;
-            }
-        }
-        continue;
-    }
-    $fullSuiteCount++;
-    foreach ($ranTests as $test) {
-        if (!isset($testCounts[$test])) {
-            $testCounts[$test] = ['failures' => 0, 'total' => 0, 'full_suite_runs' => 0];
-        }
-        $testCounts[$test]['total']++;
-        $testCounts[$test]['full_suite_runs']++;
-        if (in_array($test, $failedTests, true)) {
-            $testCounts[$test]['failures']++;
+            $testCounts[$test]["failures"]++;
+            $testCounts[$test]["total"]++;
         }
     }
 }
 
 $rates = [];
 foreach ($testCounts as $test => $counts) {
-    $rate = $counts['total'] > 0 ? ($counts['failures'] / $counts['total'] * 100) : 0;
+    $rate = $counts["total"] > 0 ? ($counts["failures"] / $counts["total"] * 100) : 0;
     $rates[$test] = [
-        'failures' => $counts['failures'],
-        'total' => $counts['total'],
-        'rate' => round($rate, 2),
-        'full_suite_runs' => $counts['full_suite_runs'],
+        "failures" => $counts["failures"],
+        "total" => $counts["total"],
+        "rate" => round($rate, 2),
     ];
 }
 arsort($rates);
 
-echo "=== Per-test failure rates (full-suite runs weighted, single-test runs counted separately) ===\n";
-echo sprintf("%-30s %6s %7s %8s %13s\n", "Test", "Fail", "Total", "Rate %", "FullSuiteRuns");
+echo "=== Per-test failure rates (sorted by most intermittent) ===\n";
+echo sprintf("%-30s %6s %7s %8s\n", "Test", "Fail", "Total", "Rate %");
 foreach ($rates as $test => $data) {
-    echo sprintf("%-30s %6s %7s %8.2f %13s\n", $test, $data['failures'], $data['total'], $data['rate'], $data['full_suite_runs']);
+    echo sprintf("%-30s %6s %7s %8.2f\n", $test, $data["failures"], $data["total"], $data["rate"]);
 }
 echo "\nTotal runs analyzed: " . count($history) . "\n";
-echo "Full-suite runs: " . $fullSuiteCount . "\n";
 
-// Show retried tests summary
-$retriedCounts = [];
-foreach ($history as $run) {
-    if (is_array($run) && isset($run["retried_tests"]) && is_array($run["retried_tests"])) {
-        foreach ($run["retried_tests"] as $test) {
-            if (!isset($retriedCounts[$test])) {
-                $retriedCounts[$test] = 0;
-            }
-            $retriedCounts[$test]++;
-        }
-    }
-}
-if (!empty($retriedCounts)) {
-    echo "\n=== Retried tests (flaky tests that passed on retry) ===\n";
-    foreach ($retriedCounts as $test => $count) {
-        echo sprintf("%-30s %d retry(ies)\n", $test, $count);
-    }
-}
-
-// Leak tracking: QA rows the tests left behind (full-suite runs only).
-$leakRuns = 0;
-$lastLeak = null;
-$fullSuiteRuns = 0;
-foreach ($history as $run) {
-    if (!is_array($run) || !array_key_exists('leak_count', $run)) { continue; }
-    if (empty($run['full_suite'])) { continue; }
-    $fullSuiteRuns++;
-    $lastLeak = $run['leak_count'];
-    if (is_int($lastLeak) && $lastLeak > 0) { $leakRuns++; }
-}
-if ($lastLeak !== null) {
-    echo "\n=== Leak tracking (full-suite runs) ===\n";
-    echo "Runs with leftover QA rows: $leakRuns of " . $fullSuiteRuns . "\n";
-    echo "Last leak_count: " . ($lastLeak === -1 ? 'check error' : (string)$lastLeak) . "\n";
-}
 
 exit(0);

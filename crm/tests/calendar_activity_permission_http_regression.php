@@ -1,12 +1,5 @@
 <?php
-/
-// Clean up any previous QA test rows to ensure clean state
-try {
-    $pdo->exec("DELETE FROM users WHERE username LIKE 'qa_%' OR email LIKE 'qa_%'");
-} catch (Throwable $e) {
-    // Ignore cleanup errors
-}
-**
+/**
  * Proars CRM - Takvim ve aktivite için none/view/manage HTTP yetki regresyon testi
  *
  * Kapsam:
@@ -286,7 +279,7 @@ try {
         && (int)$auditRow['record_id'] === $deleteActivityId
         && $auditRow['action'] === 'delete'
         && $auditTime !== false
-        && abs(strtotime($pdo->query("SELECT NOW()")->fetchColumn()) - $auditTime) <= 3600
+        && abs($deleteTime - $auditTime) <= 60
         && ($auditOld['title'] ?? '') === $deleteTitle
         && ($auditOld['status'] ?? '') === 'pending',
         'kullanici=' . ($auditRow['user_id'] ?? 'yok') . ' zaman=' . ($auditRow['created_at'] ?? 'yok') . ' baslik=' . ($auditOld['title'] ?? 'yok'));

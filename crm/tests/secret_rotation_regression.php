@@ -1,12 +1,5 @@
 <?php
-/
-// Clean up any previous QA test rows to ensure clean state
-try {
-    $pdo->exec("DELETE FROM users WHERE username LIKE 'qa_%' OR email LIKE 'qa_%'");
-} catch (Throwable $e) {
-    // Ignore cleanup errors
-}
-**
+/**
  * Anahtar sürümleme, mail hesabı parola rotasyonu, entegrasyon sırrı, API anahtarı,
  * TOTP sırrı ve migration 114 dönüşümü regresyon testi.
  *
@@ -60,11 +53,6 @@ $tempTableCreated = false;
 // Orijinal settings/integrations kayıtlarını yedekle; test sonunda geri yükle.
 $originalSettings = $pdo->query('SELECT * FROM settings')->fetchAll(PDO::FETCH_ASSOC);
 $originalIntegrations = $pdo->query('SELECT * FROM integrations')->fetchAll(PDO::FETCH_ASSOC);
-
-// Temporarily neutralize secrets.php so the empty-key-ring scenario can be tested.
-$secretsPath = __DIR__ . '/../config/secrets.php';
-$secretsBackup = is_file($secretsPath) ? file_get_contents($secretsPath) : null;
-file_put_contents($secretsPath, "<?php\nreturn ['encryption_key' => 'itgazQbElh2w/GgjEasNhbqgapYKpyucBz3fbAGjGZ0='];\n");
 
 try {
     // Test sırasında dış ortam değişkenleri etkisiz olsun.
@@ -550,9 +538,6 @@ try {
     putenv('ENCRYPTION_ACTIVE_VERSION');
     putenv('CRM_API_KEY');
     putenv('API_KEY');
-    if ($secretsBackup !== null) {
-        file_put_contents($secretsPath, $secretsBackup);
-    }
 }
 
 echo "\nSonuç: {$results['pass']} geçti, {$results['fail']} başarısız.\n";

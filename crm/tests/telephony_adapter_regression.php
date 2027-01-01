@@ -1,12 +1,5 @@
 <?php
-/
-// Clean up any previous QA test rows to ensure clean state
-try {
-    $pdo->exec("DELETE FROM users WHERE username LIKE 'qa_%' OR email LIKE 'qa_%'");
-} catch (Throwable $e) {
-    // Ignore cleanup errors
-}
-**
+/**
  * Proars CRM - Santral adapter katmanı regresyon testi (mock sağlayıcı)
  * Kullanım: php crm/tests/telephony_adapter_regression.php
  */
@@ -121,8 +114,8 @@ $pdo = getDBConnection();
 register_shutdown_function(static function () use ($pdo): void {
     qa_cleanup_qa_rows($pdo);
 });
-// Seed only the QA user for call activity creation.
-$existingAdmin = qa_seed_qa_rows($pdo, withCustomer: false, withQuote: false)['user_id'];
+// Seed an active user for call activity creation.
+$existingAdmin = qa_seed_admin($pdo);
 $pdo->exec("DELETE FROM call_participants WHERE call_id IN (SELECT id FROM calls WHERE provider = 'asterisk')");
 $pdo->exec("DELETE FROM call_notes WHERE call_id IN (SELECT id FROM calls WHERE provider = 'asterisk')");
 $pdo->exec("DELETE FROM call_events WHERE call_id IN (SELECT id FROM calls WHERE provider = 'asterisk')");
@@ -811,8 +804,8 @@ PHP
             if ($aid > 0) { $pdo->prepare('DELETE FROM activities WHERE id = ?')->execute([$aid]); }
         }
         if ($customerId > 0) { $pdo->prepare('DELETE FROM customers WHERE id = ?')->execute([$customerId]); }
-        try { $pdo->exec("DELETE FROM audit_log WHERE table_name = 'calls'"); } catch (Throwable $e) {}
-        try { $pdo->exec("DELETE FROM audit_log WHERE table_name = 'activities'"); } catch (Throwable $e) {}
+        // Remove the seeded QA fixtures so they do not leak between runs.
+        qa_cleanup_qa_rows($pdo);
     } catch (Throwable $e) {
         fwrite(STDERR, 'Temizlik hatası: ' . $e->getMessage() . "\n");
     }
