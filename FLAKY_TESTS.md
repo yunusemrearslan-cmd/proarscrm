@@ -87,7 +87,7 @@ The regression runner (`run_tests.sh` and `run_regression.php`) includes automat
 Fresh MySQL instance for local development:
 
 1. Run: `docker compose up -d`
-2. Wait for MySQL container to start (port 3307)
+2. Wait for MySQL container to start (port 3308)
 3. Authenticate with:
    - `root`/`root` via `127.0.0.1:3306`
    - `proars_app`/`proars_app` via `127.0.0.1:3306`
