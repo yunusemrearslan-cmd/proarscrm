@@ -1,8 +1,6 @@
 <?php
 declare(strict_types=1);
 
-require_once __DIR__ . '/../config/app.php';
-
 $pass = 0;
 $fail = 0;
 $failures = [];
@@ -23,10 +21,10 @@ if ($mysqlBin === '') {
     exit(1);
 }
 
-$dbHost = (string)(getenv('CRM_DB_HOST') ?: (defined('DB_HOST') ? DB_HOST : '127.0.0.1'));
-$dbPort = (string)(getenv('CRM_DB_PORT') ?: (defined('DB_PORT') ? (string)DB_PORT : '3306'));
-$adminUser = (string)(getenv('CRM_DB_ADMIN_USER') ?: (getenv('CRM_DB_USER') ?: (defined('DB_USER') ? DB_USER : 'root')));
-$adminPass = (string)(getenv('CRM_DB_ADMIN_PASS') ?: (getenv('CRM_DB_PASS') ?: (defined('DB_PASS') ? DB_PASS : '')));
+$dbHost = (string)(getenv('CRM_DB_HOST') ?: '127.0.0.1');
+$dbPort = (string)(getenv('CRM_DB_PORT') ?: '3306');
+$adminUser = (string)(getenv('CRM_DB_ADMIN_USER') ?: getenv('CRM_DB_USER') ?: 'root');
+$adminPass = (string)(getenv('CRM_DB_ADMIN_PASS') ?: getenv('CRM_DB_PASS') ?: '');
 
 $runMysql = static function (string $sql, ?string &$err = null) use ($mysqlBin, $dbHost, $dbPort, $adminUser, $adminPass): bool {
     $err = null;
@@ -64,7 +62,6 @@ $pass2 = 'Q!b%ss"2' . $suffix;
 
 $cleanup = static function () use ($runMysql, $qaDb, $qaUser, $dbHost): void {
     $safeUser = str_replace(["\\", "'"], ["\\\\", "''"], $qaUser);
-    $safeHost = str_replace(["\\", "'"], ["\\\\", "''"], $dbHost);
     $sql = "DROP DATABASE IF EXISTS `{$qaDb}`;";
     foreach (array_values(array_unique(['localhost', $dbHost])) as $host) {
         $h = str_replace(["\\", "'"], ["\\\\", "''"], $host);

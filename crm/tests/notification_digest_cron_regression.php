@@ -125,6 +125,39 @@ try {
 } catch (Throwable $e) {
 }
 
+// Inactive-user and empty-email paths: pending rows must be drained (marked sent), no mail.
+$suffix3 = bin2hex(random_bytes(4));
+$inactiveEmail = "qa_dg_inactive_{$suffix3}@example.invalid";
+$emptyEmailUser = "qa_dg_empty_{$suffix3}";
+$pdo->prepare("INSERT INTO users (username, email, password, full_name, role, is_active, created_at, updated_at) VALUES (?, ?, ?, ?, 'manager', 0, NOW(), NOW())")
+    ->execute(["qa_dg_inactive_{$suffix3}", $inactiveEmail, "QaDgInactive{$suffix3}", "QA Digest Inactive {$suffix3}"]);
+$inactiveUserId = (int)$pdo->lastInsertId();
+$pdo->prepare("INSERT INTO users (username, email, password, full_name, role, is_active, created_at, updated_at) VALUES (?, '', ?, ?, 'manager', 1, NOW(), NOW())")
+    ->execute([$emptyEmailUser, "QaDgEmpty{$suffix3}", "QA Digest Empty {$suffix3}"]);
+$emptyUserId = (int)$pdo->lastInsertId();
+setUserDigestMode($pdo, $inactiveUserId, 'hourly');
+setUserDigestMode($pdo, $emptyUserId, 'hourly');
+enqueueDigestItem($pdo, $inactiveUserId, $inactiveEmail, 'QA Digest Inactive', 'ticket.created', ['id' => 300], '', 'ticket', 300);
+enqueueDigestItem($pdo, $emptyUserId, '', 'QA Digest Empty', 'ticket.created', ['id' => 301], '', 'ticket', 301);
+
+processNotificationDigests(50);
+
+$inactivePending = (int)$pdo->query("SELECT COUNT(*) FROM notification_digest_queue WHERE user_id = {$inactiveUserId} AND sent_at IS NULL")->fetchColumn();
+$emptyPending = (int)$pdo->query("SELECT COUNT(*) FROM notification_digest_queue WHERE user_id = {$emptyUserId} AND sent_at IS NULL")->fetchColumn();
+$inactiveMail = (int)$pdo->query("SELECT COUNT(*) FROM mail_outbox WHERE context = 'digest' AND to_emails = " . $pdo->quote($inactiveEmail))->fetchColumn();
+$emptyMail = (int)$pdo->query("SELECT COUNT(*) FROM mail_outbox WHERE context = 'digest' AND user_id = " . (int)$emptyUserId)->fetchColumn();
+check('inactive user: pending digest drained', $inactivePending === 0, "pending={$inactivePending}");
+check('inactive user: no digest mail sent', $inactiveMail === 0, "mail_count={$inactiveMail}");
+check('empty email: pending digest drained', $emptyPending === 0, "pending={$emptyPending}");
+check('empty email: no digest mail sent', $emptyMail === 0, "mail_count={$emptyMail}");
+
+try {
+    try { $pdo->exec("DELETE FROM notification_digest_queue WHERE user_id IN (" . (int)$inactiveUserId . "," . (int)$emptyUserId . ")"); } catch (Throwable $e) {}
+    try { $pdo->exec("DELETE FROM mail_outbox WHERE context = 'digest' AND (to_emails = " . $pdo->quote($inactiveEmail) . " OR user_id = " . (int)$emptyUserId . ")"); } catch (Throwable $e) {}
+    try { $pdo->exec("DELETE FROM users WHERE id IN (" . (int)$inactiveUserId . "," . (int)$emptyUserId . ")"); } catch (Throwable $e) {}
+} catch (Throwable $e) {
+}
+
 echo "\nSonuç: {$passed} geçti, {$failed} başarısız.\n";
 if ($failed > 0) {
     foreach ($failures as $f) {

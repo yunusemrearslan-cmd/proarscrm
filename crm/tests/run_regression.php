@@ -324,6 +324,7 @@ $tests = [
     'email_sync' => ['label' => 'E-posta senkronizasyon regresyon testi (manuel, otomatik, tekrar kayıt, hata UI)'],
     'email_sync_save_failure_repeat' => ['label' => 'E-posta senkron kaydetme hatası (tekrar): UID 4 en fazla 3 kez denenir (imleç UID 4 önünde kalır), ardından atlanır ve imleç ilerler (fake IMAP)'],
     'email_sync_save_success_repeat' => ['label' => 'E-posta senkron basarili retry: hata giderilince UID kaydedilir, kalici hata satiri silinir (fake IMAP)', 'script' => 'email_sync_save_success_repeat_regression.php'],
+    'email_sync_health_dashboard' => ['label' => 'E-posta eşitleme sağlık paneli: başarısız UID kalıcı hata satırı olarak görünür'],
     'email_sync_concurrency' => ['label' => 'E-posta senkron eşzamanlılığı: aynı hesap için ikinci koşu kilitlenir, mail iki kez indirilmez, UID durumu korunur (fake IMAP sunucusu gerekir)'],
     'email_sync_kill_resume' => ['label' => 'E-posta senkron yarıda kesilme: öldürülen koşudan sonra ikinci koşu yalnızca eksik mailleri içe aktarır, UID durumu korunur (fake IMAP sunucusu gerekir)'],
     'email_mime_charset' => ['label' => 'E-posta gövde okuma: eksik/geçersiz charset, UTF-8 ve JSON güvenliği'],
@@ -390,6 +391,9 @@ $tests = [
     'notification_deep_links' => ['label' => 'Bildirim derin baglantilari: ticket, invoice, order, customer, contract'],
     'notification_preferences' => ['label' => 'Bildirim tercihleri sayfasi: toggle ve sessiz saatler'],
     'notification_digest_preferences' => ['label' => 'Digest modu tercihi: admin ve self-service kayit/yukleme'],
+    'notification_digest' => ['label' => 'Bildirim özeti: olaylar gruplanır ve tek e-posta çıkar'],
+    'notification_digest_cron' => ['label' => 'Bildirim özeti cron/süreç: bekleyen digest işlenir'],
+    'notification_business_events' => ['label' => 'Bildirim iş olayları: contract/invoice/sla anahtarları'],
     'notification_admin_preferences' => ['label' => 'Admin bildirim tercihleri sayfasi: rol korumasi, kullanici listesi ve kaydetme'],
     'notification_my_page' => ['label' => 'My notifications sayfasi redirect ve yukleme'],
     'notification_recipient_routing' => ['label' => 'Bildirim alıcı yönlendirme: ticket assignee ve in-app satırlar'],
@@ -425,6 +429,7 @@ $tests = [
     'live_cron_health' => ['label' => 'Canlı cron ve yedek dosyası hata/gecikme uyarıları'],
     'cron_archive_mail_outbox_old_schema' => ['label' => 'Mail outbox arşivi: eski şema (resent_at yok) uyumluluğu', 'script' => 'cron_archive_mail_outbox_old_schema_regression.php'],
     'restore_drill' => ['label' => 'Şifreli off-PC yedekten otomatik geri yükleme tatbikatı ve hata uyarısı'],
+    'qa_db_provision_password' => ['label' => 'QA DB provision: !, % ve çift tırnak içeren şifrelerle iki kez provision, eski şifre çalışmaz yeni çalışır', 'timeout' => 120],
     'check_offsite_path' => ['label' => 'Off-PC yedek konumu kontrolü: env önceliği, boş dosya, eksik yol ve C: reddi', 'script' => 'check_offsite_path_regression.php', 'timeout' => 60],
     'daily_backup_offsitedir' => ['label' => 'Günlük yedek offsite dizini: PROARS_OFFSITE_DIR, offsite.txt ilk satırı, boş konum ve C: yolu reddi'],
     'daily_backup_offsite_copy' => ['label' => 'Günlük yedek off-PC kopya: PROARS_OFFSITE_DIR ayarliysa kopya yazilir, bos ise atlanir, C: yolunda hata', 'timeout' => 420],
@@ -522,25 +527,34 @@ if ($changedOnly) {
 
 }
 
-// Worker sharding: CRM_WORKER_* (when set) splits the suite by a stable hash.
+// Shard: CRM_SHARD_* splits the selected suite into contiguous shards.
+$shardIndex = (int)(getenv('CRM_SHARD_INDEX') ?: 0);
+$shardTotal = (int)(getenv('CRM_SHARD_TOTAL') ?: 1);
+if ($shardTotal > 1) {
+    if ($shardIndex < 0 || $shardIndex >= $shardTotal) {
+        fwrite(STDERR, "Gecersiz shard indeksi: {$shardIndex} (toplam {$shardTotal})\n");
+        exit(2);
+    }
+    $names = array_keys($selected);
+    $count = count($names);
+    $start = intdiv($shardIndex * $count, $shardTotal);
+    $end = intdiv(($shardIndex + 1) * $count, $shardTotal);
+    $selected = array_fill_keys(array_slice($names, $start, $end - $start), true);
+}
+
+// Worker: CRM_WORKER_* splits the selected suite into contiguous workers.
 $workerIndex = (int)(getenv('CRM_WORKER_INDEX') ?: 0);
 $workerTotal = (int)(getenv('CRM_WORKER_TOTAL') ?: 1);
 if ($workerTotal > 1) {
     if ($workerIndex < 0 || $workerIndex >= $workerTotal) {
-        fwrite(STDERR, "Gecersiz worker indeksi: {$workerIndex} (toplam {$workerTotal})
-");
+        fwrite(STDERR, "Gecersiz worker indeksi: {$workerIndex} (toplam {$workerTotal})\n");
         exit(2);
     }
-    $workerNames = [];
-    foreach (array_keys($selected) as $name) {
-        $hash = abs(crc32($name . '_w') % $workerTotal);
-        if ($hash === $workerIndex) {
-            $workerNames[] = $name;
-        }
-    }
-    if ($workerNames !== []) {
-        $selected = array_fill_keys($workerNames, true);
-    }
+    $names = array_keys($selected);
+    $count = count($names);
+    $start = intdiv($workerIndex * $count, $workerTotal);
+    $end = intdiv(($workerIndex + 1) * $count, $workerTotal);
+    $selected = array_fill_keys(array_slice($names, $start, $end - $start), true);
 }
 
 
