@@ -293,6 +293,10 @@ if (-not $sameFailure) {
             $mailed = Send-HealthAlert 'reminder' "Proars CRM santral saglik kontrolu HATIRLATMA (24 saattir suruyor): $cleanDetail"
             if ($mailed) {
                 $state.last_alert = (Get-Date).ToString('o')
+            } else {
+                # Posta gonderilemedi; 24 saatlik baskilama uygulanmaz, bir sonraki kontrolde yeniden denenir.
+                $state.last_alert = ''
+                Write-Health 'WARN' 'Masaustu/e-posta uyarisi gonderilemedi; bir sonraki kontrolde yeniden denenecek.'
             }
         } else {
             Write-Health 'INFO' "Ayni hata suruyor; masaustu uyarisi tekrar gonderilmedi: $cleanDetail"

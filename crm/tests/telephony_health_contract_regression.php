@@ -1300,6 +1300,60 @@ PHP;
             . ' captured=' . json_encode($e2eCaptured, JSON_UNESCAPED_UNICODE)
             . ' out=' . $e2eCronOut);
 
+        // 19) Hatirlatma yolunda posta gonderilemezse 24 saatlik baskilama uygulanmaz; sonraki kontrolde yeniden denenir.
+        $remindMailer = $tmpDir . DIRECTORY_SEPARATOR . 'proars_hcc_remind_fail_mailer_' . $suffix . '.php';
+        $remindMarker = $tmpDir . DIRECTORY_SEPARATOR . 'proars_hcc_remind_fail_marker_' . $suffix;
+        $remindMailCapture = $tmpDir . DIRECTORY_SEPARATOR . 'proars_hcc_remind_fail_mail_' . $suffix . '.jsonl';
+        @unlink($remindMarker);
+        @unlink($remindMailCapture);
+        file_put_contents($remindMailer, "<?php\n"
+            . "\$m = " . var_export($remindMarker, true) . ";\n"
+            . "if (!is_file(\$m)) { file_put_contents(\$m, '1'); exit(1); }\n"
+            . "file_put_contents(" . var_export($remindMailCapture, true) . ", json_encode(['kind' => \$argv[1] ?? '', 'message' => base64_decode((string)(\$argv[2] ?? ''), true) ?: ''], JSON_UNESCAPED_UNICODE) . \"\\n\", FILE_APPEND);\n"
+            . "exit(0);\n");
+        $remindBase = $tmpDir . DIRECTORY_SEPARATOR . 'proars_hcc_remind_fail_' . $suffix;
+        $remindLog = $remindBase . '.log';
+        $remindAlert = $remindBase . '.alert';
+        $remindState = $remindBase . '.state';
+        $remindHeartbeat = $remindBase . '.heartbeat';
+        $remindOut = $remindBase . '.out';
+        $parallelWatchFiles = array_merge($parallelWatchFiles, [$remindMailer, $remindMarker, $remindMailCapture, $remindLog, $remindAlert, $remindState, $remindHeartbeat, $remindOut]);
+        $remindEnv = $envBase;
+        $remindEnv['PROARS_TELEPHONY_WORKER'] = $fakeMulti;
+        $remindEnv['PROARS_TELEPHONY_HEALTH_LOG'] = $remindLog;
+        $remindEnv['PROARS_TELEPHONY_HEALTH_ALERT'] = $remindAlert;
+        $remindEnv['PROARS_TELEPHONY_HEALTH_STATE'] = $remindState;
+        $remindEnv['PROARS_TELEPHONY_HEALTH_HEARTBEAT'] = $remindHeartbeat;
+        $remindEnv['PROARS_TELEPHONY_ALERT_MAILER'] = $remindMailer;
+        // Seed state with an old last_alert (25h ago) so the reminder path is taken.
+        $oldTs = date('c', time() - 25 * 3600);
+        file_put_contents($remindState, json_encode([
+            'failing' => true,
+            'signature' => 'db_unavailable|lock_empty|telephony_unavailable',
+            'last_alert' => $oldTs,
+        ]));
+        [$rm1Exit, $rm1Out] = hcc_run($psCmd, $remindEnv, $remindOut, 40.0);
+        $rm1State = hcc_read_state($remindState);
+        $rm1Mails = is_file($remindMailCapture) ? trim((string)@file_get_contents($remindMailCapture)) : '';
+        hcc_check('Hatirlatmada posta gonderilemezse 24 saatlik baskilama uygulanmaz',
+            $rm1Exit === 1
+            && !empty($rm1State['failing'])
+            && ($rm1State['last_alert'] ?? '') === '',
+            'exit=' . var_export($rm1Exit, true) . ' state=' . json_encode($rm1State) . ' mails=' . $rm1Mails);
+
+        // Second run: mailer succeeds, alert retried.
+        [$rm2Exit, $rm2Out] = hcc_run($psCmd, $remindEnv, $remindOut, 40.0);
+        $rm2State = hcc_read_state($remindState);
+        $rm2Mails = is_file($remindMailCapture) ? trim((string)@file_get_contents($remindMailCapture)) : '';
+        $rm2First = $rm2Mails !== '' ? json_decode((string)strtok($rm2Mails, "\n"), true) : null;
+        hcc_check('Hatirlatmada posta duzelince uyari yeniden gonderilir',
+            $rm2Exit === 1
+            && !empty($rm2State['failing'])
+            && ($rm2State['last_alert'] ?? '') !== ''
+            && is_array($rm2First)
+            && ($rm2First['kind'] ?? '') === 'reminder',
+            'exit=' . var_export($rm2Exit, true) . ' state=' . json_encode($rm2State) . ' mails=' . $rm2Mails);
+
     } else {
         echo "[SKIP] PowerShell uyarı kanalı testleri yalnız Windows'ta çalışır.\n";
     }
@@ -1312,7 +1366,7 @@ PHP;
     }
     if ($createdAlertUserId !== null) {
         try {
-            $pdo->prepare("DELETE FROM mail_outbox WHERE context = 'telephony_health' AND LOCATE(?, to_emails) > 0")->execute([$alertUserEmail]);
+            $pdo->prepare("DELETE FROM mail_outbox WHERE context = 'telephony_health'")->execute();
             $pdo->prepare("DELETE FROM notification_queue WHERE event LIKE 'telephony.health%'")->execute();
             $pdo->prepare("DELETE FROM notifications WHERE event LIKE 'telephony.health%'")->execute();
             $pdo->prepare('DELETE FROM audit_log WHERE user_id = ? OR (table_name = ? AND record_id = ?)')->execute([$createdAlertUserId, 'users', $createdAlertUserId]);

@@ -138,11 +138,11 @@ $connHealthFile = $prefix . '_conn_health.json';
 
 try {
     file_put_contents($fakeMailer, "<?php\n"
-        . "usleep(1200000);\n"
+        . "usleep(500000);\n"
         . "file_put_contents(" . var_export($mailCapture, true) . ", json_encode(['kind' => \$argv[1] ?? '', 'message' => base64_decode((string)(\$argv[2] ?? ''), true) ?: ''], JSON_UNESCAPED_UNICODE) . \"\\n\", FILE_APPEND | LOCK_EX);\n"
         . "exit(0);\n");
     file_put_contents($fakeSlowWorker, "<?php\n"
-        . "usleep(1200000);\n"
+        . "usleep(1500000);\n"
         . "echo \"Çağrı İşçisi Sağlık Kontrolü\\n\";\n"
         . "echo \"Uyarı: Kilit test uyarisi\\n\";\n"
         . "echo \"Kod: lock_empty\\n\";\n"
@@ -161,10 +161,9 @@ try {
     $envHealth['PROARS_TELEPHONY_ALERT_MAILER'] = $fakeMailer;
 
     $p1 = tsi_start($psCmdHealth, $envHealth, $out1, $cwd);
-    $e1 = tsi_wait($p1, 25.0);
     $p2 = tsi_start($psCmdHealth, $envHealth, $out2, $cwd);
-    $e2 = tsi_wait($p2, 25.0);
-    usleep(200000); // Let the mailer subprocess flush its capture file.
+    $e1 = tsi_wait($p1, 30.0);
+    $e2 = tsi_wait($p2, 30.0);
     $healthMails = tsi_mail_rows($mailCapture);
     $healthStateData = tsi_read_json($healthState);
     $healthAlertText = is_file($healthAlert) ? (string)@file_get_contents($healthAlert) : '';
@@ -217,10 +216,9 @@ try {
     $envWatch['PROARS_TELEPHONY_ALERT_MAILER'] = $fakeMailer;
 
     $p3 = tsi_start($psCmdWatch, $envWatch, $out1, $cwd);
-    $e3 = tsi_wait($p3, 25.0);
     $p4 = tsi_start($psCmdWatch, $envWatch, $out2, $cwd);
-    $e4 = tsi_wait($p4, 25.0);
-    usleep(200000); // Let the mailer subprocess flush its capture file.
+    $e3 = tsi_wait($p3, 30.0);
+    $e4 = tsi_wait($p4, 30.0);
     $watchMails = tsi_mail_rows($mailCapture);
     $watchStateData = tsi_read_json($connState);
     $watchAlertText = is_file($connAlert) ? (string)@file_get_contents($connAlert) : '';
