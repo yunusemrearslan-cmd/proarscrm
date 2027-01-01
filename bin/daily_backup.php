@@ -87,14 +87,14 @@ function dailyBackupOffsiteDir(): string
 {
     $dir = backupEncryptedRestoreOffsiteDir();
     if ($dir === '') {
+        dailyBackupLog('WARN: Offsite path is not set (set PROARS_OFFSITE_DIR or the first line of ~/.proars/offsite.txt); off-PC copy skipped.');
         return '';
     }
     // reject C: drives (existing behavior)
     if (preg_match('/^[Cc]:/', $dir)) {
         dailyBackupFail('Offsite path must not be on drive C: ' . $dir);
     }
-    // new: if the off-PC directory does not exist, treat as if no
-    // off-PC path is set (skip with warning)
+    // if the off-PC directory does not exist, skip with warning
     if (!is_dir($dir)) {
         dailyBackupLog('WARN: Off-PC backup folder does not exist: ' . $dir . '; off-PC copy skipped.');
         return '';
@@ -233,14 +233,18 @@ if (!is_dir($robocopyStage) && !mkdir($robocopyStage, 0755, true) && !is_dir($ro
 // Robocopy excludes 3 folders to prevent recursion and protect system folders.
 // Excluded: crm/backup, crm/logs, .git
 // These are always excluded; other folders (crm/tmp, crm/storage/tmp) are handled separately.
-$robocopyCommand = 'robocopy.exe '
-    . escapeshellarg($filesSource) . ' '
-    . escapeshellarg($robocopyDest) . ' '
-    . '/E /R:1 /W:1 /NFL /NDL /NJH /NJS /NP '
-    . '/XD '
-    . escapeshellarg("$filesSource\\crm\\backup") . ' '
-    . escapeshellarg("$filesSource\\crm\\logs") . ' '
-    . escapeshellarg("$filesSource\\.git");
+// Build robocopy command from parts.
+$cmdParts = [
+    'robocopy.exe',
+    escapeshellarg($filesSource),
+    escapeshellarg($robocopyDest),
+    '/E /R:1 /W:1 /NFL /NDL /NJH /NJS /NP',
+    '/XD',
+    escapeshellarg("$filesSource\\crm\\backup"),
+    escapeshellarg("$filesSource\\crm\\logs"),
+    escapeshellarg("$filesSource\\.git")
+];
+$robocopyCommand = implode(' ', $cmdParts);
 $robocopyOutput = [];
 $robocopyExitCode = 0;
 exec($robocopyCommand, $robocopyOutput, $robocopyExitCode);
@@ -282,12 +286,8 @@ $offsiteName = '';
 $expectedHash = '';
 $offsiteSkipped = false;
 if ($offsiteDir === '') {
-    dailyBackupLog('WARN: Offsite path is not set (set PROARS_OFFSITE_DIR or the first line of ~/.proars/offsite.txt); off-PC copy skipped.');
     $offsiteSkipped = true;
-} elseif (!is_dir($offsiteDir) && (!@mkdir($offsiteDir, 0755, true) || !is_dir($offsiteDir))) {
-    dailyBackupLog('WARN: Off-PC backup folder is unreachable or cannot be created: ' . $offsiteDir . '; off-PC copy skipped.');
-    $offsiteSkipped = true;
-} elseif (is_dir($offsiteDir) && !is_writable($offsiteDir)) {
+} elseif (!is_writable($offsiteDir)) {
     dailyBackupLog('WARN: Off-PC backup folder is not writable: ' . $offsiteDir . '; off-PC copy skipped.');
     $offsiteSkipped = true;
 }

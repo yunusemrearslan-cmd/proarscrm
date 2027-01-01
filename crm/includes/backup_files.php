@@ -2,7 +2,6 @@
 /**
  * Proars CRM - application file archive helpers for the daily backup.
  *
- * backupFilesArchive() zips the application files.
  * backupFilesEncryptFile() encrypts a file into the off-PC copy, in 1 MiB
  * chunks, so a large archive does not sit in memory.
  * backupFilesPublish() moves a finished copy into place and checks its hash.
@@ -23,69 +22,6 @@ if (!function_exists('backupFilesDefaultSource')) {
         }
         // The scheduled task runs from the repository.
         return rtrim(dirname(__DIR__, 2), '\\/');
-    }
-
-    /**
-     * Zip every file under $source, skipping the given relative folders.
-     *
-     * @param string[] $exclude Relative folders, for example 'crm/logs'.
-     *     'crm/backup' and '.git' are always excluded to avoid recursion.
-     * @return array{files:int, bytes:int}
-     */
-    function backupFilesArchive(string $source, string $zipPath, array $exclude = []): array
-    {
-        if (!is_dir($source)) {
-            throw new RuntimeException('Backup source not found: ' . $source);
-        }
-        $root = rtrim($source, '\\/');
-        // Always exclude crm/backup and .git to avoid recursion; other
-        // folders (logs, tmp, etc.) are handled by the robocopy step.
-        $exclude = array_merge(['crm/backup', '.git'], $exclude);
-        $skip = [];
-        foreach ($exclude as $dir) {
-            $dir = trim(str_replace('\\', '/', (string)$dir), '/');
-            if ($dir !== '') {
-                $skip[] = $dir;
-            }
-        }
-
-        $zip = new ZipArchive();
-        if ($zip->open($zipPath, ZipArchive::CREATE | ZipArchive::OVERWRITE) !== true) {
-            throw new RuntimeException('Cannot create archive: ' . $zipPath);
-        }
-
-        $files = 0;
-        $bytes = 0;
-        $iterator = new RecursiveIteratorIterator(
-            new RecursiveDirectoryIterator($root, FilesystemIterator::SKIP_DOTS),
-            RecursiveIteratorIterator::LEAVES_ONLY
-        );
-        foreach ($iterator as $file) {
-            $path = $file->getPathname();
-            if ($path === $zipPath) {
-                continue;
-            }
-            $rel = str_replace('\\', '/', substr($path, strlen($root) + 1));
-            foreach ($skip as $dir) {
-                if ($rel === $dir || str_starts_with($rel, $dir . '/')) {
-                    continue 2;
-                }
-            }
-            if (!$zip->addFile($path, $rel)) {
-                $zip->close();
-                throw new RuntimeException('Cannot add to archive: ' . $rel);
-            }
-            $files++;
-            $bytes += (int)$file->getSize();
-        }
-
-        if (!$zip->close()) {
-            throw new RuntimeException('Cannot write archive: ' . $zipPath);
-        }
-        if ($files === 0) {
-            throw new RuntimeException('Archive is empty: ' . $source);
-        }
-        return ['files' => $files, 'bytes' => $bytes];
     }
 
     /**
