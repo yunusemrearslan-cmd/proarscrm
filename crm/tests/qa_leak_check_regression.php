@@ -19,6 +19,8 @@ $username = "qa_leak_check_{$suffix}";
 $pdo->prepare("INSERT INTO users (username, email, password, full_name, role, is_active, created_at, updated_at)
                VALUES (?, ?, ?, ?, 'user', 1, NOW(), NOW())")
     ->execute([$username, "{$username}@example.test", password_hash('LeakCheck123!', PASSWORD_DEFAULT), "QA Leak Check {$suffix}"]);
+// explicitly commit so the row survives to be detected by the leak check
+$pdo->commit();
 
 echo "[PASS] qa_leak_check test ran (row intentionally left behind)\n";
 exit(0);
