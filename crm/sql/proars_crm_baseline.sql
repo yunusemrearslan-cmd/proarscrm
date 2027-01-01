@@ -73,7 +73,6 @@ CREATE TABLE `activities` (
 
 LOCK TABLES `activities` WRITE;
 /*!40000 ALTER TABLE `activities` DISABLE KEYS */;
-('migrate_183_drop_digest.sql','8ac79fd3f9b727a94bc64ca08f644e8f','2027-01-01 00:00:00');
 /*!40000 ALTER TABLE `activities` ENABLE KEYS */;
 UNLOCK TABLES;
 
@@ -3657,6 +3656,7 @@ INSERT INTO `schema_migrations` VALUES
 ('migrate_180_notification_digest.sql','975e83c4825ee0af390487b3f6e9706b','2027-01-01 04:41:40'),
 ('migrate_181_notification_priority_test_mode.sql','18ee5dbeff24d648ab398660412ccf51','2027-01-01 04:41:40'),
 ('migrate_182_mail_sync_runs.sql','45dd2425ddd512a039d4635f03459acc','2027-01-01 04:41:50'),
+('migrate_183_drop_digest.sql','8ac79fd3f9b727a94bc64ca08f644e8f','2027-01-01 00:00:00'),
 ('migrate_2fa_users.sql','bea19c3c48c2413dde727a34f099054d','2026-12-22 23:29:58'),
 ('migrate_local_001_missing_tables.sql','a042e86c40a39d19f7e47534f1aeee88','2026-12-22 23:30:00),
 /*!40000 ALTER TABLE `schema_migrations` ENABLE KEYS */;
