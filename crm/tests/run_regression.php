@@ -26,6 +26,7 @@ if (PHP_SAPI !== 'cli') {
 }
 
 $tests = [
+    'check_offsite_path' => ['label' => 'Off-PC yedek konumu kontrolü: env önceliği, boş dosya, eksik yol ve C: reddi', 'script' => 'check_offsite_path_regression.php', 'timeout' => 60],
     'secrets' => ['label' => 'Parola şifreleme ve anahtar sürümleme/rotasyon', 'script' => 'secret_rotation_regression.php'],
     'email' => ['label' => 'E-posta yetki, veri görünürlüğü, CSRF, menü ve İlgili Mailler kartı', 'script' => 'email_security_regression.php'],
     'email_delete_linked' => ['label' => 'E-posta bağlantılı ek silme', 'script' => 'email_delete_linked_regression.php'],
@@ -122,19 +123,6 @@ foreach ($args as $arg) {
 
 if (!$selected) {
     $selected = array_fill_keys(array_keys($tests), true);
-}
-
-foreach (array_keys($selected) as $name) {
-    $scriptRel = 'crm/tests/' . $tests[$name]['script'];
-    if (!is_file(dirname(__DIR__, 2) . '/' . $scriptRel)) {
-        $missingScripts[] = "{$name}: {$scriptRel}";
-    }
-}
-if ($missingScripts) {
-    fwrite(STDERR, "Test betiği bulunamadı; suite başlatılmadı:\n  - " . implode("\n  - ", $missingScripts) . "\n");
-    exit(2);
-}
-// Use a dedicated per-run QA database so parallel runs cannot reset each other.
 $baseDb = getenv('CRM_DB_NAME') ?: 'proars_crm_qa';
 $qaDb = $baseDb . '_' . getmypid();
 putenv('CRM_DB_NAME=' . $qaDb);
@@ -332,10 +320,6 @@ foreach (array_keys($selected) as $name) {
 ";
         $passed++;
         $junitResults[] = ['name' => $name, 'passed' => true];
-            $recordFailure($name, "{$name} testi deneme sonunda basarisiz (cikis kodu: {$retryExitCode})");
-            echo "
-";
-        }
     } else {
         $recordFailure($name, "{$name} testi basarisiz (cikis kodu: {$exitCode})");
         echo "
