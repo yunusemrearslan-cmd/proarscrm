@@ -289,6 +289,10 @@ if (!function_exists('backupEncryptedRestoreOffsiteDir')) {
     {
         $out = preg_replace_callback('/\h*\/\*!500\d\d.*?\*\/;?\h*\R?/s', static function (array $m): string {
             $block = $m[0];
+            // 50001/50013 are mysqldump view markers (including split view structure blocks).
+            if (preg_match('/\/\*!500(?:01|13)\b/', $block)) {
+                return '';
+            }
             if (preg_match('/\b(?:CREATE|ALTER|DROP)\b[^;]*?\bVIEW\b/is', $block) || preg_match('/\bVIEW\s+`/i', $block)) {
                 return '';
             }

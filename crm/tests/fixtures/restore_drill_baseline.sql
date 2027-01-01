@@ -1595,31 +1595,6 @@ LOCK TABLES `notifications` WRITE;
 /*!40000 ALTER TABLE `notifications` DISABLE KEYS */;
 /*!40000 ALTER TABLE `notifications` ENABLE KEYS */;
 UNLOCK TABLES;
-DROP TABLE IF EXISTS `notification_digest_queue`;
-/*!40101 SET @saved_cs_client     = @@character_set_client */;
-/*!50503 SET character_set_client = utf8mb4 */;
-CREATE TABLE `notification_digest_queue` (
-  `id` bigint(20) unsigned NOT NULL AUTO_INCREMENT,
-  `user_id` int(10) unsigned NOT NULL,
-  `email` varchar(150) NOT NULL,
-  `recipient_name` varchar(100) DEFAULT NULL,
-  `event` varchar(60) NOT NULL,
-  `data_json` mediumtext DEFAULT NULL,
-  `context` varchar(50) DEFAULT NULL,
-  `related_type` varchar(50) DEFAULT NULL,
-  `related_id` bigint(20) unsigned DEFAULT NULL,
-  `created_at` datetime NOT NULL DEFAULT current_timestamp(),
-  `sent_at` datetime DEFAULT NULL,
-  PRIMARY KEY (`id`),
-  KEY `idx_ndq_user_pending` (`user_id`,`sent_at`,`created_at`),
-  KEY `idx_ndq_related` (`related_type`,`related_id`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-/*!40101 SET character_set_client = @saved_cs_client */;
-
-LOCK TABLES `notification_digest_queue` WRITE;
-/*!40000 ALTER TABLE `notification_digest_queue` DISABLE KEYS */;
-/*!40000 ALTER TABLE `notification_digest_queue` ENABLE KEYS */;
-UNLOCK TABLES;
 DROP TABLE IF EXISTS `notification_preferences`;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
 /*!50503 SET character_set_client = utf8mb4 */;
@@ -2914,7 +2889,6 @@ CREATE TABLE `users` (
   `last_login` datetime DEFAULT NULL,
   `created_at` datetime NOT NULL DEFAULT current_timestamp(),
   `updated_at` datetime NOT NULL DEFAULT current_timestamp() ON UPDATE current_timestamp(),
-  `digest_mode` enum('none','hourly','daily') NOT NULL DEFAULT 'none',
   PRIMARY KEY (`id`),
   UNIQUE KEY `username` (`username`),
   UNIQUE KEY `email` (`email`),
