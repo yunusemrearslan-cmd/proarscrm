@@ -1106,31 +1106,31 @@ if (!function_exists('isQuietHours')) {
     }
 }
 
-if (!function_exists('deadLetterAlertConfig')) {
+if (!function_exists('deadLetterAlertThreshold')) {
     /**
-     * Read a positive integer from an env var, or return the default.
+     * Dead-letter alert threshold, set by CRM_DEAD_LETTER_ALERT_THRESHOLD.
      */
-    function deadLetterAlertConfig(string $envName, int $default): int
+    function deadLetterAlertThreshold(): int
     {
-        $env = getenv($envName);
+        $env = getenv('CRM_DEAD_LETTER_ALERT_THRESHOLD');
         if (is_string($env) && trim($env) !== '' && ctype_digit(trim($env))) {
             return max(1, (int)trim($env));
         }
-        return $default;
-    }
-}
-
-if (!function_exists('deadLetterAlertThreshold')) {
-    function deadLetterAlertThreshold(): int
-    {
-        return deadLetterAlertConfig('CRM_DEAD_LETTER_ALERT_THRESHOLD', 5);
+        return 5;
     }
 }
 
 if (!function_exists('deadLetterAlertMaxRecipients')) {
+    /**
+     * Max admin recipients per dead-letter alert run, set by CRM_DEAD_LETTER_ALERT_MAX.
+     */
     function deadLetterAlertMaxRecipients(): int
     {
-        return deadLetterAlertConfig('CRM_DEAD_LETTER_ALERT_MAX', 1);
+        $env = getenv('CRM_DEAD_LETTER_ALERT_MAX');
+        if (is_string($env) && trim($env) !== '' && ctype_digit(trim($env))) {
+            return max(1, (int)trim($env));
+        }
+        return 1;
     }
 }
 
