@@ -117,9 +117,9 @@ try {
     if ($pdo->inTransaction()) {
         $pdo->rollBack();
     }
-    $pdo->exec("DELETE FROM notifications WHERE related_id IN (900010, 900011, 900012, 900020, 900021, 900022, 900050)");
-    $pdo->exec("DELETE FROM mail_outbox WHERE related_id IN (900020, 900021, 900022, 900050)");
-    $pdo->exec("DELETE FROM notification_queue WHERE related_id IN (900020, 900021, 900022, 900050)");
+    try { $pdo->exec("DELETE FROM notifications WHERE related_id IN (900010, 900011, 900012, 900020, 900021, 900022, 900050)"); } catch (Throwable $e) {}
+    try { $pdo->exec("DELETE FROM mail_outbox WHERE related_id IN (900020, 900021, 900022, 900050)"); } catch (Throwable $e) {}
+    try { $pdo->exec("DELETE FROM notification_queue WHERE related_id IN (900020, 900021, 900022, 900050)"); } catch (Throwable $e) {}
 
 }
 

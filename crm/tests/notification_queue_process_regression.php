@@ -43,7 +43,7 @@ $cronPath = __DIR__ . '/../cron/notification_queue_process.php';
 
 try {
     // Clean leftover rows from prior runs.
-    $pdo->exec("DELETE FROM notification_queue WHERE event LIKE 'qa_qp_%'");
+    try { $pdo->exec("DELETE FROM notification_queue WHERE event LIKE 'qa_qp_%'"); } catch (Throwable $e) {}
 
     $suffix = bin2hex(random_bytes(4));
 
@@ -106,7 +106,7 @@ try {
     $failures[] = 'Test çalıştırma hatası: ' . $e->getMessage();
 } finally {
     try {
-        $pdo->exec("DELETE FROM notification_queue WHERE event LIKE 'qa_qp_%'");
+        try { $pdo->exec("DELETE FROM notification_queue WHERE event LIKE 'qa_qp_%'"); } catch (Throwable $e) {}
     } catch (Throwable $e) {
         // ignore
     }

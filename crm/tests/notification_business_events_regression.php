@@ -101,10 +101,10 @@ try {
     if ($pdo->inTransaction()) {
         $pdo->rollBack();
     }
-    $pdo->exec("DELETE FROM notifications WHERE related_id IN (900030, 900031, 900032)");
-    $pdo->exec("DELETE FROM mail_outbox WHERE related_id IN (900030, 900031, 900032)");
-    $pdo->exec("DELETE FROM notification_queue WHERE related_id IN (900030, 900031, 900032)");
-    $pdo->exec("DELETE FROM users WHERE id = " . (int)$userId);
+    try { $pdo->exec("DELETE FROM notifications WHERE related_id IN (900030, 900031, 900032)"); } catch (Throwable $e) {}
+    try { $pdo->exec("DELETE FROM mail_outbox WHERE related_id IN (900030, 900031, 900032)"); } catch (Throwable $e) {}
+    try { $pdo->exec("DELETE FROM notification_queue WHERE related_id IN (900030, 900031, 900032)"); } catch (Throwable $e) {}
+    try { $pdo->exec("DELETE FROM users WHERE id = " . (int)$userId); } catch (Throwable $e) {}
 }
 
 echo "\nSonuç: {$passed} geçti, {$failed} başarısız.\n";

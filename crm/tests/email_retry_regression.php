@@ -219,16 +219,15 @@ try {
     $check('Test execution error', false, $e->getMessage() . ' @ ' . $e->getFile() . ':' . $e->getLine());
 } finally {
     // Cleanup
-    try {
-        foreach ($createdQueueIds as $qid) {
-            $pdo->prepare("DELETE FROM mail_send_queue WHERE id = ?")->execute([$qid]);
-        }
-        foreach ($createdMessageIds as $mid) {
-            $pdo->prepare("DELETE FROM mail_messages WHERE id = ?")->execute([$mid]);
-        }
-    } catch (Throwable $e) {
-        fwrite(STDERR, "Cleanup error: " . $e->getMessage() . "\n");
+    foreach ($createdQueueIds as $qid) {
+        try { $pdo->prepare("DELETE FROM mail_send_queue WHERE id = ?")->execute([$qid]); } catch (Throwable $e) {}
     }
+    foreach ($createdMessageIds as $mid) {
+        try { $pdo->prepare("DELETE FROM mail_messages WHERE id = ?")->execute([$mid]); } catch (Throwable $e) {}
+    }
+    try { $pdo->prepare("DELETE FROM mail_outbox WHERE user_id = ?")->execute([$userId]); } catch (Throwable $e) {}
+    try { $pdo->prepare("DELETE FROM mail_send_queue WHERE user_id = ?")->execute([$userId]); } catch (Throwable $e) {}
+    try { $pdo->prepare("DELETE FROM mail_messages WHERE user_id = ?")->execute([$userId]); } catch (Throwable $e) {}
 }
 
 echo "\nSonuç: {$pass} geçti, {$fail} başarısız.\n";

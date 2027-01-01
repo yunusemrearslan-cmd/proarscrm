@@ -40,8 +40,8 @@ $relId = 940000 + random_int(1, 9999);
 $event = "ticket.created";
 
 // Clean leftovers for this related_id.
-$pdo->exec("DELETE FROM mail_outbox WHERE related_type = 'ticket' AND related_id = " . (int)$relId);
-$pdo->exec("DELETE FROM notifications WHERE related_type = 'ticket' AND related_id = " . (int)$relId);
+try { $pdo->exec("DELETE FROM mail_outbox WHERE related_type = 'ticket' AND related_id = " . (int)$relId); } catch (Throwable $e) {}
+try { $pdo->exec("DELETE FROM notifications WHERE related_type = 'ticket' AND related_id = " . (int)$relId); } catch (Throwable $e) {}
 
 $recipients = [['email' => "qa_id_{$suffix}@example.invalid", 'name' => 'QA Id', 'user_id' => $userId]];
 $data = ['id' => $relId, 'recipient_ids' => [$userId]];
@@ -63,9 +63,11 @@ $inAppCount = (int)$pdo->query("SELECT COUNT(*) FROM notifications WHERE user_id
 check('notifications: single row', $inAppCount === 1, "count={$inAppCount}");
 
 // Cleanup.
-$pdo->exec("DELETE FROM notifications WHERE related_type = 'ticket' AND related_id = " . (int)$relId);
-$pdo->exec("DELETE FROM mail_outbox WHERE related_type = 'ticket' AND related_id = " . (int)$relId);
-$pdo->exec("DELETE FROM users WHERE id = " . (int)$userId);
+try { $pdo->exec("DELETE FROM notifications WHERE related_type = 'ticket' AND related_id = " . (int)$relId); } catch (Throwable $e) {}
+try { $pdo->exec("DELETE FROM mail_outbox WHERE related_type = 'ticket' AND related_id = " . (int)$relId); } catch (Throwable $e) {}
+try { $pdo->exec("DELETE FROM notification_queue WHERE related_id = " . (int)$relId); } catch (Throwable $e) {}
+try { $pdo->exec("DELETE FROM notification_preferences WHERE user_id = " . (int)$userId); } catch (Throwable $e) {}
+try { $pdo->exec("DELETE FROM users WHERE id = " . (int)$userId); } catch (Throwable $e) {}
 
 echo "\nSonuc: {$passed} gecti, {$failed} basarisiz.\n";
 exit($failed > 0 ? 1 : 0);

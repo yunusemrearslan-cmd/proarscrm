@@ -210,22 +210,21 @@ try {
 } catch (Throwable $e) {
     t2('Test istisnasız tamamlandı', false, $e->getMessage());
 } finally {
-    try {
-        foreach ($msgIds as $id) {
-            emailDeleteAttachments($pdo, (int)$id);
-            $pdo->prepare('DELETE FROM mail_links WHERE message_id = ?')->execute([(int)$id]);
-            $pdo->prepare('DELETE FROM mail_send_queue WHERE message_id = ?')->execute([(int)$id]);
-            $pdo->prepare('DELETE FROM mail_messages WHERE id = ?')->execute([(int)$id]);
-        }
-        foreach ($accountIds as $id) {
-            $pdo->prepare('DELETE FROM mail_accounts WHERE id = ?')->execute([(int)$id]);
-        }
-        if ($customerId > 0) {
-            $pdo->prepare('DELETE FROM customer_contacts WHERE customer_id = ?')->execute([$customerId]);
-            $pdo->prepare('DELETE FROM customers WHERE id = ?')->execute([$customerId]);
-        }
-    } catch (Throwable $e) {
-        echo "[WARN] Temizlik: " . $e->getMessage() . "\n";
+    foreach ($msgIds as $id) {
+        try { emailDeleteAttachments($pdo, (int)$id); } catch (Throwable $e) {}
+        try { $pdo->prepare('DELETE FROM mail_links WHERE message_id = ?')->execute([(int)$id]); } catch (Throwable $e) {}
+        try { $pdo->prepare('DELETE FROM mail_send_queue WHERE message_id = ?')->execute([(int)$id]); } catch (Throwable $e) {}
+        try { $pdo->prepare('DELETE FROM mail_messages WHERE id = ?')->execute([(int)$id]); } catch (Throwable $e) {}
+    }
+    foreach ($accountIds as $id) {
+        try { $pdo->prepare('DELETE FROM mail_send_queue WHERE account_id = ?')->execute([(int)$id]); } catch (Throwable $e) {}
+        try { $pdo->prepare('DELETE FROM mail_messages WHERE account_id = ?')->execute([(int)$id]); } catch (Throwable $e) {}
+        try { $pdo->prepare('DELETE FROM mail_accounts WHERE id = ?')->execute([(int)$id]); } catch (Throwable $e) {}
+    }
+    try { $pdo->prepare("DELETE FROM mail_outbox WHERE user_id = ? AND (subject LIKE ? OR subject LIKE ? OR to_emails LIKE ?)")->execute([$userId, '%QA-P2-%' . $suffix . '%', 'Re: QA-P2-%' . $suffix . '%', '%qa-alici@example.invalid%']); } catch (Throwable $e) {}
+    if ($customerId > 0) {
+        try { $pdo->prepare('DELETE FROM customer_contacts WHERE customer_id = ?')->execute([$customerId]); } catch (Throwable $e) {}
+        try { $pdo->prepare('DELETE FROM customers WHERE id = ?')->execute([$customerId]); } catch (Throwable $e) {}
     }
 }
 

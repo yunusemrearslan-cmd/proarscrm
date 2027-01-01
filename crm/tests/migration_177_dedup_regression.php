@@ -59,11 +59,16 @@ $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
 
 // Pick an existing user and a fresh related_id.
 $userRow = $pdo->query("SELECT id FROM users ORDER BY id LIMIT 1")->fetch(PDO::FETCH_ASSOC);
+$createdUser = false;
 if ($userRow === false || !isset($userRow['id'])) {
-    fwrite(STDERR, "HATA: kullanıcı bulunamadı.\n");
-    exit(2);
+    $suffix = bin2hex(random_bytes(3));
+    $stmt = $pdo->prepare("INSERT INTO users (username, email, password, full_name, role, status) VALUES (?, ?, 'x', 'QA Mig177', 'admin', 'active')");
+    $stmt->execute(['qa_mig177_' . $suffix, 'qa_mig177_' . $suffix . '@example.invalid']);
+    $userId = (int)$pdo->lastInsertId();
+    $createdUser = true;
+} else {
+    $userId = (int)$userRow['id'];
 }
-$userId = (int)$userRow['id'];
 $relId = random_int(900000, 999999);
 
 // Drop the unique index so duplicate rows can be inserted.
@@ -102,6 +107,17 @@ try {
 try {
     $delStmt = $pdo->prepare("DELETE FROM notifications WHERE user_id = ? AND related_type = 'ticket' AND related_id = ?");
     $delStmt->execute([$userId, $relId]);
+} catch (Throwable $ignored) {
+}
+if (!empty($createdUser)) {
+    try { $pdo->exec("DELETE FROM users WHERE id = " . (int)$userId); } catch (Throwable $ignored) {}
+}
+// Ensure the unique index exists for later tests.
+try {
+    $idx = (int)$pdo->query("SELECT COUNT(DISTINCT index_name) FROM information_schema.statistics WHERE table_schema = DATABASE() AND table_name = 'notifications' AND index_name = 'uq_notifications_unread_record'")->fetchColumn();
+    if ($idx === 0) {
+        $pdo->exec("ALTER TABLE notifications ADD UNIQUE KEY uq_notifications_unread_record (user_id, related_type, related_id)");
+    }
 } catch (Throwable $ignored) {
 }
 

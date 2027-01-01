@@ -42,8 +42,9 @@ setUserQuietHours($pdo, $userId, 0, 0);
 $relId = 970000 + random_int(1, 9999);
 
 // Clean only this test's data from prior runs.
-$pdo->exec("DELETE FROM mail_outbox WHERE related_type = 'ticket' AND related_id = " . (int)$relId);
-$pdo->exec("DELETE FROM notifications WHERE related_type = 'ticket' AND related_id = " . (int)$relId);
+try { $pdo->exec("DELETE FROM mail_outbox WHERE related_type = 'ticket' AND related_id = " . (int)$relId); } catch (Throwable $e) {}
+try { $pdo->exec("DELETE FROM notifications WHERE related_type = 'ticket' AND related_id = " . (int)$relId); } catch (Throwable $e) {}
+try { $pdo->exec("DELETE FROM notification_queue WHERE related_id = " . (int)$relId); } catch (Throwable $e) {}
 
 $recipients = [['email' => "qa_eg_{$suffix}@example.invalid", 'name' => 'QA Eg', 'user_id' => $userId]];
 $data = ['id' => $relId, 'recipient_ids' => [$userId]];
@@ -67,6 +68,12 @@ check('email: single mail_outbox row', $mailCount === 1, "count={$mailCount}");
 $mailBody = (string)$pdo->query("SELECT body FROM mail_outbox WHERE related_type = 'ticket' AND related_id = " . (int)$relId)->fetchColumn();
 check('email: body has first event', strpos($mailBody, 'ticket.created') !== false || strpos($mailBody, 'Yeni bir bilet') !== false, "body contains ticket.created or Yeni bilet");
 check('email: body has second event', strpos($mailBody, 'ticket.updated') !== false, "body contains ticket.updated");
+
+try { $pdo->exec("DELETE FROM mail_outbox WHERE related_type = 'ticket' AND related_id = " . (int)$relId); } catch (Throwable $e) {}
+try { $pdo->exec("DELETE FROM notifications WHERE related_type = 'ticket' AND related_id = " . (int)$relId); } catch (Throwable $e) {}
+try { $pdo->exec("DELETE FROM notification_queue WHERE related_id = " . (int)$relId); } catch (Throwable $e) {}
+try { $pdo->exec("DELETE FROM notification_preferences WHERE user_id = " . (int)$userId); } catch (Throwable $e) {}
+try { $pdo->exec("DELETE FROM users WHERE id = " . (int)$userId); } catch (Throwable $e) {}
 
 echo "\nSonuc: {$passed} gecti, {$failed} basarisiz.\n";
 if ($failed > 0) {

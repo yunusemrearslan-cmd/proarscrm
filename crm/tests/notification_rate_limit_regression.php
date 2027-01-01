@@ -35,8 +35,8 @@ function check(string $name, bool $cond, string $detail = ''): void {
 
 try {
     // Clean only this test's data using prefix-based deletion.
-    $pdo->exec("DELETE FROM notification_queue WHERE event LIKE 'qa_rl_%'");
-    $pdo->exec("DELETE FROM mail_outbox WHERE context LIKE 'qa_rl_%'");
+    try { $pdo->exec("DELETE FROM notification_queue WHERE event LIKE 'qa_rl_%'"); } catch (Throwable $e) {}
+    try { $pdo->exec("DELETE FROM mail_outbox WHERE context LIKE 'qa_rl_%'"); } catch (Throwable $e) {}
 
     $suffix = bin2hex(random_bytes(3));
     $email = "qa_rl_{$suffix}@example.invalid";
@@ -76,14 +76,17 @@ try {
 } finally {
     // Clean up only this test's data.
     try {
-        $pdo->exec("DELETE FROM notification_queue WHERE event LIKE 'qa_rl_%'");
-        $pdo->exec("DELETE FROM mail_outbox WHERE context LIKE 'qa_rl_%'");
+        try { $pdo->exec("DELETE FROM notification_queue WHERE event LIKE 'qa_rl_%'"); } catch (Throwable $e) {}
+        try { $pdo->exec("DELETE FROM mail_outbox WHERE context LIKE 'qa_rl_%'"); } catch (Throwable $e) {}
     } catch (Throwable $e) {
         // ignore cleanup errors
     }
 }
 
 // Report results
+try { $pdo->exec("DELETE FROM notification_preferences WHERE user_id = " . (int)$userId); } catch (Throwable $e) {}
+try { $pdo->exec("DELETE FROM users WHERE id = " . (int)$userId); } catch (Throwable $e) {}
+
 echo "\nSonuc: {$passed} gecti, {$failed} basarisiz.\n";
 if ($failed > 0) {
     foreach ($failures as $f) {

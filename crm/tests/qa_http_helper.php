@@ -79,7 +79,8 @@ function qa_http_cleanup(PDO $pdo): void
                 $cleanupErrors[] = 'audit_log: ' . $e->getMessage();
             }
         // Clean mail tables for deleted QA users
-        try { qa_http_execute($pdo, "DELETE FROM mail_send_queue WHERE message_id IN (SELECT id FROM mail_messages WHERE user_id IN ($in))", $userIds); } catch (Throwable $e) {}
+        try { qa_http_execute($pdo, "DELETE FROM mail_send_queue WHERE user_id IN ($in) OR message_id IN (SELECT id FROM mail_messages WHERE user_id IN ($in)) OR account_id IN (SELECT id FROM mail_accounts WHERE user_id IN ($in))", $userIds); } catch (Throwable $e) {}
+        try { qa_http_execute($pdo, "DELETE FROM mail_sync_runs WHERE account_id IN (SELECT id FROM mail_accounts WHERE user_id IN ($in))", $userIds); } catch (Throwable $e) {}
         try { qa_http_execute($pdo, "DELETE FROM mail_messages WHERE user_id IN ($in)", $userIds); } catch (Throwable $e) {}
         try { qa_http_execute($pdo, "DELETE FROM mail_outbox WHERE user_id IN ($in)", $userIds); } catch (Throwable $e) {}
         try { qa_http_execute($pdo, "DELETE FROM mail_accounts WHERE user_id IN ($in)", $userIds); } catch (Throwable $e) {}

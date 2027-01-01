@@ -73,6 +73,15 @@ t('Sayfa açılışı kilit alır (null dönmez)', is_array($result), json_encod
 $status = (string)$pdo->query("SELECT send_status FROM mail_messages WHERE id = {$msgId}")->fetchColumn();
 t('Mail gönderilemedi veya kuyrukta (SMTP yok/timeout)', in_array($status, ['queued', 'failed'], true), $status);
 
+// Temizlik
+$msgIn = implode(',', $msgIds ?: [0]);
+$accIn = implode(',', $createdAccountIds ?: [0]);
+try { $pdo->exec("DELETE FROM mail_send_queue WHERE message_id IN ($msgIn) OR account_id IN ($accIn)"); } catch (Throwable $ignored) {}
+try { $pdo->exec("DELETE FROM mail_messages WHERE id IN ($msgIn) OR account_id IN ($accIn)"); } catch (Throwable $ignored) {}
+try { $pdo->exec("DELETE FROM mail_outbox WHERE user_id = " . (int)$userId); } catch (Throwable $ignored) {}
+try { $pdo->exec("DELETE FROM mail_accounts WHERE id IN ($accIn)"); } catch (Throwable $ignored) {}
+try { $pdo->exec('DELETE FROM users WHERE id = ' . (int)$userId); } catch (Throwable $ignored) {}
+
 echo "\nSonuç: {$results['pass']} geçti, {$results['fail']} başarısız.\n";
 if ($results['fail'] > 0) {
     foreach ($results['failures'] as $f) echo " - {$f}\n";

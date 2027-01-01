@@ -37,8 +37,8 @@ function check(string $name, bool $cond, string $detail = ''): void {
 
 try {
     // Clean leftover rows from prior runs.
-    $pdo->exec("DELETE FROM notification_queue WHERE event LIKE 'qa_dlr_%'");
-    $pdo->exec("DELETE FROM mail_outbox WHERE context LIKE 'retry-test-%'");
+    try { $pdo->exec("DELETE FROM notification_queue WHERE event LIKE 'qa_dlr_%'"); } catch (Throwable $e) {}
+    try { $pdo->exec("DELETE FROM mail_outbox WHERE context LIKE 'retry-test-%'"); } catch (Throwable $e) {}
 
     $suffix = bin2hex(random_bytes(3));
 
@@ -91,8 +91,8 @@ try {
     $failures[] = 'Test çalıştırma hatası: ' . $e->getMessage();
 } finally {
     try {
-        $pdo->exec("DELETE FROM notification_queue WHERE event LIKE 'qa_dlr_%'");
-        $pdo->exec("DELETE FROM mail_outbox WHERE context LIKE 'retry-test-%'");
+        try { $pdo->exec("DELETE FROM notification_queue WHERE event LIKE 'qa_dlr_%'"); } catch (Throwable $e) {}
+        try { $pdo->exec("DELETE FROM mail_outbox WHERE context LIKE 'retry-test-%'"); } catch (Throwable $e) {}
     } catch (Throwable $e) {
         // ignore cleanup errors
     }

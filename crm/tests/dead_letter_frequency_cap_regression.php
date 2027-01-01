@@ -28,6 +28,10 @@ register_shutdown_function(static function () use ($pdo): void {
         $pdo->exec("DELETE FROM notifications WHERE event = 'notification.dead_letter'");
     } catch (Throwable $e) {
     }
+    try {
+        $pdo->exec("DELETE FROM mail_outbox WHERE context = 'notification_dead_letter'");
+    } catch (Throwable $e) {
+    }
     qa_cleanup_qa_rows($pdo);
 });
 

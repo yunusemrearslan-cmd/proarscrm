@@ -40,8 +40,8 @@ $managerId = (int)$pdo->lastInsertId();
 $cronPath = __DIR__ . '/../cron/notification_queue_health.php';
 
 // Clean any leftover stuck rows from prior runs for a deterministic baseline.
-$pdo->exec("DELETE FROM notification_queue WHERE status IN ('queued','processing','failed')");
-$pdo->exec("DELETE FROM mail_outbox WHERE context = 'notification_queue_health'");
+try { $pdo->exec("DELETE FROM notification_queue WHERE status IN ('queued','processing','failed')"); } catch (Throwable $e) {}
+try { $pdo->exec("DELETE FROM mail_outbox WHERE context = 'notification_queue_health'"); } catch (Throwable $e) {}
 
 // Fake SMTP server will bind port 0 and report the chosen port via ready file.
 $smtpReadyFile = sys_get_temp_dir() . '/qa_qh_smtp_' . $suffix . '.ready';
@@ -147,11 +147,11 @@ try {
     }
     check('stuck case: mail.log logs sıkıştı', str_contains($newStuckLog, 'sıkıştı'), 'log=' . trim($newStuckLog));
 
-    $pdo->exec("DELETE FROM notification_queue WHERE event LIKE 'test.%'");
+    try { $pdo->exec("DELETE FROM notification_queue WHERE event LIKE 'test.%'"); } catch (Throwable $e) {}
 
     // ---- Scenario B: Healthy queue ----
     // Ensure no leftover stuck rows.
-    $pdo->exec("DELETE FROM notification_queue WHERE status IN ('queued','processing','failed')");
+    try { $pdo->exec("DELETE FROM notification_queue WHERE status IN ('queued','processing','failed')"); } catch (Throwable $e) {}
     $beforeHealthy = (int)$pdo->query("SELECT COUNT(*) FROM mail_outbox WHERE context = 'notification_queue_health'")->fetchColumn();
     $healthyLogOffset = is_file($mailLogPath) ? (int)filesize($mailLogPath) : 0;
     $proc = proc_open([PHP_BINARY, $cronPath], $descriptors, $pipes, null, $env);
@@ -193,10 +193,10 @@ try {
     }
     @unlink($smtpReadyFile);
     try {
-        $pdo->exec("DELETE FROM notification_queue WHERE event LIKE 'test.%'");
-        $pdo->exec("DELETE FROM notification_queue WHERE status IN ('queued','processing','failed')");
-        $pdo->exec("DELETE FROM users WHERE id = " . (int)$managerId);
-        $pdo->exec("DELETE FROM mail_outbox WHERE context = 'notification_queue_health'");
+        try { $pdo->exec("DELETE FROM notification_queue WHERE event LIKE 'test.%'"); } catch (Throwable $e) {}
+        try { $pdo->exec("DELETE FROM notification_queue WHERE status IN ('queued','processing','failed')"); } catch (Throwable $e) {}
+        try { $pdo->exec("DELETE FROM users WHERE id = " . (int)$managerId); } catch (Throwable $e) {}
+        try { $pdo->exec("DELETE FROM mail_outbox WHERE context = 'notification_queue_health'"); } catch (Throwable $e) {}
     } catch (Throwable $e) {
         // ignore
     }

@@ -42,8 +42,8 @@ function check(string $name, bool $cond, string $detail = ''): void {
 
 // Clean only stale QA nap users from prior runs.
 try {
-    $pdo->exec("DELETE FROM notification_preferences WHERE user_id IN (SELECT id FROM users WHERE username LIKE 'qa_nap_%')");
-    $pdo->exec("DELETE FROM users WHERE username LIKE 'qa_nap_%'");
+    try { $pdo->exec("DELETE FROM notification_preferences WHERE user_id IN (SELECT id FROM users WHERE username LIKE 'qa_nap_%')"); } catch (Throwable $e) {}
+    try { $pdo->exec("DELETE FROM users WHERE username LIKE 'qa_nap_%'"); } catch (Throwable $e) {}
 } catch (Throwable $e) {
     error_log('[nap-regression] cleanup error: ' . $e->getMessage());
 }

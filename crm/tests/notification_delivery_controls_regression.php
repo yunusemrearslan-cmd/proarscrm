@@ -51,11 +51,11 @@ $userId = (int)$pdo->lastInsertId();
 
 $cleanup = static function () use ($pdo, $userId, $email): void {
     try {
-        $pdo->exec("DELETE FROM notification_queue WHERE event LIKE 'qa_dc_%'");
-        $pdo->exec("DELETE FROM notifications WHERE user_id = " . (int)$userId);
-        $pdo->exec("DELETE FROM notification_preferences WHERE user_id = " . (int)$userId);
+        try { $pdo->exec("DELETE FROM notification_queue WHERE event LIKE 'qa_dc_%'"); } catch (Throwable $e) {}
+        try { $pdo->exec("DELETE FROM notifications WHERE user_id = " . (int)$userId); } catch (Throwable $e) {}
+        try { $pdo->exec("DELETE FROM notification_preferences WHERE user_id = " . (int)$userId); } catch (Throwable $e) {}
         $pdo->prepare("DELETE FROM mail_outbox WHERE to_emails = ? OR context = 'qa_dc_testmode'")->execute([$email]);
-        $pdo->exec("DELETE FROM users WHERE id = " . (int)$userId);
+        try { $pdo->exec("DELETE FROM users WHERE id = " . (int)$userId); } catch (Throwable $e) {}
     } catch (Throwable $e) {
         // ignore cleanup errors
     }

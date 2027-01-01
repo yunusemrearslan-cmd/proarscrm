@@ -38,6 +38,7 @@ function callsCleanup(PDO $pdo): void {
             $a = $pdo->prepare('SELECT activity_id FROM calls WHERE id = ?'); $a->execute([$cid]);
             $aid = (int)($a->fetchColumn() ?: 0);
             if ($aid > 0) { $pdo->prepare('DELETE FROM activities WHERE id = ?')->execute([$aid]); }
+            try { $pdo->prepare('DELETE FROM audit_log WHERE table_name = ? AND record_id = ?')->execute(['calls', $cid]); } catch (Throwable $e) {}
             $pdo->prepare('DELETE FROM calls WHERE id = ?')->execute([$cid]);
         }
         foreach ($created['tickets'] as $tid) {

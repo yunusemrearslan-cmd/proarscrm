@@ -101,7 +101,7 @@ try {
         $pdo->rollBack();
     }
     // Cleanup
-    $pdo->exec("DELETE FROM notifications WHERE related_id IN (900010, 900011, 900012)");
+    try { $pdo->exec("DELETE FROM notifications WHERE related_id IN (900010, 900011, 900012)"); } catch (Throwable $e) {}
 
 }
 

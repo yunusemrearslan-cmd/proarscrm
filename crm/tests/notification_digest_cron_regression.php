@@ -68,9 +68,9 @@ check('cron test: digest email stored', $mailCount >= 1, "mail_count={$mailCount
 
 // Cleanup.
 try {
-    $pdo->exec("DELETE FROM notification_digest_queue WHERE user_id = " . (int)$userId);
-    $pdo->exec("DELETE FROM mail_outbox WHERE context = 'digest' AND to_emails = " . $pdo->quote($email));
-    $pdo->exec("DELETE FROM users WHERE id = " . (int)$userId);
+    try { $pdo->exec("DELETE FROM notification_digest_queue WHERE user_id = " . (int)$userId); } catch (Throwable $e) {}
+    try { $pdo->exec("DELETE FROM mail_outbox WHERE context = 'digest' AND to_emails = " . $pdo->quote($email)); } catch (Throwable $e) {}
+    try { $pdo->exec("DELETE FROM users WHERE id = " . (int)$userId); } catch (Throwable $e) {}
 } catch (Throwable $e) {
 }
 
@@ -119,9 +119,9 @@ check('cooldown case: other user pending item sent', $otherPendingAfter === 0, "
 check('cooldown case: other user receives digest mail', $otherMailCount >= 1, "mail_count={$otherMailCount}");
 
 try {
-    $pdo->exec("DELETE FROM notification_digest_queue WHERE user_id IN (" . (int)$cooldownUserId . "," . (int)$otherUserId . ")");
-    $pdo->exec("DELETE FROM mail_outbox WHERE context = 'digest' AND to_emails IN (" . $pdo->quote($cooldownEmail) . "," . $pdo->quote($otherEmail) . ")");
-    $pdo->exec("DELETE FROM users WHERE id IN (" . (int)$cooldownUserId . "," . (int)$otherUserId . ")");
+    try { $pdo->exec("DELETE FROM notification_digest_queue WHERE user_id IN (" . (int)$cooldownUserId . "," . (int)$otherUserId . ")"); } catch (Throwable $e) {}
+    try { $pdo->exec("DELETE FROM mail_outbox WHERE context = 'digest' AND to_emails IN (" . $pdo->quote($cooldownEmail) . "," . $pdo->quote($otherEmail) . ")"); } catch (Throwable $e) {}
+    try { $pdo->exec("DELETE FROM users WHERE id IN (" . (int)$cooldownUserId . "," . (int)$otherUserId . ")"); } catch (Throwable $e) {}
 } catch (Throwable $e) {
 }
 

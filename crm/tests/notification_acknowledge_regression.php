@@ -56,8 +56,8 @@ $ackVal3 = $pdo->query("SELECT acknowledged_at FROM notifications WHERE id = {$n
 check('acknowledge is idempotent', $ackVal3 === $ackVal2, "before={$ackVal2} after={$ackVal3}");
 
 // Cleanup.
-$pdo->exec("DELETE FROM notifications WHERE id = " . (int)$notifId);
-$pdo->exec("DELETE FROM users WHERE id = " . (int)$userId);
+try { $pdo->exec("DELETE FROM notifications WHERE id = " . (int)$notifId); } catch (Throwable $e) {}
+try { $pdo->exec("DELETE FROM users WHERE id = " . (int)$userId); } catch (Throwable $e) {}
 
 echo "\nSonuc: {$passed} gecti, {$failed} basarisiz.\n";
 exit($failed > 0 ? 1 : 0);

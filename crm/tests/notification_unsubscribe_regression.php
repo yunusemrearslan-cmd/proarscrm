@@ -122,8 +122,8 @@ try {
     if ($pdo->inTransaction()) {
         $pdo->rollBack();
     }
-    $pdo->exec("DELETE FROM notification_preferences WHERE user_id = " . (int)$userId);
-    $pdo->exec("DELETE FROM users WHERE id = " . (int)$userId);
+    try { $pdo->exec("DELETE FROM notification_preferences WHERE user_id = " . (int)$userId); } catch (Throwable $e) {}
+    try { $pdo->exec("DELETE FROM users WHERE id = " . (int)$userId); } catch (Throwable $e) {}
 }
 
 echo "\nSonuç: {$passed} geçti, {$failed} başarısız.\n";

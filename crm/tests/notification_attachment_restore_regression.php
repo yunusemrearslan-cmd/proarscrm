@@ -37,8 +37,8 @@ function check(string $name, bool $cond, string $detail = ''): void {
 
 // Clean leftover rows from prior runs
 try {
-    $pdo->exec("DELETE FROM notification_queue WHERE event LIKE 'qa_attach_%'");
-    $pdo->exec("DELETE FROM mail_outbox WHERE event LIKE 'qa_attach_%'");
+    try { $pdo->exec("DELETE FROM notification_queue WHERE event LIKE 'qa_attach_%'"); } catch (Throwable $e) {}
+    try { $pdo->exec("DELETE FROM mail_outbox WHERE event LIKE 'qa_attach_%'"); } catch (Throwable $e) {}
 } catch (Throwable $e) {
     error_log('[attach-restore] cleanup error: ' . $e->getMessage());
 }
@@ -174,6 +174,8 @@ if ($stillExists) {
 }
 
 // Report results
+try { $pdo->exec("DELETE FROM notification_queue WHERE event LIKE 'qa_attach_%'"); } catch (Throwable $e) {}
+
 echo "\nSonuc: {$passed} gecti, {$failed} basarisiz.\n";
 if ($failed > 0) {
     foreach ($failures as $f) {

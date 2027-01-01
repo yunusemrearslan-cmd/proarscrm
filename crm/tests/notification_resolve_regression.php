@@ -85,7 +85,7 @@ $stmt->execute([$guardNotifId]);
 check('Invalid input: notification unchanged', (int)$stmt->fetchColumn() === 0, "is_read=" . $stmt->fetchColumn());
 
 // ---- Cleanup ----
-$pdo->exec("DELETE FROM notifications WHERE related_type = 'ticket' AND related_id IN (" . (int)$relId . "," . (int)$otherRelId . "," . (int)($relId + 2) . ")");
+try { $pdo->exec("DELETE FROM notifications WHERE related_type = 'ticket' AND related_id IN (" . (int)$relId . "," . (int)$otherRelId . "," . (int)($relId + 2) . ")"); } catch (Throwable $e) {}
 
 echo "\nSonuc: {$passed} gecti, {$failed} basarisiz.\n";
 exit($failed > 0 ? 1 : 0);

@@ -137,6 +137,7 @@ try {
         try {
             $ids = $pdo->query("SELECT id FROM mail_messages WHERE account_id = $accountId")->fetchAll(PDO::FETCH_COLUMN);
             foreach ($ids as $id) emailDeleteAttachments($pdo, (int)$id);
+            $pdo->exec("DELETE FROM mail_sync_runs WHERE account_id = $accountId");
             $pdo->exec("DELETE FROM mail_messages WHERE account_id = $accountId");
             $pdo->exec("DELETE FROM mail_accounts WHERE id = $accountId");
         } catch (Throwable $e) {

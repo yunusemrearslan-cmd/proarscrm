@@ -40,8 +40,8 @@ setUserQuietHours($pdo, $userId, 0, 0);
 $relId = 960000 + random_int(1, 9999);
 
 // Clean leftovers.
-$pdo->exec("DELETE FROM mail_outbox WHERE related_type = 'ticket' AND related_id = " . (int)$relId);
-$pdo->exec("DELETE FROM notifications WHERE related_type = 'ticket' AND related_id = " . (int)$relId);
+try { $pdo->exec("DELETE FROM mail_outbox WHERE related_type = 'ticket' AND related_id = " . (int)$relId); } catch (Throwable $e) {}
+try { $pdo->exec("DELETE FROM notifications WHERE related_type = 'ticket' AND related_id = " . (int)$relId); } catch (Throwable $e) {}
 
 $recipients = [['email' => "qa_ig_{$suffix}@example.invalid", 'name' => 'QA Ig', 'user_id' => $userId]];
 $data = ['id' => $relId, 'recipient_ids' => [$userId]];
@@ -64,9 +64,11 @@ check('in-app: body has second event', strpos($body, 'ticket.updated') !== false
 check('in-app: body has third event', strpos($body, 'ticket.commented') !== false, "body={$body}");
 
 // Cleanup.
-$pdo->exec("DELETE FROM notifications WHERE related_type = 'ticket' AND related_id = " . (int)$relId);
-$pdo->exec("DELETE FROM mail_outbox WHERE related_type = 'ticket' AND related_id = " . (int)$relId);
-$pdo->exec("DELETE FROM users WHERE id = " . (int)$userId);
+try { $pdo->exec("DELETE FROM notifications WHERE related_type = 'ticket' AND related_id = " . (int)$relId); } catch (Throwable $e) {}
+try { $pdo->exec("DELETE FROM mail_outbox WHERE related_type = 'ticket' AND related_id = " . (int)$relId); } catch (Throwable $e) {}
+try { $pdo->exec("DELETE FROM notification_queue WHERE related_id = " . (int)$relId); } catch (Throwable $e) {}
+try { $pdo->exec("DELETE FROM notification_preferences WHERE user_id = " . (int)$userId); } catch (Throwable $e) {}
+try { $pdo->exec("DELETE FROM users WHERE id = " . (int)$userId); } catch (Throwable $e) {}
 
 echo "\nSonuc: {$passed} gecti, {$failed} basarisiz.\n";
 exit($failed > 0 ? 1 : 0);

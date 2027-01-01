@@ -101,14 +101,18 @@ t('Mail gönderilemedi veya kuyrukta (SMTP timeout)', in_array($status, ['queued
 
 // Cleanup: test verilerini sil
 foreach ($msgIds as $m) {
-    $pdo->prepare("DELETE FROM mail_send_queue WHERE message_id = ?")->execute([$m]);
-    $pdo->prepare("DELETE FROM mail_messages WHERE id = ?")->execute([$m]);
+    try { $pdo->prepare("DELETE FROM mail_send_queue WHERE message_id = ?")->execute([$m]); } catch (Throwable $e) {}
+    try { $pdo->prepare("DELETE FROM mail_messages WHERE id = ?")->execute([$m]); } catch (Throwable $e) {}
 }
+try { $pdo->prepare("DELETE FROM mail_outbox WHERE user_id = ?")->execute([$userId]); } catch (Throwable $e) {}
 foreach ($createdAccountIds as $a) {
-    $pdo->prepare("DELETE FROM mail_accounts WHERE id = ?")->execute([$a]);
+    try { $pdo->prepare("DELETE FROM mail_outbox WHERE user_id = ?")->execute([$userId]); } catch (Throwable $e) {}
+    try { $pdo->prepare("DELETE FROM mail_send_queue WHERE account_id = ?")->execute([$a]); } catch (Throwable $e) {}
+    try { $pdo->prepare("DELETE FROM mail_messages WHERE account_id = ?")->execute([$a]); } catch (Throwable $e) {}
+    try { $pdo->prepare("DELETE FROM mail_accounts WHERE id = ?")->execute([$a]); } catch (Throwable $e) {}
 }
 if ($userId > 0) {
-    $pdo->prepare("DELETE FROM users WHERE id = ?")->execute([$userId]);
+    try { $pdo->prepare("DELETE FROM users WHERE id = ?")->execute([$userId]); } catch (Throwable $e) {}
 }
 
 // Sunucuyu kapat

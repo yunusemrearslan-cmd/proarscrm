@@ -48,15 +48,22 @@ if ($probeBody === false || $probeCode === 0) {
 register_shutdown_function(static function () use ($pdo): void {
     global $createdTicketIds, $createdCustomerIds, $createdUserIds;
     foreach ($createdTicketIds as $tid) {
-        $pdo->exec("DELETE FROM notifications WHERE related_type = 'ticket' AND related_id = " . (int)$tid);
-        $pdo->exec("DELETE FROM ticket_events WHERE ticket_id = " . (int)$tid);
-        $pdo->exec("DELETE FROM tickets WHERE id = " . (int)$tid);
+        try { $pdo->exec("DELETE FROM notifications WHERE related_type = 'ticket' AND related_id = " . (int)$tid); } catch (Throwable $e) {}
+        try { $pdo->exec("DELETE FROM ticket_events WHERE ticket_id = " . (int)$tid); } catch (Throwable $e) {}
+        try { $pdo->exec("DELETE FROM tickets WHERE id = " . (int)$tid); } catch (Throwable $e) {}
     }
     foreach ($createdCustomerIds as $cid) {
-        $pdo->exec("DELETE FROM customers WHERE id = " . (int)$cid);
+        try { $pdo->exec("DELETE FROM customers WHERE id = " . (int)$cid); } catch (Throwable $e) {}
     }
     foreach ($createdUserIds as $uid) {
-        $pdo->exec("DELETE FROM users WHERE id = " . (int)$uid);
+        try { $pdo->exec("DELETE FROM user_module_permissions WHERE user_id = " . (int)$uid); } catch (Throwable $e) {}
+        try { $pdo->exec("DELETE FROM notification_queue WHERE user_id = " . (int)$uid); } catch (Throwable $e) {}
+        try { $pdo->exec("DELETE FROM notification_preferences WHERE user_id = " . (int)$uid); } catch (Throwable $e) {}
+        try { $pdo->exec("DELETE FROM notifications WHERE user_id = " . (int)$uid); } catch (Throwable $e) {}
+        try { $pdo->exec("DELETE FROM mail_outbox WHERE user_id = " . (int)$uid); } catch (Throwable $e) {}
+        try { $pdo->exec("DELETE FROM audit_log WHERE user_id = " . (int)$uid); } catch (Throwable $e) {}
+        try { $pdo->exec("DELETE FROM audit_log WHERE record_id = " . (int)$uid . " AND table_name = 'users'"); } catch (Throwable $e) {}
+        try { $pdo->exec("DELETE FROM users WHERE id = " . (int)$uid); } catch (Throwable $e) {}
     }
 });
 

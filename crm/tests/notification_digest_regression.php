@@ -55,12 +55,12 @@ $recipients = [['email' => $email, 'name' => 'QA Digest', 'user_id' => $userId]]
 
 $cleanup = static function () use ($pdo, $userId, $email): void {
     try {
-        $pdo->exec("DELETE FROM notification_digest_queue WHERE user_id = " . (int)$userId);
-        $pdo->exec("DELETE FROM notification_queue WHERE event LIKE 'qa_dg_%'");
-        $pdo->exec("DELETE FROM notifications WHERE user_id = " . (int)$userId);
-        $pdo->exec("DELETE FROM notification_preferences WHERE user_id = " . (int)$userId);
+        try { $pdo->exec("DELETE FROM notification_digest_queue WHERE user_id = " . (int)$userId); } catch (Throwable $e) {}
+        try { $pdo->exec("DELETE FROM notification_queue WHERE event LIKE 'qa_dg_%'"); } catch (Throwable $e) {}
+        try { $pdo->exec("DELETE FROM notifications WHERE user_id = " . (int)$userId); } catch (Throwable $e) {}
+        try { $pdo->exec("DELETE FROM notification_preferences WHERE user_id = " . (int)$userId); } catch (Throwable $e) {}
         $pdo->prepare('DELETE FROM mail_outbox WHERE user_id = ? OR to_emails = ?')->execute([(int)$userId, $email]);
-        $pdo->exec("DELETE FROM users WHERE id = " . (int)$userId);
+        try { $pdo->exec("DELETE FROM users WHERE id = " . (int)$userId); } catch (Throwable $e) {}
     } catch (Throwable $e) {
         // ignore cleanup errors
     }

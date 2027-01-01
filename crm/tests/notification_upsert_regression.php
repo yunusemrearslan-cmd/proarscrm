@@ -45,7 +45,7 @@ $userId = (int)$pdo->lastInsertId();
 $relId = 950000 + random_int(1, 9999);
 
 // Clean any prior rows for this record.
-$pdo->exec("DELETE FROM notifications WHERE user_id = {$userId} AND related_type = 'ticket' AND related_id = {$relId}");
+try { $pdo->exec("DELETE FROM notifications WHERE user_id = {$userId} AND related_type = 'ticket' AND related_id = {$relId}"); } catch (Throwable $e) {}
 
 createInAppNotification($pdo, $userId, 'qa.upsert_test', 'QA Upsert First', 'first body', 'ticket', $relId);
 createInAppNotification($pdo, $userId, 'qa.upsert_test', 'QA Upsert Second', 'second body', 'ticket', $relId);
@@ -54,8 +54,8 @@ $count = (int)$pdo->query("SELECT COUNT(*) FROM notifications WHERE user_id = {$
 check('Ayni kayit icin tek satir', $count === 1, "count={$count}");
 
 // Cleanup.
-$pdo->exec("DELETE FROM notifications WHERE user_id = {$userId} AND related_type = 'ticket' AND related_id = {$relId}");
-$pdo->exec("DELETE FROM users WHERE id = {$userId}");
+try { $pdo->exec("DELETE FROM notifications WHERE user_id = {$userId} AND related_type = 'ticket' AND related_id = {$relId}"); } catch (Throwable $e) {}
+try { $pdo->exec("DELETE FROM users WHERE id = {$userId}"); } catch (Throwable $e) {}
 
 echo "\nSonuc: {$passed} gecti, {$failed} basarisiz.\n";
 if ($failed > 0) {

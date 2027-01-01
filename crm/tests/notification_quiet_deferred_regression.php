@@ -45,8 +45,8 @@ $relId = 920000 + random_int(1, 9999);
 $key = "qd-key-{$suffix}";
 
 // Clean leftovers.
-$pdo->exec("DELETE FROM notification_queue WHERE event = " . $pdo->quote($event));
-$pdo->exec("DELETE FROM mail_outbox WHERE context = " . $pdo->quote('ticket'));
+try { $pdo->exec("DELETE FROM notification_queue WHERE event = " . $pdo->quote($event)); } catch (Throwable $e) {}
+try { $pdo->exec("DELETE FROM mail_outbox WHERE context = " . $pdo->quote('ticket')); } catch (Throwable $e) {}
 
 $recipients = [['email' => "qa_qd_{$suffix}@example.invalid", 'name' => 'QA QD', 'user_id' => $userId]];
 $data = ['id' => $relId, 'recipient_ids' => [$userId]];
@@ -95,11 +95,11 @@ $statusAfter = $pdo->query("SELECT status FROM notification_queue WHERE id = {$d
 check('deferred row processed (no longer queued)', $statusAfter !== 'queued' && $statusAfter !== 'processing', "status=" . ($statusAfter ?: 'null'));
 
 // ---- Cleanup ----
-$pdo->exec("DELETE FROM notification_queue WHERE event = " . $pdo->quote($event));
-$pdo->exec("DELETE FROM mail_outbox WHERE context = 'ticket' AND related_id = " . (int)$relId);
-$pdo->exec("DELETE FROM notifications WHERE event = " . $pdo->quote($event));
-$pdo->exec("DELETE FROM notification_preferences WHERE user_id = " . (int)$userId);
-$pdo->exec("DELETE FROM users WHERE id = " . (int)$userId);
+try { $pdo->exec("DELETE FROM notification_queue WHERE event = " . $pdo->quote($event)); } catch (Throwable $e) {}
+try { $pdo->exec("DELETE FROM mail_outbox WHERE context = 'ticket' AND related_id = " . (int)$relId); } catch (Throwable $e) {}
+try { $pdo->exec("DELETE FROM notifications WHERE event = " . $pdo->quote($event)); } catch (Throwable $e) {}
+try { $pdo->exec("DELETE FROM notification_preferences WHERE user_id = " . (int)$userId); } catch (Throwable $e) {}
+try { $pdo->exec("DELETE FROM users WHERE id = " . (int)$userId); } catch (Throwable $e) {}
 
 echo "\nSonuc: {$passed} gecti, {$failed} basarisiz.\n";
 exit($failed > 0 ? 1 : 0);

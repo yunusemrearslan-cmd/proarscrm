@@ -1083,3 +1083,50 @@ select:focus, .form-select:focus { background-color: #fff !important; color: var
     .kpi-value.is-money { font-size: 1.12rem; }
     .kpi-foot { font-size: 0.7rem; }
 }
+
+/* ---------- Mobil tablo: yatay kaydırma yerine kart görünümü ---------- */
+@media (max-width: 768px) {
+    .table-responsive {
+        overflow-x: visible;
+    }
+    .table-responsive thead {
+        display: none;
+    }
+    .table-responsive,
+    .table-responsive tbody,
+    .table-responsive tr,
+    .table-responsive td {
+        display: block;
+        width: 100%;
+    }
+    .table-responsive tr {
+        margin-bottom: 0.75rem;
+        border: 1px solid var(--app-border, #e2e8f0);
+        border-radius: 0.5rem;
+        padding: 0.5rem 0.75rem;
+        background: #fff;
+        box-shadow: 0 1px 3px rgba(0,0,0,0.06);
+    }
+    .table-responsive td {
+        border: none;
+        padding: 0.25rem 0;
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 0.5rem;
+        font-size: 0.85rem;
+    }
+    .table-responsive td::before {
+        content: attr(data-label);
+        font-weight: 600;
+        color: #64748b;
+        font-size: 0.75rem;
+        text-transform: uppercase;
+        letter-spacing: 0.03em;
+        flex-shrink: 0;
+        min-width: 80px;
+    }
+    .table-responsive td:empty {
+        display: none;
+    }
+}

@@ -226,7 +226,7 @@ function qa_mail_cleanup(PDO $pdo): void
         if ($accountIds) {
             $inA = qa_http_in_list($accountIds);
             try { $pdo->prepare("DELETE FROM mail_send_queue WHERE account_id IN ($inA)")->execute($accountIds); } catch (Throwable $e) {}
-            try { $pdo->prepare("DELETE FROM mail_outbox WHERE account_id IN ($inA)")->execute($accountIds); } catch (Throwable $e) {}
+            try { $pdo->prepare("DELETE FROM mail_outbox WHERE user_id IN ($in)")->execute($userIds); } catch (Throwable $e) {}
             try { $pdo->prepare("DELETE FROM mail_sync_runs WHERE account_id IN ($inA)")->execute($accountIds); } catch (Throwable $e) {}
             $pdo->prepare("UPDATE mail_messages SET account_id = NULL WHERE account_id IN ($inA)")->execute($accountIds);
             $pdo->prepare("DELETE FROM mail_accounts WHERE id IN ($inA)")->execute($accountIds);

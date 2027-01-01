@@ -31,6 +31,8 @@ $pdo->prepare("INSERT INTO users (username, email, password, full_name, role, is
 $userId = (int)$pdo->lastInsertId();
 
 register_shutdown_function(static function () use ($pdo, $userId): void {
+    try { $pdo->exec("DELETE FROM audit_log WHERE user_id = " . (int)$userId); } catch (Throwable $e) {}
+    try { $pdo->exec("DELETE FROM audit_log WHERE record_id = " . (int)$userId . " AND table_name = 'users'"); } catch (Throwable $e) {}
     try { $pdo->exec("DELETE FROM notification_preferences WHERE user_id = {$userId}"); } catch (Throwable $e) {}
     try { $pdo->exec("DELETE FROM users WHERE id = {$userId}"); } catch (Throwable $e) {}
 });
