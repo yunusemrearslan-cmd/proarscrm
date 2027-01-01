@@ -124,8 +124,6 @@ if (!$selected) {
     $selected = array_fill_keys(array_keys($tests), true);
 }
 
-// Verify selected test scripts exist before any setup or test runs.
-$missingScripts = [];
 foreach (array_keys($selected) as $name) {
     $scriptRel = 'crm/tests/' . $tests[$name]['script'];
     if (!is_file(dirname(__DIR__, 2) . '/' . $scriptRel)) {
@@ -136,10 +134,6 @@ if ($missingScripts) {
     fwrite(STDERR, "Test betiği bulunamadı; suite başlatılmadı:\n  - " . implode("\n  - ", $missingScripts) . "\n");
     exit(2);
 }
-// Flaky test list: calls, calendar_delete, calendar_permission
-// These are the only tests retried once on failure.
-// To add/remove flaky tests: edit the $flakyTests array and FLAKY_TESTS.md manually.
-
 // Use a dedicated per-run QA database so parallel runs cannot reset each other.
 $baseDb = getenv('CRM_DB_NAME') ?: 'proars_crm_qa';
 $qaDb = $baseDb . '_' . getmypid();
