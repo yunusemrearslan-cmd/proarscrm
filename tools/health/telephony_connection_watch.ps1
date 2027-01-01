@@ -17,7 +17,7 @@ $logDir    = if ($env:PROARS_LOG_DIR) { $env:PROARS_LOG_DIR } else { Join-Path $
 $logFile   = if ($env:PROARS_TELEPHONY_CONNECTION_LOG) { $env:PROARS_TELEPHONY_CONNECTION_LOG } else { Join-Path $logDir 'telephony_connection.log' }
 $alertFile = if ($env:PROARS_TELEPHONY_CONNECTION_ALERT) { $env:PROARS_TELEPHONY_CONNECTION_ALERT } else { Join-Path $logDir 'telephony_connection_alert.txt' }
 $stateFile = if ($env:PROARS_TELEPHONY_CONNECTION_STATE) { $env:PROARS_TELEPHONY_CONNECTION_STATE } else { Join-Path $logDir 'telephony_connection_state.json' }
-$healthFile = if ($env:PROARS_TELEPHONY_WORKER_HEALTH_FILE) { $env:PROARS_TELEPHONY_WORKER_HEALTH_FILE } elseif ($env:PROARS_TELEPHONY_HEALTH_FILE) { $env:PROARS_TELEPHONY_HEALTH_FILE } else { Join-Path $crmDir 'logs\telephony_worker_health.json' }
+$healthFile = if ($env:PROARS_TELEPHONY_WORKER_HEALTH_FILE) { $env:PROARS_TELEPHONY_WORKER_HEALTH_FILE } else { Join-Path $crmDir 'logs	elephony_worker_health.json' }
 $threshold = 60
 if ($env:PROARS_TELEPHONY_CONNECTION_THRESHOLD_SEC) {
     $parsedThreshold = 0

@@ -99,7 +99,7 @@ $res = $client->request('GET', 'modules/admin/email_sync_health.php?days=7', [],
 check('Health page loads', $res['status'] === 200, 'status=' . $res['status']);
 $body = (string)$res['body'];
 check('Skipped UID is shown (fallback)', strpos($body, 'UID ' . $uid) !== false, 'uid=' . $uid);
-check('Skipped badge is shown (fallback)', strpos($body, 'atlandı') !== false);
+check('Skipped badge is shown (fallback)', strpos($body, 'deneme') !== false);
 check('Account name is shown', strpos($body, 'QA Sync Health ' . $suffix) !== false);
 
 // Case 2 (new table): when new table exists, row from new table is shown.
@@ -113,7 +113,7 @@ if ($hasNewTable) {
     $body2 = (string)$res2['body'];
     check('Health page loads (new table)', $res2['status'] === 200, 'status=' . $res2['status']);
     check('Skipped UID is shown (new table)', strpos($body2, 'UID ' . $uid) !== false, 'uid=' . $uid);
-    check('Skipped badge is shown (new table)', strpos($body2, 'atlandı') !== false);
+    check('Skipped badge is shown (new table)', strpos($body2, 'deneme') !== false);
 } else {
     echo "[SKIP] mail_sync_uid_failures table not present; fallback case covered.\n";
 }

@@ -61,7 +61,6 @@ try {
          LIMIT 100"
     )->fetchAll(PDO::FETCH_ASSOC) ?: [];
     foreach ($rows as $row) {
-        $row['_src'] = 'new';
         $failureRows[] = $row;
     }
 } catch (Throwable $e) {
@@ -84,7 +83,6 @@ try {
         if (isset($seen[$key])) {
             continue; // already shown from new table
         }
-        $row['_src'] = 'legacy';
         $failureRows[] = $row;
     }
 } catch (Throwable $e) {
@@ -310,6 +308,7 @@ require_once INCLUDES_PATH . 'header.php';
                                         <li class="mb-1">
                                             <span class="badge bg-danger-subtle text-danger">UID <?= (int)$fail['imap_uid'] ?></span>
                                             <span class="text-muted"><?= e((string)$fail['folder']) ?> · <?= (int)$fail['attempts'] ?> deneme</span>
+                                            <?php if ((int)($fail['attempts'] ?? 0) >= 3): ?><span class="badge bg-warning text-dark ms-1">atlandı</span><?php endif; ?>
                                             <?php if (!empty($fail['last_error'])): ?>
                                                 <div class="text-danger text-truncate" title="<?= e((string)$fail['last_error']) ?>"><?= e(mb_substr((string)$fail['last_error'], 0, 100)) ?></div>
                                             <?php endif; ?>

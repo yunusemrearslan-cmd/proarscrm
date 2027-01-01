@@ -1631,9 +1631,6 @@ function emailSyncFailureUpsert(PDO $pdo, int $accountId, string $folder, int $u
                  ON DUPLICATE KEY UPDATE attempts = VALUES(attempts), last_error = VALUES(last_error), last_failed_at = VALUES(last_failed_at), skipped_at = VALUES(skipped_at)"
             );
             $stmt->execute([$accountId, $folder, $uid, $attempts, $err]);
-            // Retention: keep the table bounded.
-            $pdo->prepare("DELETE FROM mail_sync_uid_failures WHERE account_id = ? AND last_failed_at < DATE_SUB(NOW(), INTERVAL 180 DAY)")
-                ->execute([$accountId]);
         } else {
             $stmt = $pdo->prepare(
                 "INSERT INTO mail_sync_retries (account_id, folder, imap_uid, attempts, last_error, updated_at)
@@ -1641,8 +1638,6 @@ function emailSyncFailureUpsert(PDO $pdo, int $accountId, string $folder, int $u
                  ON DUPLICATE KEY UPDATE attempts = VALUES(attempts), last_error = VALUES(last_error), updated_at = VALUES(updated_at)"
             );
             $stmt->execute([$accountId, $folder, $uid, $attempts, $err]);
-            $pdo->prepare("DELETE FROM mail_sync_retries WHERE account_id = ? AND updated_at < DATE_SUB(NOW(), INTERVAL 180 DAY)")
-                ->execute([$accountId]);
         }
     } catch (Throwable $e) {
     }
