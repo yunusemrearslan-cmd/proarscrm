@@ -1,5 +1,12 @@
 <?php
-/**
+/
+// Clean up any previous QA test rows to ensure clean state
+try {
+    $pdo->exec("DELETE FROM users WHERE username LIKE 'qa_%' OR email LIKE 'qa_%'");
+} catch (Throwable $e) {
+    // Ignore cleanup errors
+}
+**
  * run_regression.php nested shard/worker regression test.
  *
  * CRM_SHARD_* splits the suite into contiguous shards, then CRM_WORKER_*

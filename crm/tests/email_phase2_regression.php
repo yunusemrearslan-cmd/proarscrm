@@ -1,5 +1,12 @@
 <?php
-/**
+/
+// Clean up any previous QA test rows to ensure clean state
+try {
+    $pdo->exec("DELETE FROM users WHERE username LIKE 'qa_%' OR email LIKE 'qa_%'");
+} catch (Throwable $e) {
+    // Ignore cleanup errors
+}
+**
  * Proars CRM - E-posta 2. faz regresyon testi
  * Konu grubu, toplu işlem, yıldızlılar, alıcı önerisi, imza,
  * gönderim kuyruğu / geri al, yanıt işaretleri, hesap rozetleri, OAuth alanları.

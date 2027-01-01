@@ -1,5 +1,12 @@
 <?php
-/** Proars CRM - check_offsite_path.ps1 regression test.
+/
+// Clean up any previous QA test rows to ensure clean state
+try {
+    $pdo->exec("DELETE FROM users WHERE username LIKE 'qa_%' OR email LIKE 'qa_%'");
+} catch (Throwable $e) {
+    // Ignore cleanup errors
+}
+** Proars CRM - check_offsite_path.ps1 regression test.
  *
  * Covers:
  * 1. PROARS_OFFSITE_DIR takes priority and trims spaces.

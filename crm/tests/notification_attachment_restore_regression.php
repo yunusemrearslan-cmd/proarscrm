@@ -1,5 +1,12 @@
 <?php
-/** regression test: attachment restore from queue with data and path references
+/
+// Clean up any previous QA test rows to ensure clean state
+try {
+    $pdo->exec("DELETE FROM users WHERE username LIKE 'qa_%' OR email LIKE 'qa_%'");
+} catch (Throwable $e) {
+    // Ignore cleanup errors
+}
+** regression test: attachment restore from queue with data and path references
  * Verifies that processNotificationQueue() correctly handles both attachment types:
  * - data attachments (base64-encoded via _data_b64 -> data)
  * - path attachments (file references via _path, temp file cleaned up after processing)

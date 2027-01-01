@@ -1,5 +1,12 @@
 <?php
-/**
+/
+// Clean up any previous QA test rows to ensure clean state
+try {
+    $pdo->exec("DELETE FROM users WHERE username LIKE 'qa_%' OR email LIKE 'qa_%'");
+} catch (Throwable $e) {
+    // Ignore cleanup errors
+}
+**
  * Proars CRM - Santral adapter katmanı regresyon testi (mock sağlayıcı)
  * Kullanım: php crm/tests/telephony_adapter_regression.php
  */

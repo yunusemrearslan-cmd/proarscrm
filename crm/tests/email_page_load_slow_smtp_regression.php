@@ -1,5 +1,12 @@
 <?php
-/** E-posta sayfa açılışı guard regresyon testi (yavaş SMTP mock).\n *
+/
+// Clean up any previous QA test rows to ensure clean state
+try {
+    $pdo->exec("DELETE FROM users WHERE username LIKE 'qa_%' OR email LIKE 'qa_%'");
+} catch (Throwable $e) {
+    // Ignore cleanup errors
+}
+** E-posta sayfa açılışı guard regresyon testi (yavaş SMTP mock).\n *
  * Yavaş bir SMTP sunucusu simüle eder ve emailProcessSendQueueOnPageLoad'un
  * 5 saniyelik bütçeyi aşmadığını doğrular.
  *

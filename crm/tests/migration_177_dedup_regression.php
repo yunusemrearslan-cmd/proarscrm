@@ -1,5 +1,12 @@
 <?php
-/** 
+/
+// Clean up any previous QA test rows to ensure clean state
+try {
+    $pdo->exec("DELETE FROM users WHERE username LIKE 'qa_%' OR email LIKE 'qa_%'");
+} catch (Throwable $e) {
+    // Ignore cleanup errors
+}
+** 
  * Proars CRM - Migration 177 dedup regresyon testi 
  * 
  * Duplicate unread notifications for the same (user_id, related_type, 

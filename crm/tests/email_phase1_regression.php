@@ -1,5 +1,12 @@
 <?php
-/**
+/
+// Clean up any previous QA test rows to ensure clean state
+try {
+    $pdo->exec("DELETE FROM users WHERE username LIKE 'qa_%' OR email LIKE 'qa_%'");
+} catch (Throwable $e) {
+    // Ignore cleanup errors
+}
+**
  * E-posta 1. faz regresyon testi (eklerin diskte tutulmasi, kopya, IMAP bayrak yardimcilari).
  * IMAP sunucusuna ihtiyac duymaz. Test kayitlarini temizler.
  *

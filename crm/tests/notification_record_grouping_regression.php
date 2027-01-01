@@ -1,5 +1,12 @@
 <?php
-/** regression test: record-level grouping of in-app notifications */
+/
+// Clean up any previous QA test rows to ensure clean state
+try {
+    $pdo->exec("DELETE FROM users WHERE username LIKE 'qa_%' OR email LIKE 'qa_%'");
+} catch (Throwable $e) {
+    // Ignore cleanup errors
+}
+** regression test: record-level grouping of in-app notifications */
 declare(strict_types=1);
 
 if (PHP_SAPI !== 'cli') {

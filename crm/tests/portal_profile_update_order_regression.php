@@ -1,5 +1,12 @@
 <?php
-/**
+/
+// Clean up any previous QA test rows to ensure clean state
+try {
+    $pdo->exec("DELETE FROM users WHERE username LIKE 'qa_%' OR email LIKE 'qa_%'");
+} catch (Throwable $e) {
+    // Ignore cleanup errors
+}
+**
  * Proars CRM - Portal profil güncellemesinde e-posta doğrulama sırası regresyon testi
  *
  * Geçersiz e-posta durumunda isim/firma alanlarının veritabanına
@@ -58,6 +65,11 @@ function qa_profile_order_cleanup(PDO $pdo, int &$portalUserId, int &$customerId
         foreach ([$portalUserId, $conflictPortalUserId] as $id) {
             if ($id > 0) {
                 $pdo->prepare('DELETE FROM portal_users WHERE id = ?')->execute([$id]);
+            }
+        }
+        foreach ([$portalUserId, $conflictPortalUserId, $customerId, $conflictCustomerId] as $id) {
+            if ($id > 0) {
+                try { $pdo->prepare("DELETE FROM audit_log WHERE record_id = ? AND table_name IN ('portal_users','customers','users')")->execute([$id]); } catch (Throwable $e) {}
             }
         }
         foreach ([$customerId, $conflictCustomerId] as $id) {

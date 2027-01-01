@@ -1,5 +1,12 @@
 <?php
-/**
+/
+// Clean up any previous QA test rows to ensure clean state
+try {
+    $pdo->exec("DELETE FROM users WHERE username LIKE 'qa_%' OR email LIKE 'qa_%'");
+} catch (Throwable $e) {
+    // Ignore cleanup errors
+}
+**
  * Anahtar sürümleme, mail hesabı parola rotasyonu, entegrasyon sırrı, API anahtarı,
  * TOTP sırrı ve migration 114 dönüşümü regresyon testi.
  *

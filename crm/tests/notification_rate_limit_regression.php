@@ -1,5 +1,12 @@
 <?php
-/** regression test: per-user rate limiting in notify()
+/
+// Clean up any previous QA test rows to ensure clean state
+try {
+    $pdo->exec("DELETE FROM users WHERE username LIKE 'qa_%' OR email LIKE 'qa_%'");
+} catch (Throwable $e) {
+    // Ignore cleanup errors
+}
+** regression test: per-user rate limiting in notify()
  * Verifies that notify() respects user_id-based rate limits.
  */
 

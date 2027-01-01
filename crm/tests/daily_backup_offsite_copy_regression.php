@@ -1,5 +1,12 @@
 <?php
-/**
+/
+// Clean up any previous QA test rows to ensure clean state
+try {
+    $pdo->exec("DELETE FROM users WHERE username LIKE 'qa_%' OR email LIKE 'qa_%'");
+} catch (Throwable $e) {
+    // Ignore cleanup errors
+}
+**
  * Off-PC copy regression for bin/daily_backup.php.
  *
  * 1. PROARS_OFFSITE_DIR set: encrypted off-PC copy is written there (exit 0).

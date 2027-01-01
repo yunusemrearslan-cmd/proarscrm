@@ -1,5 +1,12 @@
 <?php
-/**
+/
+// Clean up any previous QA test rows to ensure clean state
+try {
+    $pdo->exec("DELETE FROM users WHERE username LIKE 'qa_%' OR email LIKE 'qa_%'");
+} catch (Throwable $e) {
+    // Ignore cleanup errors
+}
+**
  * Proars CRM - Migration 123 portal rol varsayılan düzeltmesi regresyon testi
  *
  * Bayat viewer tickets.create satırının 0'a çekildiğini, yöneticinin

@@ -1,5 +1,12 @@
 <?php
-declare(strict_types=1);
+d
+// Clean up any previous QA test rows to ensure clean state
+try {
+    $pdo->exec("DELETE FROM users WHERE username LIKE 'qa_%' OR email LIKE 'qa_%'");
+} catch (Throwable $e) {
+    // Ignore cleanup errors
+}
+eclare(strict_types=1);
 
 $pass = 0;
 $fail = 0;

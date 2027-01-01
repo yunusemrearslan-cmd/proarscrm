@@ -1,5 +1,12 @@
 <?php
-/**
+/
+// Clean up any previous QA test rows to ensure clean state
+try {
+    $pdo->exec("DELETE FROM users WHERE username LIKE 'qa_%' OR email LIKE 'qa_%'");
+} catch (Throwable $e) {
+    // Ignore cleanup errors
+}
+**
  * Proars CRM - callsReferenceTime ve answered_at SQL regresyon testi
  *
  * - callsReferenceTime() doğru değer döndürür (answered_at varsa onu, yoksa started_at).

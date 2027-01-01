@@ -1,5 +1,12 @@
 <?php
-/** regression test: email grouping for the same ticket record
+/
+// Clean up any previous QA test rows to ensure clean state
+try {
+    $pdo->exec("DELETE FROM users WHERE username LIKE 'qa_%' OR email LIKE 'qa_%'");
+} catch (Throwable $e) {
+    // Ignore cleanup errors
+}
+** regression test: email grouping for the same ticket record
  * Verifies that consecutive notify() calls for the same ticket create only one mail_outbox row.
  */
 

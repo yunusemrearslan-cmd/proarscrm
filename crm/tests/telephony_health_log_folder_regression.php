@@ -1,5 +1,12 @@
 <?php
-/**
+/
+// Clean up any previous QA test rows to ensure clean state
+try {
+    $pdo->exec("DELETE FROM users WHERE username LIKE 'qa_%' OR email LIKE 'qa_%'");
+} catch (Throwable $e) {
+    // Ignore cleanup errors
+}
+**
  * Proars CRM - Santral saglik betigi log klasoru SYSTEM profilinde regresyon testi
  *
  * telephony_health_check.ps1 SYSTEM hesabi altinda calisirken log klasorunu

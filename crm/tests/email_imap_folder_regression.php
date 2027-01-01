@@ -1,5 +1,12 @@
 <?php
-/**
+/
+// Clean up any previous QA test rows to ensure clean state
+try {
+    $pdo->exec("DELETE FROM users WHERE username LIKE 'qa_%' OR email LIKE 'qa_%'");
+} catch (Throwable $e) {
+    // Ignore cleanup errors
+}
+**
  * IMAP klasor senkronu ve bayrak aktarimi regresyon testi.
  * Sahte IMAP sunucusu ister (tests/fake_imap_server.py); yoksa kendisi baslatir.
  *

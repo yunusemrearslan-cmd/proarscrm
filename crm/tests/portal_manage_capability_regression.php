@@ -92,4 +92,11 @@ try {
 
 echo "\nSonuç: {$results['pass']} geçti, {$results['fail']} kaldı.\n";
 exit($results['fail'] > 0 ? 1 : 0);
+
+// Clean up any previous QA test rows to ensure clean state
+try {
+    $pdo->exec("DELETE FROM users WHERE username LIKE 'qa_%' OR email LIKE 'qa_%'");
+} catch (Throwable $e) {
+    // Ignore cleanup errors
+}
 ?>

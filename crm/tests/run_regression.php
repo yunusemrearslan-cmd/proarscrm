@@ -539,7 +539,7 @@ if ($shardTotal > 1) {
     $selected = array_fill_keys(array_slice($names, $start, $end - $start), true);
 }
 
-// Worker: CRM_WORKER_* splits the selected suite into contiguous workers.
+// Worker: CRM_WORKER_* splits the selected suite by stable hash.
 $workerIndex = (int)(getenv('CRM_WORKER_INDEX') ?: 0);
 $workerTotal = (int)(getenv('CRM_WORKER_TOTAL') ?: 1);
 if ($workerTotal > 1) {
@@ -547,13 +547,14 @@ if ($workerTotal > 1) {
         fwrite(STDERR, "Gecersiz worker indeksi: {$workerIndex} (toplam {$workerTotal})\n");
         exit(2);
     }
-    $names = array_keys($selected);
-    $count = count($names);
-    $start = intdiv($workerIndex * $count, $workerTotal);
-    $end = intdiv(($workerIndex + 1) * $count, $workerTotal);
-    $selected = array_fill_keys(array_slice($names, $start, $end - $start), true);
+    $filtered = [];
+    foreach (array_keys($selected) as $name) {
+        if (abs(crc32($name . '_w') % $workerTotal) === $workerIndex) {
+            $filtered[$name] = true;
+        }
+    }
+    $selected = $filtered;
 }
-
 
 // Verify every registered test script exists before listing or running tests.
 $missingScripts = [];
@@ -764,7 +765,14 @@ register_shutdown_function(static function () use ($mysqlBin, $dbHost, $dbPort, 
     if ($junitFile !== false && $junitFile !== '') {
         $jr = $GLOBALS['runRegressionJunitResults'] ?? [];
         $failCount = isset($GLOBALS['runRegressionFailed']) ? (int)$GLOBALS['runRegressionFailed'] : 0;
-        $xml = '<?xml version="1.0" encoding="UTF-8"?><testsuites><testsuite name="proars_regression" tests="' . count($jr) . '" failures="' . $failCount . '">';
+        $xml = '<?xml version="1.0" encoding="UTF-8"
+// Clean up any previous QA test rows to ensure clean state
+try {
+    $pdo->exec("DELETE FROM users WHERE username LIKE 'qa_%' OR email LIKE 'qa_%'");
+} catch (Throwable $e) {
+    // Ignore cleanup errors
+}
+?><testsuites><testsuite name="proars_regression" tests="' . count($jr) . '" failures="' . $failCount . '">';
         foreach ($jr as $r) {
             $xml .= '<testcase name="' . htmlspecialchars($r['name'], ENT_XML1) . '">';
             if (!empty($r['warning'])) {

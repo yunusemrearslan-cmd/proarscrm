@@ -1,5 +1,12 @@
 <?php
-/** Proars CRM - Portal RBAC geriye dönük uyumluluk ve eski oturum regresyon testi
+/
+// Clean up any previous QA test rows to ensure clean state
+try {
+    $pdo->exec("DELETE FROM users WHERE username LIKE 'qa_%' OR email LIKE 'qa_%'");
+} catch (Throwable $e) {
+    // Ignore cleanup errors
+}
+** Proars CRM - Portal RBAC geriye dönük uyumluluk ve eski oturum regresyon testi
 
  - Eski kayıtta boş rol kalan portal kullanıcısı viewer (güvenli) varsayılanıyla çalışır.
  - Pasif hesabın eski oturumu 403 yerine giriş sayfasına yönlenir ve oturum temizlenir.

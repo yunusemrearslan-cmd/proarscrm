@@ -1,5 +1,12 @@
 <?php
-/**
+/
+// Clean up any previous QA test rows to ensure clean state
+try {
+    $pdo->exec("DELETE FROM users WHERE username LIKE 'qa_%' OR email LIKE 'qa_%'");
+} catch (Throwable $e) {
+    // Ignore cleanup errors
+}
+**
  * Migration runner: rollback dosyaları status ve --all listesinden hariç tutulur.
  *
  * Kullanım: php crm/tests/migration_rollback_exclusion_regression.php
