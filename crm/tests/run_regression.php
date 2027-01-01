@@ -124,8 +124,6 @@ if (!$selected) {
     $selected = array_fill_keys(array_keys($tests), true);
 }
 
-// Verify selected test scripts exist before any setup or test runs.
-$missingScripts = [];
 foreach (array_keys($selected) as $name) {
     $scriptRel = 'crm/tests/' . $tests[$name]['script'];
     if (!is_file(dirname(__DIR__, 2) . '/' . $scriptRel)) {
@@ -136,10 +134,6 @@ if ($missingScripts) {
     fwrite(STDERR, "Test betiği bulunamadı; suite başlatılmadı:\n  - " . implode("\n  - ", $missingScripts) . "\n");
     exit(2);
 }
-// Flaky test list: calls, calendar_delete, calendar_permission
-// These are the only tests retried once on failure.
-// To add/remove flaky tests: edit the $flakyTests array and FLAKY_TESTS.md manually.
-
 // Use a dedicated per-run QA database so parallel runs cannot reset each other.
 $baseDb = getenv('CRM_DB_NAME') ?: 'proars_crm_qa';
 $qaDb = $baseDb . '_' . getmypid();
@@ -237,7 +231,7 @@ $startServer = static function (int $port) use (&$serverProc, $serverHost, $proj
     return false;
 };
 $started = false;
-for ($attempt = 0; $attempt < 5; $attempt++) {
+for ($attempt = 0; $attempt < 10; $attempt++) {
     $probe = @fsockopen($serverHost, $serverPort, $errno, $errstr, 0.1);
     if ($probe) { fclose($probe); $serverPort++; continue; }
     if ($startServer($serverPort)) { $started = true; break; }
@@ -253,6 +247,7 @@ $passed = 0;
 $failed = 0;
 $failedNames = [];
 $junitResults = [];
+$retryNeeded = false;
 
 $recordFailure = static function (string $name, string $message) use (&$failed, &$failedNames, &$junitResults): void {
     echo "[FAIL] {$message}\n";
@@ -262,10 +257,6 @@ $recordFailure = static function (string $name, string $message) use (&$failed, 
 };
 $cwd = dirname(__DIR__, 2);
 
-// Flaky test list: calls, calendar_delete, calendar_permission
-// These are the only tests retried once on failure.
-// To add/remove flaky tests: edit the $flakyTests array and FLAKY_TESTS.md manually.
-$flakyTests = ['calls', 'calendar_delete', 'calendar_permission'];
 
 foreach (array_keys($selected) as $name) {
     $test = $tests[$name];
@@ -341,7 +332,6 @@ foreach (array_keys($selected) as $name) {
 ";
         $passed++;
         $junitResults[] = ['name' => $name, 'passed' => true];
-    } else {
             $recordFailure($name, "{$name} testi deneme sonunda basarisiz (cikis kodu: {$retryExitCode})");
             echo "
 ";
@@ -379,4 +369,4 @@ if ($failedNames) { echo "Başarısız: " . implode(", ", $failedNames) . "
 
 // History persistence is handled by the shutdown function above.
 
-exit(($failed > 0) ? 1 : 0);
+exit(($failed > 0 || $retryNeeded) ? 1 : 0);
