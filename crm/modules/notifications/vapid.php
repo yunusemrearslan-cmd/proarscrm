@@ -9,6 +9,10 @@ if (!isLoggedIn()) {
     echo json_encode(['publicKey' => '']);
     exit;
 }
+if (!class_exists('Minishlink\WebPush\WebPush')) {
+    echo json_encode(['publicKey' => '']);
+    exit;
+}
 $keys = vapidKeys();
 echo json_encode(['publicKey' => $keys['public']]);
 exit;
