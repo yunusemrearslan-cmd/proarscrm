@@ -38,5 +38,23 @@ require INCLUDES_PATH . 'calls_widget.php';
 ?>
 <?php endif; ?>
 
+<script>
+// Mobil tablolarda her hücreye başlık etiketi ekle (yatay kaydırma yerine kart görünümü)
+(function() {
+    if (window.innerWidth > 768) return;
+    document.querySelectorAll('.table-responsive').forEach(function(wrap) {
+        var table = wrap.querySelector('table');
+        if (!table) return;
+        var headers = Array.from(table.querySelectorAll('thead th')).map(function(th) { return th.textContent.trim(); });
+        table.querySelectorAll('tbody tr').forEach(function(row) {
+            Array.from(row.querySelectorAll('td')).forEach(function(td, i) {
+                if (headers[i] && !td.getAttribute('data-label')) {
+                    td.setAttribute('data-label', headers[i]);
+                }
+            });
+        });
+    });
+})();
+</script>
 </body>
 </html>
