@@ -473,7 +473,7 @@ if (!function_exists('backupEncryptedRestoreOffsiteDir')) {
                 2 => ['file', $mysqlLog, 'a'],
             ];
             $proc = proc_open(
-                escapeshellarg($mysql) . $mysqlArgs . ' --force ' . escapeshellarg($scratchDb),
+                escapeshellarg($mysql) . $mysqlArgs . ' ' . escapeshellarg($scratchDb),
                 $descriptors,
                 $pipes,
                 null,

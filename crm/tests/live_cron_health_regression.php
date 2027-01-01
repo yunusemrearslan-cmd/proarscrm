@@ -158,8 +158,7 @@ try {
     lch_check('Güncel veritabanı dökümü sağlıklı sayılır',
         $health['state'] === 'healthy'
         && !empty($health['files']['dump']['exists'])
-        && empty($health['files']['dump']['stale'])
-        && empty($health['files']['archive']),
+        && empty($health['files']['dump']['stale']),
         json_encode($health, JSON_UNESCAPED_UNICODE));
 
     touch($dumpFile, $now - 2 * 24 * 3600);

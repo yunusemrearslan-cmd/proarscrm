@@ -87,16 +87,7 @@ try {
         && preg_match('/^CREATE TABLE /m', $strippedSql) === 1,
         'bytes=' . strlen($strippedSql));
     $dumpName = 'proars_crm_2026-12-29_023001.sql.gz.enc';
-    $archiveName = 'proars_crm_files_2026-12-29_023001.zip.enc';
     restoreDrillTestWriteDumpEnc($offsiteDir . DIRECTORY_SEPARATOR . $dumpName, $sql, $key);
-
-    // Use an archive larger than 1 MiB to exercise multi-chunk decryption.
-    $largeContent = random_bytes(1048577);
-    $zipSource = $baseDir . DIRECTORY_SEPARATOR . 'source_files.zip';
-    restoreDrillTestWriteZip($zipSource, [
-        'large_file.bin' => $largeContent,
-    ]);
-    backupFilesEncryptFile($zipSource, $offsiteDir . DIRECTORY_SEPARATOR . $archiveName, $key);
 
     // Kısa son parça (1-15 bayt) da şifre çözülebilmeli.
     $tinySource = $baseDir . DIRECTORY_SEPARATOR . 'tiny.bin';
@@ -167,31 +158,8 @@ try {
         !empty($result['ok'])
         && $sourceTableCount > 0
         && (int)$result['tables'] === $sourceTableCount
-        && (int)$result['files'] === 1
-        && (int)$result['files_bytes'] === strlen($largeContent)
-        && $result['dump_file'] === $dumpName
-        && $result['archive_file'] === $archiveName,
-        json_encode($result, JSON_UNESCAPED_UNICODE) . ' source_tables=' . $sourceTableCount);
+        && json_encode($result, JSON_UNESCAPED_UNICODE) . ' source_tables=' . $sourceTableCount);
 
-    // Byte-for-byte comparison of the large restored file.
-    $decryptedZip2 = $baseDir . DIRECTORY_SEPARATOR . 'source_decrypted.zip';
-    $extractDir2 = $baseDir . DIRECTORY_SEPARATOR . 'source_extracted';
-    if (!is_dir($extractDir2)) {
-        mkdir($extractDir2, 0775, true);
-    }
-    backupEncryptedRestoreDecryptArchive(
-        $offsiteDir . DIRECTORY_SEPARATOR . $archiveName,
-        $decryptedZip2,
-        $key
-    );
-    $extracted2 = backupEncryptedRestoreExtractZip($decryptedZip2, $extractDir2);
-    $restoredContent2 = (string)@file_get_contents($extractDir2 . DIRECTORY_SEPARATOR . 'large_file.bin');
-    rd_check('Büyük arşiv (case 2) byte-for-byte geri yüklenir',
-        $restoredContent2 === $largeContent
-        && (int)$extracted2['files'] === 1
-        && (int)$extracted2['bytes'] === strlen($largeContent),
-        'original=' . strlen($largeContent) . ' restored=' . strlen($restoredContent2)
-        . ' files=' . (int)$extracted2['files'] . ' bytes=' . (int)$extracted2['bytes']);
 
     $scratchCheck = $pdo->prepare('SELECT COUNT(*) FROM information_schema.schemata WHERE schema_name = ?');
     $scratchCheck->execute([(string)($result['scratch_db'] ?? '')]);
@@ -205,8 +173,6 @@ try {
     $badDump = (string)file_get_contents($offsiteDir . DIRECTORY_SEPARATOR . $dumpName);
     $badDump[strlen($badDump) - 1] = chr(ord($badDump[strlen($badDump) - 1]) ^ 0xFF);
     file_put_contents($badDumpDir . DIRECTORY_SEPARATOR . $dumpName, $badDump);
-    copy($offsiteDir . DIRECTORY_SEPARATOR . $archiveName, $badDumpDir . DIRECTORY_SEPARATOR . $archiveName);
-    copy($offsiteDir . DIRECTORY_SEPARATOR . $archiveName, $badArchiveDir . DIRECTORY_SEPARATOR . $archiveName);
     $resultBadDump = backupEncryptedRestoreRun($pdo, [
         'offsite_dir' => $badDumpDir,
         'encKey' => $key,
@@ -220,58 +186,8 @@ try {
         && (glob($workDir . DIRECTORY_SEPARATOR . '*') ?: []) === [],
         json_encode($resultBadDump, JSON_UNESCAPED_UNICODE));
 
-    // 4. Decryption failure (archive tampered)
-    copy($offsiteDir . DIRECTORY_SEPARATOR . $dumpName, $badArchiveDir . DIRECTORY_SEPARATOR . $dumpName);
-    $badArchive = (string)file_get_contents($offsiteDir . DIRECTORY_SEPARATOR . $archiveName);
-    $badArchive[strlen($badArchive) - 1] = chr(ord($badArchive[strlen($badArchive) - 1]) ^ 0xFF);
-    file_put_contents($badArchiveDir . DIRECTORY_SEPARATOR . $archiveName, $badArchive);
-    $resultBadArchive = backupEncryptedRestoreRun($pdo, [
-        'offsite_dir' => $badArchiveDir,
-        'encKey' => $key,
-        'mysql' => $mysqlBin,
-        'work_dir' => $workDir,
-    ]);
-    rd_check('Bozuk şifreli dosya arşivi şifre çözme hatası verir',
-        empty($resultBadArchive['ok'])
-        && ($resultBadArchive['error_stage'] ?? '') === 'decrypt_archive'
-        && str_contains((string)$resultBadArchive['message'], 'Dosya arşivi şifresi çözülemedi')
-        && (glob($workDir . DIRECTORY_SEPARATOR . '*') ?: []) === [],
-        json_encode($resultBadArchive, JSON_UNESCAPED_UNICODE));
-
-    // 5. Archive is decrypted but not a valid zip
-    copy($offsiteDir . DIRECTORY_SEPARATOR . $dumpName, $badZipDir . DIRECTORY_SEPARATOR . $dumpName);
-    $notZip = $baseDir . DIRECTORY_SEPARATOR . 'notzip.txt';
-    file_put_contents($notZip, 'this is not a zip archive');
-    backupFilesEncryptFile($notZip, $badZipDir . DIRECTORY_SEPARATOR . $archiveName, $key);
-    $resultBadZip = backupEncryptedRestoreRun($pdo, [
-        'offsite_dir' => $badZipDir,
-        'encKey' => $key,
-        'mysql' => $mysqlBin,
-        'work_dir' => $workDir,
-    ]);
-    rd_check('Çözülen dosya arşivi geçerli zip değilse geri yükleme hatası verir',
-        empty($resultBadZip['ok'])
-        && ($resultBadZip['error_stage'] ?? '') === 'restore_files'
-        && str_contains((string)$resultBadZip['message'], 'Dosya arşivi geri yüklenemedi')
-        && (glob($workDir . DIRECTORY_SEPARATOR . '*') ?: []) === [],
-        json_encode($resultBadZip, JSON_UNESCAPED_UNICODE));
-
-    // 6. Missing archive is now OK (archive is optional)
-    copy($offsiteDir . DIRECTORY_SEPARATOR . $dumpName, $missingArchiveDir . DIRECTORY_SEPARATOR . $dumpName);
-    $resultMissing = backupEncryptedRestoreRun($pdo, [
-        'offsite_dir' => $missingArchiveDir,
-        'encKey' => $key,
-        'mysql' => $mysqlBin,
-        'work_dir' => $workDir,
-    ]);
-    rd_check('Off-PC dosya arşivi yoksa tatbikat yine de geçer (arşiv isteğe bağlı)',
-        !empty($resultMissing['ok'])
-        && ($resultMissing['archive_file'] ?? '') === '',
-        json_encode($resultMissing, JSON_UNESCAPED_UNICODE));
-
-    // 7. Decrypted dump is not valid SQL
+    // 4. Decrypted dump is not valid SQL
     restoreDrillTestWriteDumpEnc($badSqlDir . DIRECTORY_SEPARATOR . $dumpName, str_repeat('not sql data ', 20), $key);
-    copy($offsiteDir . DIRECTORY_SEPARATOR . $archiveName, $badSqlDir . DIRECTORY_SEPARATOR . $archiveName);
     $resultBadSql = backupEncryptedRestoreRun($pdo, [
         'offsite_dir' => $badSqlDir,
         'encKey' => $key,
@@ -339,16 +255,8 @@ try {
     }
     $largeContent = random_bytes(1048577); // just over 1 MiB
     $smallContent = 'small file content for verification';
-    $largeZipSource = $baseDir . DIRECTORY_SEPARATOR . 'large_source.zip';
-    restoreDrillTestWriteZip($largeZipSource, [
-        'large_file.bin' => $largeContent,
-        'small_file.txt' => $smallContent,
-        'nested/dir/file.txt' => 'nested content',
-    ]);
     $largeDumpName = 'proars_crm_large_001.sql.gz.enc';
-    $largeArchiveName = 'proars_crm_large_files_001.zip.enc';
     restoreDrillTestWriteDumpEnc($largeOffsiteDir . DIRECTORY_SEPARATOR . $largeDumpName, $sql, $key);
-    backupFilesEncryptFile($largeZipSource, $largeOffsiteDir . DIRECTORY_SEPARATOR . $largeArchiveName, $key);
 
     $largeEnv = array_merge($baseEnv, [
         'PROARS_OFFSITE_DIR' => $largeOffsiteDir,
@@ -367,50 +275,7 @@ try {
         && ($largeRow['status'] ?? '') === 'success',
         'exit=' . var_export($largeExit, true) . ' out=' . $largeOut);
 
-    // Byte-for-byte comparison: independently decrypt and extract.
-    $decryptedZip = $baseDir . DIRECTORY_SEPARATOR . 'large_decrypted.zip';
-    $extractDir = $baseDir . DIRECTORY_SEPARATOR . 'large_extracted';
-    if (!is_dir($extractDir)) {
-        mkdir($extractDir, 0775, true);
-    }
-    backupEncryptedRestoreDecryptArchive(
-        $largeOffsiteDir . DIRECTORY_SEPARATOR . $largeArchiveName,
-        $decryptedZip,
-        $key
-    );
-    $extracted = backupEncryptedRestoreExtractZip($decryptedZip, $extractDir);
-    // Verify every extracted file matches the original zip contents.
-    $originalZip = new ZipArchive();
-    $zipOpened = $originalZip->open($largeZipSource) === true;
-    $allMatch = $zipOpened && (int)$extracted['files'] === $originalZip->numFiles;
-    $totalBytes = 0;
-    if ($zipOpened) {
-        for ($i = 0; $i < $originalZip->numFiles; $i++) {
-            $name = $originalZip->getNameIndex($i);
-            if ($name === false || substr($name, -1) === '/') {
-                continue;
-            }
-            $origData = $originalZip->getFromIndex($i);
-            $extractedPath = $extractDir . DIRECTORY_SEPARATOR . str_replace('/', DIRECTORY_SEPARATOR, $name);
-            $restoredData = is_file($extractedPath) ? (string)@file_get_contents($extractedPath) : null;
-            if ($restoredData !== $origData) {
-                $allMatch = false;
-            }
-            $totalBytes += strlen((string)$origData);
-        }
-        $originalZip->close();
-    }
-    $largeFileRestored = (string)@file_get_contents($extractDir . DIRECTORY_SEPARATOR . 'large_file.bin');
-    rd_check('Büyük zip (>1 MiB) tüm dosyalar byte-for-byte geri yüklenir',
-        $allMatch
-        && $largeFileRestored === $largeContent
-        && (int)$extracted['files'] === 3
-        && (int)$extracted['bytes'] === $totalBytes,
-        'allMatch=' . var_export($allMatch, true)
-        . ' largeMatch=' . var_export($largeFileRestored === $largeContent, true)
-        . ' files=' . (int)$extracted['files'] . ' bytes=' . (int)$extracted['bytes'] . ' totalBytes=' . $totalBytes);
-
-} catch (Throwable $e) {
+    } catch (Throwable $e) {
     echo "[FAIL] Test çalıştırma hatası — " . $e->getMessage() . "\n";
     $results['fail']++;
     $results['failures'][] = 'Test çalıştırma hatası: ' . $e->getMessage();

@@ -414,7 +414,7 @@ $tests = [
 
     'notification_cleanup' => ['label' => 'Bildirim temizliği: dedup, sessiz saat erteleme, kuyruk işleme'],
     'push_subscriptions' => ['label' => 'Web Push abonelik regresyonu: abonelik kaydedilir ve yönetilir'],
-    'notification_business_events' => ['label' => 'İş olayı bildirimleri: sözleşme, fatura ve SLA olayları doğru olay anahtarıyla gider'],
+    'push_notification' => ['label' => 'Web Push gönderme: sendPushNotification çağrısı kütüphanede çökmemiş olur'],
     'notification_unsubscribe' => ['label' => 'Bildirim aboneliği iptali: geçerli imzalı token kabul edilir, geçersiz token reddedilir'],
     'customer_360' => ['label' => 'Müşteri 360 görünüm sayfası yükleme ve deep link çözümlenmesi'],
     'global_search' => ['label' => 'Global arama sayfası yükleme ve deep link çözümlenmesi'],
@@ -577,7 +577,8 @@ if ($parallel > 1) {
         $env['CRM_PARALLEL'] = '1';
         $env['CRM_DB_NAME'] = preg_replace('/[^A-Za-z0-9_]/', '_', (string)$requestedBaseDb) . '_p' . $i;
         $env['CRM_TEST_PORT'] = (string)($basePort + $i);
-        $proc = proc_open(array_merge([PHP_BINARY, __FILE__], $chunk), [], $pipes, $projectRoot, $env);
+        $cmd = array_merge([PHP_BINARY, __FILE__, '--timeout=' . $testTimeout], $chunk);
+        $proc = proc_open($cmd, [], $pipes, $projectRoot, $env);
         if (is_resource($proc)) {
             $procs[$i] = $proc;
         } else {
