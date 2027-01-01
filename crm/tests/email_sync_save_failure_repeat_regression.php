@@ -166,6 +166,10 @@ try {
         'log=' . str_replace("\n", ' | ', $log4) . ' last_uid=' . $cursor());
 
     // Senaryo 5: UIDVALIDITY değişimi klasörün kalıcı hata satırlarını temizler.
+    if ($constraintAdded) {
+        $pdo->exec('ALTER TABLE mail_messages DROP CONSTRAINT qa_sync_fail');
+        $constraintAdded = false;
+    }
     $failureTable = null;
     foreach (['mail_sync_uid_failures', 'mail_sync_retries'] as $candidate) {
         try { $pdo->query("SELECT 1 FROM {$candidate} LIMIT 1"); $failureTable = $candidate; break; } catch (Throwable $e2) {}
@@ -188,11 +192,6 @@ try {
         $st = $pdo->prepare("SELECT COUNT(*) FROM {$failureTable} WHERE account_id = ? AND folder = 'INBOX'");
         $st->execute([$accountId]);
         $remaining = (int)$st->fetchColumn();
-        $dbg = $pdo->prepare("SELECT * FROM {$failureTable} WHERE account_id = ? AND folder = 'INBOX'");
-        $dbg->execute([$accountId]);
-        $dbgRows = $dbg->fetchAll(PDO::FETCH_ASSOC);
-        $accDbg = $pdo->query('SELECT last_uid, uidvalidity FROM mail_accounts WHERE id = ' . (int)$accountId)->fetch(PDO::FETCH_ASSOC);
-        echo "[DBG] rows=" . json_encode($dbgRows, JSON_UNESCAPED_UNICODE) . " acc=" . json_encode($accDbg) . " res=" . json_encode($res5) . "\n";
         $check('UIDVALIDITY değişiminde senkron tamamlandı', !empty($res5['ok']), (string)($res5['error'] ?? ''));
         $check('UIDVALIDITY değişimi kalıcı hata satırlarını temizler', $remaining === 0, 'remaining=' . $remaining . ' table=' . $failureTable);
     } else {
