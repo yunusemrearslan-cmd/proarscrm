@@ -323,6 +323,7 @@ $tests = [
     'email_task' => ['label' => 'E-posta görevi oluşturma yetkisi: manage oluşturur, view kart/form görmez ve POST 403', 'script' => 'email_task_permission_regression.php'],
     'email_sync' => ['label' => 'E-posta senkronizasyon regresyon testi (manuel, otomatik, tekrar kayıt, hata UI)'],
     'email_sync_save_failure_repeat' => ['label' => 'E-posta senkron kaydetme hatası (tekrar): UID 4 en fazla 3 kez denenir (imleç UID 4 önünde kalır), ardından atlanır ve imleç ilerler (fake IMAP)'],
+    'email_sync_save_success_repeat' => ['label' => 'E-posta senkron basarili retry: hata giderilince UID kaydedilir, kalici hata satiri silinir (fake IMAP)', 'script' => 'email_sync_save_success_repeat_regression.php'],
     'email_sync_concurrency' => ['label' => 'E-posta senkron eşzamanlılığı: aynı hesap için ikinci koşu kilitlenir, mail iki kez indirilmez, UID durumu korunur (fake IMAP sunucusu gerekir)'],
     'email_sync_kill_resume' => ['label' => 'E-posta senkron yarıda kesilme: öldürülen koşudan sonra ikinci koşu yalnızca eksik mailleri içe aktarır, UID durumu korunur (fake IMAP sunucusu gerekir)'],
     'email_mime_charset' => ['label' => 'E-posta gövde okuma: eksik/geçersiz charset, UTF-8 ve JSON güvenliği'],
@@ -905,7 +906,7 @@ echo "=== Proars CRM Regresyon Testleri ===\n";
 echo "PHP: " . PHP_BINARY . "\nHTTP tabanı: {$baseUrl}\n";
 
 // Start the fake IMAP server for the sync-save-failure tests on demand.
-$fakeImapTests = ['email_sync_save_failure_repeat', 'email_imap_folder'];
+$fakeImapTests = ['email_sync_save_failure_repeat', 'email_sync_save_success_repeat', 'email_imap_folder'];
 $fakeImapPort = (int)(getenv('CRM_FAKE_IMAP_PORT') ?: 0);
 $fakeImapProc = null;
 $fakeImapReady = false;

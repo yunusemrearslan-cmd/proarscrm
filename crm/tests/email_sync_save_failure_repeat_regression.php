@@ -164,6 +164,40 @@ try {
         $uid4Logs($log4) === 0 && $countBy('inbox') === 5 && $cursor() === 6
         && !in_array($failUid, $uids('inbox'), true),
         'log=' . str_replace("\n", ' | ', $log4) . ' last_uid=' . $cursor());
+
+    // Senaryo 5: UIDVALIDITY değişimi klasörün kalıcı hata satırlarını temizler.
+    $failureTable = null;
+    foreach (['mail_sync_uid_failures', 'mail_sync_retries'] as $candidate) {
+        try { $pdo->query("SELECT 1 FROM {$candidate} LIMIT 1"); $failureTable = $candidate; break; } catch (Throwable $e2) {}
+    }
+    if ($failureTable !== null) {
+        if ($failureTable === 'mail_sync_uid_failures') {
+            $pdo->prepare("INSERT INTO {$failureTable} (account_id, folder, imap_uid, attempts, last_error, last_failed_at, skipped_at)
+                VALUES (?, 'INBOX', 99, 1, 'qa', NOW(), NULL)
+                ON DUPLICATE KEY UPDATE attempts=1, last_error='qa', last_failed_at=NOW(), skipped_at=NULL")
+                ->execute([$accountId]);
+        } else {
+            $pdo->prepare("INSERT INTO {$failureTable} (account_id, folder, imap_uid, attempts, last_error, updated_at)
+                VALUES (?, 'INBOX', 99, 1, 'qa', NOW())
+                ON DUPLICATE KEY UPDATE attempts=1, last_error='qa', updated_at=NOW()")
+                ->execute([$accountId]);
+        }
+        $pdo->prepare('UPDATE mail_accounts SET last_uid = 0, uidvalidity = 999999 WHERE id = ?')->execute([$accountId]);
+        file_put_contents($logFile, '');
+        $res5 = emailSyncAccount($pdo, $currentAccount(), $ownerId ?: null, 30);
+        $st = $pdo->prepare("SELECT COUNT(*) FROM {$failureTable} WHERE account_id = ? AND folder = 'INBOX'");
+        $st->execute([$accountId]);
+        $remaining = (int)$st->fetchColumn();
+        $dbg = $pdo->prepare("SELECT * FROM {$failureTable} WHERE account_id = ? AND folder = 'INBOX'");
+        $dbg->execute([$accountId]);
+        $dbgRows = $dbg->fetchAll(PDO::FETCH_ASSOC);
+        $accDbg = $pdo->query('SELECT last_uid, uidvalidity FROM mail_accounts WHERE id = ' . (int)$accountId)->fetch(PDO::FETCH_ASSOC);
+        echo "[DBG] rows=" . json_encode($dbgRows, JSON_UNESCAPED_UNICODE) . " acc=" . json_encode($accDbg) . " res=" . json_encode($res5) . "\n";
+        $check('UIDVALIDITY değişiminde senkron tamamlandı', !empty($res5['ok']), (string)($res5['error'] ?? ''));
+        $check('UIDVALIDITY değişimi kalıcı hata satırlarını temizler', $remaining === 0, 'remaining=' . $remaining . ' table=' . $failureTable);
+    } else {
+        echo "[SKIP] persistent failure table yok\n";
+    }
 } catch (Throwable $e) {
     $fail++;
     $failures[] = 'Beklenmeyen hata: ' . $e->getMessage();
@@ -174,12 +208,17 @@ try {
     }
     if ($accountId > 0) {
         try {
-            $pdo->exec('DELETE FROM mail_sync_runs WHERE account_id = ' . $accountId);
             $ids = $pdo->query('SELECT id FROM mail_messages WHERE account_id = ' . $accountId)->fetchAll(PDO::FETCH_COLUMN);
-            foreach ($ids as $id) { emailDeleteAttachments($pdo, (int)$id); }
-            $pdo->exec('DELETE FROM mail_messages WHERE account_id = ' . $accountId);
-            $pdo->exec('DELETE FROM mail_accounts WHERE id = ' . $accountId);
+            foreach ($ids as $id) {
+                try { emailDeleteAttachments($pdo, (int)$id); } catch (Throwable $ignored) {}
+            }
         } catch (Throwable $ignored) {}
+        foreach (['mail_sync_uid_failures', 'mail_sync_retries'] as $tbl) {
+            try { $pdo->exec("DELETE FROM {$tbl} WHERE account_id = " . (int)$accountId); } catch (Throwable $ignored) {}
+        }
+        try { $pdo->exec('DELETE FROM mail_sync_runs WHERE account_id = ' . (int)$accountId); } catch (Throwable $ignored) {}
+        try { $pdo->exec('DELETE FROM mail_messages WHERE account_id = ' . (int)$accountId); } catch (Throwable $ignored) {}
+        try { $pdo->exec('DELETE FROM mail_accounts WHERE id = ' . (int)$accountId); } catch (Throwable $ignored) {}
     }
     if ($createdOwnerId > 0) {
         try { $pdo->exec('DELETE FROM users WHERE id = ' . $createdOwnerId); } catch (Throwable $ignored) {}

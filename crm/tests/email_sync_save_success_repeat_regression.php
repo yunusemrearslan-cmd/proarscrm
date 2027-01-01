@@ -145,6 +145,20 @@ try {
     $check('2. koşuda imleç ilerledi', $cursor() === 6, 'last_uid=' . $cursor());
     $check('2. koşuda toplam mail sayısı 6', $countBy('inbox') === 6, 'count=' . $countBy('inbox'));
 
+    // Persistent failure row for UID 4 must be deleted after successful save.
+    $failureTable = null;
+    foreach (['mail_sync_uid_failures', 'mail_sync_retries'] as $candidate) {
+        try { $pdo->query("SELECT 1 FROM {$candidate} LIMIT 1"); $failureTable = $candidate; break; } catch (Throwable $e) {}
+    }
+    if ($failureTable !== null) {
+        $st = $pdo->prepare("SELECT COUNT(*) FROM {$failureTable} WHERE account_id = ? AND folder = 'INBOX' AND imap_uid = ?");
+        $st->execute([$accountId, $failUid]);
+        $check('2. koşudan sonra kalıcı UID hata satırı silindi', (int)$st->fetchColumn() === 0);
+    } else {
+        echo "[SKIP] persistent failure table yok
+";
+    }
+
     // 3. koşu: UID 4 tekrar denenmez (başarıyla kaydedilmiş zaten).
     file_put_contents($logFile, '');
     $res3 = emailSyncAccount($pdo, $currentAccount(), $ownerId ?: null, 30);
@@ -170,11 +184,16 @@ try {
     if ($accountId > 0) {
         try {
             $ids = $pdo->query('SELECT id FROM mail_messages WHERE account_id = ' . $accountId)->fetchAll(PDO::FETCH_COLUMN);
-            foreach ($ids as $id) { emailDeleteAttachments($pdo, (int)$id); }
-            $pdo->exec('DELETE FROM mail_sync_runs WHERE account_id = ' . $accountId);
-            $pdo->exec('DELETE FROM mail_messages WHERE account_id = ' . $accountId);
-            $pdo->exec('DELETE FROM mail_accounts WHERE id = ' . $accountId);
+            foreach ($ids as $id) {
+                try { emailDeleteAttachments($pdo, (int)$id); } catch (Throwable $ignored) {}
+            }
         } catch (Throwable $ignored) {}
+        foreach (['mail_sync_uid_failures', 'mail_sync_retries'] as $tbl) {
+            try { $pdo->exec("DELETE FROM {$tbl} WHERE account_id = " . (int)$accountId); } catch (Throwable $ignored) {}
+        }
+        try { $pdo->exec('DELETE FROM mail_sync_runs WHERE account_id = ' . (int)$accountId); } catch (Throwable $ignored) {}
+        try { $pdo->exec('DELETE FROM mail_messages WHERE account_id = ' . (int)$accountId); } catch (Throwable $ignored) {}
+        try { $pdo->exec('DELETE FROM mail_accounts WHERE id = ' . (int)$accountId); } catch (Throwable $ignored) {}
     }
     if ($createdOwnerId > 0) {
         try { $pdo->exec('DELETE FROM users WHERE id = ' . $createdOwnerId); } catch (Throwable $ignored) {}

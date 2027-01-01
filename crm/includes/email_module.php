@@ -1663,6 +1663,93 @@ function emailRefreshParsedMessage(PDO $pdo, array $parsed, string $direction, s
     }
 }
 
+function emailSyncFailureTable(PDO $pdo): ?string
+{
+    static $table = false;
+    if ($table !== false) {
+        return $table;
+    }
+    foreach (['mail_sync_uid_failures', 'mail_sync_retries'] as $candidate) {
+        try {
+            $pdo->query("SELECT 1 FROM {$candidate} LIMIT 1");
+            $table = $candidate;
+            return $table;
+        } catch (Throwable $e) {
+        }
+    }
+    $table = null;
+    return $table;
+}
+
+function emailSyncFailureAttempts(PDO $pdo, int $accountId, string $folder, int $uid): int
+{
+    $table = emailSyncFailureTable($pdo);
+    if ($table === null) {
+        return 0;
+    }
+    try {
+        $stmt = $pdo->prepare("SELECT attempts FROM {$table} WHERE account_id = ? AND folder = ? AND imap_uid = ? LIMIT 1");
+        $stmt->execute([$accountId, $folder, $uid]);
+        $row = $stmt->fetch(PDO::FETCH_ASSOC);
+        return $row ? (int)$row['attempts'] : 0;
+    } catch (Throwable $e) {
+        return 0;
+    }
+}
+
+function emailSyncFailureUpsert(PDO $pdo, int $accountId, string $folder, int $uid, int $attempts, string $error, bool $skipped): void
+{
+    $table = emailSyncFailureTable($pdo);
+    if ($table === null) {
+        return;
+    }
+    $err = mb_substr($error, 0, 500);
+    try {
+        if ($table === 'mail_sync_uid_failures') {
+            $stmt = $pdo->prepare(
+                "INSERT INTO mail_sync_uid_failures (account_id, folder, imap_uid, attempts, last_error, last_failed_at, skipped_at)
+                 VALUES (?, ?, ?, ?, ?, NOW(), " . ($skipped ? "NOW()" : "NULL") . ")
+                 ON DUPLICATE KEY UPDATE attempts = VALUES(attempts), last_error = VALUES(last_error), last_failed_at = VALUES(last_failed_at), skipped_at = VALUES(skipped_at)"
+            );
+            $stmt->execute([$accountId, $folder, $uid, $attempts, $err]);
+        } else {
+            $stmt = $pdo->prepare(
+                "INSERT INTO mail_sync_retries (account_id, folder, imap_uid, attempts, last_error, updated_at)
+                 VALUES (?, ?, ?, ?, ?, NOW())
+                 ON DUPLICATE KEY UPDATE attempts = VALUES(attempts), last_error = VALUES(last_error), updated_at = VALUES(updated_at)"
+            );
+            $stmt->execute([$accountId, $folder, $uid, $attempts, $err]);
+        }
+    } catch (Throwable $e) {
+    }
+}
+
+function emailSyncFailureDelete(PDO $pdo, int $accountId, string $folder, int $uid): void
+{
+    $table = emailSyncFailureTable($pdo);
+    if ($table === null) {
+        return;
+    }
+    try {
+        $stmt = $pdo->prepare("DELETE FROM {$table} WHERE account_id = ? AND folder = ? AND imap_uid = ?");
+        $stmt->execute([$accountId, $folder, $uid]);
+    } catch (Throwable $e) {
+    }
+}
+
+function emailSyncFailureClearFolder(PDO $pdo, int $accountId, string $folder): void
+{
+    $table = emailSyncFailureTable($pdo);
+    if ($table === null) {
+        return;
+    }
+    try {
+        $stmt = $pdo->prepare("DELETE FROM {$table} WHERE account_id = ? AND folder = ?");
+        $stmt->execute([$accountId, $folder]);
+    } catch (Throwable $e) {
+    }
+}
+
 /**
  * Tek bir IMAP klasöründen yeni mesajları toplu (25'lik parçalar) çeker.
  *
@@ -1681,9 +1768,11 @@ function emailSyncImapFolder(PDO $pdo, ImapMailbox $client, array $account, int 
     $uidValidity = $client->selectMailbox($folder);
     if ($storedUidValidity > 0 && $uidValidity > 0 && $storedUidValidity !== $uidValidity) {
         $lastUid = 0;
+        emailSyncFailureClearFolder($pdo, $accountId, $folder);
     }
     $newCount = 0;
     $maxUid = $lastUid;
+    $blockedMaxUid = null;
     $fromEmail = trim((string)($account['smtp_from_email'] ?? '')) ?: (string)($account['username'] ?? '');
 
     while ($newCount < $maxMessages && microtime(true) < ($deadline - 3)) {
@@ -1699,12 +1788,21 @@ function emailSyncImapFolder(PDO $pdo, ImapMailbox $client, array $account, int 
         foreach ($raws as $uid => $raw) {
             $uid = (int)$uid;
             if ($uid <= 0) continue;
+            $knownAttempts = emailSyncFailureAttempts($pdo, $accountId, $folder, $uid);
+            if ($knownAttempts >= 3) {
+                if ($blockedMaxUid === null) {
+                    $maxUid = max($maxUid, $uid);
+                }
+                continue;
+            }
             try {
                 $parsed = emailParseMime((string)$raw);
             } catch (Throwable $parseErr) {
                 // Tek bozuk mail tüm senkronu durdurmamalı; kaydı atla, UID'yi ilerlet.
                 error_log('[email/sync] mail ayrıştırılamadı uid=' . $uid . ': ' . $parseErr->getMessage());
-                $maxUid = max($maxUid, $uid);
+                if ($blockedMaxUid === null) {
+                    $maxUid = max($maxUid, $uid);
+                }
                 continue;
             }
             $bodyLimit = 400000;
@@ -1717,7 +1815,9 @@ function emailSyncImapFolder(PDO $pdo, ImapMailbox $client, array $account, int 
             $existingId = (int)$dup->fetchColumn();
             if ($existingId > 0) {
                 emailRefreshParsedMessage($pdo, $parsed, $direction, $fromEmail, $existingId, $uid);
-                $maxUid = max($maxUid, $uid);
+                if ($blockedMaxUid === null) {
+                    $maxUid = max($maxUid, $uid);
+                }
                 continue;
             }
             if ($parsed['message_id'] !== '') {
@@ -1753,6 +1853,7 @@ function emailSyncImapFolder(PDO $pdo, ImapMailbox $client, array $account, int 
                 error_log('[email/sync] ' . (count($parsed['attachments']) - count($attachments)) . ' büyük ek atlandı, uid=' . $uid);
             }
             $saved = false;
+            $saveError = '';
             $pdo->beginTransaction();
             try {
                 $stmt = $pdo->prepare("INSERT INTO mail_messages
@@ -1778,12 +1879,32 @@ function emailSyncImapFolder(PDO $pdo, ImapMailbox $client, array $account, int 
                 $saved = true;
             } catch (Throwable $inner) {
                 if ($pdo->inTransaction()) $pdo->rollBack();
-                error_log('[email/sync] mesaj kaydedilemedi uid=' . $uid . ': ' . $inner->getMessage());
+                $saveError = $inner->getMessage();
+                error_log('[email/sync] mesaj kaydedilemedi uid=' . $uid . ': ' . $saveError);
             }
             if ($saved) {
                 $newCount++;
+                emailSyncFailureDelete($pdo, $accountId, $folder, $uid);
+                if ($blockedMaxUid === null) {
+                    $maxUid = max($maxUid, $uid);
+                }
+            } else {
+                $attempts = max(1, $knownAttempts + 1);
+                $skipped = $attempts >= 3;
+                emailSyncFailureUpsert($pdo, $accountId, $folder, $uid, $attempts, $saveError, $skipped);
+                if ($skipped) {
+                    error_log('[email/sync] uid=' . $uid . ' ' . $attempts . ' denemede başarısız, atlandı');
+                    if ($blockedMaxUid === null) {
+                        $maxUid = max($maxUid, $uid);
+                    }
+                } else {
+                    error_log('[email/sync] uid=' . $uid . ' ' . $attempts . '/3 denemede başarısız, sonraki senkronda yeniden denenecek');
+                    // Keep cursor before this UID so next run retries it.
+                    if ($blockedMaxUid === null) {
+                        $blockedMaxUid = $maxUid;
+                    }
+                }
             }
-            $maxUid = max($maxUid, $uid);
         }
         if (count($batch) < 25) break;
     }

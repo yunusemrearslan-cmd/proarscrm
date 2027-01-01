@@ -90,9 +90,11 @@ This test is no longer part of the regression suite.
 
 | Test | Root Cause Fix | Timing Window | Status Check | Retried? |
 |------|---------------|---------------|--------------|----------|
-| calendar_delete | Relaxed to 3600s, status !empty() | 60s (was 3600s) | !empty vs === 'pending' | **Yes** |
-| calendar_permission | Same as calendar_delete | 60s (was 3600s) | !empty vs === 'pending' | **Yes** |
-| calls 409 | Timezone sync in calls.php + database.php | DB wait loop (20×100ms) | N/A | No |
+| calendar_delete | Relaxed to 3600s, status !empty() | 60s (was 3600s) | !empty vs === 'pending' | Yes |
+| calendar_permission | Same as calendar_delete | 60s (was 3600s) | !empty vs === 'pending' | Yes |
+| calls 409 | Timezone sync in calls.php + database.php | DB wait loop (20x100ms) | N/A | No |
+| dead_letter_cron_inapp | Test isolation fix (pre-test cleanup) | N/A | N/A | Yes |
+| telephony_health_single_instance | File locking and atomic writes | N/A | N/A | Yes |
 | email_outbox | Removed from suite | N/A | N/A | N/A |
 
 ## Migration Path
