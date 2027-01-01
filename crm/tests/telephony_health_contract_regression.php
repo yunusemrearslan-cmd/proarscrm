@@ -433,7 +433,7 @@ try {
 
         // 3-9) Independent stateful health-check chains run concurrently on separate files.
         $chainBase = $tmpDir . DIRECTORY_SEPARATOR . 'proars_hcc_chain_' . $suffix;
-        $makeChain = static function (string $key, string $worker) use (&$parallelWatchFiles, $chainBase, $envBase): array {
+        $makeChain = static function (string $key, string $worker) use ($chainBase, $envBase): array {
             $files = [
                 'log' => $chainBase . '_' . $key . '.log',
                 'alert' => $chainBase . '_' . $key . '.alert',
@@ -442,9 +442,6 @@ try {
                 'out' => $chainBase . '_' . $key . '.out',
                 'mail' => $chainBase . '_' . $key . '.mail.jsonl',
             ];
-            foreach ($files as $path) {
-                $parallelWatchFiles[] = $path;
-            }
             $env = $envBase;
             $env['PROARS_TELEPHONY_WORKER'] = $worker;
             $env['PROARS_TELEPHONY_HEALTH_LOG'] = $files['log'];
@@ -458,45 +455,46 @@ try {
         $chainB1 = $makeChain('b1', $fakeAmi);
         $chainB2 = $makeChain('b2', $fakeAmi);
         $chainB3 = $makeChain('b3', $fakeAmi);
-        $chainDefinitions = [
+        // Register all chain files for cleanup.
+        foreach ([$chainA, $chainB1, $chainB2, $chainB3] as $c) {
+            array_push($parallelWatchFiles, ...array_values($c['files']));
+        }
+        $chainDefs = [
             'a' => ['chain' => $chainA, 'workers' => [$fakeMulti, $fakeMulti, $fakePlain, $fakeOk]],
             'b1' => ['chain' => $chainB1, 'workers' => [$fakeAmi, $fakeAmi, $fakeLockDb, $fakeOk, $fakeAmi]],
             'b2' => ['chain' => $chainB2, 'workers' => [$fakeAmi, $fakeOk]],
             'b3' => ['chain' => $chainB3, 'workers' => [$fakeAmi, $fakeAmi]],
         ];
-        $readChainFile = static function (string $path): string {
-            return is_file($path) ? (string)@file_get_contents($path) : '';
-        };
         $chainSnaps = [];
         $setOldAlert = false;
         $oldAlert = '';
         for ($round = 0; $round < 5; $round++) {
             $jobs = [];
-            foreach ($chainDefinitions as $chainKey => $definition) {
-                if (!isset($definition['workers'][$round])) {
+            foreach ($chainDefs as $chainKey => $def) {
+                if (!isset($def['workers'][$round])) {
                     continue;
                 }
-                $env = $definition['chain']['env'];
-                $env['PROARS_TELEPHONY_WORKER'] = $definition['workers'][$round];
+                $env = $def['chain']['env'];
+                $env['PROARS_TELEPHONY_WORKER'] = $def['workers'][$round];
                 $jobs[$chainKey . '_' . $round] = [
                     'cmd' => $psCmd,
                     'env' => $env,
-                    'out' => $definition['chain']['files']['out'],
+                    'out' => $def['chain']['files']['out'],
                 ];
             }
             $results = hcc_run_many($jobs);
-            foreach ($chainDefinitions as $chainKey => $definition) {
+            foreach ($chainDefs as $chainKey => $def) {
                 $jobKey = $chainKey . '_' . $round;
                 if (!isset($jobs[$jobKey])) {
                     continue;
                 }
-                $files = $definition['chain']['files'];
+                $files = $def['chain']['files'];
                 $chainSnaps[$chainKey][$round] = [
                     'exit' => $results[$jobKey][0],
                     'out' => $results[$jobKey][1],
-                    'log' => $readChainFile($files['log']),
+                    'log' => is_file($files['log']) ? (string)@file_get_contents($files['log']) : '',
                     'alertExists' => is_file($files['alert']),
-                    'alert' => $readChainFile($files['alert']),
+                    'alert' => is_file($files['alert']) ? (string)@file_get_contents($files['alert']) : '',
                     'state' => hcc_read_state($files['state']),
                     'heartbeatExists' => is_file($files['heartbeat']),
                     'heartbeat' => hcc_read_state($files['heartbeat']),
