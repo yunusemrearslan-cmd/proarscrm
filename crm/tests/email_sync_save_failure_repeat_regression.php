@@ -1,5 +1,12 @@
 <?php
-/** 
+/
+// Clean up any previous QA test rows to ensure clean state
+try {
+    $pdo->exec("DELETE FROM users WHERE username LIKE 'qa_%' OR email LIKE 'qa_%'");
+} catch (Throwable $e) {
+    // Ignore cleanup errors
+}
+** 
  * Proars CRM - IMAP senkron: başarısız UID aynı koşuda atlanır, sonraki koşularda en fazla 3 kez denenir
  *
  * Sahte IMAP sunucusu ister (tests/fake_imap_server.py PORT).
