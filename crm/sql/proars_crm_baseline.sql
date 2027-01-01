@@ -73,6 +73,7 @@ CREATE TABLE `activities` (
 
 LOCK TABLES `activities` WRITE;
 /*!40000 ALTER TABLE `activities` DISABLE KEYS */;
+('migrate_183_drop_digest.sql','8ac79fd3f9b727a94bc64ca08f644e8f','2027-01-01 00:00:00');
 /*!40000 ALTER TABLE `activities` ENABLE KEYS */;
 UNLOCK TABLES;
 
@@ -3627,12 +3628,37 @@ INSERT INTO `schema_migrations` VALUES
 ('migrate_136_tickets_soft_delete.sql','27eabed6d3b250345bf4c4d6b5d24c00','2026-12-22 23:30:00'),
 ('migrate_137_calls_soft_delete.sql','edd17a4a45fcc9f9357ad1a19ca84574','2026-12-22 23:30:00'),
 ('migrate_138_mail_uid_per_folder.sql','4ac162074d42567d2697e60ce802b8a0','2026-12-22 23:30:00'),
-('migrate_139_views.sql','cb507aedbbfda6f41343ca5c95ad9398','2026-12-22 23:30:00'),
 ('migrate_140_softphone.sql','4f67f8475cd5ff96c1e63f19fe274348','2026-12-22 23:30:00'),
 ('migrate_141_contracts_reminder_sent_at.sql','5208358577378b4de63c77029ccea0d7','2026-12-22 23:30:00'),
 ('migrate_142_portal_rbac_history_ip.sql','e7c9214b0225624a3f3d01200e81fbe6','2026-12-22 23:30:00'),
+('migrate_143_notifications.sql','7c2a80b0092107952ce2d726d6fc145b','2027-01-01 02:16:31'),
+('migrate_144_notification_queue.sql','6e443fcb65c639b9cd625eb5fdae5c78','2027-01-01 02:16:31'),
+('migrate_145_notification_preferences.sql','07e90a126df2bdd07f90f1b6153b6c33','2027-01-01 02:16:31'),
+('migrate_151_add_related_id_to_notification_queue.sql','3c9b8655c95a2b3e035767b8d68c51c8','2027-01-01 04:41:50'),
+('migrate_152_invoice_reminder_sent_at.sql','9a5c14ca6bb1a1cf7f0ed0fe7c2ffc32','2027-01-01 02:16:31'),
+('migrate_154_reconcile_schema_drift.sql','50063adc41af8b9a2963af0c79b3395f','2027-01-01 02:16:31'),
+('migrate_155_notifications_resolve_escalate.sql','6630998778a4e2728a91f0b7bab11468','2027-01-01 02:16:31'),
+('migrate_156_user_quiet_hours.sql','ad99a26c6764b2255e83919517551884','2027-01-01 02:16:31'),
+('migrate_164_acknowledged_at.sql','6fd659b42aab73a502b9c0d9223d72a5','2027-01-01 04:41:38'),
+('migrate_165_drop_escalated_at.sql','12c523b6e19c8eee094eeb6c5f925a3e','2027-01-01 02:16:31'),
+('migrate_166_notification_dedup.sql','d6c327eac67dcda9f9eb5e50ff1ea898','2027-01-01 02:16:31'),
+('migrate_167_user_settings.sql','f2d78305d5202d5280fba01d454509c5','2027-01-01 02:16:31'),
+('migrate_169_user_timezone.sql','73d55a27a644967c66e3a8f7d64fb935','2027-01-01 04:41:38'),
+('migrate_170_notification_queue_scheduled_at.sql','d48b66d7fa96cadcb0c946d036574836','2027-01-01 02:16:31'),
+('migrate_171_notification_templates.sql','6121cf96574aafbe71b11460bbbb33b8','2027-01-01 02:16:31'),
+('migrate_172_mail_outbox_delivery.sql','74a7e948d46e4a912c511f756a053bb4','2027-01-01 02:16:31'),
+('migrate_173_notification_preferences_timezone.sql','a22fa41f3f198b91298aff5eeffc78e0','2027-01-01 02:16:31'),
+('migrate_174_notification_queue_sla.sql','90cd3e6c6b2a51d6d7ac118d8722bd78','2027-01-01 04:41:29'),
+('migrate_175_drop_notification_dedup.sql','cbaaa9f8b1b39a40b317f9d1e6c5b04c','2027-01-01 02:16:31'),
+('migrate_176_drop_notification_user_settings.sql','5bc172222aa54fe3325c05818ae9900d','2027-01-01 02:16:31'),
+('migrate_177_notifications_unique_inapp.sql','302e0f8e4580b9a5410c5c37dfe993fe','2027-01-01 04:41:35'),
+('migrate_178_mail_sync_retries.sql','96e021943b819615e0ed086dd616baff','2027-01-01 02:16:31'),
+('migrate_179_push_subscriptions.sql','c98dd67c8b415f468e7beef17a1c9d31','2027-01-01 04:41:40'),
+('migrate_180_notification_digest.sql','975e83c4825ee0af390487b3f6e9706b','2027-01-01 04:41:40'),
+('migrate_181_notification_priority_test_mode.sql','18ee5dbeff24d648ab398660412ccf51','2027-01-01 04:41:40'),
+('migrate_182_mail_sync_runs.sql','45dd2425ddd512a039d4635f03459acc','2027-01-01 04:41:50'),
 ('migrate_2fa_users.sql','bea19c3c48c2413dde727a34f099054d','2026-12-22 23:29:58'),
-('migrate_local_001_missing_tables.sql','a042e86c40a39d19f7e47534f1aeee88','2026-12-22 23:30:00');
+('migrate_local_001_missing_tables.sql','a042e86c40a39d19f7e47534f1aeee88','2026-12-22 23:30:00),
 /*!40000 ALTER TABLE `schema_migrations` ENABLE KEYS */;
 UNLOCK TABLES;
 
