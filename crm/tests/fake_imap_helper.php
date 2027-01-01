@@ -1,10 +1,10 @@
 <?php
-/**
+/** 
  * Shared helper for starting the fake IMAP server used by QA tests.
  *
  * Provides qaStartFakeImapServer(?int $port = null): ?array which returns
  * [$proc, $port] on success or null on failure.
- */
+ */ 
 if (!function_exists('qaTestTempDir')) {
     function qaTestTempDir(): string
     {
@@ -14,7 +14,9 @@ if (!function_exists('qaTestTempDir')) {
         }
         return rtrim(sys_get_temp_dir(), '/\\');
     }
+}
 
+if (!function_exists('qaFreeTcpPort')) {
     function qaFreeTcpPort(): int
     {
         $sock = @stream_socket_server('tcp://127.0.0.1:0', $errno, $errstr);
@@ -25,37 +27,33 @@ if (!function_exists('qaTestTempDir')) {
         fclose($sock);
         return (int)substr((string)strrchr($addr, ':'), 1);
     }
-
+    
     function qaFakeImapStateFile(int $port): string
     {
         return qaTestTempDir() . DIRECTORY_SEPARATOR . 'fake_imap_state_' . $port . '.json';
     }
+}
 
+if (!function_exists('qaStartFakeImapServer')) {
     function qaStartFakeImapServer(?int $port = null, array $extraEnv = []): ?array
     {
+        // Port belirlenmemiş veya geçersizse, libre bir port tahsis et
         if ($port === null || $port <= 0) {
             $port = qaFreeTcpPort();
             if ($port <= 0) {
                 return null;
             }
         }
-        // Do not mistake an existing service on this port for our fake server.
-        $existing = @fsockopen('127.0.0.1', $port, $errno, $errstr, 0.2);
-        if ($existing) {
-            fclose($existing);
-            return null;
-        }
+
+        // Python yorumlayıcısı candidate'ları: Windows dışı sistemlerde python3'ü öncelikle dene
         $candidates = [];
-        $envPython = getenv('CRM_PYTHON_BIN');
-        if ($envPython !== false && $envPython !== '') {
-            $candidates[] = [$envPython];
-        }
-        if (PHP_OS_FAMILY === 'Windows') {
-            $candidates[] = ['python'];
-        } else {
+        if (PHP_OS_FAMILY !== 'Windows') {
             $candidates[] = ['python3'];
+        }
+        if (PHP_OS_FAMILY === 'Windows' || !in_array('python3', $candidates)) {
             $candidates[] = ['python'];
         }
+
         $imapScript = __DIR__ . '/fake_imap_server.py';
         $logFile = qaTestTempDir() . DIRECTORY_SEPARATOR . 'fake_imap_' . getmypid() . '.log';
         $env = getenv();
@@ -78,8 +76,6 @@ if (!function_exists('qaTestTempDir')) {
                 $probe = @fsockopen('127.0.0.1', $port, $errno, $errstr, 0.2);
                 if ($probe) {
                     fclose($probe);
-                    // Keep the stdin pipe open: if this PHP process dies, the
-                    // pipe closes and the fake server exits by itself.
                     if (isset($pipes[0]) && is_resource($pipes[0])) {
                         $GLOBALS['qaFakeImapStdinPipes'][] = $pipes[0];
                     }
