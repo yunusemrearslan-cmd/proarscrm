@@ -86,6 +86,23 @@ try {
         && stripos($strippedSql, 'CREATE VIEW') === false
         && preg_match('/^CREATE TABLE /m', $strippedSql) === 1,
         'bytes=' . strlen($strippedSql));
+
+    $sampleSql = implode("\n", [
+        "/*!50003 SET @OLD_SQL_MODE=@@SQL_MODE */;",
+        "/*!50003 CREATE*/ /*!50017 DEFINER=`root`@`localhost`*/ /*!50003 TRIGGER `tr_keep` BEFORE INSERT ON `t` FOR EACH ROW SET NEW.x=1 */;;",
+        "/*!50001 DROP VIEW IF EXISTS `v_drop`*/;",
+        "/*!50001 CREATE ALGORITHM=UNDEFINED DEFINER=`root`@`localhost` SQL SECURITY DEFINER VIEW `v_drop` AS select 1 */;",
+        "CREATE TABLE `t` (`id` int);",
+        "",
+    ]);
+    $sampleStripped = backupEncryptedRestoreStripViewsSql($sampleSql);
+    rd_check('View temizleme trigger bloklarını korur, view bloklarını kaldırır',
+        strpos($sampleStripped, 'TRIGGER `tr_keep`') !== false
+        && strpos($sampleStripped, '/*!50017 DEFINER=`root`@`localhost`*/') !== false
+        && strpos($sampleStripped, 'v_drop') === false
+        && strpos($sampleStripped, 'CREATE VIEW') === false
+        && strpos($sampleStripped, 'CREATE TABLE `t`') !== false,
+        'out=' . $sampleStripped);
     $dumpName = 'proars_crm_2026-12-29_023001.sql.gz.enc';
     restoreDrillTestWriteDumpEnc($offsiteDir . DIRECTORY_SEPARATOR . $dumpName, $sql, $key);
 

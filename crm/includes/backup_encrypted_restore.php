@@ -281,12 +281,20 @@ if (!function_exists('backupEncryptedRestoreOffsiteDir')) {
     }
 
     /**
-     * Remove view definitions and DEFINER-bearing conditional comments from a SQL dump.
+     * Remove view definitions and view DEFINER conditional comments from a SQL dump.
      * Views are not needed for the restore drill; source DEFINER users may not exist.
+     * Trigger/comment blocks are kept.
      */
     function backupEncryptedRestoreStripViewsSql(string $sql): string
     {
-        return preg_replace('/\h*\/\*!500\d\d.*?\*\/;?\h*\R?/s', '', $sql) ?? $sql;
+        $out = preg_replace_callback('/\h*\/\*!500\d\d.*?\*\/;?\h*\R?/s', static function (array $m): string {
+            $block = $m[0];
+            if (preg_match('/\b(?:CREATE|ALTER|DROP)\b[^;]*?\bVIEW\b/is', $block) || preg_match('/\bVIEW\s+`/i', $block)) {
+                return '';
+            }
+            return $block;
+        }, $sql);
+        return $out ?? $sql;
     }
 
     function backupEncryptedRestoreFinish(array $result, float $started): array
